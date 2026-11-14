@@ -1,0 +1,26 @@
+# Never list .kiro or anything under it here: the contest requires it in the repo.
+
+# private notes, recordings and scratch work
+local/
+
+# env and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# dependencies and builds
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# tool and editor state
+.claude/settings.local.json
+.DS_Store
+*.log
+
+# recordings go to YouTube, not git
+*.mp4
+*.mov

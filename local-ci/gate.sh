@@ -1,0 +1,154 @@
+#!/bin/bash
+# Project gate for the Coldspot repo. Usage: bash local-ci/gate.sh quick
+#
+# Runs the checks on the committed HEAD (a snapshot made with git archive, so
+# ignored and untracked files never count) and writes exactly one JSON record
+# per run, pass or fail. A dirty tree, a bad argument or a missing HEAD is
+# refused with exit 2 and no record. Exit 0 means every check passed.
+#
+# Needs only bash, git, grep, tar and jq.
+set -u
+
+owner_email='36963345+pvnarp@users.noreply.github.com'
+
+mode="${1:-}"
+if [ "$mode" != "quick" ] || [ $# -ne 1 ]; then
+  echo "usage: bash local-ci/gate.sh quick" >&2
+  exit 2
+fi
+
+top=$(git rev-parse --show-toplevel) || { echo "gate: not inside a git repository" >&2; exit 2; }
+cd "$top" || exit 2
+commit=$(git rev-parse --verify 'HEAD^{commit}') || { echo "gate: no commit at HEAD" >&2; exit 2; }
+tree=$(git rev-parse --verify 'HEAD^{tree}') || { echo "gate: no tree at HEAD" >&2; exit 2; }
+
+if [ -n "$(git status --porcelain --untracked-files=all)" ]; then
+  echo "gate: refused, the working tree is not clean. Commit or stash first; the gate runs on the committed HEAD." >&2
+  exit 2
+fi
+
+records="${COLDSPOT_GATE_RECORDS:-$HOME/.cache/coldspot-gate/records}"
+mkdir -p "$records" || { echo "gate: cannot create $records" >&2; exit 2; }
+
+snap=$(mktemp -d "${TMPDIR:-/tmp}/coldspot-gate.XXXXXX") || { echo "gate: cannot make a temp folder" >&2; exit 2; }
+trap 'rm -rf "$snap"' EXIT
+startMs=$(( $(date +%s) * 1000 ))
+snapok=1
+git archive HEAD | tar -x -C "$snap" || snapok=0
+
+results='[]'
+status=0
+
+# record_check <name> <rc> <evidence>
+record_check() {
+  results=$(jq -c --arg n "$1" --argjson rc "$2" --arg ev "$3" \
+    '. + [{name: $n, exitCode: $rc} + (if $ev == "" then {} else {evidence: $ev} end)]' <<<"$results") || status=1
+  [ "$2" -eq 0 ] || status=1
+}
+
+check_dashes() {
+  local em en hits
+  em=$(printf '\342\200\224')
+  en=$(printf '\342\200\223')
+  [ "$snapok" -eq 1 ] || { echo "snapshot of HEAD failed"; return 1; }
+  # grep exits 1 for no match, which is the pass case, so its status is not read;
+  # an empty hits list is the pass condition.
+  hits=$(cd "$snap" && grep -r -I -l -F -e "$em" -e "$en" . | sed 's|^\./||' | sort)
+  if [ -n "$hits" ]; then
+    echo "em or en dash in: $(printf '%s' "$hits" | tr '\n' ' ')"
+    return 1
+  fi
+  return 0
+}
+
+check_secrets() {
+  local hits names
+  [ "$snapok" -eq 1 ] || { echo "snapshot of HEAD failed"; return 1; }
+  # Content: private key headers and common API key shapes (binary files too).
+  # The patterns are regexes that do not match their own text.
+  hits=$(cd "$snap" && grep -r -a -l -E \
+    -e 'BEGIN [A-Z ]*PRIVATE KEY' \
+    -e 'AKIA[0-9A-Z]{16}' \
+    -e 'ghp_[A-Za-z0-9]{36}' \
+    -e 'github_pat_[A-Za-z0-9_]{22,}' \
+    -e 'sk-[A-Za-z0-9_-]{32,}' \
+    -e 'AIza[0-9A-Za-z_-]{35}' \
+    -e 'xox[baprs]-[0-9A-Za-z-]{10,}' \
+    . | sed 's|^\./||' | sort)
+  # Names: .env files (not .env.example) and key or certificate containers.
+  names=$(git ls-files | grep -E '(^|/)\.env($|\.)|\.(pem|key|p12|pfx|jks|keystore)$' | grep -v -E '(^|/)\.env\.example$')
+  if [ -n "$hits" ] || [ -n "$names" ]; then
+    echo "secret-like content in: $(printf '%s' "$hits" | tr '\n' ' ') ; secret-like file names: $(printf '%s' "$names" | tr '\n' ' ')"
+    return 1
+  fi
+  return 0
+}
+
+# Every commit reachable from HEAD is authored by the owner and passes the
+# repo's own commit-msg hook (no tool trailers, no dashes).
+check_commits() {
+  local sha bad="" msg
+  [ "$snapok" -eq 1 ] || { echo "snapshot of HEAD failed"; return 1; }
+  msg=$(mktemp "${TMPDIR:-/tmp}/coldspot-msg.XXXXXX") || { echo "cannot make a temp file"; return 1; }
+  for sha in $(git rev-list HEAD); do
+    if [ "$(git log -1 --format=%ae "$sha")" != "$owner_email" ]; then
+      bad="$bad ${sha:0:8}(author)"
+    fi
+    git log -1 --format=%B "$sha" > "$msg"
+    if ! bash "$snap/.githooks/commit-msg" "$msg" 2>/dev/null; then # status-ok: the exit code alone decides
+      bad="$bad ${sha:0:8}(message)"
+    fi
+  done
+  rm -f "$msg"
+  if [ -n "$bad" ]; then
+    echo "commits that break the identity or message rules:$bad"
+    return 1
+  fi
+  return 0
+}
+
+# The contest disqualifies an entry whose .kiro folder is ignored.
+check_kiro() {
+  local ignored rc
+  # check-ignore exits 0 when a path is ignored, 1 when none is, and 128 on error.
+  ignored=$(git check-ignore --no-index .kiro .kiro/steering/product.md .kiro/specs/x/requirements.md)
+  rc=$?
+  case "$rc" in
+    1) return 0 ;;
+    0) echo ".gitignore ignores: $(printf '%s' "$ignored" | tr '\n' ' ')"; return 1 ;;
+    *) echo "git check-ignore failed with exit $rc"; return 1 ;;
+  esac
+}
+
+# Placeholder for the app checks (typecheck, lint, tests). While the repo holds
+# no app code the check passes. Once a package.json or src/ is committed it
+# FAILS until real checks replace this body: a gate must not pass on code it
+# never ran.
+check_app() {
+  local code
+  code=$(git ls-files | grep -E '^(package\.json|src/)')
+  if [ -n "$code" ]; then
+    echo "app code is committed but no app checks are wired in local-ci/gate.sh (check_app)"
+    return 1
+  fi
+  echo "placeholder: no app code yet"
+  return 0
+}
+
+for c in dashes:check_dashes secrets:check_secrets commits:check_commits kiro:check_kiro app:check_app; do
+  name="${c%%:*}"; fn="${c#*:}"
+  ev=$("$fn"); rc=$?
+  record_check "$name" "$rc" "$ev"
+  if [ "$rc" -eq 0 ]; then echo "PASS $name${ev:+ ($ev)}"; else echo "FAIL $name: $ev"; fi
+done
+
+endMs=$(( $(date +%s) * 1000 ))
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+out="$records/$stamp-${commit:0:8}-quick-$$.json"
+jq -n --arg tool "gate.sh" --arg commit "$commit" --arg tree "$tree" \
+  --argjson exitCode "$status" --argjson startMs "$startMs" --argjson endMs "$endMs" \
+  --argjson checks "$results" \
+  '{tool: $tool, args: ["quick"], commit: $commit, tree: $tree, startMs: $startMs, endMs: $endMs, exitCode: $exitCode, checks: $checks}' \
+  > "$out.tmp" && mv "$out.tmp" "$out" || { echo "gate: could not write the record" >&2; exit 2; }
+echo "gate quick: exit $status, record $out"
+exit "$status"

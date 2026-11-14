@@ -1,0 +1,37 @@
+# Coldspot: instructions for every agent
+
+Coldspot is a solo entry for Kiroween 2026 (Frankenstein category). It tests a spreadsheet's real
+formulas against plain-English rules with thousands of generated inputs, and shows each broken rule
+as a ghost on the cell. Owner: Pavan Aripakula (pvnarp). Contest rules and the compliance checklist
+are in `docs/rules.md`; owner decisions are in `docs/decisions.md`. Read both before substantial work.
+
+1. **Kiro builds.** Kiro (IDE and CLI) writes the specs, steering, hooks, custom agents and every
+   line of app code. Other AI tools research and review only, and the Kiro writeup names where they
+   were used. Judges can disqualify an entry for too little Kiro use, so planning and bug causes live
+   in Kiro specs, not in chat.
+2. **`.kiro/` is always committed.** Never add `.kiro` or any folder under it to `.gitignore`; that
+   alone can disqualify the entry. MCP config in `.kiro/settings/mcp.json` names environment
+   variables only, never a credential.
+3. **Runs on the Mac.** The owner dropped the dev container workflow for this repo on 2026-11-13.
+   Install project dependencies inside the repo only (no global installs) and pin exact versions.
+4. **Gate every landing on main.** Commit on a branch, then run `bash local-ci/gate.sh quick` on
+   the clean committed head and act on its exit code. Wire the app's tests into `check_app` in
+   the same change that adds the first app code. See `local-ci/README.md`.
+5. **Git.** One Linear issue, one branch, one pull request, merged before the next starts. Never
+   run Kiro's "Run all" tasks. Stage by explicit path and never force push. Every commit is
+   authored as Pavan Aripakula with `36963345+pvnarp@users.noreply.github.com`. No Co-authored-by,
+   "Generated with" or other tool trailers: `.githooks/commit-msg` refuses them. Subjects are
+   imperative, about 50 characters, and end with the Linear id in parentheses, for example
+   `Add the formula engine wrapper (IAC-514)`. Do not use Kiro Web for commits: it adds itself as
+   co-author with no off switch.
+6. **Secrets.** Never committed and never written in plain text. They live in the owner's password
+   manager and are read at runtime. `.env.example` lists variable names with fake values.
+7. **Tests.** Every non-trivial change has tests. Never edit or delete a test to make it pass; stop
+   and say why it looks wrong. Validated means the full suite passes and the app runs end to end.
+8. **Public from day one.** The repo goes public for judging. No employer, customer or colleague
+   names, internal URLs or private data in files, commits, branch names or pull requests. Sample
+   sheets are invented test material: never present them as real users' sheets.
+9. **Writing.** No em dashes or en dashes anywhere. Never say a thing ran, passed or was verified
+   unless it did, and name the limits of any result beside it.
+10. **Decisions** go in `docs/decisions.md` with the date and the owner's words. Open work lives in
+    the Linear project "Coldspot (Kiroween 2026)".
