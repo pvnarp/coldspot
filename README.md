@@ -39,6 +39,23 @@ Run the project gate on a clean, committed tree:
 | `.kiro/` | Kiro specs, steering and hooks. Created by Kiro and always committed. |
 | `local/` | Ignored. Private notes, recordings and scratch work. |
 
+## Sources and disclaimers
+
+- One test case is built from a public commission plan filed with the U.S. Securities and Exchange
+  Commission: Exhibit 10.7, "2008 Sales Commission Plan", to the Form 10-Q that Captaris, Inc.
+  filed on 2008-05-09 (period ending 2008-03-31, accession number 0001193125-08-109389). We read
+  it on sec.gov on 2026-11-13:
+  https://www.sec.gov/Archives/edgar/data/0000931784/000119312508109389/dex107.htm
+- The spreadsheets in this project are invented test material. None is the company's own sheet,
+  and nothing here describes how anyone was actually paid. The sheets tested against the plan were
+  written by an AI assistant from the plan text.
+- How we read the plan, including treating a refund as "reversed" revenue, is our interpretation.
+  It is not legal, tax or compensation advice.
+- This project is not affiliated with or endorsed by the company that filed the plan or by the SEC.
+  The employee the plan names is left out on purpose.
+
+Details and the arithmetic are in `docs/research.md`, section 3.
+
 ## License
 
 GPLv3. See `LICENSE`.

@@ -58,9 +58,23 @@ if the UI is strong by Nov 27.
 - Limits. Twelve sheets from one assistant is not a rate, so never imply one. The video keeps out
   the employee the plan names and any model name.
 
+### Source reviewed
+
+| | |
+| --- | --- |
+| Document | Exhibit 10.7, "2008 Sales Commission Plan" (document type EX-10.7) |
+| Filed with | Form 10-Q, Captaris, Inc., CIK 0000931784 |
+| Filing date | 2008-05-09 (period of report 2008-03-31) |
+| Accession number | 0001193125-08-109389 |
+| URL | https://www.sec.gov/Archives/edgar/data/0000931784/000119312508109389/dex107.htm |
+| Read on | 2026-11-13, from sec.gov |
+
+The disclaimers in the README apply here too: invented sheets, our reading of the plan, no
+affiliation, and the named employee left out.
+
 ### Check against the plan text (2026-11-13)
 
-The plan was read from sec.gov. It pays a monthly "Commission Rate" of .067019% (the \$75,000
+The plan pays a monthly "Commission Rate" of .067019% (the \$75,000
 target divided by the \$111,908,134 annual quota) times eligible revenue recognized that month,
 with no threshold. Accelerators start only above the annual quota, so they do not apply at \$10M.
 On reversed revenue it says: "In the event commission payments are made based on recognition of
@@ -96,6 +110,6 @@ What this settles and what it does not:
 
 1. Open the failing sheet, confirm why it ignores the refund, and pick one rounding for the video.
    The plan side is checked (section 3).
-2. Owner to confirm the license. The facts are in `docs/decisions.md`, Open.
+2. License confirmed as GPLv3 on 2026-11-13 (`docs/decisions.md`).
 3. Run the engine on sheets it was not built around and count false ghosts. The reviews named this
    as the one test most likely to change the plan.

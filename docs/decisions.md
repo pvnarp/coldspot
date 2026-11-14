@@ -3,6 +3,20 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-13: license and source disclaimers
+
+- License confirmed as GPLv3: "I'm fine with the licenses because the project will be open
+  source". HyperFormula 3.5.0 is `GPL-3.0-only` and allows GPLv3 in an open-source project, so the
+  app's `package.json` says `GPL-3.0-only` and the engine config sets `licenseKey: 'gpl-v3'`.
+  Switch both if the engine changes.
+- The other planned libraries are GPLv3 compatible, per their npm metadata on 2026-11-13: SheetJS
+  `xlsx` 0.18.5 and TypeScript 7.0.2 are Apache-2.0; React 19.3.1 and Vite 8.3.8 are MIT. The npm
+  copy of SheetJS is old (SheetJS ships newer builds from its own CDN), so recheck whichever build
+  Kiro installs.
+- Name the SEC document reviewed and the date wherever the commission plan is used: "we should add
+  disclaimers indicating which SEC document we reviewed and the date, just to cover our bases".
+  The README carries the disclaimer; the Devpost text and the video should cite the same source.
+
 ## 2026-11-14: hero beat
 
 - A real AI-made bug opens the video: the commission sheet that overpays after a refund and the
@@ -38,9 +52,4 @@ Research and the reasoning behind each live in the project's Notion page and Lin
 
 ## Open
 
-- License. `LICENSE` is GPLv3 because HyperFormula, the planned formula engine, is GPLv3 for open
-  source use. Confirm before the first app commit, and switch both if the engine changes.
-  Checked 2026-11-13: HyperFormula 3.5.0 on npm is `GPL-3.0-only`. Its licensing page offers
-  GPLv3 "in a non-commercial or open-source project" or a paid proprietary license. The app must
-  set `licenseKey: 'gpl-v3'` in the engine config. So the app's `package.json` should say
-  `GPL-3.0-only` to match. Not checked: the license of the other planned libraries.
+- None.
