@@ -1,0 +1,39 @@
+{
+  "name": "coldspot",
+  "description": "Coldspot project agent. Node tooling runs only in the dev container.",
+  "tools": ["read", "write", "shell"],
+  "permissions": {
+    "rules": [
+      {
+        "capability": "shell",
+        "match": [
+          "git status", "git status *",
+          "git diff", "git diff *",
+          "git log", "git log *",
+          "ls", "ls *",
+          "cat *",
+          "grep *",
+          "docker compose run --rm dev *"
+        ],
+        "effect": "allow"
+      },
+      {
+        "capability": "shell",
+        "match": ["git commit", "git commit *", "git push", "git push *", "curl *", "wget *", "docker *"],
+        "exclude": ["docker compose run --rm dev *"],
+        "effect": "ask"
+      },
+      {
+        "capability": "shell",
+        "match": [
+          "npm", "npm *", "npx", "npx *", "node", "node *",
+          "pnpm", "pnpm *", "yarn", "yarn *",
+          "rm -rf *", "rm -fr *", "rm -r *",
+          "git push --force*", "git push -f*", "git push * --force*", "git push * -f*",
+          "git reset --hard*"
+        ],
+        "effect": "deny"
+      }
+    ]
+  }
+}
