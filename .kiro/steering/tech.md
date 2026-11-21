@@ -1,0 +1,35 @@
+# Tech
+
+## Current state
+No app code yet. The repo holds docs, a git hook and a gate script. Tooling is bash, git, grep, tar, jq.
+
+## Planned stack (from `docs/decisions.md`; confirm against `package.json` once it exists)
+- TypeScript 7.0.2, React 19.3.1, Vite 8.3.8
+- HyperFormula 3.5.0 as the formula engine (`GPL-3.0-only`, set `licenseKey: 'gpl-v3'`)
+- SheetJS `xlsx` 0.18.5 for .xlsx import (npm copy is old; recheck the build installed)
+- App `package.json` license: `GPL-3.0-only`
+- Property-based tests (Kiro runs these only in the IDE)
+
+## Rules
+- Runs on the Mac, no dev container. Install dependencies inside the repo only, no global installs. Pin exact versions.
+- Secrets are never committed. Read them at runtime. `.env.example` lists names with fake values. MCP config (`.kiro/settings/mcp.json`) names environment variables only.
+- Every non-trivial change has tests. Never edit or delete a test to make it pass; stop and say why it looks wrong.
+- When the first app code lands, wire typecheck, lint and tests into `check_app` in `local-ci/gate.sh` in the same change. The gate fails once `package.json` or `src/` is committed until that is done.
+
+## Commands
+- Enable git hooks once per clone: `git config core.hooksPath .githooks`
+- Gate (run on a clean, committed head before landing on main): `bash local-ci/gate.sh quick`
+  - Exit 0 pass, 1 check failed, 2 refused (dirty tree, bad argument, no HEAD).
+  - Checks: dashes, secrets, commits, kiro, app.
+
+## Style
+- No em dashes or en dashes anywhere (code, docs, commits). The gate enforces this.
+- Never claim something ran, passed or was verified unless it did. State the limits of a result.
+
+## Git
+- One Linear issue, one branch, one pull request, merged before the next starts.
+- Stage by explicit path. Never force push. Never use Kiro's "Run all" tasks.
+- Commits are authored as Pavan Aripakula, `36963345+pvnarp@users.noreply.github.com`.
+- Subject: imperative, about 50 characters, ends with the Linear id, e.g. `Add the formula engine wrapper (IAC-514)`.
+- No Co-authored-by, "Generated with" or other tool trailers (`.githooks/commit-msg` refuses them).
+- No employer, customer or colleague names, internal URLs or private data in files, commits, branches or PRs.
