@@ -3,6 +3,10 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-20: Kiro command sandbox off
+- Kiro's command sandbox is off for this repo because it blocks `~/.docker`, so `docker compose`
+  cannot run inside it. Isolation comes from the dev container. The `coldspot` agent's permission
+  rules (`.kiro/agents/coldspot.json`) block host Node tooling and destructive commands.
 ## 2026-11-20: sandboxed dev environment
 - Replaces the 2026-11-13 decision to work directly on the Mac. All installs and commands run in an
   OrbStack Docker container, never on the Mac. `compose.yaml` defines one service, `dev`, on the
