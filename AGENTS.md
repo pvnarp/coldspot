@@ -12,8 +12,9 @@ are in `docs/rules.md`; owner decisions are in `docs/decisions.md`. Read both be
 2. **`.kiro/` is always committed.** Never add `.kiro` or any folder under it to `.gitignore`; that
    alone can disqualify the entry. MCP config in `.kiro/settings/mcp.json` names environment
    variables only, never a credential.
-3. **Runs on the Mac.** The owner dropped the dev container workflow for this repo on 2026-11-13.
-   Install project dependencies inside the repo only (no global installs) and pin exact versions.
+3. **Runs in a container.** Every node, npm and test command runs as
+   `docker compose run --rm dev <command>` (OrbStack, `compose.yaml`), never on the Mac. Nothing is
+   installed on the Mac. Pin exact versions.
 4. **Gate every landing on main.** Commit on a branch, then run `bash local-ci/gate.sh quick` on
    the clean committed head and act on its exit code. Wire the app's tests into `check_app` in
    the same change that adds the first app code. See `local-ci/README.md`.

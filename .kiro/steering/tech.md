@@ -11,12 +11,13 @@ No app code yet. The repo holds docs, a git hook and a gate script. Tooling is b
 - Property-based tests (Kiro runs these only in the IDE)
 
 ## Rules
-- Runs on the Mac, no dev container. Install dependencies inside the repo only, no global installs. Pin exact versions.
+- **Every node, npm or test command runs as `docker compose run --rm dev <command>`** (OrbStack, `compose.yaml`, service `dev`). Never run node, npm, npx or tests on the Mac, and never install anything on the Mac. `node_modules` lives in a named volume. Pin exact versions.
 - Secrets are never committed. Read them at runtime. `.env.example` lists names with fake values. MCP config (`.kiro/settings/mcp.json`) names environment variables only.
 - Every non-trivial change has tests. Never edit or delete a test to make it pass; stop and say why it looks wrong.
 - When the first app code lands, wire typecheck, lint and tests into `check_app` in `local-ci/gate.sh` in the same change. The gate fails once `package.json` or `src/` is committed until that is done.
 
 ## Commands
+- Dev server: `docker compose run --rm --service-ports dev npm run dev -- --host` (port 5173, published on 127.0.0.1 only)
 - Enable git hooks once per clone: `git config core.hooksPath .githooks`
 - Gate (run on a clean, committed head before landing on main): `bash local-ci/gate.sh quick`
   - Exit 0 pass, 1 check failed, 2 refused (dirty tree, bad argument, no HEAD).

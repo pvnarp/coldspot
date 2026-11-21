@@ -3,6 +3,12 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-20: sandboxed dev environment
+- Replaces the 2026-11-13 decision to work directly on the Mac. All installs and commands run in an
+  OrbStack Docker container, never on the Mac. `compose.yaml` defines one service, `dev`, on the
+  pinned Node 26.13.1 LTS image (arm64, non-root `node` user), with `node_modules` in a named
+  volume and port 5173 published on 127.0.0.1 only. Every node, npm or test command is
+  `docker compose run --rm dev <command>`. The Kiro IDE and CLI still run on the Mac.
 ## 2026-11-13: license and source disclaimers
 
 - License confirmed as GPLv3: "I'm fine with the licenses because the project will be open
