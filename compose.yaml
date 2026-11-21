@@ -1,0 +1,18 @@
+# Sandboxed dev environment. Run every node, npm and test command through it:
+#   docker compose run --rm dev <command>
+services:
+  dev:
+    build:
+      dockerfile_inline: |
+        FROM --platform=linux/arm64 node:26.13.1-bookworm-slim
+        RUN mkdir -p /app/node_modules && chown -R node:node /app
+    platform: linux/arm64
+    user: node
+    working_dir: /app
+    volumes:
+      - .:/app
+      - node_modules:/app/node_modules
+    ports:
+      - "127.0.0.1:5173:5173"
+volumes:
+  node_modules:
