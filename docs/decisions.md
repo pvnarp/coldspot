@@ -3,6 +3,33 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-22: spec review answers
+- Sample fetch (requirements 2.5 and 3.15): "a bundled sample that is missing counts as a failed
+  fetch and gets the 'fetching the sample' error". It is written into the requirements.
+- Lookup tables (9.12): a chain of defined names that ends in one cell is marked cannot-test. A
+  table argument that contains an INDEX or OFFSET call anywhere is marked. A defined name whose
+  definition contains an INDEX or OFFSET call, used as a lookup table, is marked, because the name
+  walk follows the name into its definition. Every OFFSET table stays marked: the shape reader does
+  not evaluate formulas, and a later engine version may accept cell references. HyperFormula 3.5.0
+  reads a cell reference in an OFFSET argument as a parsing error, so those cells also carry the
+  unreadable-formula mark.
+- Defined names (9.10): a definition is not loaded when the engine refuses it or its definition
+  text reads back as an error. A loaded name whose value is an error stays loaded. A refused name
+  that is also circular gets the 9.10 mark when a formula uses it directly, the 9.14 mark when it
+  is reached through a definition, and never the circular mark, because a name that never loads
+  cannot be seen as circular.
+- Circular names (9.15): a walk is circular only when it reaches a name already on its own path. A
+  shared name reached twice by different paths is not circular. A name that leads into a cycle also
+  gets the circular mark. The circular mark replaces only the unusable-name mark, and the cell
+  keeps the other marks its walk finds (refused name, unsupported function, volatile function).
+- Scenario rejections (8.1 and 8.7): a sheet value that is not text fails 8.1 and is left out of
+  the duplicate comparison. The rejection entry names the sheet by the item's 1-based position in
+  the whole request, inputs first and then outputs, and states the type, for example "sheet 3 is a
+  number". Duplicates compare the normalized form: the sheet name by the engine's case rule and the
+  address in upper case with dollar signs removed.
+- Lookup warning wording (11.5): keep the sentence that the result of the lookup depends on the
+  order of the data, so a person should check it. It names no spreadsheet program.
+
 ## 2026-11-21: SheetJS build and hosting
 - SheetJS comes from the SheetJS CDN, not npm: "use SheetJS 0.20.x from the SheetJS CDN tarball,
   pinned with its integrity hash and installed through the dev container, not npm 0.18.5". The npm
@@ -17,6 +44,7 @@ Research and the reasoning behind each live in the project's Notion page and Lin
   accepted risk, guarded by the integrity hash in the committed `package-lock.json`.
 - Hosting is Netlify, and the Content Security Policy is sent through a `_headers` file: "Hosting
   is Netlify with the _headers file".
+
 ## 2026-11-21: browser tests in the dev image
 - Playwright and Chromium are added to the existing `dev` image so the Content Security Policy,
   no-network-request and worker policy tests can run in a real browser: "plan adding Playwright
@@ -28,6 +56,7 @@ Research and the reasoning behind each live in the project's Notion page and Lin
 - Not built yet. Until the task lands, those browser tests are written but cannot run, and nothing
   may claim they passed. Details and the checks behind them are in
   `.kiro/specs/workbook-import-formula-runner/design.md`, Decision 13.
+
 ## 2026-11-20: Kiro command sandbox off
 - Kiro's command sandbox is off for this repo because it blocks `~/.docker`, so `docker compose`
   cannot run inside it. Isolation comes from the dev container. The `coldspot` agent's permission
