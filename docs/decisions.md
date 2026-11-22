@@ -3,6 +3,31 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-21: SheetJS build and hosting
+- SheetJS comes from the SheetJS CDN, not npm: "use SheetJS 0.20.x from the SheetJS CDN tarball,
+  pinned with its integrity hash and installed through the dev container, not npm 0.18.5". The npm
+  `xlsx` 0.18.5 copy is stale and has two published advisories (prototype pollution and ReDoS). The
+  SheetJS docs listed 0.20.3 as the current release when checked on 2026-11-21; the exact version
+  and the integrity hash are recorded in `package-lock.json` when the tarball is first installed
+  in the dev container. Confirm the license in the installed package's metadata at that point.
+  A task tests the build against the sample workbooks. This supersedes the `xlsx` 0.18.5 line in
+  the 2026-11-13 license decision.
+- The tarball is not vendored: "Keep the SheetJS CDN install with its integrity hash; do not vendor
+  the tarball". Installs and gate runs therefore need `cdn.sheetjs.com` reachable. That is an
+  accepted risk, guarded by the integrity hash in the committed `package-lock.json`.
+- Hosting is Netlify, and the Content Security Policy is sent through a `_headers` file: "Hosting
+  is Netlify with the _headers file".
+## 2026-11-21: browser tests in the dev image
+- Playwright and Chromium are added to the existing `dev` image so the Content Security Policy,
+  no-network-request and worker policy tests can run in a real browser: "plan adding Playwright
+  and Chromium to the dev image as a task". The image keeps the pinned `node:26.13.1-bookworm-slim`
+  base and the non-root `node` user, and stays one service. The Chromium system libraries and the
+  browser are installed as root during the image build, then the user returns to `node`. One
+  exact Playwright version is shared between the image and `package.json`. A second compose service
+  is the fallback if image size or build time becomes a problem.
+- Not built yet. Until the task lands, those browser tests are written but cannot run, and nothing
+  may claim they passed. Details and the checks behind them are in
+  `.kiro/specs/workbook-import-formula-runner/design.md`, Decision 13.
 ## 2026-11-20: Kiro command sandbox off
 - Kiro's command sandbox is off for this repo because it blocks `~/.docker`, so `docker compose`
   cannot run inside it. Isolation comes from the dev container. The `coldspot` agent's permission
