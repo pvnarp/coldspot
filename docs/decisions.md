@@ -29,6 +29,12 @@ Research and the reasoning behind each live in the project's Notion page and Lin
   address in upper case with dollar signs removed.
 - Lookup warning wording (11.5): keep the sentence that the result of the lookup depends on the
   order of the data, so a person should check it. It names no spreadsheet program.
+- Worker lockdown (5.6, 16.5 and 16.8): both workers disable fetch, XMLHttpRequest, WebSocket,
+  EventSource and importScripts at startup, so any call throws. That error is handled like any
+  other under 16.5: the console records only its error category and code, nothing is shown about
+  the call, and nothing is sent anywhere.
+- Null sheet value (8.1): a null sheet value reads "sheet N is null", with no article, for
+  example "sheet 3 is null".
 
 ## 2026-11-21: SheetJS build and hosting
 - SheetJS comes from the SheetJS CDN, not npm: "use SheetJS 0.20.x from the SheetJS CDN tarball,
