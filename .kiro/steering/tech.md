@@ -6,7 +6,9 @@ No app code yet. The repo holds docs, a git hook and a gate script. Tooling is b
 ## Planned stack (from `docs/decisions.md`; confirm against `package.json` once it exists)
 - TypeScript 7.0.2, React 19.3.1, Vite 8.3.8
 - HyperFormula 3.5.0 as the formula engine (`GPL-3.0-only`, set `licenseKey: 'gpl-v3'`)
-- SheetJS `xlsx` 0.18.5 for .xlsx import (npm copy is old; recheck the build installed)
+- SheetJS 0.20.3 from the SheetJS CDN tarball, pinned with its integrity hash in `package-lock.json` and installed in the dev container, for .xlsx import (not the npm 0.18.5 copy)
+- Netlify hosting, with the Content Security Policy sent through a `_headers` file
+- Playwright with Chromium in the dev image for browser tests (planned, not built yet)
 - App `package.json` license: `GPL-3.0-only`
 - Property-based tests (Kiro runs these only in the IDE)
 

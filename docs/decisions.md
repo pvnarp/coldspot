@@ -3,6 +3,66 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-22: spec review answers
+- Sample fetch (requirements 2.5 and 3.15): "a bundled sample that is missing counts as a failed
+  fetch and gets the 'fetching the sample' error". It is written into the requirements.
+- Lookup tables (9.12): a chain of defined names that ends in one cell is marked cannot-test. A
+  table argument that contains an INDEX or OFFSET call anywhere is marked. A defined name whose
+  definition contains an INDEX or OFFSET call, used as a lookup table, is marked, because the name
+  walk follows the name into its definition. Every OFFSET table stays marked: the shape reader does
+  not evaluate formulas, and a later engine version may accept cell references. HyperFormula 3.5.0
+  reads a cell reference in an OFFSET argument as a parsing error, so those cells also carry the
+  unreadable-formula mark.
+- Defined names (9.10): a definition is not loaded when the engine refuses it or its definition
+  text reads back as an error. A loaded name whose value is an error stays loaded. A refused name
+  that is also circular gets the 9.10 mark when a formula uses it directly, the 9.14 mark when it
+  is reached through a definition, and never the circular mark, because a name that never loads
+  cannot be seen as circular.
+- Circular names (9.15): a walk is circular only when it reaches a name already on its own path. A
+  shared name reached twice by different paths is not circular. A name that leads into a cycle also
+  gets the circular mark. The circular mark replaces only the unusable-name mark, and the cell
+  keeps the other marks its walk finds (refused name, unsupported function, volatile function).
+- Scenario rejections (8.1 and 8.7): a sheet value that is not text fails 8.1 and is left out of
+  the duplicate comparison. The rejection entry names the sheet by the item's 1-based position in
+  the whole request, inputs first and then outputs, and states the type, for example "sheet 3 is a
+  number". Duplicates compare the normalized form: the sheet name by the engine's case rule and the
+  address in upper case with dollar signs removed.
+- Lookup warning wording (11.5): keep the sentence that the result of the lookup depends on the
+  order of the data, so a person should check it. It names no spreadsheet program.
+- Worker lockdown (5.6, 16.5 and 16.8): both workers disable fetch, XMLHttpRequest, WebSocket,
+  EventSource and importScripts at startup, so any call throws. That error is handled like any
+  other under 16.5: the console records only its error category and code, nothing is shown about
+  the call, and nothing is sent anywhere.
+- Null sheet value (8.1): a null sheet value reads "sheet N is null", with no article, for
+  example "sheet 3 is null".
+
+## 2026-11-21: SheetJS build and hosting
+- SheetJS comes from the SheetJS CDN, not npm: "use SheetJS 0.20.x from the SheetJS CDN tarball,
+  pinned with its integrity hash and installed through the dev container, not npm 0.18.5". The npm
+  `xlsx` 0.18.5 copy is stale and has two published advisories (prototype pollution and ReDoS). The
+  SheetJS docs listed 0.20.3 as the current release when checked on 2026-11-21; the exact version
+  and the integrity hash are recorded in `package-lock.json` when the tarball is first installed
+  in the dev container. Confirm the license in the installed package's metadata at that point.
+  A task tests the build against the sample workbooks. This supersedes the `xlsx` 0.18.5 line in
+  the 2026-11-13 license decision.
+- The tarball is not vendored: "Keep the SheetJS CDN install with its integrity hash; do not vendor
+  the tarball". Installs and gate runs therefore need `cdn.sheetjs.com` reachable. That is an
+  accepted risk, guarded by the integrity hash in the committed `package-lock.json`.
+- Hosting is Netlify, and the Content Security Policy is sent through a `_headers` file: "Hosting
+  is Netlify with the _headers file".
+
+## 2026-11-21: browser tests in the dev image
+- Playwright and Chromium are added to the existing `dev` image so the Content Security Policy,
+  no-network-request and worker policy tests can run in a real browser: "plan adding Playwright
+  and Chromium to the dev image as a task". The image keeps the pinned `node:26.13.1-bookworm-slim`
+  base and the non-root `node` user, and stays one service. The Chromium system libraries and the
+  browser are installed as root during the image build, then the user returns to `node`. One
+  exact Playwright version is shared between the image and `package.json`. A second compose service
+  is the fallback if image size or build time becomes a problem.
+- Not built yet. Until the task lands, those browser tests are written but cannot run, and nothing
+  may claim they passed. Details and the checks behind them are in
+  `.kiro/specs/workbook-import-formula-runner/design.md`, Decision 13.
+
 ## 2026-11-20: Kiro command sandbox off
 - Kiro's command sandbox is off for this repo because it blocks `~/.docker`, so `docker compose`
   cannot run inside it. Isolation comes from the dev container. The `coldspot` agent's permission
