@@ -68,7 +68,7 @@ Conventions that apply to every task:
 
 - [ ] 4. Install SheetJS from the CDN tarball with its integrity hash (design Decision 11)
   - [ ] 4.1 Install the tarball in the dev container
-    - Run `docker compose run --rm dev npm install --save-exact https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz` (or the then-current 0.20.x, at least 0.20.2). `package.json` lists the tarball URL, which carries the exact version. Do not vendor the tarball. Commit `package-lock.json` so the pinned hash is the one npm verifies.
+    - Run `docker compose run --rm dev npm install --save-exact https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz` (exactly 0.20.3; if it cannot be installed, stop and ask the owner before using another build). `package.json` lists the tarball URL, which carries the exact version. Do not vendor the tarball. Commit `package-lock.json` so the pinned hash is the one npm verifies.
     - Read the `xlsx` entry in `package-lock.json` and the installed package's `package.json`. Compare the `integrity` with the design's cross-check value and confirm the license field (Apache-2.0 was seen on 0.20.3). Report both in the task result for the pull request. If the values differ, say so; the repo's own install is the pin.
     - The dependence on `cdn.sheetjs.com` for every install and gate run is an accepted risk (`docs/decisions.md`, 2026-11-21).
     - _Requirements: 15.1, 15.2_
@@ -109,7 +109,7 @@ Conventions that apply to every task:
   - [ ] 5.5 Define scenario, result and rejection types with their text
     - Create `src/model/results.ts` (`ScalarValue`, `InputAssignment`, `OutputCell`, `ScenarioRequest`, `CellResult` as a discriminated union with `cannotTest` distinct from `value` and `error`, `ScenarioOutcome`) and `src/model/rejections.ts` (`ImportRejection` with the codes `bad_extension`, `not_workbook`, `unreadable`, `password_protected`, `too_large`, `empty`, `multiple_files`, `import_timeout`, `read_timeout`, `fetch_timeout`, `fetch_failed`; `ItemReasonCode`, `ITEM_REASON_ORDER`, `RejectedItem`, `ScenarioRejection`; `EngineFailure`).
     - Implement the pure text functions: `describeSheetValue(value, requestPosition)` (`sheet 3 is a number`, `sheet 3 is null` with no article, `sheet 2 is an array`, `sheet 1 is an undefined`, `sheet 4 is an object`), `describeRejection` (one line per entry naming the list, position and every reason), `describeImportRejection` (the `too_large` text with MiB to two decimals and exact bytes and the limit as 10 MiB and 10 485 760 bytes, the `import_timeout`, `read_timeout`, `fetch_timeout` and `fetch_failed` texts of the design, naming the step "reading the file" or "fetching the sample") and `describeEngineFailure` (names the failure, says the engine stopped, asks the user to open the file again, names "Web Workers" for the unsupported-browser case).
-    - Unit tests: each text; `sheet N is null` with and without an article rule for vowels; the `too_large` text for 12.50 MiB; an `invalid_request` rejection with several entries and an entry with several reasons.
+    - Unit tests: each text; `sheet N is null` with no article, `an` before a TYPE word that starts with a vowel (`an array`, `an object`, `an undefined`) and `a` before every other TYPE word; the `too_large` text for 12.50 MiB; an `invalid_request` rejection with several entries and an entry with several reasons.
     - _Requirements: 3.5, 3.10, 3.11, 3.12, 3.15, 8.1, 8.10, 9.5, 13.1, 13.5, 13.6_
 
   - [ ] 5.6 Define the summary and partial-load types
@@ -293,7 +293,7 @@ Conventions that apply to every task:
     - _Requirements: 4.1, 4.2, 3.2, 3.3, 3.4, 12.1, 12.2, 12.3_
 
   - [ ] 13.11 Implement the Import_Worker entry
-    - Create `src/worker/importHost.ts` (a small handler, mirroring the design's `host.ts` for the engine, that takes an `ImportRequest` and answers `imported`, `import_rejected` or `fault`, mapping any exception, including a `NetworkDisabledError`, to a `Fault` of category `import` with the code `unreadable`-style fault codes and `network_disabled`, and never copying library message text) and `src/worker/import.worker.ts` (imports `lockdown` first, then the handler). Bytes arrive as a transferable. There is no timer in the worker.
+    - Create `src/worker/importHost.ts` (a small handler, mirroring the design's `host.ts` for the engine, that takes an `ImportRequest` and answers `imported`, `import_rejected` or `fault`, mapping any exception, including a `NetworkDisabledError`, to a `Fault` of category `import`, where a `NetworkDisabledError` gets the code `network_disabled` and any other exception gets the code `load_exception` (the Engine_Worker host of task 18.1 uses the design's other existing `FaultCode` values for its own cases, with category `engine`: `load_exception` for an exception while loading, `run_exception` for an exception while running a scenario, `restore_exception` for an exception while restoring, `out_of_memory` for an allocation failure, `license` for a `#LIC!` value, `unexpected_message` for an unknown message, and `network_disabled` for a `NetworkDisabledError`), and never copying library message text) and `src/worker/import.worker.ts` (imports `lockdown` first, then the handler). Bytes arrive as a transferable. There is no timer in the worker.
     - Unit tests with a fake port: a valid file answers `imported`, a bad file answers `import_rejected`, a thrown library error with marker text in its message answers a fault with no marker text, and a call to each Disabled_Network_API at startup scope throws and maps to `{ category: 'import', code: 'network_disabled' }`.
     - Per-worker lockdown tests for the Import_Worker (Node set): load the entry with a fake scope carrying the five names and check that each throws, the messages hold no marker string, and no request is recorded.
     - _Requirements: 5.6, 16.5, 16.8, 3.3_
@@ -314,7 +314,7 @@ Conventions that apply to every task:
     - _Requirements: 1.6, 8.2_
 
   - [ ] 15.3 Implement `loadWorkbook`
-    - Create `src/engine/loadWorkbook.ts`: build a candidate engine from a `WorkbookModel` with `buildFromSheets`, passing only the global `TRUE` and `FALSE` named expressions at build time, then adding workbook names one at a time after the build inside a `try`, reading the stored definition back to decide `usable` (a definition whose text reads back as an error, or that the engine refuses, is not loaded; a definition that refers to a missing sheet is loaded). Skip workbook names equal to `TRUE` or `FALSE` in any case and scope and record a `nameConflict` Finding for each. Compute sheet ids from `Object.keys` of the actual sheets object. Load text constants as `"'" + text` and error constants as their code. Define the `LoadedWorkbook` metadata types (`cellKinds`, `sheetKeys`, name definitions) that `validateRequest` uses. No analysis here; `FormulaEngine.load` calls `analyze` (task 17.5) and swaps the candidate in.
+    - Create `src/engine/loadWorkbook.ts`: build a candidate engine from a `WorkbookModel` with `buildFromSheets`, passing only the global `TRUE` and `FALSE` named expressions at build time, then adding workbook names one at a time after the build inside a `try`, reading the stored definition back to decide `usable` (a definition whose text reads back as an error, or that the engine refuses, is not loaded; a definition that refers to a missing sheet is loaded). Skip workbook names equal to `TRUE` or `FALSE` in any case and scope and record a `nameConflict` Finding for each. Compute sheet ids from `Object.keys` of the actual sheets object. Load text constants as `"'" + text` and error constants as their code. Define the `LoadedWorkbook` metadata types (`cellKinds`, `sheetKeys`, name definitions) that `validateRequest` uses. No analysis here; `FormulaEngine.load` calls `analyze` (task 16.4) and swaps the candidate in.
     - Unit tests: bare `TRUE` and `FALSE` evaluate as booleans in `=TRUE`, `=false`, `IF`, `AND`, `MATCH(...,FALSE)`, `VLOOKUP(...,false)`; a workbook name `TRUE` (workbook and sheet scope) is skipped and reported; text such as `"123"`, `"007"`, `"TRUE"`, `"=1+1"`, `"1/2/2020"`, `"#N/A"`, `""` and a leading apostrophe reads back unchanged; integer-like sheet names (`b`, `2020`, `a`, `1`) keep the right ids for local names; `=1+` is not loaded, `1abc` is refused, `=Nope!$A$1` is loaded with value `#REF!`, a name differing only in case from another is refused; adding workbook names after the build re-evaluates the cells that use them; sheet lookup by `toLowerCase()` (`sheet1` found, `ÉA` found, `STRASSE` not found for `straße`).
     - _Requirements: 6.1, 6.2, 6.3, 1.3, 5.5, 9.10_
 
@@ -350,7 +350,7 @@ Conventions that apply to every task:
     - _Requirements: 11.1, 11.4, 11.5, 11.6, 11.7, 11.9, 11.16, 11.18_
 
   - [ ] 16.4 Orchestrate `analyze`
-    - Create `src/engine/analyze.ts`: run the three analyses in the order of the design (marks and propagation, errors, cycles, lookups), build `cellKinds` (every constant and formula cell, array range cells included), `sheetKeys` (lower-cased sheet name to model sheet name), and the `marks` map, merge the `nameConflict` Findings from load, and sort Findings by kind order (cannot test, lookup warning, error value, circular reference, name conflict, out of scope), then sheet order, then row-major order, then `compareReasons`. One throwing cell must not stop the load.
+    - Create `src/engine/analyze.ts`: run the four analyses in the order of the design (marks and propagation, errors, cycles, lookups), build `cellKinds` (every constant and formula cell, array range cells included), `sheetKeys` (lower-cased sheet name to model sheet name), and the `marks` map, merge the `nameConflict` Findings from load, and sort Findings by kind order (cannot test, lookup warning, error value, circular reference, name conflict, out of scope), then sheet order, then row-major order, then `compareReasons`. One throwing cell must not stop the load.
     - Unit tests: Finding order for a mixed workbook, a cell with a mark and a lookup warning appears once in each kind, a cell with several reasons is listed in the order of 9.2.
     - _Requirements: 9.2, 10.5, 14.3_
 
@@ -652,30 +652,33 @@ Conventions that apply to every task:
     { "id": 12, "tasks": ["9.8"] },
     { "id": 13, "tasks": ["10"] },
     { "id": 14, "tasks": ["11.1", "12.1", "13.1", "13.2", "13.3", "13.5"] },
-    { "id": 15, "tasks": ["11.2", "12.2", "13.4", "13.6", "13.7", "13.8", "13.10"] },
-    { "id": 16, "tasks": ["13.9", "13.11"] },
+    { "id": 15, "tasks": ["11.2", "12.2", "13.4", "13.6", "13.7", "13.8"] },
+    { "id": 16, "tasks": ["13.9", "13.10", "13.11"] },
     { "id": 17, "tasks": ["14"] },
     { "id": 18, "tasks": ["15.1", "15.2"] },
     { "id": 19, "tasks": ["15.3"] },
-    { "id": 20, "tasks": ["15.4", "15.5", "15.6", "16.1", "16.2", "16.3"] },
-    { "id": 21, "tasks": ["16.4", "17.1"] },
-    { "id": 22, "tasks": ["17.4"] },
-    { "id": 23, "tasks": ["17.5"] },
-    { "id": 24, "tasks": ["17.2", "17.3", "17.6", "17.7", "17.8", "17.9", "17.10", "17.11", "17.12", "17.13", "17.14", "17.15", "17.16", "17.17", "18.1"] },
-    { "id": 25, "tasks": ["18.2"] },
-    { "id": 26, "tasks": ["19"] },
-    { "id": 27, "tasks": ["20.1", "20.5", "21.1", "22.1"] },
-    { "id": 28, "tasks": ["20.2", "20.3", "20.6", "20.8", "21.2", "22.2"] },
-    { "id": 29, "tasks": ["20.4", "20.7", "20.9", "20.10"] },
-    { "id": 30, "tasks": ["20.11", "20.12", "22.3", "22.4", "22.5"] },
-    { "id": 31, "tasks": ["23"] },
-    { "id": 32, "tasks": ["24.1", "24.2"] },
-    { "id": 33, "tasks": ["24.3"] },
-    { "id": 34, "tasks": ["25.1"] },
-    { "id": 35, "tasks": ["25.2", "25.3", "25.4", "25.5", "25.6"] },
-    { "id": 36, "tasks": ["26"] },
-    { "id": 37, "tasks": ["27.1", "27.2"] },
-    { "id": 38, "tasks": ["28"] }
+    { "id": 20, "tasks": ["15.4", "15.5", "15.6", "16.1"] },
+    { "id": 21, "tasks": ["16.3"] },
+    { "id": 22, "tasks": ["16.2", "17.1"] },
+    { "id": 23, "tasks": ["16.4"] },
+    { "id": 24, "tasks": ["17.4"] },
+    { "id": 25, "tasks": ["17.5"] },
+    { "id": 26, "tasks": ["17.2", "17.3", "17.6", "17.7", "17.8", "17.9", "17.10", "17.11", "17.12", "17.13", "17.14", "17.15", "17.16", "17.17", "18.1"] },
+    { "id": 27, "tasks": ["18.2"] },
+    { "id": 28, "tasks": ["19"] },
+    { "id": 29, "tasks": ["20.1", "20.5", "21.1", "22.1"] },
+    { "id": 30, "tasks": ["20.2", "20.3", "20.6", "20.8", "21.2", "22.2"] },
+    { "id": 31, "tasks": ["20.4", "20.7", "20.9", "20.10"] },
+    { "id": 32, "tasks": ["20.11", "22.3", "22.4", "22.5"] },
+    { "id": 33, "tasks": ["20.12"] },
+    { "id": 34, "tasks": ["23"] },
+    { "id": 35, "tasks": ["24.1", "24.2"] },
+    { "id": 36, "tasks": ["24.3"] },
+    { "id": 37, "tasks": ["25.1"] },
+    { "id": 38, "tasks": ["25.2", "25.3", "25.4", "25.5", "25.6"] },
+    { "id": 39, "tasks": ["26"] },
+    { "id": 40, "tasks": ["27.1", "27.2"] },
+    { "id": 41, "tasks": ["28"] }
   ]
 }
 ```
