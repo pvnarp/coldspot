@@ -139,6 +139,16 @@ guard "command -v jq is allowed" 0 'command -v jq'
 guard "find -exec ls is allowed" 0 'find . -name x -exec ls {} \;'
 guard "git commit -am is allowed" 0 'git commit -am "Add x (IAC-1)"'
 
+# Leading redirects.
+guard "leading >/dev/null before node is blocked" 2 '>/dev/null node -v'
+guard "leading </dev/null before grep is blocked" 2 '</dev/null grep x f'
+guard "leading > out.txt before grep is blocked" 2 '> out.txt grep x f'
+guard "leading >out before ./t.sh is blocked" 2 '>out ./t.sh'
+guard "leading 2> err.txt before node is blocked" 2 '2> err.txt node -v'
+guard "git status &>/dev/null is allowed" 0 'git status &>/dev/null'
+guard "ls >/dev/null is allowed" 0 'ls >/dev/null'
+guard "container npm test with redirects is allowed" 0 'docker compose run --rm dev npm test >/dev/null 2>&1'
+
 # Unreadable hook input fails closed.
 guard_raw "empty input is blocked" 2 ''
 guard_raw "payload with no tool_input.command is blocked" 2 '{"tool_input":{"cmd":"node -v"}}'

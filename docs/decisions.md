@@ -20,7 +20,7 @@ Limits:
 - Interpreters not on the blocklist are not checked.
 - Scripts run inside the container are not checked.
 - Any docker command passes the guard, and an agent that edits `compose.yaml` could add a host
-  mount.
+  mount, so `coldspot.json` asks before docker commands other than `docker compose run --rm dev`.
 - Pre Task Execution hooks warn but do not block.
 
 ## 2026-11-23: rules check design

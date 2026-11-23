@@ -15,7 +15,8 @@
 # - Interpreters not on the blocklist are not checked.
 # - Scripts run inside the container are not checked.
 # - Any docker command passes the guard, and an agent that edits compose.yaml
-#   could add a host mount.
+#   could add a host mount, so coldspot.json asks before docker commands other
+#   than docker compose run --rm dev.
 # - Pre Task Execution hooks warn but do not block.
 
 fail_unreadable() {
@@ -63,6 +64,8 @@ trim() {
 
 is_commit=0    # 1 when some segment is a git commit
 assign_re='^[A-Za-z_][A-Za-z0-9_]*='
+redir_re='^([0-9]*[<>]|&>)'
+redir_op_re='^([0-9]*(>|>>)|<|&>)$'
 nl=$'\n'
 
 block_word() {
@@ -254,6 +257,17 @@ check_segment() {
           *"$q"*) ;;
           *) seg=$(trim "${seg#*"$q"}") ;;
         esac
+      fi
+      continue
+    fi
+
+    # Drop a leading redirect word: starts with >, <, &>, or digits then > or <.
+    # When the word is only the operator, the next word is its target; drop it too.
+    if [[ $w =~ $redir_re ]]; then
+      seg=$(trim "${seg#"$w"}")
+      if [[ $w =~ $redir_op_re ]]; then
+        nw="${seg%%[[:space:]]*}"
+        seg=$(trim "${seg#"$nw"}")
       fi
       continue
     fi
