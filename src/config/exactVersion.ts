@@ -1,0 +1,45 @@
+// Decides whether a package.json dependency value pins one exact version
+// (requirement 15.2). Accepted forms:
+// - a full semantic version such as 3.5.0 or 1.0.0-rc.1
+// - an npm alias that pins a full version, such as npm:typescript@7.0.2
+// - an https tarball URL whose path carries a full version, such as
+//   https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
+// Everything else (ranges, tags, wildcards, git or file sources, aliases
+// that hold a range, a tag or a URL) is rejected.
+
+const NUMBER = '(?:0|[1-9]\\d*)';
+const LABEL = '[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*';
+const SEMVER = `${NUMBER}\\.${NUMBER}\\.${NUMBER}(?:-${LABEL})?(?:\\+${LABEL})?`;
+
+const EXACT_SEMVER = new RegExp(`^${SEMVER}$`);
+const NPM_ALIAS = /^npm:((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)@(.+)$/;
+const FULL_VERSION_IN_PATH = /(?:^|[^0-9.])\d+\.\d+\.\d+(?:[^0-9.]|$)/;
+
+export function isExactSemver(value: string): boolean {
+  return EXACT_SEMVER.test(value);
+}
+
+function isVersionedTarballUrl(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:' || url.search !== '' || url.hash !== '') {
+    return false;
+  }
+  return FULL_VERSION_IN_PATH.test(url.pathname);
+}
+
+export function isExactVersionSpec(value: string): boolean {
+  if (isExactSemver(value)) {
+    return true;
+  }
+  if (value.startsWith('npm:')) {
+    const match = NPM_ALIAS.exec(value);
+    const version = match?.[2];
+    return version !== undefined && isExactSemver(version);
+  }
+  return isVersionedTarballUrl(value);
+}

@@ -6,7 +6,8 @@
 # per run, pass or fail. A dirty tree, a bad argument or a missing HEAD is
 # refused with exit 2 and no record. Exit 0 means every check passed.
 #
-# Needs only bash, git, grep, tar and jq.
+# Needs bash, git, grep, tar and jq, plus Docker with Compose for the hooks
+# and app checks.
 set -u
 
 owner_email='36963345+pvnarp@users.noreply.github.com'
@@ -120,18 +121,46 @@ check_kiro() {
   esac
 }
 
-# Placeholder for the app checks (typecheck, lint, tests). While the repo holds
-# no app code the check passes. Once a package.json or src/ is committed it
-# FAILS until real checks replace this body: a gate must not pass on code it
+# The app checks. While the repo holds no package.json or src/ the check
+# passes. Otherwise it runs npm ci, typecheck, lint and tests inside the dev
+# container on the git archive snapshot, under a fresh Compose project name,
+# so the node_modules volume is new and every run installs from the lockfile.
+# The project's containers, volumes and built image are removed afterwards.
+# It fails when Docker or Compose is missing: a gate must not pass on code it
 # never ran.
 check_app() {
-  local code
+  local code project out rc step
   code=$(git ls-files | grep -E '^(package\.json|src/)')
-  if [ -n "$code" ]; then
-    echo "app code is committed but no app checks are wired in local-ci/gate.sh (check_app)"
+  if [ -z "$code" ]; then
+    echo "no app code yet"
+    return 0
+  fi
+  [ "$snapok" -eq 1 ] || { echo "snapshot of HEAD failed"; return 1; }
+  if ! command -v docker >/dev/null 2>&1; then
+    echo "docker not found, so the app checks did not run"
     return 1
   fi
-  echo "placeholder: no app code yet"
+  if ! docker compose version >/dev/null 2>&1; then
+    echo "docker compose not available, so the app checks did not run"
+    return 1
+  fi
+  project="coldspot-gate-$$-$(date +%s)"
+  # Each step prints a marker first, so a failure names the step that broke.
+  out=$(docker compose -p "$project" --project-directory "$snap" run --rm -T dev sh -c '
+    set -e
+    echo "gate-step: npm ci"; npm ci
+    echo "gate-step: typecheck"; npm run typecheck
+    echo "gate-step: lint"; npm run lint
+    echo "gate-step: test"; npm test
+  ' 2>&1)
+  rc=$?
+  docker compose -p "$project" --project-directory "$snap" down -v --rmi local --remove-orphans >/dev/null 2>&1 # status-ok: cleanup only, the run above decides
+  if [ "$rc" -ne 0 ]; then
+    step=$(printf '%s\n' "$out" | grep '^gate-step: ' | tail -n 1 | sed 's/^gate-step: //')
+    echo "app checks failed at step '${step:-container start}' (exit $rc): $(printf '%s' "$out" | tail -n 8 | tr '\n' ' ')"
+    return 1
+  fi
+  echo "npm ci, typecheck, lint and test passed"
   return 0
 }
 
