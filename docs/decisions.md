@@ -3,6 +3,29 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-23: sandbox only, and the guards that enforce it
+
+Owner's words: "ALWAYS ALWAYS want any installs and dev work done in sandbox via orbstack docker
+containers or orbstack k8s.. never directly local in any systems".
+
+The setup that enforces this:
+- User-level host denies: the owner's Kiro user permissions deny node, npm, npx, pnpm, yarn,
+  python, python3, pip, pip3, sed, awk and grep for every Kiro agent on this Mac. They are set in
+  `~/.kiro/settings/permissions.yaml`, outside the repo.
+- Agents (`.kiro/agents/`): `coldspot` does the work and its shell rules deny the same host tools
+  plus destructive commands (`rm -r`, force push, `git reset --hard`). It allows only read-only git
+  commands, `ls` and `docker compose run --rm dev *`. `reviewer` is read only.
+- Hooks (`.kiro/hooks/*.json`, made in the Hook editor, with scripts in `.kiro/hooks/scripts/`):
+  `guard-host-shell.json` (`guard-shell.sh`, blocks host tooling and bad commit text),
+  `engine-tests-after-edits.json` (`engine-tests.sh`), `app-checks-after-task.json`
+  (`check-app.sh`) and `no-tasks-on-main.json` (`block-main.sh`). `scripts/test-hooks.sh` tests the
+  four scripts and runs in `local-ci/gate.sh quick`.
+- `.kiroignore` keeps `local/`, env files, keys and build output away from Kiro.
+- Limits: the hook guard is a text check and does not parse shell fully. It splits a command on
+  `;`, `&&`, `||` and `|` outside quotes and checks every segment. A segment that starts with
+  `docker compose run --rm dev` is allowed, including what it runs inside quotes. It does not look
+  inside `$(...)` or backticks.
+
 ## 2026-11-23: rules check design
 
 Owner's words for every item below: "sure go with all five".

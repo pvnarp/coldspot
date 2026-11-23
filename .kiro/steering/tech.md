@@ -23,7 +23,19 @@ No app code yet. The repo holds docs, a git hook and a gate script. Tooling is b
 - Enable git hooks once per clone: `git config core.hooksPath .githooks`
 - Gate (run on a clean, committed head before landing on main): `bash local-ci/gate.sh quick`
   - Exit 0 pass, 1 check failed, 2 refused (dirty tree, bad argument, no HEAD).
-  - Checks: dashes, secrets, commits, kiro, app.
+  - Checks: dashes, secrets, commits, kiro, hooks, app. The hooks check runs `scripts/test-hooks.sh` in the container and needs Docker.
+- Hook tests: `docker compose run --rm dev bash scripts/test-hooks.sh`
+
+## Agents, hooks and ignore file
+- Agents: `coldspot` (main, shell rules deny host node, python, pip, sed, awk and grep) and `reviewer` (read only, git commands only, returns `VERDICT: PASS` or `VERDICT: NEEDS_CHANGES`).
+- Hook definitions are the four `.kiro/hooks/*.json` files, made by the owner in the Hook editor and committed. Each runs a script in `.kiro/hooks/scripts/` (bash 3.2, run on the Mac; `guard-shell.sh` uses jq when present):
+  - `guard-host-shell.json` runs `guard-shell.sh`: Pre Tool Use on shell. Blocks host tooling and bad commit text. It splits on `;`, `&&`, `||` and `|` outside quotes and checks every segment. A segment that starts with `docker compose run --rm dev` is allowed; any other segment is checked, and the commit check applies to `git commit` segments.
+  - `engine-tests-after-edits.json` runs `engine-tests.sh`: Post Tool Use on write. Runs `npm test -- --passWithNoTests src/engine` in the container, and passes when there are no engine test files.
+  - `app-checks-after-task.json` runs `check-app.sh`: Post Task Execution. Typecheck, lint, tests in the container.
+  - `no-tasks-on-main.json` runs `block-main.sh`: Pre Task Execution. Refuses to start on `main` or a detached head.
+- `scripts/test-hooks.sh` feeds sample payloads to the four scripts and checks their exit codes. It runs in the container and in the gate.
+- `.kiroignore` hides `local/`, env files, keys and build output from Kiro.
+- Host denies for built-in agents live in the owner's Kiro user permissions, outside the repo.
 
 ## Style
 - No em dashes or en dashes anywhere (code, docs, commits). The gate enforces this.

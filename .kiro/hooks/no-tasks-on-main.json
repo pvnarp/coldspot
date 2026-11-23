@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "No tasks on main",
+      "trigger": "PreTaskExec",
+      "action": {
+        "type": "command",
+        "command": "bash .kiro/hooks/scripts/block-main.sh"
+      },
+      "description": "Refuses to start a spec task on main or a detached head",
+      "enabled": true
+    }
+  ]
+}

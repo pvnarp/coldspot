@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Engine tests after edits",
+      "trigger": "PostToolUse",
+      "action": {
+        "type": "command",
+        "command": "bash .kiro/hooks/scripts/engine-tests.sh"
+      },
+      "description": "Runs the engine tests when a write touches src/engine",
+      "matcher": "write",
+      "enabled": true
+    }
+  ]
+}
