@@ -24,23 +24,31 @@ const restrictProperties = (allowed = []) => [
         message: `${property} is disabled. Only the allowed modules may use it.`,
       })),
   ),
+  // Any x.sendBeacon, so navigator, window.navigator, globalThis.navigator and
+  // self.navigator are all caught.
   {
-    object: 'navigator',
     property: 'sendBeacon',
     message: 'sendBeacon is disabled.',
   },
 ];
 
 // Dynamic import('hyperformula') and import('xlsx'), subpaths included, which
-// no-restricted-imports does not see. The regex uses \x2f for the slash because
-// an esquery regex cannot contain a literal slash.
+// no-restricted-imports does not see. Both the string form and a template
+// literal with no expressions, import(`xlsx`), are matched. The regex uses \x2f
+// for the slash because an esquery regex cannot contain a literal slash.
 const restrictDynamicImports = (allowed = []) =>
   ['hyperformula', 'xlsx']
     .filter((name) => !allowed.includes(name))
-    .map((name) => ({
-      selector: `ImportExpression[source.value=/^${name}(\\x2f.*)?$/]`,
-      message: `Import ${name} only from its adapter file.`,
-    }));
+    .flatMap((name) => [
+      {
+        selector: `ImportExpression[source.value=/^${name}(\\x2f.*)?$/]`,
+        message: `Import ${name} only from its adapter file.`,
+      },
+      {
+        selector: `ImportExpression[source.type="TemplateLiteral"][source.expressions.length=0][source.quasis.0.value.cooked=/^${name}(\\x2f.*)?$/]`,
+        message: `Import ${name} only from its adapter file.`,
+      },
+    ]);
 
 // Only the named adapter may import its package. Subpath imports are blocked
 // everywhere else too, for both packages.

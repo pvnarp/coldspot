@@ -26,6 +26,11 @@ describe('isExactVersionSpec', () => {
     'https://example.com/pkg-1.2.3.tgz',
     'https://example.com/downloads/pkg-1.2.3.tgz',
     'https://example.com/pkg-1.0.0-rc.1.tgz',
+    'https://example.com/pkg-1.2.3.tgz?download=1',
+    '1.2.3-0',
+    '1.2.3-0a',
+    '1.2.3-alpha.1',
+    '1.2.3+001',
   ])('accepts the exact version %s', (spec) => {
     expect(isExactVersionSpec(spec)).toBe(true);
   });
@@ -48,6 +53,9 @@ describe('isExactVersionSpec', () => {
     '=1.0.0',
     'v1.0.0',
     '01.0.0',
+    '1.2.3-01',
+    '1.2.3-rc.01',
+    '1.2.3-',
   ])('rejects the version %s', (spec) => {
     expect(isExactVersionSpec(spec)).toBe(false);
   });
@@ -78,6 +86,10 @@ describe('isExactVersionSpec', () => {
     'https://example.com/pkg-latest.tgz',
     'http://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz',
     'https://cdn.sheetjs.com/xlsx.tgz?v=0.20.3',
+    'https://example.com/pkg-01.2.3.tgz',
+    'https://example.com/pkg-1.02.3.tgz',
+    'https://example.com/pkg-1.2.3.tgz#sha512-abc',
+    'https://example.com/pkg-1.2.3.tgz?download=1#top',
     'git+https://github.com/example/repo.git#1.0.0',
     'github:example/repo',
     'file:../local-package',

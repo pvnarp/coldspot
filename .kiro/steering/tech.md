@@ -3,7 +3,7 @@
 ## Current state
 The repo holds a Vite, React and TypeScript scaffold (`package.json`, `src/`, `vite.config.ts`, `vitest.config.ts`, `eslint.config.js`, `tsconfig.json`), docs, the Kiro agents and hooks, a git hook, the gate and its tests. The gate runs the app checks (npm ci, typecheck, lint, test, build) in the container. It needs bash, git, grep, tar, jq and Docker.
 
-## Planned stack (from `docs/decisions.md`; confirm against `package.json` once it exists)
+## Planned stack (from `docs/decisions.md`; confirm against `package.json`). Group 1 of workbook import and formula runner is built (the Vite, React and TypeScript scaffold and the gate's app check). There is no engine or import code yet.
 - TypeScript 7.0.2, React 19.3.1, Vite 8.3.8
 - HyperFormula 3.5.0 as the formula engine (`GPL-3.0-only`, set `licenseKey: 'gpl-v3'`)
 - SheetJS 0.20.3 from the SheetJS CDN tarball, pinned with its integrity hash in `package-lock.json` and installed in the dev container, for .xlsx import (not the npm 0.18.5 copy)

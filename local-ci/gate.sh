@@ -41,36 +41,40 @@ project="coldspot-gate-$$-$(date +%s)"
 marker="$snap.project"
 
 # remove_project: removes the app check's containers, volumes and built image.
-# It makes one attempt. When docker compose down fails it prints a message and
-# returns 1, so the caller can put the message in the output and the record.
+# It makes one attempt. The marker stays until docker compose down succeeds, so
+# a later call retries. When down fails it prints a message and returns 1, so
+# the caller can put the message in the output and the record.
 remove_project() {
   local down_rc
   [ -e "$marker" ] || return 0
   docker compose -p "$project" --project-directory "$snap" down -v --rmi local --remove-orphans >/dev/null 2>&1
   down_rc=$?
-  rm -f "$marker"
   if [ "$down_rc" -ne 0 ]; then
     echo "cleanup failed: docker compose down -v exited $down_rc, so project $project may still hold a volume or image"
     return 1
   fi
+  rm -f "$marker"
   return 0
 }
 
 cleanup_error=""
 
+# cleanup: removes the Compose project, retrying once when the first teardown
+# fails, and only then deletes the snapshot (down needs it as the project
+# directory). It runs once: after the snapshot is gone it does nothing.
 cleanup() {
   local msg
-  msg=$(remove_project) || { cleanup_error="$msg"; echo "gate: $msg" >&2; }
+  [ -d "$snap" ] || return 0
+  msg=$(remove_project) || {
+    msg=$(remove_project) || { cleanup_error="$msg"; echo "gate: $msg" >&2; }
+  }
   rm -rf "$snap"
 }
 
-trap cleanup EXIT
-startMs=$(( $(date +%s) * 1000 ))
-snapok=1
-git archive HEAD | tar -x -C "$snap" || snapok=0
-
 results='[]'
 status=0
+startMs=$(( $(date +%s) * 1000 ))
+snapok=1
 
 # write_record <exit code> <interrupted: true|false>: writes the one JSON record
 # of this run and sets record_path. Returns 1 when it cannot write.
@@ -101,8 +105,14 @@ interrupted() {
   fi
   exit "$1"
 }
+# The handlers are installed before the snapshot is made, so a signal during
+# git archive still ends in one record. They are disarmed just before the
+# normal record is written.
+trap cleanup EXIT
 trap 'interrupted 130' INT
 trap 'interrupted 143' TERM
+
+git archive HEAD | tar -x -C "$snap" || snapok=0
 
 # record_check <name> <rc> <evidence>
 record_check() {
@@ -193,8 +203,8 @@ check_kiro() {
 # It fails when Docker or Compose is missing: a gate must not pass on code it
 # never ran.
 check_app() {
-  local code out rc step summary esc down_note
-  code=$(git ls-files | grep -E '^(package\.json|src/)')
+  local code out rc step summary esc down_note down_failed=0
+  code=$(git ls-files | grep -E '^(package\.json$|src/)')
   if [ -z "$code" ]; then
     echo "no app code yet"
     return 0
@@ -219,11 +229,16 @@ check_app() {
     echo "gate-step: build"; npm run build
   ' 2>&1)
   rc=$?
-  # A failed cleanup is reported in the evidence but does not change the result.
-  down_note=$(remove_project) && down_note="" || down_note=" ; $down_note"
+  # A failed teardown fails the app check, with the cleanup message as evidence.
+  # The marker stays, so the EXIT cleanup retries before the snapshot is deleted.
+  down_note=$(remove_project) || { down_failed=1; down_note=" ; $down_note"; }
   if [ "$rc" -ne 0 ]; then
     step=$(printf '%s\n' "$out" | grep '^gate-step: ' | tail -n 1 | sed 's/^gate-step: //')
     echo "app checks failed at step '${step:-container start}' (exit $rc): $(printf '%s' "$out" | tail -n 8 | tr '\n' ' ')$down_note"
+    return 1
+  fi
+  if [ "$down_failed" -eq 1 ]; then
+    echo "the app steps passed, but the project was not removed$down_note"
     return 1
   fi
   # vitest can colour its summary even without a terminal, and NO_COLOR is not
@@ -231,7 +246,7 @@ check_app() {
   esc=$(printf '\033')
   summary=$(printf '%s\n' "$out" | sed "s/${esc}\[[0-9;]*[A-Za-z]//g" | grep -E '^ *Tests +[0-9]' | tail -n 1 | sed 's/^ *//')
   # The step exit codes decide pass or fail. The summary line is evidence only.
-  echo "npm ci, typecheck, lint, test and build passed. vitest: ${summary:-vitest summary not found}$down_note"
+  echo "npm ci, typecheck, lint, test and build passed. vitest: ${summary:-vitest summary not found}"
   return 0
 }
 
@@ -255,6 +270,9 @@ for c in dashes:check_dashes secrets:check_secrets commits:check_commits kiro:ch
   if [ "$rc" -eq 0 ]; then echo "PASS $name${ev:+ ($ev)}"; else echo "FAIL $name: $ev"; fi
 done
 
+# Disarm the signal handlers: the run is over, and a late signal must not write
+# a second record.
+trap '' INT TERM
 write_record "$status" false || { echo "gate: could not write the record" >&2; exit 2; }
 echo "gate quick: exit $status, record $record_path"
 exit "$status"

@@ -8,7 +8,7 @@ Solo entry by Pavan Aripakula for Kiroween 2026, Frankenstein category.
 
 | | |
 | --- | --- |
-| Status | Repo scaffold only. No app code yet. |
+| Status | Group 1 of workbook import and formula runner is built (the Vite, React and TypeScript scaffold and the gate's app check). No engine or import code yet. |
 | Build window | 2026-11-19 to 2026-11-28 |
 | Hard cutoff | 2026-12-04, 2:00 PM PT |
 | Built with | Kiro IDE and Kiro CLI |
@@ -27,7 +27,7 @@ Then install the dependencies from the lockfile, inside the container:
 ## Run locally
 Node runs only inside an OrbStack Docker container (`compose.yaml`, service `dev`). Never run node or npm on the Mac. Prefix every command:
     docker compose run --rm dev <command>
-For example `docker compose run --rm dev node -v`. To serve the app once it exists, publish the port with `--service-ports` (bound to 127.0.0.1:5173):
+For example `docker compose run --rm dev node -v`. To serve the app, publish the port with `--service-ports` (bound to 127.0.0.1:5173):
     docker compose run --rm --service-ports dev npm run dev -- --host
 ## Check
 

@@ -13,7 +13,7 @@
 # Limit: the stub proves the gate's control flow (which commands it calls, how
 # it reads their exit codes, what it records), not that the container commands
 # work. The real run is bash local-ci/gate.sh quick on the committed head.
-# Written for macOS bash 3.2. It has run on macOS: 27 passed on b7ea7ba.
+# Written for macOS bash 3.2. It has not been run since the third review fixes.
 set -u
 
 owner_name='Pavan Aripakula'
@@ -31,6 +31,7 @@ passed=0
 failed=0
 stub_no_summary=0
 stub_down_rc=0
+stub_down_fails=""
 
 pass() { passed=$((passed + 1)); echo "PASS $1"; }
 fail() { failed=$((failed + 1)); echo "FAIL $1: $2"; }
@@ -40,7 +41,7 @@ fail() { failed=$((failed + 1)); echo "FAIL $1: $2"; }
 tools="$work/tools"
 mkdir -p "$tools"
 # bash is on the list because the commits check runs bash .githooks/commit-msg.
-for tool in bash git jq tar grep sed sort tr tail mktemp mkdir rm mv date cat sleep; do
+for tool in bash git jq tar grep sed sort tr tail mktemp mkdir rm mv date cat sleep chmod; do
   real=$(command -v "$tool") || { echo "gate.test: $tool is required" >&2; exit 2; }
   printf '#!/bin/sh\nexec %s "$@"\n' "'$real'" > "$tools/$tool"
   chmod +x "$tools/$tool"
@@ -49,8 +50,16 @@ done
 # The stub docker. It logs every call and answers:
 #   compose version          -> STUB_COMPOSE_VERSION_RC (default 0)
 #   the hooks check run      -> 0
-#   compose ... down ...     -> 0
-#   compose ... run ...      -> STUB_APP_RC (default 0), with step markers
+#   compose ... down ...     -> STUB_DOWN_RC (default 0); when STUB_DOWN_FAILS=N,
+#                               the first N down calls exit 1 and later ones 0.
+#                               A down call made after the gate printed its
+#                               interrupt message also logs "down-during-interrupt".
+#   compose ... run ...      -> runs the script the gate passed to sh -c, with a
+#                               fake npm first on PATH. The fake npm logs each
+#                               call to STUB_NPM_LOG, prints the vitest summary
+#                               for "npm test", and fails "npm run lint" with
+#                               STUB_APP_RC when that is not 0. The gate's own
+#                               set -e and gate-step markers do the rest.
 stub="$work/docker"
 cat > "$stub" <<'STUB'
 #!/bin/bash
@@ -58,27 +67,41 @@ printf '%s\n' "$*" >> "$STUB_DOCKER_LOG"
 case " $* " in
   *" compose version "*) exit "${STUB_COMPOSE_VERSION_RC:-0}" ;;
   *"scripts/test-hooks.sh"*) exit 0 ;;
-  *" down "*) exit "${STUB_DOWN_RC:-0}" ;;
+  *" down "*)
+    if [ -n "${STUB_GATE_OUT:-}" ] && grep -q -F "interrupted, cleaning up" "$STUB_GATE_OUT" 2>/dev/null; then
+      echo "down-during-interrupt" >> "$STUB_DOCKER_LOG"
+    fi
+    if [ -n "${STUB_DOWN_FAILS:-}" ]; then
+      n=$(grep -c -F -- " down " "$STUB_DOCKER_LOG")
+      [ "$n" -le "$STUB_DOWN_FAILS" ] && exit 1
+      exit 0
+    fi
+    exit "${STUB_DOWN_RC:-0}"
+    ;;
   *" run "*)
-    rc="${STUB_APP_RC:-0}"
     if [ -n "${STUB_STARTED:-}" ]; then
       : > "$STUB_STARTED"
       sleep "${STUB_SLEEP:-0}"
     fi
-    echo "gate-step: npm ci"
-    echo "gate-step: typecheck"
-    if [ "$rc" -ne 0 ]; then
-      echo "gate-step: lint"
-      echo "stub lint failure"
-    else
-      echo "gate-step: lint"
-      echo "gate-step: test"
-      # A coloured summary line, as vitest prints it, unless the test turns it off.
-      if [ "${STUB_NO_SUMMARY:-0}" != "1" ]; then
-        printf '      \033[2m     Tests\033[22m  \033[1m\033[32m3 passed\033[39m\033[22m\033[90m (3)\033[39m\n'
-      fi
-      echo "gate-step: build"
-    fi
+    script="${@: -1}"
+    fakebin=$(mktemp -d "${TMPDIR:-/tmp}/coldspot-stub-npm.XXXXXX")
+    cat > "$fakebin/npm" <<'NPM'
+#!/bin/bash
+printf 'npm %s NO_COLOR=%s\n' "$*" "${NO_COLOR-unset}" >> "${STUB_NPM_LOG:-/dev/null}"
+if [ "$*" = "test" ] && [ "${STUB_NO_SUMMARY:-0}" != "1" ]; then
+  # A coloured summary line, as vitest prints it.
+  printf '      \033[2m     Tests\033[22m  \033[1m\033[32m3 passed\033[39m\033[22m\033[90m (3)\033[39m\n'
+fi
+if [ "$*" = "run lint" ] && [ "${STUB_APP_RC:-0}" -ne 0 ]; then
+  echo "stub lint failure"
+  exit "$STUB_APP_RC"
+fi
+exit 0
+NPM
+    chmod +x "$fakebin/npm"
+    PATH="$fakebin:$PATH" bash -c "$script"
+    rc=$?
+    rm -rf "$fakebin"
     exit "$rc"
     ;;
 esac
@@ -116,8 +139,10 @@ run_gate() {
   cp "$tools"/* "$bin/"
   [ "$2" = "yes" ] && cp "$stub" "$bin/docker"
   log="$dir/docker.log"
+  npm_log="$dir/npm.log"
   : > "$log"
-  (cd "$dir/repo" && PATH="$bin" STUB_DOCKER_LOG="$log" STUB_APP_RC="$stub_app_rc" STUB_COMPOSE_VERSION_RC="$stub_compose_rc" STUB_NO_SUMMARY="$stub_no_summary" STUB_DOWN_RC="$stub_down_rc" COLDSPOT_GATE_RECORDS="$dir/records" \
+  : > "$npm_log"
+  (cd "$dir/repo" && unset NO_COLOR && PATH="$bin" STUB_DOCKER_LOG="$log" STUB_NPM_LOG="$npm_log" STUB_GATE_OUT="$dir/gate.out" STUB_APP_RC="$stub_app_rc" STUB_COMPOSE_VERSION_RC="$stub_compose_rc" STUB_NO_SUMMARY="$stub_no_summary" STUB_DOWN_RC="$stub_down_rc" STUB_DOWN_FAILS="$stub_down_fails" COLDSPOT_GATE_RECORDS="$dir/records" \
     "$BASH" local-ci/gate.sh quick > "$dir/gate.out" 2>&1)
   gate_rc=$?
   record=$(ls "$dir/records"/*.json 2>/dev/null | head -n 1)
@@ -160,6 +185,30 @@ expect_log() {
   fi
 }
 
+# expect_npm <case name> <expected npm calls, one per line>: the fake npm's own
+# log must equal this exactly. The calls are made by the script the gate passed
+# to the container, so a step removed from the gate shows up as a missing line,
+# and a step that follows a failure shows up as an extra one.
+expect_npm() {
+  local actual
+  actual=$(cat "$npm_log" 2>/dev/null)
+  if [ "$actual" = "$2" ]; then
+    pass "$1: the app run called exactly the expected npm commands"
+  else
+    fail "$1" "npm calls were: $(printf '%s' "$actual" | tr '\n' '|') expected: $(printf '%s' "$2" | tr '\n' '|')"
+  fi
+}
+
+# expect_down_count <case name> <n>: how many docker down calls the stub logged.
+expect_down_count() {
+  local n
+  n=$(grep -c -F -- " down " "$log")
+  [ "$n" = "$2" ] && pass "$1: $2 docker down calls" || fail "$1" "$n docker down calls, expected $2"
+}
+
+npm_all=$'npm ci NO_COLOR=unset\nnpm run typecheck NO_COLOR=unset\nnpm run lint NO_COLOR=unset\nnpm test NO_COLOR=1\nnpm run build NO_COLOR=unset'
+npm_to_lint=$'npm ci NO_COLOR=unset\nnpm run typecheck NO_COLOR=unset\nnpm run lint NO_COLOR=unset'
+
 # Case 1: no app code. The app check passes without calling the container.
 c="$work/no-app"
 make_repo "$c/repo" README.md
@@ -174,8 +223,7 @@ stub_app_rc=0; stub_compose_rc=0; run_gate "$c" yes
 expect "package.json, passing stub" 0 0 "Tests  3 passed (3)"
 expect_log "package.json, passing stub" "-p coldspot-gate-" yes
 expect_log "package.json, passing stub" "run --rm -T dev sh -c" yes
-expect_log "package.json, passing stub" "npm ci" yes
-expect_log "package.json, passing stub" "NO_COLOR=1 npm test" yes
+expect_npm "package.json, passing stub" "$npm_all"
 expect_log "package.json, passing stub" "down -v" yes
 snap_dir=$(grep -F -- " run --rm -T dev sh -c" "$log" | grep -F -- "--project-directory" | head -n 1 | sed 's/.*--project-directory \([^ ]*\).*/\1/')
 case "${snap_dir##*/}" in
@@ -188,6 +236,7 @@ c="$work/pkg-fail"
 make_repo "$c/repo" package.json
 stub_app_rc=1; stub_compose_rc=0; run_gate "$c" yes
 expect "package.json, failing stub" 1 1 "step 'lint'"
+expect_npm "package.json, failing stub" "$npm_to_lint"
 expect_log "package.json, failing stub" "down -v" yes
 
 # Case 4: package.json committed, docker is not on PATH.
@@ -209,6 +258,7 @@ make_repo "$c/repo" src/main.ts
 stub_app_rc=0; stub_compose_rc=0; run_gate "$c" yes
 expect "src/ alone, passing stub" 0 0 "Tests  3 passed (3)"
 expect_log "src/ alone, passing stub" "run --rm -T dev sh -c" yes
+expect_npm "src/ alone, passing stub" "$npm_all"
 
 # Case 7: every step exits 0 but vitest prints no summary line. The run still
 # passes, and the evidence says the summary was not found.
@@ -218,27 +268,59 @@ stub_app_rc=0; stub_compose_rc=0; stub_no_summary=1; run_gate "$c" yes
 expect "no vitest summary line" 0 0 "vitest summary not found"
 stub_no_summary=0
 
-# Case 8: docker compose down fails after a passing run. The result stays
-# pass, and the evidence and the output say the cleanup failed.
+# Case 8: docker compose down fails on every attempt after a passing run. The
+# app check fails with the cleanup message as evidence, and the gate exits 1.
+# The marker is kept, so the EXIT cleanup retries once: three down calls in all.
 c="$work/down-fails"
 make_repo "$c/repo" package.json
 stub_app_rc=0; stub_compose_rc=0; stub_down_rc=1; run_gate "$c" yes
-expect "cleanup fails after a pass" 0 0 "cleanup failed"
+expect "cleanup fails after a pass" 1 1 "cleanup failed"
+expect_down_count "cleanup fails after a pass" 3
 stub_down_rc=0
 
+# Case 8b: the first teardown fails and the retry succeeds. The app check still
+# fails (the first teardown did not remove the project) and the evidence says
+# why, but the retry in the EXIT cleanup runs: two down calls, and the record
+# has no cleanupError because the retry worked.
+c="$work/down-retry"
+make_repo "$c/repo" package.json
+stub_app_rc=0; stub_compose_rc=0; stub_down_fails=1; run_gate "$c" yes
+expect "teardown fails once, retry succeeds" 1 1 "cleanup failed"
+expect_down_count "teardown fails once, retry succeeds" 2
+if jq -e 'has("cleanupError") | not' "$record" >/dev/null; then
+  pass "teardown fails once, retry succeeds: no cleanupError in the record"
+else
+  fail "teardown fails once, retry succeeds" "the record has a cleanupError"
+fi
+stub_down_fails=""
+
+# Case 8c: only package.json.bak is committed. It is not the root package.json,
+# so the app check takes the no app code path.
+c="$work/pkg-bak"
+make_repo "$c/repo" package.json.bak
+stub_app_rc=0; stub_compose_rc=0; run_gate "$c" yes
+expect "package.json.bak only" 0 0 "no app code yet"
+expect_log "package.json.bak only" "-p coldspot-gate-" no
+
 # Case 9: the gate gets TERM while the app run is in progress. It cleans up,
-# writes a record marked interrupted and exits 143. The stub signals when the
+# writes one record marked interrupted and exits 143. The stub signals when the
 # run starts and then sleeps, so the signal arrives mid-run. Bash runs the trap
-# when that sleep returns.
+# when the command substitution returns, and by then the app check has made its
+# ordinary teardown. To prove the interrupt path does a teardown of its own, the
+# first down call fails (STUB_DOWN_FAILS=1), so the marker stays; the stub logs
+# "down-during-interrupt" for a down call made after the gate printed its
+# interrupt message.
 c="$work/interrupted"
 make_repo "$c/repo" package.json
 mkdir -p "$c/bin" "$c/records"
 cp "$tools"/* "$c/bin/"
 cp "$stub" "$c/bin/docker"
 log="$c/docker.log"
+npm_log="$c/npm.log"
 : > "$log"
+: > "$npm_log"
 started="$c/started"
-(cd "$c/repo" && PATH="$c/bin" STUB_DOCKER_LOG="$log" STUB_STARTED="$started" STUB_SLEEP=3 COLDSPOT_GATE_RECORDS="$c/records" \
+(cd "$c/repo" && unset NO_COLOR && PATH="$c/bin" STUB_DOCKER_LOG="$log" STUB_NPM_LOG="$npm_log" STUB_GATE_OUT="$c/gate.out" STUB_DOWN_FAILS=1 STUB_STARTED="$started" STUB_SLEEP=3 COLDSPOT_GATE_RECORDS="$c/records" \
   exec "$BASH" local-ci/gate.sh quick > "$c/gate.out" 2>&1) &
 gate_pid=$!
 tries=0
@@ -257,7 +339,10 @@ if [ -e "$started" ]; then
   else
     fail "interrupted" "no record marked interrupted with exit code 143"
   fi
-  expect_log "interrupted" "down -v" yes
+  record_count=$(ls "$c/records"/*.json 2>/dev/null | wc -l | tr -d ' ')
+  [ "$record_count" = "1" ] && pass "interrupted: exactly one record" || fail "interrupted" "$record_count records, expected 1"
+  expect_log "interrupted" "down-during-interrupt" yes
+  expect_down_count "interrupted" 2
 else
   kill "$gate_pid" 2>/dev/null # status-ok: the run never started, so there is nothing to clean up
   wait "$gate_pid" 2>/dev/null
