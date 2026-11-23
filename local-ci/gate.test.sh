@@ -67,6 +67,8 @@ case " $* " in
     else
       echo "gate-step: lint"
       echo "gate-step: test"
+      echo "      Tests  3 passed (3)"
+      echo "gate-step: build"
     fi
     exit "$rc"
     ;;
@@ -160,15 +162,16 @@ expect_log "no app code" "-p coldspot-gate-" no
 c="$work/pkg-pass"
 make_repo "$c/repo" package.json
 stub_app_rc=0; stub_compose_rc=0; run_gate "$c" yes
-expect "package.json, passing stub" 0 0 "passed"
+expect "package.json, passing stub" 0 0 "Tests  3 passed (3)"
+expect_log "package.json, passing stub" "-p coldspot-gate-" yes
 expect_log "package.json, passing stub" "run --rm -T dev sh -c" yes
 expect_log "package.json, passing stub" "npm ci" yes
 expect_log "package.json, passing stub" "down -v" yes
-if grep -F -- "--project-directory" "$log" | grep -q -F -- "--project-directory $c/repo "; then
-  fail "package.json, passing stub" "the app run used the working repo, not the snapshot"
-else
-  pass "package.json, passing stub: the app run did not use the working repo"
-fi
+snap_dir=$(grep -F -- "--project-directory" "$log" | head -n 1 | sed 's/.*--project-directory \([^ ]*\).*/\1/')
+case "${snap_dir##*/}" in
+  coldspot-gate.*) pass "package.json, passing stub: the app run used the gate's coldspot-gate. snapshot" ;;
+  *) fail "package.json, passing stub" "the project directory '$snap_dir' is not a coldspot-gate. snapshot" ;;
+esac
 
 # Case 3: package.json committed, the app run fails at lint.
 c="$work/pkg-fail"
@@ -194,7 +197,7 @@ expect_log "compose missing" "run --rm -T dev sh -c" no
 c="$work/src-only"
 make_repo "$c/repo" src/main.ts
 stub_app_rc=0; stub_compose_rc=0; run_gate "$c" yes
-expect "src/ alone, passing stub" 0 0 "passed"
+expect "src/ alone, passing stub" 0 0 "Tests  3 passed (3)"
 expect_log "src/ alone, passing stub" "run --rm -T dev sh -c" yes
 
 echo "gate.test: $passed passed, $failed failed"

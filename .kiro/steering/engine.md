@@ -6,7 +6,7 @@ description: Formula engine and workbook import facts. Use when writing or testi
 
 # Engine facts
 
-Each fact cites its source. Nothing here has been run or tested yet: no app code exists. Treat every item as planned until a test proves it.
+Each fact cites its source. Only the app scaffold exists (tasks 1.1 to 1.4): no engine or import code yet, so none of this has been run or tested. Treat every item as planned until a test proves it.
 
 - Formula engine: HyperFormula 3.5.0, licensed `GPL-3.0-only`, with `licenseKey: 'gpl-v3'`. Source: `docs/decisions.md`, "2026-11-13: license and source disclaimers".
 - HyperFormula 3.5.0 reads a cell reference in an OFFSET argument as a parsing error, so those cells carry the unreadable-formula mark. Source: `docs/decisions.md`, "2026-11-22: spec review answers", Lookup tables (9.12). Planned and untested.

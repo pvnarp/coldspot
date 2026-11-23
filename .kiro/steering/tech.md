@@ -1,7 +1,7 @@
 # Tech
 
 ## Current state
-No app code yet. The repo holds docs, the Kiro agents and hooks, a git hook, the gate and its hook tests. The gate needs bash, git, grep, tar, jq and Docker.
+The repo holds a Vite, React and TypeScript scaffold (`package.json`, `src/`, `vite.config.ts`, `vitest.config.ts`, `eslint.config.js`, `tsconfig.json`), docs, the Kiro agents and hooks, a git hook, the gate and its tests. The gate runs the app checks (npm ci, typecheck, lint, test, build) in the container. It needs bash, git, grep, tar, jq and Docker.
 
 ## Planned stack (from `docs/decisions.md`; confirm against `package.json` once it exists)
 - TypeScript 7.0.2, React 19.3.1, Vite 8.3.8
@@ -23,7 +23,7 @@ No app code yet. The repo holds docs, the Kiro agents and hooks, a git hook, the
 - Enable git hooks once per clone: `git config core.hooksPath .githooks`
 - Gate (run on a clean, committed head before landing on main): `bash local-ci/gate.sh quick`
   - Exit 0 pass, 1 check failed, 2 refused (dirty tree, bad argument, no HEAD).
-  - Checks: dashes, secrets, commits, kiro, hooks, app. The hooks check runs `scripts/test-hooks.sh` in the container and needs Docker.
+  - Checks: dashes, secrets, commits, kiro, hooks, app. The hooks check runs `scripts/test-hooks.sh` in the container. The app check also runs in the container. Both need Docker.
 - Hook tests: `docker compose run --rm dev bash scripts/test-hooks.sh`
 
 ## Agents, hooks and ignore file

@@ -32,7 +32,27 @@ records="${COLDSPOT_GATE_RECORDS:-$HOME/.cache/coldspot-gate/records}"
 mkdir -p "$records" || { echo "gate: cannot create $records" >&2; exit 2; }
 
 snap=$(mktemp -d "${TMPDIR:-/tmp}/coldspot-gate.XXXXXX") || { echo "gate: cannot make a temp folder" >&2; exit 2; }
-trap 'rm -rf "$snap"' EXIT
+
+# The app check runs in a command substitution, so the project name is set here
+# and a marker file tells the cleanup that a Compose project was started.
+project="coldspot-gate-$$-$(date +%s)"
+marker="$snap.project"
+
+# remove_project: removes the app check's containers, volumes and built image.
+remove_project() {
+  [ -e "$marker" ] || return 0
+  docker compose -p "$project" --project-directory "$snap" down -v --rmi local --remove-orphans >/dev/null 2>&1 # status-ok: cleanup only
+  rm -f "$marker"
+}
+
+cleanup() {
+  remove_project
+  rm -rf "$snap"
+}
+
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
 startMs=$(( $(date +%s) * 1000 ))
 snapok=1
 git archive HEAD | tar -x -C "$snap" || snapok=0
@@ -122,14 +142,14 @@ check_kiro() {
 }
 
 # The app checks. While the repo holds no package.json or src/ the check
-# passes. Otherwise it runs npm ci, typecheck, lint and tests inside the dev
+# passes. Otherwise it runs npm ci, typecheck, lint, tests and build inside the dev
 # container on the git archive snapshot, under a fresh Compose project name,
 # so the node_modules volume is new and every run installs from the lockfile.
 # The project's containers, volumes and built image are removed afterwards.
 # It fails when Docker or Compose is missing: a gate must not pass on code it
 # never ran.
 check_app() {
-  local code project out rc step
+  local code out rc step summary
   code=$(git ls-files | grep -E '^(package\.json|src/)')
   if [ -z "$code" ]; then
     echo "no app code yet"
@@ -144,7 +164,7 @@ check_app() {
     echo "docker compose not available, so the app checks did not run"
     return 1
   fi
-  project="coldspot-gate-$$-$(date +%s)"
+  : > "$marker"
   # Each step prints a marker first, so a failure names the step that broke.
   out=$(docker compose -p "$project" --project-directory "$snap" run --rm -T dev sh -c '
     set -e
@@ -152,15 +172,21 @@ check_app() {
     echo "gate-step: typecheck"; npm run typecheck
     echo "gate-step: lint"; npm run lint
     echo "gate-step: test"; npm test
+    echo "gate-step: build"; npm run build
   ' 2>&1)
   rc=$?
-  docker compose -p "$project" --project-directory "$snap" down -v --rmi local --remove-orphans >/dev/null 2>&1 # status-ok: cleanup only, the run above decides
+  remove_project
   if [ "$rc" -ne 0 ]; then
     step=$(printf '%s\n' "$out" | grep '^gate-step: ' | tail -n 1 | sed 's/^gate-step: //')
     echo "app checks failed at step '${step:-container start}' (exit $rc): $(printf '%s' "$out" | tail -n 8 | tr '\n' ' ')"
     return 1
   fi
-  echo "npm ci, typecheck, lint and test passed"
+  summary=$(printf '%s\n' "$out" | grep -E '^ *Tests +[0-9]' | tail -n 1 | sed 's/^ *//')
+  if [ -z "$summary" ]; then
+    echo "app checks ran but no vitest summary line was found"
+    return 1
+  fi
+  echo "npm ci, typecheck, lint, test and build passed. vitest: $summary"
   return 0
 }
 
