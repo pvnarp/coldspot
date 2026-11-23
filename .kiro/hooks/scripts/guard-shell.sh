@@ -1,49 +1,59 @@
 #!/bin/bash
-# Pre Tool Use on shell. Blocks host node/python tooling and bad commit text.
-# Works with macOS bash 3.2 (and newer). Uses jq when present, with a bash-only
-# fallback to read the command. Exit 2 blocks the command.
+# Pre Tool Use on shell. Blocks host node and python tooling and bad commit text.
+# Works with macOS bash 3.2 and newer. It uses jq when present and a bash-only
+# fallback otherwise to read the command. Exit 2 blocks the command.
 #
-# Limits: this is a text check, not a shell parser. It does not look inside
-# $(...), backticks, aliases or functions, and it splits on ; & | without
-# inside quotes. A segment that starts with "docker compose run --rm dev" is
-# allowed; every other segment is checked.
+# This is a text check, not a shell parser. It splits the command into
+# segments on these characters outside quotes: ; and & and | and newline.
+# So &&, || and |& split too. It checks the first word of every segment.
+# A segment that starts with "docker compose run --rm dev" is allowed.
+# When the hook input cannot be read, the command is blocked.
+#
+# Limits:
+# - It does not look inside $(...) or backticks, or into aliases or functions.
+# - Scripts run inside the container are not checked.
+# - Any docker command passes the guard. An agent that edits compose.yaml
+#   could add a host mount, so coldspot.json asks before docker commands other
+#   than docker compose run --rm dev.
+# - A script piped into a shell on stdin is not checked.
+# - Pre Task Execution hooks warn the agent but do not block, so only this
+#   Pre Tool Use hook can stop a command.
+
+fail_unreadable() {
+  echo "guard-shell: could not read the shell command from the hook input, so it was blocked" >&2
+  exit 2
+}
 
 # Read the event JSON from stdin, waiting at most 2 seconds.
 input=""
 IFS= read -r -t 2 -d '' input || true
+trimmed="${input#"${input%%[![:space:]]*}"}"
+[ -n "$trimmed" ] || fail_unreadable
 
-if [ -z "$input" ]; then
-  echo "guard-shell: no event input, nothing checked" >&2
-  exit 0
-fi
-
-# Print the shell command from the event JSON.
-extract_command() {
-  local raw="$1" c="" rest re
-  if command -v jq >/dev/null 2>&1; then
-    printf '%s' "$raw" | jq -r '.tool_input.command // empty' 2>/dev/null
-    return 0
-  fi
+# Fallback reader for the command string, used when jq is missing. It sets cmd.
+parse_fallback() {
+  local raw="$1" rest re c="" sen bs dq nlc tab cr
+  cmd=""
   case "$raw" in *'"command"'*) ;; *) return 0 ;; esac
   rest="${raw#*\"command\"}"
   rest="${rest#*:}"
   rest="${rest#"${rest%%[![:space:]]*}"}"
+  case "$rest" in '"'*) ;; *) return 0 ;; esac
   rest="${rest#\"}"
-  re='^(([^"\\]|\\.)*)'
-  if [[ $rest =~ $re ]]; then c="${BASH_REMATCH[1]}"; fi
-  c="${c//\\\"/\"}"
-  c="${c//\\n/$'\n'}"
-  c="${c//\\\\/\\}"
-  printf '%s' "$c"
+  re='^(([^"\\]|\\.)*)"'
+  if [[ $rest =~ $re ]]; then c="${BASH_REMATCH[1]}"; else return 0; fi
+  sen=$'\001'; bs='\'; dq='"'; nlc=$'\n'; tab=$'\t'; cr=$'\r'
+  # Turn \\ into a placeholder first and back last, so \\n stays a backslash and n.
+  c=${c//"$bs$bs"/"$sen"}
+  case "$c" in *"${bs}u"*) fail_unreadable ;; esac
+  c=${c//"$bs$dq"/"$dq"}
+  c=${c//"${bs}n"/"$nlc"}
+  c=${c//"${bs}t"/"$tab"}
+  c=${c//"${bs}r"/"$cr"}
+  c=${c//"${bs}/"/"/"}
+  c=${c//"$sen"/"$bs"}
+  cmd="$c"
 }
-
-cmd=$(extract_command "$input")
-if [ -z "$cmd" ]; then
-  case "$input" in
-    "{"*) exit 0 ;;   # JSON event with no shell command in it
-    *) cmd="$input" ;; # plain command text
-  esac
-fi
 
 trim() {
   local s="$1"
@@ -52,7 +62,7 @@ trim() {
   printf '%s' "$s"
 }
 
-is_commit=0    # 1 when some segment starts with git commit
+is_commit=0    # 1 when some segment is a git commit
 assign_re='^[A-Za-z_][A-Za-z0-9_]*='
 nl=$'\n'
 
@@ -61,13 +71,170 @@ block_word() {
   exit 2
 }
 
-check_segment() {
-  local seg="$1" depth="$2" w base val q rest w2 inner first last
-  seg=$(trim "$seg")
+# Drop leading option words from the caller's variable rest. $1 lists the
+# options that take a separate argument; that argument is dropped too.
+drop_opts() {
+  local w1
+  while :; do
+    rest=$(trim "$rest")
+    w1="${rest%%[[:space:]]*}"
+    case "$w1" in
+      --) rest=$(trim "${rest#"$w1"}"); return 0 ;;
+      -?*) ;;
+      *) return 0 ;;
+    esac
+    rest=$(trim "${rest#"$w1"}")
+    case " $1 " in
+      *" $w1 "*) w1="${rest%%[[:space:]]*}"; rest=$(trim "${rest#"$w1"}") ;;
+    esac
+  done
+}
 
-  # Strip leading VAR=value assignments and an env prefix.
-  while [ -n "$seg" ]; do
+# Read the next shell word from the caller's variable t into tok, without quotes.
+next_token() {
+  local i=0 len ch q=""
+  t=$(trim "$t")
+  len=${#t}
+  tok=""
+  while [ "$i" -lt "$len" ]; do
+    ch="${t:$i:1}"
+    if [ -n "$q" ]; then
+      if [ "$ch" = "$q" ]; then
+        q=""
+      elif [ "$q" = '"' ] && [ "$ch" = "\\" ]; then
+        i=$((i + 1))
+        tok="$tok${t:$i:1}"
+      else
+        tok="$tok$ch"
+      fi
+    else
+      case "$ch" in
+        [[:space:]]) break ;;
+        "'"|'"') q="$ch" ;;
+        "\\") i=$((i + 1)); tok="$tok${t:$i:1}" ;;
+        *) tok="$tok$ch" ;;
+      esac
+    fi
+    i=$((i + 1))
+  done
+  t="${t:$i}"
+}
+
+# A script file may run on the host only from these folders.
+script_check() {
+  local f="${1//\"/}"
+  f=${f//\'/}
+  f="${f#./}"
+  case "$f" in
+    *..*) ;;
+    .kiro/hooks/scripts/*|scripts/*|local-ci/*) return 0 ;;
+  esac
+  echo "guard-shell: running '$f' on the host is blocked. Run it as docker compose run --rm dev bash $f" >&2
+  exit 2
+}
+
+# bash, sh, zsh or dash: check the -c command, or the script file.
+shell_check() {
+  local r="$rest" w1 mode="" inner first last f
+  while :; do
+    r=$(trim "$r")
+    w1="${r%%[[:space:]]*}"
+    [ -n "$w1" ] || break
+    case "$w1" in
+      --) r=$(trim "${r#"$w1"}"); break ;;
+      -o|+o|-O|+O|--rcfile|--init-file)
+        r=$(trim "${r#"$w1"}")
+        w1="${r%%[[:space:]]*}"
+        r=$(trim "${r#"$w1"}")
+        ;;
+      --*|+*) r=$(trim "${r#"$w1"}") ;;
+      -*c*) mode=c; r=$(trim "${r#"$w1"}"); break ;;
+      -*) r=$(trim "${r#"$w1"}") ;;
+      *) break ;;
+    esac
+  done
+  if [ "$mode" = "c" ]; then
+    if [ "$depth" -ge 3 ]; then
+      echo "guard-shell: shell commands nested more than 3 deep are blocked" >&2
+      exit 2
+    fi
+    inner="$r"
+    first="${inner:0:1}"
+    if [ "$first" = '"' ] || [ "$first" = "'" ]; then
+      inner="${inner:1}"
+      last="${inner: -1}"
+      [ "$last" = "$first" ] && inner="${inner%?}"
+      [ "$first" = '"' ] && inner="${inner//\\\"/\"}"
+    fi
+    check_command "$inner" $((depth + 1))
+    return 0
+  fi
+  f="${r%%[[:space:]]*}"
+  [ -n "$f" ] || return 0
+  script_check "$f"
+}
+
+# git: find commit after the global options, and refuse -F and -t.
+git_check() {
+  local t="$rest" tok="" k len ch
+  while :; do
+    next_token
+    case "$tok" in
+      "") return 0 ;;
+      -C|-c|--git-dir|--work-tree|--namespace|--exec-path) next_token ;;
+      -*) ;;
+      commit) break ;;
+      *) return 0 ;;
+    esac
+  done
+  is_commit=1
+  while :; do
+    next_token
+    [ -n "$tok" ] || return 0
+    case "$tok" in
+      --) return 0 ;;
+      -F|--file|--file=*|-t|--template|--template=*)
+        echo "guard-shell: git commit with -F, --file, -t or --template is blocked. Pass the message with -m so it can be checked" >&2
+        exit 2
+        ;;
+      -m|--message|--reuse-message|--reedit-message|--author|--date|--fixup|--squash|--cleanup) next_token ;;
+      --*) ;;
+      -?*)
+        len=${#tok}
+        k=1
+        while [ "$k" -lt "$len" ]; do
+          ch="${tok:$k:1}"
+          case "$ch" in
+            F|t)
+              echo "guard-shell: git commit with -F, --file, -t or --template is blocked. Pass the message with -m so it can be checked" >&2
+              exit 2
+              ;;
+            m|C|c)
+              [ "$k" -eq $((len - 1)) ] && next_token
+              break
+              ;;
+          esac
+          k=$((k + 1))
+        done
+        ;;
+    esac
+  done
+}
+
+check_segment() {
+  local seg="$1" depth="$2" w nw base val q rest t opt
+  while :; do
+    seg=$(trim "$seg")
+    [ -n "$seg" ] || return 0
+
+    # Drop a leading ( or { or !.
+    case "${seg:0:1}" in
+      "("|"{"|"!") seg="${seg:1}"; continue ;;
+    esac
+
     w="${seg%%[[:space:]]*}"
+
+    # Drop a leading VAR=value assignment.
     if [[ $w =~ $assign_re ]]; then
       val="${w#*=}"
       seg=$(trim "${seg#"$w"}")
@@ -80,58 +247,74 @@ check_segment() {
       fi
       continue
     fi
-    base="${w##*/}"
-    if [ "$base" = "env" ]; then
-      seg=$(trim "${seg#"$w"}")
-      while :; do
-        w="${seg%%[[:space:]]*}"
-        case "$w" in -*) seg=$(trim "${seg#"$w"}") ;; *) break ;; esac
-      done
-      continue
-    fi
+
+    # The first word without backslashes and quotes, and its base name.
+    nw=${w//\\/}
+    nw=${nw//\"/}
+    nw=${nw//\'/}
+    base="${nw##*/}"
+    rest=$(trim "${seg#"$w"}")
+
+    case "$base" in
+      if|then|elif|else|do|while|until|builtin|nohup)
+        seg="$rest"; continue ;;
+      time)
+        drop_opts ""; seg="$rest"; continue ;;
+      exec)
+        drop_opts "-a"; seg="$rest"; continue ;;
+      command)
+        case "${rest%%[[:space:]]*}" in
+          -p) rest=$(trim "${rest#-p}") ;;
+        esac
+        seg="$rest"; continue ;;
+      env)
+        drop_opts "-u -C --unset --chdir"; seg="$rest"; continue ;;
+      nice)
+        drop_opts "-n --adjustment"; seg="$rest"; continue ;;
+      sudo)
+        drop_opts "-u -g -h -p -C -D -R -T -U -r -t"; seg="$rest"; continue ;;
+      timeout)
+        drop_opts "-s -k --signal --kill-after"
+        w="${rest%%[[:space:]]*}"
+        seg=$(trim "${rest#"$w"}"); continue ;;
+      xargs)
+        drop_opts "-I -n -P -L -d -E -s -a --max-args --max-procs --max-lines --delimiter --eof --arg-file"
+        seg="$rest"; continue ;;
+    esac
     break
   done
-  [ -n "$seg" ] || return 0
 
   # A segment that starts with the container command is allowed.
   case "$seg" in
     "docker compose run --rm dev"|"docker compose run --rm dev "*) return 0 ;;
   esac
 
-  w="${seg%%[[:space:]]*}"
-  rest=$(trim "${seg#"$w"}")
-  w="${w//\"/}"
-  w="${w//\'/}"
-  base="${w##*/}"
-
   case "$base" in
-    node|npm|npx|pnpm|yarn|python|python3|pip|pip3|sed|awk|grep)
+    node|npm|npx|pnpm|yarn|python|python3|pip|pip3|sed|awk|grep|egrep|fgrep|perl|ruby)
+      block_word "$base"
+      ;;
+    python*|pip*)
       block_word "$base"
       ;;
     bash|sh|zsh|dash)
-      if [ "$depth" -lt 3 ]; then
-        rest=" $rest"
-        case "$rest" in
-          *" -c "*|*" -lc "*|*" -ec "*)
-            inner="${rest#*" -c "}"
-            [ "$inner" = "$rest" ] && inner="${rest#*" -lc "}"
-            [ "$inner" = "$rest" ] && inner="${rest#*" -ec "}"
-            inner=$(trim "$inner")
-            first="${inner:0:1}"
-            if [ "$first" = '"' ] || [ "$first" = "'" ]; then
-              inner="${inner:1}"
-              last="${inner: -1}"
-              [ "$last" = "$first" ] && inner="${inner%?}"
-              [ "$first" = '"' ] && inner="${inner//\\\"/\"}"
-            fi
-            check_command "$inner" $((depth + 1))
-            ;;
-        esac
-      fi
+      shell_check
+      ;;
+    source|.)
+      w="${rest%%[[:space:]]*}"
+      [ -n "$w" ] && script_check "$w"
+      ;;
+    find)
+      for opt in -exec -execdir -ok -okdir; do
+        t=" $rest "
+        while :; do
+          case "$t" in *" $opt "*) ;; *) break ;; esac
+          t="${t#*" $opt "}"
+          check_segment "$t" "$depth"
+        done
+      done
       ;;
     git)
-      w2="${rest%%[[:space:]]*}"
-      [ "$w2" = "commit" ] && is_commit=1
+      git_check
       ;;
   esac
   return 0
@@ -182,9 +365,23 @@ check_command() {
   done
 }
 
+# Read the command from the event JSON.
+cmd=""
+if command -v jq >/dev/null 2>&1; then
+  cmd=$(printf '%s' "$input" | jq -r 'if (.tool_input.command | type) == "string" then .tool_input.command else empty end' 2>/dev/null)
+else
+  parse_fallback "$input"
+fi
+if [ -z "$cmd" ]; then
+  case "$trimmed" in
+    "{"*) fail_unreadable ;;   # JSON event with no readable shell command
+    *) cmd="$input" ;;         # plain command text
+  esac
+fi
+
 check_command "$cmd" 0
 
-# For git commit, refuse tool trailers and dashes in the command text.
+# For git commit, refuse tool trailers and dashes anywhere in the command text.
 if [ "$is_commit" -eq 1 ]; then
   em=$(printf '\342\200\224')
   en=$(printf '\342\200\223')

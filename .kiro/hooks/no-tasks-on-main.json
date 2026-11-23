@@ -8,7 +8,7 @@
         "type": "command",
         "command": "bash .kiro/hooks/scripts/block-main.sh"
       },
-      "description": "Refuses to start a spec task on main or a detached head",
+      "description": "Tells the agent to stop when a spec task starts on main or a detached head",
       "enabled": true
     }
   ]

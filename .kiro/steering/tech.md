@@ -1,7 +1,7 @@
 # Tech
 
 ## Current state
-No app code yet. The repo holds docs, a git hook and a gate script. Tooling is bash, git, grep, tar, jq.
+No app code yet. The repo holds docs, the Kiro agents and hooks, a git hook, the gate and its hook tests. The gate needs bash, git, grep, tar, jq and Docker.
 
 ## Planned stack (from `docs/decisions.md`; confirm against `package.json` once it exists)
 - TypeScript 7.0.2, React 19.3.1, Vite 8.3.8
@@ -29,10 +29,10 @@ No app code yet. The repo holds docs, a git hook and a gate script. Tooling is b
 ## Agents, hooks and ignore file
 - Agents: `coldspot` (main, shell rules deny host node, python, pip, sed, awk and grep) and `reviewer` (read only, git commands only, returns `VERDICT: PASS` or `VERDICT: NEEDS_CHANGES`).
 - Hook definitions are the four `.kiro/hooks/*.json` files, made by the owner in the Hook editor and committed. Each runs a script in `.kiro/hooks/scripts/` (bash 3.2, run on the Mac; `guard-shell.sh` uses jq when present):
-  - `guard-host-shell.json` runs `guard-shell.sh`: Pre Tool Use on shell. Blocks host tooling and bad commit text. It splits on `;`, `&&`, `||` and `|` outside quotes and checks every segment. A segment that starts with `docker compose run --rm dev` is allowed; any other segment is checked, and the commit check applies to `git commit` segments.
+  - `guard-host-shell.json` runs `guard-shell.sh`: Pre Tool Use on shell. Blocks host tooling and bad commit text. It splits on `;`, `&&`, `||` and `|` outside quotes and checks every segment. A segment that starts with `docker compose run --rm dev` is allowed; any other segment is checked, and the commit check scans the whole command text when any segment is a git commit.
   - `engine-tests-after-edits.json` runs `engine-tests.sh`: Post Tool Use on write. Runs `npm test -- --passWithNoTests src/engine` in the container, and passes when there are no engine test files.
   - `app-checks-after-task.json` runs `check-app.sh`: Post Task Execution. Typecheck, lint, tests in the container.
-  - `no-tasks-on-main.json` runs `block-main.sh`: Pre Task Execution. Refuses to start on `main` or a detached head.
+  - `no-tasks-on-main.json` runs `block-main.sh`: Pre Task Execution. Tells the agent to stop when a spec task starts on `main` or a detached head. Kiro blocks only Pre Tool Use and Prompt Submit hooks on a non-zero exit, so this one warns and does not block.
 - `scripts/test-hooks.sh` feeds sample payloads to the four scripts and checks their exit codes. It runs in the container and in the gate.
 - `.kiroignore` hides `local/`, env files, keys and build output from Kiro.
 - Host denies for built-in agents live in the owner's Kiro user permissions, outside the repo.

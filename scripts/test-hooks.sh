@@ -3,6 +3,7 @@
 # Run it in the dev container: docker compose run --rm dev bash scripts/test-hooks.sh
 # Needs only bash. It runs no docker command and no git command.
 # Limit: it checks the scripts' exit codes on sample payloads, not the Kiro hook runner.
+# The tests run on the container's bash, not macOS bash 3.2.
 set -u
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -29,12 +30,29 @@ payload() {
   printf '{"hook_event_name":"preToolUse","tool_name":"shell","tool_input":{"command":"%s"}}' "$c"
 }
 
+# A folder that holds only bash and tr. With PATH set to it, guard-shell.sh
+# finds no jq and uses its bash fallback parser.
+fallback_bin="$tmp/fallback-bin"
+mkdir -p "$fallback_bin"
+ln -s "$(command -v bash)" "$fallback_bin/bash"
+ln -s "$(command -v tr)" "$fallback_bin/tr"
+
+# guard_raw <name> <expected exit code> <raw hook input>
+# Runs the guard twice: once with the normal PATH (jq when it exists) and once
+# with PATH set to the fallback folder.
+guard_raw() {
+  local rc
+  printf '%s' "$3" | bash "$hooks/guard-shell.sh" >/dev/null 2>&1
+  rc=$?
+  check "guard-shell: $1 (normal PATH)" "$2" "$rc"
+  printf '%s' "$3" | PATH="$fallback_bin" "$fallback_bin/bash" "$hooks/guard-shell.sh" >/dev/null 2>&1
+  rc=$?
+  check "guard-shell: $1 (bash fallback)" "$2" "$rc"
+}
+
 # guard <name> <expected exit code> <command text>
 guard() {
-  local rc
-  payload "$3" | bash "$hooks/guard-shell.sh" >/dev/null 2>&1
-  rc=$?
-  check "guard-shell: $1" "$2" "$rc"
+  guard_raw "$1" "$2" "$(payload "$3")"
 }
 
 em=$(printf '\342\200\224')
@@ -61,6 +79,52 @@ guard "pipe inside quotes in a container command is allowed" 0 'docker compose r
 guard "semicolon inside a commit message is one commit and allowed" 0 'git commit -m "a; b"'
 guard "semicolon inside a commit message with a trailer is blocked" 2 'git commit -m "a; b" -m "Co-authored-by: A"'
 guard "semicolon inside quotes does not hide a host command after it" 2 'echo "a; b"; node -v'
+
+# Leading words and wrappers.
+guard "backslash before the command is blocked" 2 '\node -v'
+guard "command wrapper is blocked" 2 'command node -v'
+guard "exec wrapper is blocked" 2 'exec node -v'
+guard "time wrapper is blocked" 2 'time node -v'
+guard "nice with -n is blocked" 2 'nice -n 5 node x'
+guard "timeout with a duration is blocked" 2 'timeout 5 node x'
+guard "nohup wrapper is blocked" 2 'nohup node x'
+guard "sudo wrapper is blocked" 2 'sudo node x'
+guard "env -u is blocked" 2 'env -u FOO node -v'
+guard "xargs wrapper is blocked" 2 'xargs grep foo'
+guard "xargs after a pipe is blocked" 2 'find . -name "*.md" | xargs grep foo'
+guard "find -exec is blocked" 2 'find . -exec sed -i s/a/b/ {} +'
+guard "for loop body is blocked" 2 'for f in *.md; do grep x "$f"; done'
+guard "if condition is blocked" 2 'if grep -q x f; then echo y; fi'
+guard "subshell is blocked" 2 '(grep x f)'
+guard "brace group is blocked" 2 '{ grep x f; }'
+guard "negation is blocked" 2 '! grep x f'
+guard "bash -euc is blocked" 2 'bash -euc "node -v"'
+
+# More host tools.
+guard "egrep is blocked" 2 'egrep x f'
+guard "fgrep is blocked" 2 'fgrep x f'
+guard "perl is blocked" 2 'perl -pi -e s/a/b/ f'
+guard "ruby is blocked" 2 'ruby -e 1'
+guard "versioned python is blocked" 2 'python3.12 -c 1'
+
+# Shell scripts and commits.
+guard "bash running a script outside the allowed folders is blocked" 2 'bash tmp.sh'
+guard "git -C before commit with Co-authored-by is blocked" 2 'git -C . commit -m "x" -m "Co-authored-by: A"'
+guard "git commit -F is blocked" 2 'git commit -F msg.txt'
+
+# Unreadable hook input fails closed.
+guard_raw "empty input is blocked" 2 ''
+guard_raw "payload with no tool_input.command is blocked" 2 '{"tool_input":{"cmd":"node -v"}}'
+guard_raw "malformed payload is blocked" 2 '{"tool_input":{"command":"node -v"'
+guard_raw "command with an escaped tab is blocked" 2 '{"tool_input":{"command":"node\t-v"}}'
+
+# Allowed commands.
+guard "container npm test is allowed" 0 'docker compose run --rm dev npm test'
+guard "cd then a container command is allowed" 0 'cd src && docker compose run --rm dev npm test'
+guard "ls -la is allowed" 0 'ls -la'
+guard "git -C . status is allowed" 0 'git -C . status'
+guard "bash running the gate is allowed" 0 'bash local-ci/gate.sh quick'
+guard "for loop with echo is allowed" 0 'for f in a b; do echo "$f"; done'
 
 # block-main: a fake git folder with a HEAD file.
 head_case() {

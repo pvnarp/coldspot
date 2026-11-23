@@ -8,23 +8,18 @@ Research and the reasoning behind each live in the project's Notion page and Lin
 Owner's words: "ALWAYS ALWAYS want any installs and dev work done in sandbox via orbstack docker
 containers or orbstack k8s.. never directly local in any systems".
 
-The setup that enforces this:
-- User-level host denies: the owner's Kiro user permissions deny node, npm, npx, pnpm, yarn,
-  python, python3, pip, pip3, sed, awk and grep for every Kiro agent on this Mac. They are set in
-  `~/.kiro/settings/permissions.yaml`, outside the repo.
-- Agents (`.kiro/agents/`): `coldspot` does the work and its shell rules deny the same host tools
-  plus destructive commands (`rm -r`, force push, `git reset --hard`). It allows only read-only git
-  commands, `ls` and `docker compose run --rm dev *`. `reviewer` is read only.
-- Hooks (`.kiro/hooks/*.json`, made in the Hook editor, with scripts in `.kiro/hooks/scripts/`):
-  `guard-host-shell.json` (`guard-shell.sh`, blocks host tooling and bad commit text),
-  `engine-tests-after-edits.json` (`engine-tests.sh`), `app-checks-after-task.json`
-  (`check-app.sh`) and `no-tasks-on-main.json` (`block-main.sh`). `scripts/test-hooks.sh` tests the
-  four scripts and runs in `local-ci/gate.sh quick`.
-- `.kiroignore` keeps `local/`, env files, keys and build output away from Kiro.
-- Limits: the hook guard is a text check and does not parse shell fully. It splits a command on
-  `;`, `&&`, `||` and `|` outside quotes and checks every segment. A segment that starts with
-  `docker compose run --rm dev` is allowed, including what it runs inside quotes. It does not look
-  inside `$(...)` or backticks.
+The setup is described in one place: the "Agents, hooks and ignore file" section of
+`.kiro/steering/tech.md`.
+
+The user-level permissions deny (in `~/.kiro/settings/permissions.yaml`, outside the repo) is set,
+but it was not seen to block on its own, because the guard blocked the test commands first.
+
+Limits:
+- The guard does not look inside `$(...)` or backticks.
+- Scripts run inside the container are not checked.
+- Any docker command passes the guard, and an agent that edits `compose.yaml` could add a host
+  mount, so `coldspot.json` asks before docker commands other than `docker compose run --rm dev`.
+- Pre Task Execution hooks warn the agent but do not block.
 
 ## 2026-11-23: rules check design
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Pre Task Execution. Refuses to start a spec task on main or a detached head.
+# Pre Task Execution. Tells the agent to stop when a spec task starts on main or a detached head.
 # Reads .git/HEAD directly, so it needs no git binary. COLDSPOT_GIT_DIR
 # overrides the git folder (used by scripts/test-hooks.sh).
 
@@ -22,14 +22,14 @@ fi
 
 case "$head_line" in
   "ref: refs/heads/main")
-    echo "Start spec tasks on a feature branch, not main." >&2
+    echo "Stop: do not run this spec task on main or a detached head. Ask the owner to create a feature branch first." >&2
     exit 1
     ;;
   "ref: refs/heads/"?*)
     exit 0
     ;;
   *)
-    echo "Start spec tasks on a feature branch: HEAD is detached or unreadable." >&2
+    echo "Stop: do not run this spec task on main or a detached head. Ask the owner to create a feature branch first." >&2
     exit 1
     ;;
 esac

@@ -25,10 +25,6 @@
           "git show *"
         ],
         "effect": "deny"
-      },
-      {
-        "capability": "fs_write",
-        "effect": "deny"
       }
     ]
   },
