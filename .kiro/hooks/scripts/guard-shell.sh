@@ -10,14 +10,13 @@
 # When the hook input cannot be read, the command is blocked.
 #
 # Limits:
-# - It does not look inside $(...) or backticks, or into aliases or functions.
+# - It does not look inside $(...), <(...) or backticks, or into aliases or functions.
+# - Case patterns are not parsed.
+# - Interpreters not on the blocklist are not checked.
 # - Scripts run inside the container are not checked.
-# - Any docker command passes the guard. An agent that edits compose.yaml
-#   could add a host mount, so coldspot.json asks before docker commands other
-#   than docker compose run --rm dev.
-# - A script piped into a shell on stdin is not checked.
-# - Pre Task Execution hooks warn the agent but do not block, so only this
-#   Pre Tool Use hook can stop a command.
+# - Any docker command passes the guard, and an agent that edits compose.yaml
+#   could add a host mount.
+# - Pre Task Execution hooks warn but do not block.
 
 fail_unreadable() {
   echo "guard-shell: could not read the shell command from the hook input, so it was blocked" >&2
@@ -133,9 +132,27 @@ script_check() {
   exit 2
 }
 
+# Check text as a command one level deeper. Strips one pair of outer quotes.
+# Uses depth from the calling check_segment.
+nested_check() {
+  local inner="$1" first last
+  if [ "$depth" -ge 3 ]; then
+    echo "guard-shell: shell commands nested more than 3 deep are blocked" >&2
+    exit 2
+  fi
+  first="${inner:0:1}"
+  if [ "$first" = '"' ] || [ "$first" = "'" ]; then
+    inner="${inner:1}"
+    last="${inner: -1}"
+    [ "$last" = "$first" ] && inner="${inner%?}"
+    [ "$first" = '"' ] && inner="${inner//\\\"/\"}"
+  fi
+  check_command "$inner" $((depth + 1))
+}
+
 # bash, sh, zsh or dash: check the -c command, or the script file.
 shell_check() {
-  local r="$rest" w1 mode="" inner first last f
+  local r="$rest" w1 mode="" f
   while :; do
     r=$(trim "$r")
     w1="${r%%[[:space:]]*}"
@@ -154,23 +171,16 @@ shell_check() {
     esac
   done
   if [ "$mode" = "c" ]; then
-    if [ "$depth" -ge 3 ]; then
-      echo "guard-shell: shell commands nested more than 3 deep are blocked" >&2
-      exit 2
-    fi
-    inner="$r"
-    first="${inner:0:1}"
-    if [ "$first" = '"' ] || [ "$first" = "'" ]; then
-      inner="${inner:1}"
-      last="${inner: -1}"
-      [ "$last" = "$first" ] && inner="${inner%?}"
-      [ "$first" = '"' ] && inner="${inner//\\\"/\"}"
-    fi
-    check_command "$inner" $((depth + 1))
+    nested_check "$r"
     return 0
   fi
   f="${r%%[[:space:]]*}"
-  [ -n "$f" ] || return 0
+  case "$f" in
+    ""|"<"*)
+      echo "guard-shell: a shell reading commands from stdin is blocked on the host. Run it as docker compose run --rm dev bash <file>" >&2
+      exit 2
+      ;;
+  esac
   script_check "$f"
 }
 
@@ -280,6 +290,14 @@ check_segment() {
       xargs)
         drop_opts "-I -n -P -L -d -E -s -a --max-args --max-procs --max-lines --delimiter --eof --arg-file"
         seg="$rest"; continue ;;
+      arch)
+        drop_opts ""; seg="$rest"; continue ;;
+      caffeinate)
+        drop_opts "-t -w"; seg="$rest"; continue ;;
+      stdbuf)
+        drop_opts "-i -o -e"; seg="$rest"; continue ;;
+      watch)
+        drop_opts "-n"; seg="$rest"; continue ;;
     esac
     break
   done
@@ -289,9 +307,20 @@ check_segment() {
     "docker compose run --rm dev"|"docker compose run --rm dev "*) return 0 ;;
   esac
 
+  # A script run directly by a relative or home path is checked like bash <file>.
+  # Absolute paths keep the base-name check below.
+  # A word that starts with > or < is a redirect left over from a split on &.
+  case "$nw" in
+    /*|">"*|"<"*) ;;
+    ./*|../*|"~/"*|*/*) script_check "$nw" ;;
+  esac
+
   case "$base" in
-    node|npm|npx|pnpm|yarn|python|python3|pip|pip3|sed|awk|grep|egrep|fgrep|perl|ruby)
+    node|npm|npx|pnpm|yarn|python|python3|pip|pip3|sed|awk|grep|egrep|fgrep|perl|ruby|osascript|rg|gsed|gawk|bun|deno|tsx|ts-node|corepack)
       block_word "$base"
+      ;;
+    eval)
+      nested_check "$rest"
       ;;
     python*|pip*)
       block_word "$base"

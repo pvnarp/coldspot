@@ -15,11 +15,13 @@ The user-level permissions deny (in `~/.kiro/settings/permissions.yaml`, outside
 but it was not seen to block on its own, because the guard blocked the test commands first.
 
 Limits:
-- The guard does not look inside `$(...)` or backticks.
+- It does not look inside `$(...)`, `<(...)` or backticks, or into aliases or functions.
+- Case patterns are not parsed.
+- Interpreters not on the blocklist are not checked.
 - Scripts run inside the container are not checked.
 - Any docker command passes the guard, and an agent that edits `compose.yaml` could add a host
-  mount, so `coldspot.json` asks before docker commands other than `docker compose run --rm dev`.
-- Pre Task Execution hooks warn the agent but do not block.
+  mount.
+- Pre Task Execution hooks warn but do not block.
 
 ## 2026-11-23: rules check design
 
