@@ -129,7 +129,7 @@ Terms of spec 1 are used with the meaning given in its glossary. The ones this s
 #### Acceptance Criteria
 
 1. THE Coldspot_App SHALL build each Rule_Sentence from the fixed template of its kind and the Rule_Binding, with no text supplied by a model and no free text from the user.
-2. THE Rule_Sentence of an Unchanged_Rule with the Resort_Pattern SHALL read "{Watched_Cell} should stay the same when the rows of {Sort_Block} are re-sorted." where the Sort_Block is written as its two corner Cell_Labels joined by a colon, for example Sheet1!A2:C20.
+2. THE Rule_Sentence of an Unchanged_Rule with the Resort_Pattern SHALL read "{Watched_Cell} should stay the same when the rows of {Sort_Block} are re-sorted." where the Sort_Block is written as the Cell_Label of its first corner, a colon, and the address of its second corner without a sheet name, for example Sheet1!A2:C20.
 3. THE Rule_Sentence of an Unchanged_Rule with the Offsetting_Pair_Pattern SHALL read "{Watched_Cell} should stay the same when {Refund_Cell} refunds an amount and {Rebooking_Cell} rebooks the same amount, with {Base_Cell} as the base."
 4. THE Rule_Sentence of a Direction_Rule SHALL read "{Watched_Cell} should never go down when {Input_Cell} goes up." For example, "Sheet1!E12 should never go down when Sheet1!B2 goes up."
 5. THE Rule_Sentence of a Bounds_Rule SHALL read "{Watched_Cell} should stay between {lower} and {upper}, inclusive, when {Input_Cells} change." with the lower and upper values written as Display_Numbers in the Cell_Number_Format of the Watched_Cell.

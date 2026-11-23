@@ -6,7 +6,7 @@ This feature checks a loaded workbook against rules. A rule is one of four built
 
 What it reuses from spec 1, unchanged: `FormulaEngine.run` (reached through `EngineClient.runScenario`), the worker protocol, `lockdown`, `safeLog`, `parseCellAddress`, the `ScenarioRejection` types and `describeRejection`, `CellResult`, the sample manifest, the `workbookState` events, `isPlainData`, `compareValues`, and the gate wiring of spec 1 Requirement 15. The Findings_Panel and spec 1's Findings are read, never written.
 
-What is new: everything under `src/rules/`, a Rules_Panel under `src/app/`, four sample workbooks, and a short list of additive change requests to spec 1 (see "Open Points settled", "Change requests to spec 1"). Spec 1 is not edited by this design.
+What is new: everything under `src/rules/`, a Rules_Panel under `src/app/`, four sample workbooks, and a short list of additive changes to spec 1 code that tasks of this spec make (see "Open Points settled", "Changes this spec makes to spec 1 code"). Spec 1's merged spec files are not edited by this design.
 
 ### Claim labels
 
@@ -138,7 +138,7 @@ How the new code stays inside spec 1's rules [D]:
 - **Progress.** The panel shows "{finished} of {total} rules" from the store (`check.finished`, `check.ruleIds.length`), and the name of the rule now running.
 - **Pause while a file opens.** The `EngineClient` queue is first in, first out. If the user opens a file, the service queues a `load`, and a run queued after it would execute against the new workbook. The controller therefore sends nothing while `phase` is `loading`, and waits. A rejected or partial open returns `phase` to `ready` with the same workbook, and the Check goes on (Requirement 15, criterion 6). A successful open replaces the workbook and ends the Check (Requirement 15, criterion 1). A run already in flight when the open starts finishes on the old workbook, and its result is kept or dropped by the same rule.
 - **Unmeasured.** Spec 1 Decision 12 measured only the engine side in Node (about 0.35 ms per set, read and restore cycle, indicative) [S1]. The message round trip and the page-side planning are not measured. No total time for a Check is claimed. A Check sends up to 1 baseline run plus 2,000 probe runs plus 2,000 narrowing runs per rule, so the upper bound is about 4,001 runs per rule (arithmetic).
-- **What a measurement would change.** A Browser_Rule_Test would record runs per second on a sample. If it is too slow, the options are a batch call (change request CR-D2, below), or a lower Probe_Budget. The Probe_Budget of 2,000 is fixed by the requirements, so a lower value needs the owner to change them.
+- **What a measurement would change.** A Browser_Rule_Test would record runs per second on a sample. If it is too slow, the options are a batch call (deferred change CR-D2, below), or a lower Probe_Budget. The Probe_Budget of 2,000 is fixed by the requirements, so a lower value needs the owner to change them.
 
 ### Decision R2: reading cell kind and load-time constants on the page
 
@@ -233,11 +233,11 @@ export type Observed =
 
 ### Decision R9: narrowing
 
-Algorithms are in "Narrowing". Choices: bisection runs in the grid index space with `bigint`, never lists the grid, and keeps the lower half when both halves break (Requirement 10, criterion 9). The shrink for the other kinds tries to reset cells to their load values, then bisects each remaining numeric cell toward its load value. A "best tried" holder keeps the smallest breaking scenario seen under the Smallness_Order, so no tried breaking scenario is smaller than the reported one (Requirement 11, criterion 9).
+Algorithms are in "Narrowing". Choices: bisection runs in the grid index space with `bigint`, never lists the grid, and keeps the lower half when both halves break (Requirement 10, criterion 9). The shrink for the other kinds tries to reset cells to their load values, then bisects each remaining numeric cell toward its load value. A "best tried" holder keeps the smallest breaking scenario seen under the Smallness_Order, so no tried breaking scenario is smaller than the reported one (Requirement 11, criterion 9). The Offsetting pair uses the same holder with `compareOffsetSmallness`.
 
 ### Decision R10: Rules_Panel state and Check orchestration
 
-A pure reducer `rulesState` holds the rules, their results and the running Check, in the style of spec 1's `workbookState`. The hook `useRules` feeds it the loaded workbook and the Findings. Stale results use the same idea as spec 1 Decision 14, which numbers each open attempt and drops results of other attempts [S1], applied here as three keys: the workbook key, the Check id and the rule revision.
+A pure reducer `rulesState` holds the rules, their results and the running Check, in the style of spec 1's `workbookState`. The hook `useRules` feeds it the loaded workbook and the Findings. Stale results use the same idea as the "Stale results" paragraph of spec 1 Decision 14, which numbers each open attempt and drops results of other attempts [S1], applied here as three keys: the workbook key, the Check id and the rule revision.
 
 - **Workbook key.** The identity of `LoadedWorkbook.model`. A rejected or partial open keeps the same `LoadedWorkbook` object [S1, `workbookState` "current unchanged"], so rules and results are kept (Requirement 3, criterion 6). A new `loaded`, or `engineFailed`, gives a different key or none, so every rule and result is discarded (Requirement 3, criteria 4 and 7, Requirement 15, criterion 4).
 - **Check id.** Each Check has a number. Events carrying another number are ignored.
@@ -269,13 +269,13 @@ Open Points are numbered as in the requirements' Open Points section. Drafting a
 
 | Item | Decision | Reason | Still unconfirmed |
 | --- | --- | --- | --- |
-| OP1 sample id | `LoadedWorkbook.sampleId` set by the service from its open source (CR-2) | Name or bytes would let a user file match | CR-2 not approved. Until then Bundled_Rules never load and Requirement 5, criterion 2 is unmet |
-| OP2 cell kinds and loads | `LoadedWorkbook.model` kept by the service (CR-1), `CellIndex` built on the page | No zero-change way satisfies Requirement 4, criteria 17 and 19 | CR-1 not approved. Until then no Check can start on a real workbook, and tests use a fake index |
+| OP1 sample id | `LoadedWorkbook.sampleId` set by the service from its open source (CR-2) | Name or bytes would let a user file match | None |
+| OP2 cell kinds and loads | `LoadedWorkbook.model` kept by the service (CR-1), `CellIndex` built on the page | No zero-change way satisfies Requirement 4, criteria 17 and 19 | None |
 | OP3 no batch run | One run per request on the page. Throughput not claimed. Batch call deferred (CR-D2) | Keeps spec 1's protocol | Real runs per second unknown |
 | OP4 samples not built | Cell addresses are named placeholders in data. The task that adds the sample files fills them | Addresses cannot be fixed before the sheets exist | Every figure of Requirement 18 |
 | OP5 Lookup_Warning | Note beside the status, status unchanged, read from `LoadedWorkbook.findings` | Matches Requirement 16, criterion 3 | None |
 | OP6 number format | `NumberFormatSource` returns `undefined` for all cells. Formatter built. Importer change deferred (CR-D1) | Spec 1 reads none | Format use on real sheets |
-| OP7 planted Probe_Range | min 0, max 200,000, resolution 1 | See table in "Sample rules" | Whether the built sheet has exactly one breaking adjacent pair |
+| OP7 planted Probe_Range | min 0, max 200,000, resolution 1 | See table in "Sample rules" | Whether the built sheet has exactly one breaking adjacent pair. The required probes 0 and 200,000, with the load 97,500, do not show the break if the planted sheet pays more at 200,000 than at 97,500. In that case the drawn probes have to find it. The seed is fixed, so the result is fixed, and the planted sweep test in the Testing Strategy and Property 34 confirm it once the sheets exist. If they fail, the owner picks another max. |
 | OP8 format codes | A small explicit list, anything else is a Plain_Number | Keeps behavior exact and testable | Match with any spreadsheet program is not claimed |
 | OP9 shared addresses | One shared address object and one shared rule value for both planted copies, and the sample generator builds both from one fixture | The pair is then identical by construction | A test must confirm once the sheets exist |
 | DA1 Sort_Block types | Kept: number, text, boolean constants | Matches Requirement 4, criterion 8 | None |
@@ -292,18 +292,18 @@ Open Points are numbered as in the requirements' Open Points section. Drafting a
 | DA12 Lookup_Warning note | Kept | Requirement 16, criterion 3 | None |
 | DA13 load value joins grid | Kept | Glossary | None |
 | Other: stop at first break | Chosen for Unchanged, Bounds, Totals. Direction probes to the end | Decision R7 | None |
-| Other: pause while a file opens | Chosen (Decision R1) | FIFO queue would run a rule on the wrong workbook | Not in the requirements; owner may prefer to end the Check instead |
-| Other: internal exception | The rule gets Not_Run with "This rule could not be checked." and the Check goes on | The requirements give no status for it. Never Holds | Owner may want another status |
+| Other: pause while a file opens | Chosen (Decision R1) | FIFO queue would run a rule on the wrong workbook | None. The owner approved this on 2026-11-23. |
+| Other: internal exception | The rule gets Not_Run with "This rule could not be checked." and the Check goes on | The requirements give no status for it. Never Holds | None. The owner approved this on 2026-11-23. |
 
-### Change requests to spec 1
+### Changes this spec makes to spec 1 code
 
-Spec 1 is not edited. These are additive requests for the owner to approve.
+Spec 1's merged spec files are not edited. No spec 1 code exists yet, so these additive changes are made by tasks of this spec after spec 1's tasks are built. The owner approved them on 2026-11-23.
 
-- **CR-1.** `LoadedWorkbook` (`workbookState.ts`) gets `model: WorkbookModel`, set by the `loaded(w)` event from the model the service already passed to `EngineClient.load`. Until approved, no Check can start on a real workbook.
-- **CR-2.** `LoadedWorkbook` gets `sampleId?: SampleId`, set by `WorkbookService.open` from its `source` and left absent for a file. Until approved, Bundled_Rules never load.
-- **CR-3.** `WorkbookService` exposes `runScenario(request)` (or the `EngineClient` it owns), and `App.tsx` mounts `<RulesPanel/>` with a `useRules` hook. Spec 1's design does not say who creates the client. Until approved, there is no Rules_Panel.
-- **CR-4.** `SAMPLE_WORKBOOKS` gets four entries (ids below), `public/samples/` gets four files, `scripts/make-samples.ts` builds the planted pair, and `SampleList` shows each entry's `description` (assumed, not stated in spec 1). Until approved, the four samples do not exist.
-- **CR-5.** `Fault['category']` and `safeLog.logFault` accept the category `'rules'` and the code `'rules_exception'`. Until approved, the rules check writes nothing to the console and shows a generic message.
+- **CR-1.** `LoadedWorkbook` (`workbookState.ts`) gets `model: WorkbookModel`, set by the `loaded(w)` event from the model the service already passed to `EngineClient.load`. This changes the `LoadedWorkbook` of `workbookState.ts` only. Spec 1's other `LoadedWorkbook`, in `engine/loadWorkbook.ts`, is not touched. `importRejected` and `partial(m)` leave `current` unchanged, so the same object and the same model stay.
+- **CR-2.** `LoadedWorkbook` gets `sampleId?: SampleId`, set by `WorkbookService.open` from its `source` and left absent for a file.
+- **CR-3.** `WorkbookService` creates and owns the one `EngineClient` and exposes `runScenario(request)` and `generation`. The rules check never creates a second client. `App.tsx` mounts `<RulesPanel/>` with a `useRules` hook. Spec 1's design does not say who creates the client, so this change settles it.
+- **CR-4.** `SAMPLE_WORKBOOKS` gets four entries (ids below), `public/samples/` gets four files, `scripts/make-samples.ts` builds the planted pair, and `SampleList` shows each entry's `description` (spec 1's `SampleList` shows only the label "Invented test material", spec 1 Requirement 2, criterion 2; this change adds each entry's description under the label).
+- **CR-5.** This widens spec 1's `Fault` type in `protocol.ts`, whose category is `'engine' | 'import' | 'protocol'`, with `'rules'`, and adds `'rules_exception'` to `FaultCode`. `safeLog.logFault` then accepts the category `'rules'` and the code `'rules_exception'`.
 
 Deferred, not requested now:
 
@@ -610,7 +610,7 @@ suffix  = "%" | a double-quoted literal as above
 ### Text forms
 
 - `Cell_Label`: sheet name as in the model. If it has any character that is not a letter, digit or underscore (Unicode letters and decimal digits), it is written in single quotes with each apostrophe doubled. Then `!` and the canonical address.
-- Sort_Block in the Resort sentence: the first corner's Cell_Label, a colon, and the second corner's address with no sheet, as the example `Sheet1!A2:C20` shows. Requirement 2, criterion 2 says "two corner Cell_Labels", and the example shows one sheet name. This design follows the example. Listed in Gaps.
+- Sort_Block in the Resort sentence: the first corner's Cell_Label, a colon, and the second corner's address with no sheet, as the example `Sheet1!A2:C20` shows.
 - `joinLabels` keeps the rule order and does not sort. Spec 1's `listNames` sorts A to Z, so it is not reused.
 - Expected value `between {lower} and {upper}`, `not below {n}`, `a number`, and `not calculable because {Cell_Label} gives {value}` use the exact words of Requirement 13.
 - Holds text: "Holds. Coldspot tried {N} scenarios and found no break of this rule. This is a test of those scenarios, not a proof. Other inputs were not tried." with `N` grouped by thousands, and "scenario" when `N` is 1.
@@ -629,7 +629,7 @@ Per rule, in this order [R] [D]:
 
 ### Offsetting runs
 
-For each X in order (load, min, max, zero if in range, skipping repeats): if no cached Reference for X, send it (Base = X, Refund = 0, Rebooking = 0), counting toward `Scenarios_Tried` and the budget. Then for each R in order (`loadDerived`, grid min if above 0, grid max, then drawn grid members): send the changed run (Base = X, Refund = -R, Rebooking = +R) and compare its watched output with the cached Reference output of X by `valuesEqual`. A cached Reference is never sent twice, narrowing included.
+Required pairs come first (Requirement 7, criteria 5 and 9). For each X in order (the load value, the min, the max, and zero when it lies in the range, skipping repeats), and for each R in order (`loadDerived` when it exists, the grid min when it is above 0, then the grid max, skipping repeats), send the changed run (Base = X, Refund = -R, Rebooking = +R). Drawn pairs come after every required pair: X is drawn from the Base_Cell grid and R from the refund grid with the seeded generator, skipping pairs already run and any R equal to 0. When the pair space left is at most `ENUM_LIMIT`, the pairs left are listed and shuffled as Decision R7 says. Before the first changed run at an X with no cached Reference, send its Reference (Base = X, Refund = 0, Rebooking = 0), only when two runs of budget are left. It counts toward `Scenarios_Tried` and the Probe_Budget. Each changed run's watched output is compared with the cached Reference of its X by `valuesEqual`. A Reference is never sent twice, narrowing included.
 
 ## Narrowing
 
@@ -665,8 +665,9 @@ Termination: the reset pass lowers the changed count or ends, so at most `n` pas
 
 1. Start from the breaking pair (X, R) found.
 2. **Reduce R at fixed X.** Let `hi = indexOf(R)` in the refund grid and `lo = -1`, a virtual index standing for R equal to 0, which is never run. While `hi - lo > 1`: `mid = lo + (hi - lo) / 2` (integer division, so `mid >= 0`). Run (X, `at(mid)`); if it breaks, `hi = mid`, else `lo = mid`.
-3. **Reduce X at the reduced R.** Let `lo = indexOf(loadBase)` and `hi = indexOf(X)` in the Base_Cell grid. Same bisection, each candidate needing a Reference run for its X if not cached (that run counts as a narrowing run).
+3. **Reduce X at the reduced R.** Let `lo = indexOf(loadBase)` and `hi = indexOf(X)` in the Base_Cell grid. If they are equal, skip this step. While `|hi - lo| > 1`, let `mid = lo + (hi - lo) / 2` in `bigint`, which truncates toward zero, so `mid` lies strictly between them whether X is above or below the load value. Run `(at(mid), R)`, sending its Reference first if it is not cached (that Reference counts as a narrowing run). If it breaks, `hi = mid`, else `lo = mid`.
 4. Report Base = X, Refund = -R, Rebooking = +R, each at the values found (Requirement 11, criterion 5).
+5. **Best tried.** Every breaking pair seen, in probes and in narrowing, is offered to a `Best` holder ordered by `compareOffsetSmallness`. The reported pair is `Best`, so no tried breaking pair is smaller (Requirement 11, criterion 9).
 
 ### Smallness_Order
 
@@ -726,6 +727,8 @@ Planted Direction rule, deal amount of rep R07 [D]:
 
 Arithmetic: the grid has 200,001 members, so bisection takes at most 18 steps. The Breaking_Input 100,001 from 100,000 needs the built sheet to behave as Requirement 18, criteria 10 to 12 describe, with exactly one breaking adjacent pair (criterion 16). That is not asserted here, because the sheets do not exist.
 
+The required probes 0 and 200,000, with the load 97,500, do not show the break if the planted sheet pays more at 200,000 than at 97,500. In that case the drawn probes have to find it. The seed is fixed, so the result is fixed, and the planted sweep test in the Testing Strategy and Property 34 confirm it once the sheets exist. If they fail, the owner picks another max.
+
 AI-built and correct commission sheets [D]:
 
 | Range | min | max | resolution | Reason |
@@ -735,7 +738,7 @@ AI-built and correct commission sheets [D]:
 
 Order and result: X is taken as 10,000,000 (load), then the min (same, skipped), then 20,000,000. For X = 10,000,000 the Reference is sent, then R = 5,000,000 (no `loadDerived`, since month 3 loads at 0, and R = min is above 0). That is the first changed run. If the sheet pays 10,052.89 there against the Reference 6,701.93 (Requirement 18, criteria 7 and 8), the first run breaks, R reduction has `hi = 0` (index of 5,000,000) and `lo = -1`, so nothing to narrow, and X is already the load, so the Breaking_Input is Base 10,000,000, Refund -5,000,000, Rebooking 5,000,000. If the sheet does not break there, or breaks at another pair first, the result differs and the owner decides, as the requirements say. When the correct sheet holds, the arithmetic of the chosen ranges is 1 baseline + 11 Reference runs + 66 changed runs = 78 scenarios (not a result). For the planted clean copy, `Scenarios_Tried` would be 1 + 2000 = 2,001 if no draw repeats (arithmetic).
 
-Must be confirmed once the sheets exist: a test that loads each sample, runs the Check, and asserts the figures and statuses of Requirement 18, criteria 4 to 13, 16 and 20 (see Properties 33 and 34).
+Must be confirmed once the sheets exist: a test that loads each sample, runs the Check, and asserts the figures and statuses of Requirement 18, criteria 4 to 13 and 20 (see Properties 33 and 34, and the planted sweep test in the Testing Strategy).
 
 ## Correctness Properties
 
@@ -799,7 +802,7 @@ FOR ALL rules, workbooks and budgets, the runs of a Check are pairwise different
 Generator: rules of every kind with small and large spaces, budgets 0 to 50. Oracle: request log of the fake port, and a separately written required-order list. Shrinks to the smallest rule and budget.
 
 ### Property 12: Offsetting pair runs
-FOR ALL offsetting rules, a Reference run is sent exactly once for each X and before the first changed run at that X, the changed run assigns X, -R and +R, R is never 0, `loadDerived` is used first when it exists, and a Reference reused for several R counts once in `Scenarios_Tried`.
+FOR ALL offsetting rules, a Reference run is sent exactly once for each X and before the first changed run at that X, the changed run assigns X, -R and +R, R is never 0, `loadDerived` is used first when it exists, a Reference reused for several R counts once in `Scenarios_Tried`, every drawn pair comes after every required pair, and a drawn X is a member of the Base_Cell grid.
 **Validates: Requirements 7.9, 8.2, 8.5, 14.2**
 Generator: base and refund ranges, load values with and without a derived amount. Oracle: request log. Shrinks to the fewest X and R values.
 
@@ -814,8 +817,8 @@ FOR ALL Checks, the first run of a rule has an empty assignment list and the rul
 Generator: rules and workbooks. Oracle: request log checks. Shrinks to the first bad request.
 
 ### Property 15: Comparison follows the rules
-FOR ALL pairs of observed values and all four kinds, `valuesEqual`, `judgeDirectionPair`, `judgeBounds`, `judgeTotals` and `judgeUnchanged` agree with an independent reference: tolerance 0.000001 inclusive, exact text and booleans, equal error codes equal, different kinds unequal, error or non-number outputs break Direction, Bounds and Totals, an Unchanged Reference error with the same code does not break, an empty Row_Cell counts 0, and the first non-number Row_Cell is named.
-**Validates: Requirements 9.1, 9.2, 9.3, 9.5, 9.6, 9.7, 9.8, 9.9, 9.10, 13.8**
+FOR ALL pairs of observed values and all four kinds, `valuesEqual`, `judgeDirectionPair`, `judgeBounds`, `judgeTotals` and `judgeUnchanged` agree with an independent reference: tolerance 0.000001 inclusive, exact text and booleans, equal error codes equal, different kinds unequal, error or non-number outputs break Direction, Bounds and Totals, an Unchanged Reference error with the same code does not break, an empty Row_Cell counts 0, the first non-number Row_Cell is named, and a cannot-test value is never used in a comparison, and the rule becomes Can't test.
+**Validates: Requirements 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8, 9.9, 9.10, 13.8**
 Generator: values near the tolerance, every kind, rows with empties and errors. Oracle: reference judge. Shrinks to the smallest values.
 
 ### Property 16: A Direction result is an adjacent grid pair that breaks again
@@ -839,8 +842,8 @@ FOR ALL scenario sizes, `compareSmallness` and `compareOffsetSmallness` are anti
 Generator: random sizes with ties in each field. Oracle: sort-and-check against a lexicographic key. Shrinks to a three-element counterexample.
 
 ### Property 20: Shrinking never ends with a larger scenario
-FOR ALL breaking scenarios and sheet functions, the reported Breaking_Input breaks again when re-run, its actual value equals the re-run value, no tried breaking scenario is smaller under the Smallness_Order, and the reported scenario is not larger than the one narrowing started from.
-**Validates: Requirements 11.1, 11.8, 11.9, 19.3**
+FOR ALL breaking scenarios and sheet functions, the reported Breaking_Input breaks again when re-run, its actual value equals the re-run value, no tried breaking scenario is smaller under the Smallness_Order, and the reported scenario is not larger than the one narrowing started from. This covers N3 under `compareOffsetSmallness`. A Direction break by an error or a value that is not a number is shrunk by N2 and shows no from value.
+**Validates: Requirements 10.6, 11.1, 11.5, 11.8, 11.9, 19.3**
 Generator: Bounds, Totals, Resort and offsetting rules over table functions. Oracle: log of all runs plus reference order. Shrinks to the smallest inputs and table.
 
 ### Property 21: Status precedence
@@ -855,7 +858,7 @@ Generator: rules over sheet functions that never break. Oracle: independent eval
 
 ### Property 23: Can't test sends no probes and lists cells in order
 FOR ALL rules with a cannot-test watched cell (including any Row_Cell, and one that appears only in a later run), the status is Can't test, no probe is sent after the Baseline_Run in the baseline case, no break is shown, and the cells and reasons are listed in the order Total_Cell or Watched_Cell then Row_Cells, with the reasons as the Cell_Results give them.
-**Validates: Requirements 12.4, 12.5, 12.7, 12.8, 12.9**
+**Validates: Requirements 9.4, 12.4, 12.5, 12.7, 12.8, 12.9**
 Generator: ports returning cannot-test at a random run and cell. Oracle: request log and `CellResult` order. Shrinks to the earliest run.
 
 ### Property 24: Broken exactly when a scenario breaks
@@ -879,8 +882,8 @@ FOR ALL workbooks and rule lists, with the real `FormulaEngine` in a Node test, 
 Generator: small workbooks and rules. Oracle: full read before and after. Shrinks to the smallest workbook. Needs spec 1's engine code, so it cannot run until that exists.
 
 ### Property 28: Result views are exact
-FOR ALL results, `buildRuleView` writes the Holds sentence with `N` grouped (singular for 1), the Broken lines in the forms of Requirement 13 with Display_Numbers in the right cell's format, the sentence of Requirement 13, criterion 10, the load values when the break is in the Baseline_Run, the cannot-test cells with reasons, the Not_Run reasons in plain words, and the three note texts exactly. It states only what was tried.
-**Validates: Requirements 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 13.7, 13.9, 13.10, 13.11, 14.1, 14.2, 19.7, 2.15, 2.16**
+FOR ALL results, `buildRuleView` writes the Holds sentence with `N` grouped (singular for 1), the Broken lines in the forms of Requirement 13 with Display_Numbers in the right cell's format, the sentence of Requirement 13, criterion 10, the load values when the break is in the Baseline_Run, the cannot-test cells with reasons, the Not_Run reasons in plain words, and the three note texts exactly. A Broken result states that the Breaking_Input is the smallest the search found within the scenarios and range tried and is not a proof. A Not_Run rule shows the reasons of Requirement 4 in plain words and never shows as holding. It states only what was tried.
+**Validates: Requirements 11.7, 12.10, 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 13.7, 13.9, 13.10, 13.11, 14.1, 14.2, 19.7, 2.15, 2.16**
 Generator: results of every kind and format source. Oracle: a separate text builder. Shrinks to the smallest result.
 
 ### Property 29: Stale results are never shown
@@ -902,6 +905,7 @@ Generator: marker-bearing workbooks, plus injected exceptions. Oracle: spies on 
 FOR ALL entries of the bundled table, the rule validates against its own sample, entries are added only for a newly loaded sample whose `sampleId` matches, in bundled order, never for a file even with the same bytes, a bundled rule is checked like any other rule, nothing on the check path reads `expectedStatus`, and the table is exactly the four entries above.
 **Validates: Requirements 5.1, 5.2, 5.4, 5.5, 5.6, 5.7, 18.1, 18.3**
 Generator: the table, files and samples as inputs. Oracle: structural checks and `validateBinding`. Conditional on the sample files for the validation part. Shrinks to the first bad entry.
+Example test: each of the four manifest entries is labelled invented test material, the two commission entries carry the Source_Plan description and the date it was read, and the planted pair's table has three tiers (Requirement 18, criterion 2).
 
 ### Property 33: The paired samples share their rule and ranges
 FOR ALL pairs, the two planted entries hold the same `RuleSpec` value (same kind, parameters, addresses, Probe_Range), the AI-built and correct entries hold the same two Probe_Ranges, and the planted Probe_Range grid has 100,000 and 100,001 as adjacent members with neither the max nor the load value 97,500 between them, and the refund min is 5,000,000 and the base range holds 10,000,000.
@@ -909,8 +913,8 @@ FOR ALL pairs, the two planted entries hold the same `RuleSpec` value (same kind
 Generator: none (data). Oracle: structural equality and `buildGrid`. Runs now, since it needs no sheet.
 
 ### Property 34: Sample facts of Requirement 18 (example tests, conditional)
-WHEN the four sample files exist, loading each and running a Check gives the statuses of Requirement 18, criteria 4, 5, 9, 11 and 13, and the figures of criteria 7, 8, 10, 12, 14, 16, 19, 20 and 21 (the AI-built Breaking_Input 10,000,000, -5,000,000, 5,000,000 with expected 6,701.93 and actual 10,052.89, the planted Breaking_Input 100,001 from 100,000 with expected "not below 9,000.00" and actual 0.12, the clean copy holding, no Finding for the hidden mistake, exactly one breaking adjacent pair for the planted copy).
-**Validates: Requirements 18.4, 18.5, 18.6, 18.7, 18.8, 18.9, 18.10, 18.11, 18.12, 18.13, 18.14, 18.15, 18.16, 18.19, 18.20, 18.21**
+WHEN the four sample files exist, loading each and running a Check gives the statuses of Requirement 18, criteria 4, 5, 9, 11 and 13, and the figures of criteria 7, 8, 10, 12, 14, 19 and 20 (the AI-built Breaking_Input 10,000,000, -5,000,000, 5,000,000 with expected 6,701.93 and actual 10,052.89, the planted Breaking_Input 100,001 from 100,000 with expected "not below 9,000.00" and actual 0.12, the clean copy holding, no Finding for the hidden mistake).
+**Validates: Requirements 18.4, 18.5, 18.6, 18.7, 18.8, 18.9, 18.10, 18.11, 18.12, 18.13, 18.14, 18.15, 18.19, 18.20**
 Generator: none. Oracle: the owner's figures as numeric values. These cannot run until the sheets are built, and the design does not predict their result.
 
 ## Error Handling
@@ -926,7 +930,7 @@ Generator: none. Oracle: the owner's figures as numeric values. These cannot run
 | Probe draws hit the draw cap | `ProbeStream` | Fewer scenarios, `Scenarios_Tried` states the real count |
 | Number format cannot be applied | `displayNumber` | Plain_Number |
 | Narrowing stuck, cap used up, budget 0 | narrowing | Reported with the matching note |
-| Unexpected exception in rules code | `runCheck` boundary | The rule gets Not_Run "This rule could not be checked." and the Check goes on. One `safeLog` record (category and code) once CR-5 is approved, otherwise no console output |
+| Unexpected exception in rules code | `runCheck` boundary | The rule gets Not_Run "This rule could not be checked." and the Check goes on. One `safeLog` record (category and code), through CR-5 |
 | Second `send` while one is in flight | guard | Internal error handled as the row above |
 
 No error text from a library or from workbook content is shown or logged, as in spec 1.
@@ -954,12 +958,14 @@ No error text from a library or from workbook content is shown or logged, as in 
 - Grid examples: the planted range (200,001 members, 100,000 and 100,001 adjacent), the refund range with and without `loadDerived`, a 0.1 resolution.
 - Panel examples: no Check button with no rules, progress text, a Check not started on load, an add while no workbook is loaded refused.
 - Scan tests (new): no `Math.random` or `Date.now` in `src/rules` except `wiring/clock.ts`, no storage or download API (`localStorage`, `sessionStorage`, `indexedDB`, `document.cookie`, `caches`, `showSaveFilePicker`, `createObjectURL`) in `src/rules` and the Rules_Panel files, and an import test that `src/rules` (outside `wiring/`) imports only `src/model/**`, `src/engine/lookup/order.ts`, the `SampleId` type from `src/samples/manifest.ts` and itself.
+- Planted sweep: WHEN the planted files exist, run every member of the deal grid through the Formula_Engine for both copies, outside any Check. Assert exactly one adjacent Breaking_Pair, 100,000 and 100,001, in the planted copy, and none in the clean copy (Requirement 18, criterion 16). This is a slow test of 200,001 runs per copy, and its run time is not yet known.
+- AI-built formulas: the sample generator writes the AI-built sheet's formulas from a committed fixture of the formulas as the AI assistant wrote them. A test reads the bundled file and asserts that every formula cell equals the fixture, and that only input values and the file title differ (Requirement 18, criterion 21).
 - Guard test: if a sample file exists in `public/samples/` while its cell placeholder remains, fail.
 
 ### Network and privacy tests
 
 - Spec 1's marker-string test, source scan and import graph test apply to the new files without an allow-list change [S1]. Property 31 adds rule-specific markers (format codes, parameters, Breaking_Inputs).
-- No allow-list addition is needed. If CR-5 is approved, one `safeLog` call site is added in `runCheck` and Property 31 covers it.
+- No allow-list addition is needed. With CR-5, one `safeLog` call site is added in `runCheck` and Property 31 covers it.
 
 ### Gate and Browser_Rule_Tests
 
@@ -992,20 +998,19 @@ No error text from a library or from workbook content is shown or logged, as in 
 | 14 Holds results | Text forms | Properties 22, 28, 30 |
 | 15 Stale results and failures | Decisions R1, R10, Error Handling | Property 29 |
 | 16 Panel separate | Decision R5, Where the rules check plugs in | Property 30 |
-| 17 No model, no network | Decision R12, Architecture | Property 31 |
-| 18 Samples | Sample rules and the bundled-rule table | Properties 32, 33, 34 |
+| 17 No model, no network | Decision R12, Architecture | Property 31. Criterion 17.7 is met by code review and by spec 1's request-observing tests (spec 1 criterion 16.11). |
+| 18 Samples | Sample rules and the bundled-rule table | Properties 32, 33, 34. The planted sweep test covers 18.16 and the AI-built formulas test covers 18.21 (Testing Strategy). The Property 32 example test covers 18.2 |
 | 19 Properties of a check | Check of one rule | Properties 22, 24, 25, 26, 27 (19.3 in 16 and 20, 19.7 in 28) |
 | 20 The Gate | Decision R13, Testing Strategy | Scan and guard tests, no property |
 
 ### Gaps and open items
 
-- **Requirement 2, criterion 2** says "two corner Cell_Labels" but its example shows one sheet name. The design follows the example.
 - **Requirement 6, criterion 6** (100 ms) cannot be shown by a unit test. It is a Browser_Rule_Test and cannot run until the image exists.
-- **Requirement 5, criterion 2, Requirement 4, criteria 6 to 8 and 19** depend on CR-1 to CR-3. Until approved they are not met.
+- **Requirement 5, criterion 2 and Requirement 4, criteria 6 to 8 and 19** are met once the tasks for CR-1 to CR-3 are built.
 - **Requirement 18** facts and Property 34 cannot run until the sample sheets exist. The validation part of Property 32 waits for the sheets, and Property 27 waits for spec 1's engine code.
-- **Requirement 17, criterion 4** is met by writing nothing until CR-5 is approved.
+- **Requirement 17, criterion 4** is met by CR-5.
 - **Requirement 20, criteria 4 and 5** are met by omission: there is no Gate code that reads a browser result. A test of that is not planned, since spec 1's gate tests cover the Gate and this spec changes nothing in it.
-- **An internal exception** has no status in the requirements. The design uses Not_Run.
-- **Pause while a file opens** is not in the requirements.
-- `describeRejection` and the `SampleList` description display are assumed to behave as spec 1's design implies, and need confirming when spec 1 code exists.
+- **An internal exception** has no status in the requirements. The design uses Not_Run. None. The owner approved this on 2026-11-23.
+- **Pause while a file opens** is not in the requirements. None. The owner approved this on 2026-11-23.
+- `describeRejection` is pure and returns the user text, one plain line per invalid entry, as spec 1's design states. `SampleList` shows only the label today, and CR-4 adds the description. Spec 1 does not say who creates the `EngineClient`, and CR-3 settles it. A rejected or partial open keeps the same `LoadedWorkbook` object, because `importRejected` and `partial(m)` leave `current` unchanged.
 - `sheetKey` is described in spec 1 but its module is not named. The rules check uses `name.toLowerCase()` in `cellIndex.ts`, and a test compares it with spec 1's function once its location is known.
