@@ -241,7 +241,7 @@ Conventions that apply to every task:
   - [ ] 13.7 Write property test for status precedence
     - **Property 21: Status precedence**
     - **Validates: Requirements 12.1, 12.6, 12.12, 12.13, 12.14**
-    - Property-based test: Kiro runs property-based tests only in the IDE. Generator: all 16 combinations and random Check traces. Oracle: a precedence table (Not_Run, Can't test, Broken, Holds); a Not_Run from a rejection outranks anything found before it; each rule has exactly one status. Shrinks to the smallest trace.
+    - Property-based test: Kiro runs property-based tests only in the IDE. Generator: all 16 combinations, and random traces: generated sequences of the facts a check can meet (a failed binding, a rejection, a cannot-test result, a break), folded into the four flags of `resolveStatus` by a fold written in the test. This task runs no `checkRule`, which comes later in task 16.3. Oracle: a precedence table (Not_Run, Can't test, Broken, Holds); a Not_Run from a rejection outranks anything found before it; each rule has exactly one status. Shrinks to the smallest trace.
 
 - [ ] 14. Narrowing (`src/rules/narrow`)
   - [ ] 14.1 Implement the Smallness_Order and the best-scenario holder (`src/rules/narrow/smallness.ts`)
@@ -366,11 +366,6 @@ Conventions that apply to every task:
     - **Validates: Requirements 12.3, 19.4**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: table functions with and without breaks. Oracle: an independent judge over the request log. Checks that a rule is Broken exactly when the binding passed, some scenario sent breaks it, and no cannot-test result or rejection occurred. Shrinks to the smallest function.
 
-  - [ ] 17.11 Write property test that display never changes a result
-    - **Property 5: Display never changes a result**
-    - **Validates: Requirements 2.13**
-    - Property-based test: Kiro runs property-based tests only in the IDE. Generator: rules plus a random `NumberFormatSource`, run through the in-process engine port of task 16.2. Oracle: metamorphic; a check with `noNumberFormats` and a check with any other source give the same statuses, `scenariosTried`, Breaking_Input values and Observed values (only the view text differs). Shrinks to the smallest rule and source.
-
 - [ ] 18. The Check (`src/rules/check/runCheck.ts`)
   - [ ] 18.1 Implement `runCheck`: order, progress and yielding
     - Create `runCheck(deps: CheckDeps, rules: readonly Rule[]): Promise<CheckEnd>`. Check each rule one after another in the order given, report `ruleStarted` and `ruleChecked` events with the check id and rule revision, and report `checkEnded`. The result of one rule (Not_Run, Can't_Test or Broken) never stops the next rule. There is no cancel. A rule added during a Check is not part of it. Yielding to the page is done by `CheckContext.send` (task 13.4), so the page gets control at least every 100 ms.
@@ -444,6 +439,11 @@ Conventions that apply to every task:
     - **Validates: Requirements 14.3, 16.1, 16.2, 16.3, 16.4**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: Findings lists and rules, with the Findings list deep-frozen during a Check and a view build. Oracle: deep equality of the Findings before and after, status comparison with and without a Lookup_Warning on a watched cell, and a check that no Rule_Result text appears in `buildFindingsView` output. Shrinks to the smallest list.
 
+  - [ ] 20.7 Write property test that display never changes a result
+    - **Property 5: Display never changes a result**
+    - **Validates: Requirements 2.13**
+    - Property-based test: Kiro runs property-based tests only in the IDE. Create `src/rules/view/displayNeutral.test.ts`. Generator: rules plus a random `NumberFormatSource`. Oracle: metamorphic. Run `checkRule` once per rule through the in-process engine port of task 16.2, then build `ruleSentence` and `buildRuleView` with `noNumberFormats` and with the random source. Assert that the `RuleResult` is deeply equal before and after both views are built; that the two views give the same statuses, `scenariosTried`, Breaking_Input values and Observed values and differ only in text; and that no field of `CheckDeps` or of `checkRule`'s arguments is a `NumberFormatSource`. Shrinks to the smallest rule and source.
+
 - [ ] 21. Checkpoint - Check, state and views
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
@@ -455,9 +455,12 @@ Conventions that apply to every task:
     - _Requirements: 18.2_
 
   - [ ] 22.2 Add the four sample workbooks, manifest entries and generator code (CR-4, part two)
-    - This task sits after the rules code and the bundled table because it fills the placeholders of task 19.1 in the same change, and because it needs material that only the owner can give. It cannot be done without that material.
-    - Report first, and stop if any item is missing: the owner supplies (a) the AI-built sheet's formulas exactly as the AI assistant wrote them, as a fixture file; (b) the Source_Plan's tiers and rates for the correct commission sheet; (c) the invented three-tier table of the planted pair; (d) the cell addresses of month 1, month 2, month 3 and the pay cell of the commission sheets and of the deal amount and pay cell of rep R07. Do not invent a formula, a table or an address.
-    - With that material: add the entries `commission-ai-built`, `commission-correct`, `planted-more-sales-less-pay` and `planted-clean` to `src/samples/manifest.ts` (remove `NEW_SAMPLE_IDS` from task 19.1), add the four files under `public/samples/`, extend `scripts/make-samples.ts` and `scripts/samples/fixtures.ts` to build them (the planted pair from one fixture so both copies share their addresses), commit the AI-built formulas fixture, set each file's title to "Invented test material", label each as invented test material, and give the two commission entries the description of the design (Exhibit 10.7, "2008 Sales Commission Plan", document type EX-10.7, filed 2008-05-09 with a Form 10-Q, accession number 0001193125-08-109389, read 2026-11-13 from sec.gov, not a real user's sheet). The AI-built sheet keeps its formulas exactly as written, with only its input values and file title set. Fill every `PENDING` cell in the same change. Regenerate with `docker compose run --rm dev node scripts/make-samples.ts`.
+    - This task sits after the rules code and the bundled table because it fills the placeholders of task 19.1 in the same change, and because it needs the AI-built source workbook that the owner adds.
+    - Owner material:
+      - AI-built sheet: the source is `scripts/samples/ai-built-commission.xlsx`, the AI assistant's own workbook, which the owner adds before this task runs. It is the committed fixture of Requirement 18, criterion 21. If it is missing, stop and ask the owner for it. The generator keeps every formula unchanged and sets only input values and the file title: sheet `Tracker`, months 1 to 12 are the inputs `B19:B30`, `B19` is 10,000,000 and `B20:B30` are 0. Base_Cell `Tracker!B19`, Refund_Cell `Tracker!B20`, Rebooking_Cell `Tracker!B21`, pay cell `Tracker!M21` (the cumulative commission at month 3, the year-to-date commission of Requirement 18, criterion 8).
+      - Correct commission sheet: the generator builds it from the Source_Plan with the same sheet name and cell addresses as the AI-built sheet, so that its rule binds the same cells and Probe_Ranges (Requirement 18, criterion 1): quota 111,908,134 in `Tracker!B5`, target incentive 75,000 in `B6`, the plan's printed rate 0.067019% as the constant 0.00067019 in `B7`, the accelerator grid in rows 11 to 15 (0 to 100% of quota at 1.00, above 100% to 105% at 1.50, above 105% to 110% at 2.00, above 110% to 125% at 2.50, above 125% at 3.00, no threshold and no maximum), months in `B19:B30` loaded as on the AI-built sheet, and pay in `M21` as the cumulative commission at month 3. Each month pays the rate times each band's factor times the change in that band's share of cumulative revenue from the month before, so reversed revenue is deducted, as the plan's Reversals section says.
+      - Planted pair (an invented three-tier table, with rep R07 as one deal of 97,500 by the 2026-11-22 decision), built from one fixture: sheet `Plan` has headers Tier, From, To, Rate, Commission earned below this tier in row 1; row 2 is 1, 0, 50000, 0.08, 0; row 3 is 2, 50000, 100000, 0.10, `=E2+(C2-B2)*D2`; row 4 is 3, 100000, empty, 0.12, `=E3+(C3-B3)*D3`. Sheet `Deals` has headers Rep, Amount, Stage and one deal per row with Stage "Closed Won", in this order: R01 21000, R01 17500, R02 44800, R02 12250, R03 63100, R04 30500, R04 28000, R04 9400, R05 52600, R06 15900, R06 22300, R07 97500, R08 78200, R09 8800, R09 33300, R09 26700, R10 47900, R10 41100, so R07's deal amount is `Deals!B13`. Sheet `Statement` has headers Rep, Monthly sales, Commission and reps R01 to R10 in rows 2 to 11; for each row r, `B` is `=SUMIFS(Deals!$B:$B,Deals!$A:$A,Ar,Deals!$C:$C,"Closed Won")` and the clean copy's `C` is `=IF(Br<=Plan!$C$2,Br*Plan!$D$2,IF(Br<=Plan!$C$3,Plan!$E$3+(Br-Plan!$B$3)*Plan!$D$3,Plan!$E$4+(Br-Plan!$B$4)*Plan!$D$4))`, with r replaced by the row number; the planted copy is the same except that its last branch is `(Br-Plan!$B$4)*Plan!$D$4`, leaving out `Plan!$E$4`; row 12 is Total with `=SUM(B2:B11)` and `=SUM(C2:C11)`. R07's pay cell is `Statement!C8`. The Direction rule on both copies has Input_Cell `Deals!B13` and Watched_Cell `Statement!C8`, with the Probe_Range of the design (min 0, max 200,000, resolution 1).
+    - With that material: add the entries `commission-ai-built`, `commission-correct`, `planted-more-sales-less-pay` and `planted-clean` to `src/samples/manifest.ts` (remove `NEW_SAMPLE_IDS` from task 19.1), add the four files under `public/samples/`, extend `scripts/make-samples.ts` and `scripts/samples/fixtures.ts` to build them (the planted pair from one fixture so both copies share their addresses), use `scripts/samples/ai-built-commission.xlsx` as the AI-built formulas fixture, set each file's title to "Invented test material", label each as invented test material, and give the two commission entries the description of the design (Exhibit 10.7, "2008 Sales Commission Plan", document type EX-10.7, filed 2008-05-09 with a Form 10-Q, accession number 0001193125-08-109389, read 2026-11-13 from sec.gov, not a real user's sheet). The AI-built sheet keeps its formulas exactly as written, with only its input values and file title set. Fill every `PENDING` cell in the same change. Regenerate with `docker compose run --rm dev node scripts/make-samples.ts`.
     - Unit tests: spec 1's manifest test still passes with the new entries; every file exists; each new entry is labelled invented test material; the two commission descriptions hold the document description and the date read; no `PENDING` cell remains.
     - _Requirements: 18.1, 18.2, 18.21_
 
@@ -518,12 +521,12 @@ Conventions that apply to every task:
 - [ ] 27. Tests that need the four sample workbooks
   - [ ] 27.1 Check the AI-built formulas against the committed fixture
     - Runs only once the sample files of task 22.2 exist. It cannot be run before the sheets are built, and must not be reported as passing until it ran.
-    - Create `src/rules/bundled/aiBuiltFormulas.test.ts`: read `public/samples/commission-ai-built.xlsx` through spec 1's importer, and assert that every formula cell's text equals the committed fixture, and that the only differences from the fixture's source are the input values and the file title.
+    - Create `src/rules/bundled/aiBuiltFormulas.test.ts`: read `public/samples/commission-ai-built.xlsx` through spec 1's importer, and assert that every formula cell's text equals that of `scripts/samples/ai-built-commission.xlsx`, and that the only differences from it are the input cells `Tracker!B19:B30` and the file title.
     - _Requirements: 18.21_
 
   - [ ] 27.2 Run the planted sweep
     - Runs only once the sample files of task 22.2 exist. It cannot be run before the sheets are built, and must not be reported as passing until it ran.
-    - Create `src/rules/bundled/plantedSweep.test.ts`: outside any Check, run every member of the planted Direction rule's deal grid (min 0, max 200,000, resolution 1) through the Formula_Engine with the in-process port, for both planted copies. Assert exactly one adjacent Breaking_Pair, 100,000 and 100,001, in the planted copy, and none in the clean copy, with the same rule and Probe_Range for both. This is a slow test. Report its run time. If it is too slow for `npm test` and the Gate, stop and ask the owner whether to move it out; do not change the Probe_Range.
+    - Create `src/rules/bundled/plantedSweep.test.ts`: outside any Check, run every member of the planted Direction rule's deal grid (min 0, max 200,000, resolution 1) through the Formula_Engine with the in-process port, for both planted copies. Assert exactly one adjacent Breaking_Pair, 100,000 and 100,001, in the planted copy, and none in the clean copy, with the same rule and Probe_Range for both. This is a slow test. Report its run time. If one run takes more than 60 seconds in the container, exclude this file from `npm test` in the Vitest config, add a `test:sweep` script that runs only this file, and report that the owner runs `docker compose run --rm dev npm run test:sweep` before merging any change to `src/rules` or the samples. Do not change the Probe_Range or the assertions.
     - _Requirements: 18.16, 18.17, 18.18_
 
   - [ ] 27.3 Validate each bundled rule against its sample, and check the manifest labels
@@ -536,7 +539,7 @@ Conventions that apply to every task:
     - **Property 34: Sample facts of Requirement 18 (example tests, conditional)**
     - **Validates: Requirements 18.4, 18.5, 18.6, 18.7, 18.8, 18.9, 18.10, 18.11, 18.12, 18.13, 18.14, 18.15, 18.19, 18.20**
     - Property-based test: Kiro runs property-based tests only in the IDE. These are example tests with no generator. Oracle: the owner's figures as numeric values. Create `src/rules/bundled/sampleFacts.test.ts` with the in-process port: every clean copy gives Holds for every bundled rule and no Broken, Can't test or Not_Run result; each mistaken sample's targeted rule is Broken; each bundled rule's status equals its Expected_Status; the AI-built Breaking_Input is Base 10,000,000, Refund -5,000,000 and Rebooking 5,000,000 on the pay cell with expected 6,701.93 and actual 10,052.89 (read as numbers, and shown as Plain_Numbers); the AI-built sheet pays 6,701.93 for months 10,000,000, 0 and 0 and 10,052.89 for 10,000,000, -5,000,000 and 5,000,000; the planted R07 facts (deal 97,500 with pay 8,750.00; 102,500 with sales up by 5,000, planted pay 300.00, clean pay 9,300.00; both pay 9,000.00 at 100,000; at 100,001 clean 9,000.12 and planted 0.12); the planted Breaking_Input 100,001 from 100,000 with expected "not below 9,000.00" and actual 0.12; the watched cells of the planted sheet equal its clean copy's with no assignment, and no Finding names the mistaken cell; the planted sheet is a Hidden_Mistake. No test states a claim about the AI-built sheet being a Hidden_Mistake.
-    - Report: the figure 6,701.90 (the plan's pay at its printed rate) is not asserted on any cell, because Requirement 18 criterion 8 does not name the cell and criterion 15 says no load pay of the correct sheet is claimed. Ask the owner which cell holds it. Report also that the load state with pay 8,750.00 is unconfirmed until this test runs.
+    - Report: the figure 6,701.90 (the plan's pay at its printed rate) is not asserted on any cell, because it is the plan's pay at its printed rate, not a value in a cell of the AI-built sheet, and criterion 15 claims no load pay for the correct sheet. Report also that the load state with pay 8,750.00 is unconfirmed until this test runs.
     - _Requirements: 18.4, 18.5, 18.6, 18.7, 18.8, 18.9, 18.10, 18.11, 18.12, 18.13, 18.14, 18.15, 18.19, 18.20_
 
 - [ ] 28. Browser tests (Playwright with Chromium, written but not run)
@@ -567,7 +570,7 @@ Conventions that apply to every task:
 ## Notes
 
 - All tasks are required, and none is marked with an asterisk.
-- Each requirement criterion is referenced by at least one task through a `_Requirements:` line or a `**Validates:**` line, and each of the 34 properties in the design has its own test task. Property to task: 1 is 7.3, 2 is 5.5, 3 is 6.2, 4 is 6.4, 5 is 17.11, 6 is 5.2, 7 is 8.5, 8 is 17.1, 9 is 10.4, 10 is 10.2, 11 is 17.2, 12 is 17.3, 13 is 11.4, 14 is 17.4, 15 is 13.6, 16 is 17.5, 17 is 14.4, 18 is 17.6, 19 is 14.2, 20 is 17.7, 21 is 13.7, 22 is 17.8, 23 is 17.9, 24 is 17.10, 25 is 18.3, 26 is 18.4, 27 is 18.5, 28 is 20.5, 29 is 20.2, 30 is 20.6, 31 is 24.3, 32 is 20.3 (with its sample part in 27.3), 33 is 19.2 and 34 is 27.4.
+- Each requirement criterion is referenced by at least one task through a `_Requirements:` line or a `**Validates:**` line, and each of the 34 properties in the design has its own test task. Property to task: 1 is 7.3, 2 is 5.5, 3 is 6.2, 4 is 6.4, 5 is 20.7, 6 is 5.2, 7 is 8.5, 8 is 17.1, 9 is 10.4, 10 is 10.2, 11 is 17.2, 12 is 17.3, 13 is 11.4, 14 is 17.4, 15 is 13.6, 16 is 17.5, 17 is 14.4, 18 is 17.6, 19 is 14.2, 20 is 17.7, 21 is 13.7, 22 is 17.8, 23 is 17.9, 24 is 17.10, 25 is 18.3, 26 is 18.4, 27 is 18.5, 28 is 20.5, 29 is 20.2, 30 is 20.6, 31 is 24.3, 32 is 20.3 (with its sample part in 27.3), 33 is 19.2 and 34 is 27.4.
 - Property-based tests run in the Kiro IDE only for Kiro's own runs. The same tests run in the container for the Gate.
 - Groups 27 and 28 hold the tests that need the sample sheets or a real browser. Browser tests need the image of spec 1's Playwright task, are not part of the Gate, and are not claimed as passing until they run.
 - The deferred changes CR-D1 and CR-D2 have no tasks. A measurement from task 28.3 would be the reason to ask the owner for CR-D2.
@@ -610,7 +613,7 @@ Conventions that apply to every task:
     { "id": 29, "tasks": ["16.5"] },
     { "id": 30, "tasks": ["16.6"] },
     { "id": 31, "tasks": ["16.7"] },
-    { "id": 32, "tasks": ["17.1", "17.2", "17.3", "17.4", "17.5", "17.6", "17.7", "17.8", "17.9", "17.10", "17.11"] },
+    { "id": 32, "tasks": ["17.1", "17.2", "17.3", "17.4", "17.5", "17.6", "17.7", "17.8", "17.9", "17.10"] },
     { "id": 33, "tasks": ["18.1"] },
     { "id": 34, "tasks": ["18.2"] },
     { "id": 35, "tasks": ["18.3", "18.4", "18.5"] },
@@ -618,7 +621,7 @@ Conventions that apply to every task:
     { "id": 37, "tasks": ["19.2", "19.3"] },
     { "id": 38, "tasks": ["20.1"] },
     { "id": 39, "tasks": ["20.2", "20.3", "20.4"] },
-    { "id": 40, "tasks": ["20.5", "20.6"] },
+    { "id": 40, "tasks": ["20.5", "20.6", "20.7"] },
     { "id": 41, "tasks": ["21"] },
     { "id": 42, "tasks": ["22.1"] },
     { "id": 43, "tasks": ["22.2"] },
