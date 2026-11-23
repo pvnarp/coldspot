@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "App checks after task",
+      "trigger": "PostTaskExec",
+      "action": {
+        "type": "command",
+        "command": "bash .kiro/hooks/scripts/check-app.sh"
+      },
+      "description": "Runs typecheck, lint and tests after each spec task",
+      "timeout": 300,
+      "enabled": true
+    }
+  ]
+}

@@ -135,7 +135,20 @@ check_app() {
   return 0
 }
 
-for c in dashes:check_dashes secrets:check_secrets commits:check_commits kiro:check_kiro app:check_app; do
+# The hook scripts' own tests, run in the dev container. The tree is clean here
+# (checked above), so the working tree equals HEAD.
+check_hooks() {
+  local out rc
+  out=$(cd "$top" && docker compose run --rm -T dev bash scripts/test-hooks.sh 2>&1)
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "hook tests failed (exit $rc): $(printf '%s' "$out" | tail -n 6 | tr '\n' ' ')"
+    return 1
+  fi
+  return 0
+}
+
+for c in dashes:check_dashes secrets:check_secrets commits:check_commits kiro:check_kiro hooks:check_hooks app:check_app; do
   name="${c%%:*}"; fn="${c#*:}"
   ev=$("$fn"); rc=$?
   record_check "$name" "$rc" "$ev"

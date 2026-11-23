@@ -1,7 +1,8 @@
 {
   "name": "coldspot",
   "description": "Coldspot project agent. Node tooling runs only in the dev container.",
-  "tools": ["read", "write", "shell"],
+  "tools": ["read", "write", "shell", "subagent/reviewer"],
+  "resources": ["file://AGENTS.md", "file://.kiro/steering/**/*.md"],
   "permissions": {
     "rules": [
       {
@@ -11,10 +12,13 @@
           "git diff", "git diff *",
           "git log", "git log *",
           "ls", "ls *",
-          "cat *",
-          "grep *",
           "docker compose run --rm dev *"
         ],
+        "effect": "allow"
+      },
+      {
+        "capability": "subagent",
+        "match": ["reviewer"],
         "effect": "allow"
       },
       {
@@ -28,6 +32,10 @@
         "match": [
           "npm", "npm *", "npx", "npx *", "node", "node *",
           "pnpm", "pnpm *", "yarn", "yarn *",
+          "python", "python *", "python3", "python3 *",
+          "pip", "pip *", "pip3", "pip3 *",
+          "sed", "sed *", "awk", "awk *",
+          "grep", "grep *",
           "rm -rf *", "rm -fr *", "rm -r *",
           "git push --force*", "git push -f*", "git push * --force*", "git push * -f*",
           "git reset --hard*"

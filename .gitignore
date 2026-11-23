@@ -9,6 +9,7 @@ local/
 !.env.example
 *.pem
 *.key
+*.p12
 
 # dependencies and builds
 node_modules/

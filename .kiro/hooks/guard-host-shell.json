@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Guard host shell",
+      "trigger": "PreToolUse",
+      "action": {
+        "type": "command",
+        "command": "bash .kiro/hooks/scripts/guard-shell.sh"
+      },
+      "description": "Blocks host tooling and commit trailers before a shell command runs",
+      "matcher": "shell",
+      "enabled": true
+    }
+  ]
+}

@@ -41,7 +41,9 @@ Run the project gate on a clean, committed tree:
 | `docs/research.md` | Prior art, outside reviews, the hero bug and open checks |
 | `local-ci/` | The project gate and what it checks |
 | `.githooks/` | The commit-msg hook that refuses tool signatures |
-| `.kiro/` | Kiro specs, steering and hooks. Created by Kiro and always committed. |
+| `.kiro/` | Kiro specs, steering, agents, hook definitions and hook scripts. Always committed. |
+| `scripts/` | `test-hooks.sh`, the tests for the hook scripts. Run it with `docker compose run --rm dev bash scripts/test-hooks.sh`. |
+| `.kiroignore` | Files Kiro must not read: `local/`, env files, keys and build output. |
 | `local/` | Ignored. Private notes, recordings and scratch work. |
 
 ## Sources and disclaimers
