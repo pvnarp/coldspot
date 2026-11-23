@@ -4,7 +4,9 @@
 # Runs the checks on the committed HEAD (a snapshot made with git archive, so
 # ignored and untracked files never count) and writes exactly one JSON record
 # per run, pass or fail. A dirty tree, a bad argument or a missing HEAD is
-# refused with exit 2 and no record. Exit 0 means every check passed.
+# refused with exit 2 and no record. Exit 0 means every check passed. An
+# interrupt (INT or TERM) cleans up, writes a record marked interrupted and
+# exits 130 or 143.
 #
 # Needs bash, git, grep, tar and jq, plus Docker with Compose for the hooks
 # and app checks.
@@ -39,26 +41,68 @@ project="coldspot-gate-$$-$(date +%s)"
 marker="$snap.project"
 
 # remove_project: removes the app check's containers, volumes and built image.
+# It makes one attempt. When docker compose down fails it prints a message and
+# returns 1, so the caller can put the message in the output and the record.
 remove_project() {
+  local down_rc
   [ -e "$marker" ] || return 0
-  docker compose -p "$project" --project-directory "$snap" down -v --rmi local --remove-orphans >/dev/null 2>&1 # status-ok: cleanup only
+  docker compose -p "$project" --project-directory "$snap" down -v --rmi local --remove-orphans >/dev/null 2>&1
+  down_rc=$?
   rm -f "$marker"
+  if [ "$down_rc" -ne 0 ]; then
+    echo "cleanup failed: docker compose down -v exited $down_rc, so project $project may still hold a volume or image"
+    return 1
+  fi
+  return 0
 }
 
+cleanup_error=""
+
 cleanup() {
-  remove_project
+  local msg
+  msg=$(remove_project) || { cleanup_error="$msg"; echo "gate: $msg" >&2; }
   rm -rf "$snap"
 }
 
 trap cleanup EXIT
-trap 'cleanup; exit 130' INT
-trap 'cleanup; exit 143' TERM
 startMs=$(( $(date +%s) * 1000 ))
 snapok=1
 git archive HEAD | tar -x -C "$snap" || snapok=0
 
 results='[]'
 status=0
+
+# write_record <exit code> <interrupted: true|false>: writes the one JSON record
+# of this run and sets record_path. Returns 1 when it cannot write.
+write_record() {
+  local endMs stamp
+  endMs=$(( $(date +%s) * 1000 ))
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  record_path="$records/$stamp-${commit:0:8}-quick-$$.json"
+  jq -n --arg tool "gate.sh" --arg commit "$commit" --arg tree "$tree" \
+    --argjson exitCode "$1" --argjson interrupted "$2" --arg cleanupError "$cleanup_error" \
+    --argjson startMs "$startMs" --argjson endMs "$endMs" --argjson checks "$results" \
+    '{tool: $tool, args: ["quick"], commit: $commit, tree: $tree, startMs: $startMs, endMs: $endMs, exitCode: $exitCode, interrupted: $interrupted, checks: $checks}
+      + (if $cleanupError == "" then {} else {cleanupError: $cleanupError} end)' \
+    > "$record_path.tmp" && mv "$record_path.tmp" "$record_path"
+}
+
+# On INT or TERM: clean up, write a record marked interrupted (with the checks
+# finished so far) and exit with the signal's conventional code. Bash runs the
+# trap once the command it is waiting on has returned.
+interrupted() {
+  trap '' INT TERM
+  echo "gate: interrupted, cleaning up" >&2
+  cleanup
+  if write_record "$1" true; then
+    echo "gate quick: interrupted, record $record_path" >&2
+  else
+    echo "gate: could not write the record" >&2
+  fi
+  exit "$1"
+}
+trap 'interrupted 130' INT
+trap 'interrupted 143' TERM
 
 # record_check <name> <rc> <evidence>
 record_check() {
@@ -149,7 +193,7 @@ check_kiro() {
 # It fails when Docker or Compose is missing: a gate must not pass on code it
 # never ran.
 check_app() {
-  local code out rc step summary esc
+  local code out rc step summary esc down_note
   code=$(git ls-files | grep -E '^(package\.json|src/)')
   if [ -z "$code" ]; then
     echo "no app code yet"
@@ -175,21 +219,19 @@ check_app() {
     echo "gate-step: build"; npm run build
   ' 2>&1)
   rc=$?
-  remove_project
+  # A failed cleanup is reported in the evidence but does not change the result.
+  down_note=$(remove_project) && down_note="" || down_note=" ; $down_note"
   if [ "$rc" -ne 0 ]; then
     step=$(printf '%s\n' "$out" | grep '^gate-step: ' | tail -n 1 | sed 's/^gate-step: //')
-    echo "app checks failed at step '${step:-container start}' (exit $rc): $(printf '%s' "$out" | tail -n 8 | tr '\n' ' ')"
+    echo "app checks failed at step '${step:-container start}' (exit $rc): $(printf '%s' "$out" | tail -n 8 | tr '\n' ' ')$down_note"
     return 1
   fi
   # vitest can colour its summary even without a terminal, and NO_COLOR is not
   # always honoured, so strip ANSI escape sequences before matching.
   esc=$(printf '\033')
   summary=$(printf '%s\n' "$out" | sed "s/${esc}\[[0-9;]*[A-Za-z]//g" | grep -E '^ *Tests +[0-9]' | tail -n 1 | sed 's/^ *//')
-  if [ -z "$summary" ]; then
-    echo "app checks ran but no vitest summary line was found"
-    return 1
-  fi
-  echo "npm ci, typecheck, lint, test and build passed. vitest: $summary"
+  # The step exit codes decide pass or fail. The summary line is evidence only.
+  echo "npm ci, typecheck, lint, test and build passed. vitest: ${summary:-vitest summary not found}$down_note"
   return 0
 }
 
@@ -213,13 +255,6 @@ for c in dashes:check_dashes secrets:check_secrets commits:check_commits kiro:ch
   if [ "$rc" -eq 0 ]; then echo "PASS $name${ev:+ ($ev)}"; else echo "FAIL $name: $ev"; fi
 done
 
-endMs=$(( $(date +%s) * 1000 ))
-stamp=$(date -u +%Y%m%dT%H%M%SZ)
-out="$records/$stamp-${commit:0:8}-quick-$$.json"
-jq -n --arg tool "gate.sh" --arg commit "$commit" --arg tree "$tree" \
-  --argjson exitCode "$status" --argjson startMs "$startMs" --argjson endMs "$endMs" \
-  --argjson checks "$results" \
-  '{tool: $tool, args: ["quick"], commit: $commit, tree: $tree, startMs: $startMs, endMs: $endMs, exitCode: $exitCode, checks: $checks}' \
-  > "$out.tmp" && mv "$out.tmp" "$out" || { echo "gate: could not write the record" >&2; exit 2; }
-echo "gate quick: exit $status, record $out"
+write_record "$status" false || { echo "gate: could not write the record" >&2; exit 2; }
+echo "gate quick: exit $status, record $record_path"
 exit "$status"

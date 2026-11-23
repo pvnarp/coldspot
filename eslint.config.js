@@ -12,21 +12,35 @@ const restrictGlobals = (allowed = []) =>
       message: `${name} is disabled. Only the allowed modules may use it.`,
     }));
 
-// Property access that would reach the same APIs through a global object.
-const restrictProperties = ({ allowFetch = false } = {}) => [
-  ...(allowFetch
-    ? []
-    : ['globalThis', 'self', 'window'].map((object) => ({
+// Property access that would reach the same APIs through a global object,
+// such as window.WebSocket or globalThis.fetch.
+const restrictProperties = (allowed = []) => [
+  ...['globalThis', 'self', 'window'].flatMap((object) =>
+    networkGlobals
+      .filter((property) => !allowed.includes(property))
+      .map((property) => ({
         object,
-        property: 'fetch',
-        message: 'fetch is disabled. Only src/net/fetchSample.ts may call it.',
-      }))),
+        property,
+        message: `${property} is disabled. Only the allowed modules may use it.`,
+      })),
+  ),
   {
     object: 'navigator',
     property: 'sendBeacon',
     message: 'sendBeacon is disabled.',
   },
 ];
+
+// Dynamic import('hyperformula') and import('xlsx'), subpaths included, which
+// no-restricted-imports does not see. The regex uses \x2f for the slash because
+// an esquery regex cannot contain a literal slash.
+const restrictDynamicImports = (allowed = []) =>
+  ['hyperformula', 'xlsx']
+    .filter((name) => !allowed.includes(name))
+    .map((name) => ({
+      selector: `ImportExpression[source.value=/^${name}(\\x2f.*)?$/]`,
+      message: `Import ${name} only from its adapter file.`,
+    }));
 
 // Only the named adapter may import its package. Subpath imports are blocked
 // everywhere else too, for both packages.
@@ -58,6 +72,7 @@ export default tseslint.config(
       'no-console': 'error',
       'no-restricted-globals': ['error', ...restrictGlobals()],
       'no-restricted-properties': ['error', ...restrictProperties()],
+      'no-restricted-syntax': ['error', ...restrictDynamicImports()],
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/explicit-module-boundary-types': 'error',
       'no-restricted-imports': ['error', restrictImports()],
@@ -70,11 +85,17 @@ export default tseslint.config(
   // Adapters: each package may be imported only from its own adapter file.
   {
     files: ['src/import/sheetjsAdapter.ts'],
-    rules: { 'no-restricted-imports': ['error', restrictImports(['xlsx'])] },
+    rules: {
+      'no-restricted-imports': ['error', restrictImports(['xlsx'])],
+      'no-restricted-syntax': ['error', ...restrictDynamicImports(['xlsx'])],
+    },
   },
   {
     files: ['src/engine/hyperformulaAdapter.ts'],
-    rules: { 'no-restricted-imports': ['error', restrictImports(['hyperformula'])] },
+    rules: {
+      'no-restricted-imports': ['error', restrictImports(['hyperformula'])],
+      'no-restricted-syntax': ['error', ...restrictDynamicImports(['hyperformula'])],
+    },
   },
   // Exceptions: the only places allowed to touch the restricted APIs.
   {
@@ -85,7 +106,7 @@ export default tseslint.config(
     files: ['src/net/fetchSample.ts'],
     rules: {
       'no-restricted-globals': ['error', ...restrictGlobals(['fetch'])],
-      'no-restricted-properties': ['error', ...restrictProperties({ allowFetch: true })],
+      'no-restricted-properties': ['error', ...restrictProperties(['fetch'])],
     },
   },
   {

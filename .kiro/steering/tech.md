@@ -22,7 +22,7 @@ The repo holds a Vite, React and TypeScript scaffold (`package.json`, `src/`, `v
 - Dev server: `docker compose run --rm --service-ports dev npm run dev -- --host` (port 5173, published on 127.0.0.1 only)
 - Enable git hooks once per clone: `git config core.hooksPath .githooks`
 - Gate (run on a clean, committed head before landing on main): `bash local-ci/gate.sh quick`
-  - Exit 0 pass, 1 check failed, 2 refused (dirty tree, bad argument, no HEAD).
+  - Exit 0 pass, 1 check failed, 2 refused (dirty tree, bad argument, no HEAD), 130 or 143 interrupted (a record marked `interrupted` is still written).
   - Checks: dashes, secrets, commits, kiro, hooks, app. The hooks check runs `scripts/test-hooks.sh` in the container. The app check also runs in the container. Both need Docker.
 - Hook tests: `docker compose run --rm dev bash scripts/test-hooks.sh`
 

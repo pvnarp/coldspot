@@ -23,6 +23,9 @@ describe('isExactVersionSpec', () => {
     'npm:typescript@7.0.2',
     'npm:@typescript/typescript6@6.0.2',
     'https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz',
+    'https://example.com/pkg-1.2.3.tgz',
+    'https://example.com/downloads/pkg-1.2.3.tgz',
+    'https://example.com/pkg-1.0.0-rc.1.tgz',
   ])('accepts the exact version %s', (spec) => {
     expect(isExactVersionSpec(spec)).toBe(true);
   });
@@ -70,6 +73,9 @@ describe('isExactVersionSpec', () => {
     'https://cdn.sheetjs.com/xlsx-latest/xlsx-latest.tgz',
     'https://cdn.sheetjs.com/xlsx-0.20/xlsx-0.20.tgz',
     'https://example.com/package.tgz',
+    'https://example.com/pkg-1.2.tgz',
+    'https://example.com/pkg-1.2.3.4.tgz',
+    'https://example.com/pkg-latest.tgz',
     'http://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz',
     'https://cdn.sheetjs.com/xlsx.tgz?v=0.20.3',
     'git+https://github.com/example/repo.git#1.0.0',

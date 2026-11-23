@@ -20,6 +20,10 @@ After cloning, turn on the repo's git hooks once:
 
     git config core.hooksPath .githooks
 
+Then install the dependencies from the lockfile, inside the container:
+
+    docker compose run --rm dev npm ci
+
 ## Run locally
 Node runs only inside an OrbStack Docker container (`compose.yaml`, service `dev`). Never run node or npm on the Mac. Prefix every command:
     docker compose run --rm dev <command>

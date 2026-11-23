@@ -2,8 +2,9 @@
 // (requirement 15.2). Accepted forms:
 // - a full semantic version such as 3.5.0 or 1.0.0-rc.1
 // - an npm alias that pins a full version, such as npm:typescript@7.0.2
-// - an https tarball URL whose path carries a full version, such as
-//   https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
+// - an https tarball URL whose path carries a full version, in a folder or only
+//   in the file name, such as https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
+//   or https://example.com/pkg-1.2.3.tgz
 // Everything else (ranges, tags, wildcards, git or file sources, aliases
 // that hold a range, a tag or a URL) is rejected.
 
@@ -13,7 +14,9 @@ const SEMVER = `${NUMBER}\\.${NUMBER}\\.${NUMBER}(?:-${LABEL})?(?:\\+${LABEL})?`
 
 const EXACT_SEMVER = new RegExp(`^${SEMVER}$`);
 const NPM_ALIAS = /^npm:((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)@(.+)$/;
-const FULL_VERSION_IN_PATH = /(?:^|[^0-9.])\d+\.\d+\.\d+(?:[^0-9.]|$)/;
+// Three dot-separated numbers that are not part of a longer number run, so a
+// file name such as pkg-1.2.3.tgz matches but pkg-1.2.tgz and pkg-1.2.3.4.tgz do not.
+const FULL_VERSION_IN_PATH = /(?<![0-9.])\d+\.\d+\.\d+(?![0-9]|\.[0-9])/;
 
 export function isExactSemver(value: string): boolean {
   return EXACT_SEMVER.test(value);

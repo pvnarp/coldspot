@@ -29,6 +29,8 @@ trap 'rm -rf "$work"' EXIT
 
 passed=0
 failed=0
+stub_no_summary=0
+stub_down_rc=0
 
 pass() { passed=$((passed + 1)); echo "PASS $1"; }
 fail() { failed=$((failed + 1)); echo "FAIL $1: $2"; }
@@ -38,7 +40,7 @@ fail() { failed=$((failed + 1)); echo "FAIL $1: $2"; }
 tools="$work/tools"
 mkdir -p "$tools"
 # bash is on the list because the commits check runs bash .githooks/commit-msg.
-for tool in bash git jq tar grep sed sort tr tail mktemp mkdir rm mv date cat; do
+for tool in bash git jq tar grep sed sort tr tail mktemp mkdir rm mv date cat sleep; do
   real=$(command -v "$tool") || { echo "gate.test: $tool is required" >&2; exit 2; }
   printf '#!/bin/sh\nexec %s "$@"\n' "'$real'" > "$tools/$tool"
   chmod +x "$tools/$tool"
@@ -56,9 +58,13 @@ printf '%s\n' "$*" >> "$STUB_DOCKER_LOG"
 case " $* " in
   *" compose version "*) exit "${STUB_COMPOSE_VERSION_RC:-0}" ;;
   *"scripts/test-hooks.sh"*) exit 0 ;;
-  *" down "*) exit 0 ;;
+  *" down "*) exit "${STUB_DOWN_RC:-0}" ;;
   *" run "*)
     rc="${STUB_APP_RC:-0}"
+    if [ -n "${STUB_STARTED:-}" ]; then
+      : > "$STUB_STARTED"
+      sleep "${STUB_SLEEP:-0}"
+    fi
     echo "gate-step: npm ci"
     echo "gate-step: typecheck"
     if [ "$rc" -ne 0 ]; then
@@ -67,8 +73,10 @@ case " $* " in
     else
       echo "gate-step: lint"
       echo "gate-step: test"
-      # A coloured summary line, as vitest prints it.
-      printf '      \033[2m     Tests\033[22m  \033[1m\033[32m3 passed\033[39m\033[22m\033[90m (3)\033[39m\n'
+      # A coloured summary line, as vitest prints it, unless the test turns it off.
+      if [ "${STUB_NO_SUMMARY:-0}" != "1" ]; then
+        printf '      \033[2m     Tests\033[22m  \033[1m\033[32m3 passed\033[39m\033[22m\033[90m (3)\033[39m\n'
+      fi
       echo "gate-step: build"
     fi
     exit "$rc"
@@ -109,7 +117,7 @@ run_gate() {
   [ "$2" = "yes" ] && cp "$stub" "$bin/docker"
   log="$dir/docker.log"
   : > "$log"
-  (cd "$dir/repo" && PATH="$bin" STUB_DOCKER_LOG="$log" STUB_APP_RC="$stub_app_rc" STUB_COMPOSE_VERSION_RC="$stub_compose_rc" COLDSPOT_GATE_RECORDS="$dir/records" \
+  (cd "$dir/repo" && PATH="$bin" STUB_DOCKER_LOG="$log" STUB_APP_RC="$stub_app_rc" STUB_COMPOSE_VERSION_RC="$stub_compose_rc" STUB_NO_SUMMARY="$stub_no_summary" STUB_DOWN_RC="$stub_down_rc" COLDSPOT_GATE_RECORDS="$dir/records" \
     "$BASH" local-ci/gate.sh quick > "$dir/gate.out" 2>&1)
   gate_rc=$?
   record=$(ls "$dir/records"/*.json 2>/dev/null | head -n 1)
@@ -169,7 +177,7 @@ expect_log "package.json, passing stub" "run --rm -T dev sh -c" yes
 expect_log "package.json, passing stub" "npm ci" yes
 expect_log "package.json, passing stub" "NO_COLOR=1 npm test" yes
 expect_log "package.json, passing stub" "down -v" yes
-snap_dir=$(grep -F -- "--project-directory" "$log" | head -n 1 | sed 's/.*--project-directory \([^ ]*\).*/\1/')
+snap_dir=$(grep -F -- " run --rm -T dev sh -c" "$log" | grep -F -- "--project-directory" | head -n 1 | sed 's/.*--project-directory \([^ ]*\).*/\1/')
 case "${snap_dir##*/}" in
   coldspot-gate.*) pass "package.json, passing stub: the app run used the gate's coldspot-gate. snapshot" ;;
   *) fail "package.json, passing stub" "the project directory '$snap_dir' is not a coldspot-gate. snapshot" ;;
@@ -201,6 +209,60 @@ make_repo "$c/repo" src/main.ts
 stub_app_rc=0; stub_compose_rc=0; run_gate "$c" yes
 expect "src/ alone, passing stub" 0 0 "Tests  3 passed (3)"
 expect_log "src/ alone, passing stub" "run --rm -T dev sh -c" yes
+
+# Case 7: every step exits 0 but vitest prints no summary line. The run still
+# passes, and the evidence says the summary was not found.
+c="$work/no-summary"
+make_repo "$c/repo" package.json
+stub_app_rc=0; stub_compose_rc=0; stub_no_summary=1; run_gate "$c" yes
+expect "no vitest summary line" 0 0 "vitest summary not found"
+stub_no_summary=0
+
+# Case 8: docker compose down fails after a passing run. The result stays
+# pass, and the evidence and the output say the cleanup failed.
+c="$work/down-fails"
+make_repo "$c/repo" package.json
+stub_app_rc=0; stub_compose_rc=0; stub_down_rc=1; run_gate "$c" yes
+expect "cleanup fails after a pass" 0 0 "cleanup failed"
+stub_down_rc=0
+
+# Case 9: the gate gets TERM while the app run is in progress. It cleans up,
+# writes a record marked interrupted and exits 143. The stub signals when the
+# run starts and then sleeps, so the signal arrives mid-run. Bash runs the trap
+# when that sleep returns.
+c="$work/interrupted"
+make_repo "$c/repo" package.json
+mkdir -p "$c/bin" "$c/records"
+cp "$tools"/* "$c/bin/"
+cp "$stub" "$c/bin/docker"
+log="$c/docker.log"
+: > "$log"
+started="$c/started"
+(cd "$c/repo" && PATH="$c/bin" STUB_DOCKER_LOG="$log" STUB_STARTED="$started" STUB_SLEEP=3 COLDSPOT_GATE_RECORDS="$c/records" \
+  exec "$BASH" local-ci/gate.sh quick > "$c/gate.out" 2>&1) &
+gate_pid=$!
+tries=0
+while [ ! -e "$started" ] && [ "$tries" -lt 100 ]; do
+  sleep 0.1
+  tries=$((tries + 1))
+done
+if [ -e "$started" ]; then
+  kill -TERM "$gate_pid"
+  wait "$gate_pid"
+  gate_rc=$?
+  record=$(ls "$c/records"/*.json 2>/dev/null | head -n 1)
+  [ "$gate_rc" -eq 143 ] && pass "interrupted: gate exit 143" || fail "interrupted" "gate exit $gate_rc, expected 143"
+  if [ -n "$record" ] && [ "$(jq -r '.interrupted' "$record")" = "true" ] && [ "$(jq -r '.exitCode' "$record")" = "143" ]; then
+    pass "interrupted: record is marked interrupted with exit code 143"
+  else
+    fail "interrupted" "no record marked interrupted with exit code 143"
+  fi
+  expect_log "interrupted" "down -v" yes
+else
+  kill "$gate_pid" 2>/dev/null # status-ok: the run never started, so there is nothing to clean up
+  wait "$gate_pid" 2>/dev/null
+  fail "interrupted" "the stub never started the app run"
+fi
 
 echo "gate.test: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]
