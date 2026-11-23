@@ -3,6 +3,61 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-23: rules check design
+
+Owner's words for every item below: "sure go with all five".
+
+- Five additive changes to spec 1 code (CR-1 to CR-5 in `.kiro/specs/rules-check/design.md`) are
+  tasks of the rules check spec. They are made after spec 1's tasks are
+  built, because no spec 1 code exists yet. Spec 1's merged spec files are not edited.
+  - CR-1: the loaded workbook keeps its model.
+  - CR-2: the loaded workbook keeps the sample id.
+  - CR-3: the workbook service owns the one engine client and exposes the scenario call to the
+    rules panel.
+  - CR-4: four sample entries and files, with each entry's description shown under the label.
+  - CR-5: the fault type and code for rules errors in the safe logger.
+- Two further changes are deferred and are not tasks yet. CR-D1 keeps number format codes in the
+  workbook model. CR-D2 is a batch scenario call, which waits for a measurement of check
+  throughput. Until CR-D1, every value shows as a plain number.
+- A Check pauses while a file is opening.
+- An internal exception in the rules code gives the status Not_Run for the rule.
+- Requirement 2, criterion 2 of the rules check spec was reworded to match its example. The
+  Sort_Block is written as the label of its first corner, a colon, and the address of its second
+  corner without a sheet name, for example Sheet1!A2:C20.
+
+## 2026-11-22: rules check
+- Rule kinds: rules are built-in patterns with parameters. The patterns are unchanged, direction,
+  bounds and totals. They run offline in the browser, with no model call and no network request.
+  Plain-language rules written by a model are out of scope for the rules check spec
+  (`.kiro/specs/rules-check/`).
+- Breaks with no narrowing left: a break that cannot be narrowed further is still reported, and it
+  is labelled not narrowed.
+  - Zero narrowing budget: "Report the original scenario unchanged, treating zero budget as 'no
+    narrowing performed'".
+  - Narrowing cap used up partway: "report the narrowest breaking pair reached so far, labelled
+    not fully narrowed, the same way as a zero budget".
+- Failed binding: "Broken requires the binding to have passed Requirement 4; if it failed, the
+  status must be Not_Run even if a scenario appears to break the rule." A Not_Run that comes from a
+  Scenario_Rejection ranks the same as any other Not_Run. The order is Not_Run, Can't_Test, Broken,
+  Holds.
+- Bisection: "Always prefer (a,middle) when it breaks, per the literal order in the text, ignoring
+  whether (middle,b) also breaks." So bisection keeps the lower half.
+- Gate and browser rule tests: "The Gate must never report any browser rule test result, even if
+  one exists from an out-of-band run". Browser result files are out of scope for the rules check
+  spec, and `README.md` and `local-ci/README.md` stay unchanged for it.
+- Refund demo numbers:
+  - The expected pay is the AI-built sheet's own 6,701.93, from months 1 to 3 at 10,000,000, 0 and
+    0.
+  - The actual pay after the refund and rebooking stays 10,052.89.
+  - The plan at its printed rate pays 6,701.90. The sheet pays 6,701.93 with no refund because it
+    uses the unrounded rate.
+- Planted "more sales, less pay" sheet: rep R07 has one deal of 97,500, on the planted sheet and on
+  its clean copy. The Direction rule is bound to that deal's amount (a constant), with R07's pay as
+  the watched cell.
+  - The smallest breaking input is 100,001, from 100,000.
+  - At 100,000 both copies pay 9,000.00.
+  - At 100,001 the clean copy pays 9,000.12 and the planted copy pays 0.12.
+
 ## 2026-11-22: spec review answers
 - Sample fetch (requirements 2.5 and 3.15): "a bundled sample that is missing counts as a failed
   fetch and gets the 'fetching the sample' error". It is written into the requirements.
