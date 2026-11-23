@@ -16,7 +16,7 @@ Conventions that apply to every task:
 
 ## Tasks
 
-- [ ] 1. Scaffold the app and wire the gate
+- [x] 1. Scaffold the app and wire the gate
   - [x] 1.1 Scaffold the Vite, React and TypeScript project in the dev container
     - Create `package.json` (`"license": "GPL-3.0-only"`, `"private": true`, `"type": "module"`), `tsconfig.json` (strict), `vite.config.ts` (React plugin, `build.assetsInlineLimit: 0`, worker format `es`), a Vitest config (Node environment by default, jsdom chosen per file, excludes `e2e/**`), `eslint.config.js`, `index.html`, a minimal `src/main.tsx` and `src/vite-env.d.ts` so typecheck and build run. Task 24.3 replaces the placeholder entry.
     - Install through `docker compose run --rm dev npm install --save-exact ...`: TypeScript 7.0.2, React 19.3.1 and react-dom, Vite 8.3.8, HyperFormula 3.5.0, Vitest, fast-check, jsdom, Testing Library, ESLint, typescript-eslint, `@vitejs/plugin-react` and the type packages. The design's version numbers for the tools other than the four pinned ones are candidates: confirm each against the registry at install time and pin it exactly, with no `^`, `~` or ranges. Keep a one line reason for each dependency for the pull request.
@@ -38,7 +38,7 @@ Conventions that apply to every task:
     - This lands in the same change as the first app code (task 1.1), as `.kiro/steering/tech.md` requires.
     - _Requirements: 15.4, 15.5, 15.6_
 
-  - [ ] 1.4 Write the gate tests
+  - [x] 1.4 Write the gate tests
     - Create `local-ci/gate.test.sh` (bash, git and jq only, run on the Mac like the gate itself). It builds throwaway git repositories under `mktemp -d` with a copy of `gate.sh` and `.githooks/commit-msg`, owner-authored commits, `COLDSPOT_GATE_RECORDS` pointing at a temp folder, and a stub `docker` on `PATH` whose exit code the test controls.
     - Cases: no app code passes with the placeholder message; `package.json` committed with a passing stub gives exit 0 and an app check of 0; a failing stub gives exit 1; `docker` missing gives exit 1; `src/` alone triggers the same path.
     - Limit to state in the test header: the stub proves the gate's control flow, not that the container commands work. The real run is `bash local-ci/gate.sh quick` on the committed head.
