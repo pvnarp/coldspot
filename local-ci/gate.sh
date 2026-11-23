@@ -149,7 +149,7 @@ check_kiro() {
 # It fails when Docker or Compose is missing: a gate must not pass on code it
 # never ran.
 check_app() {
-  local code out rc step summary
+  local code out rc step summary esc
   code=$(git ls-files | grep -E '^(package\.json|src/)')
   if [ -z "$code" ]; then
     echo "no app code yet"
@@ -171,7 +171,7 @@ check_app() {
     echo "gate-step: npm ci"; npm ci
     echo "gate-step: typecheck"; npm run typecheck
     echo "gate-step: lint"; npm run lint
-    echo "gate-step: test"; npm test
+    echo "gate-step: test"; NO_COLOR=1 npm test
     echo "gate-step: build"; npm run build
   ' 2>&1)
   rc=$?
@@ -181,7 +181,10 @@ check_app() {
     echo "app checks failed at step '${step:-container start}' (exit $rc): $(printf '%s' "$out" | tail -n 8 | tr '\n' ' ')"
     return 1
   fi
-  summary=$(printf '%s\n' "$out" | grep -E '^ *Tests +[0-9]' | tail -n 1 | sed 's/^ *//')
+  # vitest can colour its summary even without a terminal, and NO_COLOR is not
+  # always honoured, so strip ANSI escape sequences before matching.
+  esc=$(printf '\033')
+  summary=$(printf '%s\n' "$out" | sed "s/${esc}\[[0-9;]*[A-Za-z]//g" | grep -E '^ *Tests +[0-9]' | tail -n 1 | sed 's/^ *//')
   if [ -z "$summary" ]; then
     echo "app checks ran but no vitest summary line was found"
     return 1

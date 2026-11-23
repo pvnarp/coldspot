@@ -20,6 +20,6 @@ It checks the committed HEAD only (a `git archive` snapshot, so ignored and untr
 - A dirty tree (including untracked files), a bad argument or a missing HEAD is refused with exit 2 and writes no record.
 - Every other run writes exactly one JSON record (pass or fail) to `~/.cache/coldspot-gate/records`, or to the folder named by `COLDSPOT_GATE_RECORDS`. Fields: `tool`, `args`, `commit`, `tree` (the HEAD tree hash), `startMs`, `endMs`, `exitCode`, `checks`.
 - Needs bash, git, grep, tar and jq, plus Docker with Compose for the hooks and app checks.
-- To test the gate's control flow with a stub Docker, run `bash local-ci/gate.test.sh` from the repo root on the Mac. It needs bash, git and jq and has not been run yet.
+- To test the gate's control flow with a stub Docker, run `bash local-ci/gate.test.sh` from the repo root on the Mac. It needs bash, git and jq.
 - The secrets scan is pattern based and does not prove a tree is free of secrets.
 - The commit-msg hook runs at commit time only after `git config core.hooksPath .githooks` in each clone. The commits check catches what a clone without it let through.

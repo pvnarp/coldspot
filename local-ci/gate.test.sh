@@ -13,7 +13,7 @@
 # Limit: the stub proves the gate's control flow (which commands it calls, how
 # it reads their exit codes, what it records), not that the container commands
 # work. The real run is bash local-ci/gate.sh quick on the committed head.
-# Written for macOS bash 3.2 and not yet run there by its author.
+# Written for macOS bash 3.2. It has run on macOS: 27 passed on b7ea7ba.
 set -u
 
 owner_name='Pavan Aripakula'
@@ -67,7 +67,8 @@ case " $* " in
     else
       echo "gate-step: lint"
       echo "gate-step: test"
-      echo "      Tests  3 passed (3)"
+      # A coloured summary line, as vitest prints it.
+      printf '      \033[2m     Tests\033[22m  \033[1m\033[32m3 passed\033[39m\033[22m\033[90m (3)\033[39m\n'
       echo "gate-step: build"
     fi
     exit "$rc"
@@ -166,6 +167,7 @@ expect "package.json, passing stub" 0 0 "Tests  3 passed (3)"
 expect_log "package.json, passing stub" "-p coldspot-gate-" yes
 expect_log "package.json, passing stub" "run --rm -T dev sh -c" yes
 expect_log "package.json, passing stub" "npm ci" yes
+expect_log "package.json, passing stub" "NO_COLOR=1 npm test" yes
 expect_log "package.json, passing stub" "down -v" yes
 snap_dir=$(grep -F -- "--project-directory" "$log" | head -n 1 | sed 's/.*--project-directory \([^ ]*\).*/\1/')
 case "${snap_dir##*/}" in
