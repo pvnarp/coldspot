@@ -301,7 +301,7 @@ Spec 1's merged spec files are not edited. No spec 1 code exists yet, so these a
 
 - **CR-1.** `LoadedWorkbook` (`workbookState.ts`) gets `model: WorkbookModel`, set by the `loaded(w)` event from the model the service already passed to `EngineClient.load`. This changes the `LoadedWorkbook` of `workbookState.ts` only. Spec 1's other `LoadedWorkbook`, in `engine/loadWorkbook.ts`, is not touched. `importRejected` and `partial(m)` leave `current` unchanged, so the same object and the same model stay.
 - **CR-2.** `LoadedWorkbook` gets `sampleId?: SampleId`, set by `WorkbookService.open` from its `source` and left absent for a file.
-- **CR-3.** `WorkbookService` creates and owns the one `EngineClient` and exposes `runScenario(request)` and `generation`. The rules check never creates a second client. `App.tsx` mounts `<RulesPanel/>` with a `useRules` hook. Spec 1's design does not say who creates the client, so this change settles it.
+- **CR-3.** `WorkbookService` creates and owns the one `EngineClient` and exposes `runScenario(request)`. The rules check tells workbooks apart by the workbook key of Decision R10 and does not read the client's generation. The rules check never creates a second client. `App.tsx` mounts `<RulesPanel/>` with a `useRules` hook. Spec 1's design does not say who creates the client, so this change settles it.
 - **CR-4.** `SAMPLE_WORKBOOKS` gets four entries (ids below), `public/samples/` gets four files, `scripts/make-samples.ts` builds the planted pair, and `SampleList` shows each entry's `description` (spec 1's `SampleList` shows only the label "Invented test material", spec 1 Requirement 2, criterion 2; this change adds each entry's description under the label).
 - **CR-5.** This widens spec 1's `Fault` type in `protocol.ts`, whose category is `'engine' | 'import' | 'protocol'`, with `'rules'`, and adds `'rules_exception'` to `FaultCode`. `safeLog.logFault` then accepts the category `'rules'` and the code `'rules_exception'`.
 
@@ -666,8 +666,8 @@ Termination: the reset pass lowers the changed count or ends, so at most `n` pas
 1. Start from the breaking pair (X, R) found.
 2. **Reduce R at fixed X.** Let `hi = indexOf(R)` in the refund grid and `lo = -1`, a virtual index standing for R equal to 0, which is never run. While `hi - lo > 1`: `mid = lo + (hi - lo) / 2` (integer division, so `mid >= 0`). Run (X, `at(mid)`); if it breaks, `hi = mid`, else `lo = mid`.
 3. **Reduce X at the reduced R.** Let `lo = indexOf(loadBase)` and `hi = indexOf(X)` in the Base_Cell grid. If they are equal, skip this step. While `|hi - lo| > 1`, let `mid = lo + (hi - lo) / 2` in `bigint`, which truncates toward zero, so `mid` lies strictly between them whether X is above or below the load value. Run `(at(mid), R)`, sending its Reference first if it is not cached (that Reference counts as a narrowing run). If it breaks, `hi = mid`, else `lo = mid`.
-4. Report Base = X, Refund = -R, Rebooking = +R, each at the values found (Requirement 11, criterion 5).
-5. **Best tried.** Every breaking pair seen, in probes and in narrowing, is offered to a `Best` holder ordered by `compareOffsetSmallness`. The reported pair is `Best`, so no tried breaking pair is smaller (Requirement 11, criterion 9).
+4. **Best tried.** Every breaking pair seen, in probes and in narrowing, is offered to a `Best` holder ordered by `compareOffsetSmallness`. The reported pair is `Best`, so no tried breaking pair is smaller (Requirement 11, criterion 9).
+5. Report the `Best` pair as Base = X, Refund = -R, Rebooking = +R (Requirement 11, criterion 5).
 
 ### Smallness_Order
 
@@ -1010,7 +1010,7 @@ No error text from a library or from workbook content is shown or logged, as in 
 - **Requirement 18** facts and Property 34 cannot run until the sample sheets exist. The validation part of Property 32 waits for the sheets, and Property 27 waits for spec 1's engine code.
 - **Requirement 17, criterion 4** is met by CR-5.
 - **Requirement 20, criteria 4 and 5** are met by omission: there is no Gate code that reads a browser result. A test of that is not planned, since spec 1's gate tests cover the Gate and this spec changes nothing in it.
-- **An internal exception** has no status in the requirements. The design uses Not_Run. None. The owner approved this on 2026-11-23.
-- **Pause while a file opens** is not in the requirements. None. The owner approved this on 2026-11-23.
+- **An internal exception** has no status in the requirements. The design uses Not_Run, which the owner approved on 2026-11-23.
+- **Pause while a file opens** is not in the requirements. The owner approved it on 2026-11-23.
 - `describeRejection` is pure and returns the user text, one plain line per invalid entry, as spec 1's design states. `SampleList` shows only the label today, and CR-4 adds the description. Spec 1 does not say who creates the `EngineClient`, and CR-3 settles it. A rejected or partial open keeps the same `LoadedWorkbook` object, because `importRejected` and `partial(m)` leave `current` unchanged.
 - `sheetKey` is described in spec 1 but its module is not named. The rules check uses `name.toLowerCase()` in `cellIndex.ts`, and a test compares it with spec 1's function once its location is known.

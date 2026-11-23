@@ -4,8 +4,11 @@ Owner decisions, newest first, with the date and the owner's words where they we
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
 ## 2026-11-23: rules check design
+
+Owner's words for every item below: "sure go with all five".
+
 - Five additive changes to spec 1 code (CR-1 to CR-5 in `.kiro/specs/rules-check/design.md`) are
-  tasks of the rules check spec: "sure go with all five". They are made after spec 1's tasks are
+  tasks of the rules check spec. They are made after spec 1's tasks are
   built, because no spec 1 code exists yet. Spec 1's merged spec files are not edited.
   - CR-1: the loaded workbook keeps its model.
   - CR-2: the loaded workbook keeps the sample id.
@@ -16,9 +19,8 @@ Research and the reasoning behind each live in the project's Notion page and Lin
 - Two further changes are deferred and are not tasks yet. CR-D1 keeps number format codes in the
   workbook model. CR-D2 is a batch scenario call, which waits for a measurement of check
   throughput. Until CR-D1, every value shows as a plain number.
-- A Check pauses while a file is opening. The owner approved this on 2026-11-23.
-- An internal exception in the rules code gives the status Not_Run for the rule. The owner
-  approved this on 2026-11-23.
+- A Check pauses while a file is opening.
+- An internal exception in the rules code gives the status Not_Run for the rule.
 - Requirement 2, criterion 2 of the rules check spec was reworded to match its example. The
   Sort_Block is written as the label of its first corner, a colon, and the address of its second
   corner without a sheet name, for example Sheet1!A2:C20.
