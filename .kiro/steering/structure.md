@@ -22,7 +22,7 @@
 ## Conventions
 - Kiro writes all specs, steering, hooks, custom agents and app code. Planning and bug causes live in Kiro specs (`.kiro/specs/`), not chat.
 - Never add `.kiro` or anything under it to `.gitignore`. That can disqualify the entry (the gate checks it).
-- App code is not yet present. When added, follow standard Vite layout (`src/`, tests next to or under it) and update this file.
+- App code follows the standard Vite layout: `src/` with tests next to the code, config files at the repo root. Only a scaffold exists so far (`src/main.tsx`, `src/config/`). Update this file as folders are added.
 - Agents: `coldspot` does the work. `reviewer` is read only and runs as a sub-agent after each spec task and before a pull request.
 - Host denies for built-in agents live in the owner's Kiro user permissions, outside the repo.
 - Open work is tracked in the Linear project "Coldspot (Kiroween 2026)".

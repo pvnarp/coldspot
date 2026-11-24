@@ -3,6 +3,17 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-23: TypeScript 7 for typecheck, TypeScript 6 API for the linter
+
+Owner's words: "TypeScript 7.0.2 runs typecheck. typescript-eslint 8.74.0 supports only
+TypeScript below 6.1, so the TS 6 API is installed as @typescript/typescript6 6.0.2 under the
+typescript name for the linter."
+
+In `package.json`, TypeScript 7.0.2 is the `typescript7` alias (`npm:typescript@7.0.2`) and the
+`typecheck` script calls `node node_modules/typescript7/bin/tsc --noEmit`, because the `tsc` link
+in `node_modules/.bin` resolves to TypeScript 6.0.3, a dependency of `@typescript/typescript6`.
+The `typescript` entry is `npm:@typescript/typescript6@6.0.2`.
+
 ## 2026-11-23: sandbox only, and the guards that enforce it
 
 Owner's words: "ALWAYS ALWAYS want any installs and dev work done in sandbox via orbstack docker

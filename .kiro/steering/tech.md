@@ -1,9 +1,9 @@
 # Tech
 
 ## Current state
-No app code yet. The repo holds docs, the Kiro agents and hooks, a git hook, the gate and its hook tests. The gate needs bash, git, grep, tar, jq and Docker.
+The repo holds a Vite, React and TypeScript scaffold (`package.json`, `src/`, `vite.config.ts`, `vitest.config.ts`, `eslint.config.js`, `tsconfig.json`), docs, the Kiro agents and hooks, a git hook, the gate and its tests. The gate runs the app checks (npm ci, typecheck, lint, test, build) in the container. It needs bash, git, grep, tar, jq and Docker.
 
-## Planned stack (from `docs/decisions.md`; confirm against `package.json` once it exists)
+## Planned stack (from `docs/decisions.md`; confirm against `package.json`). Group 1 of workbook import and formula runner is built (the Vite, React and TypeScript scaffold and the gate's app check). There is no engine or import code yet.
 - TypeScript 7.0.2, React 19.3.1, Vite 8.3.8
 - HyperFormula 3.5.0 as the formula engine (`GPL-3.0-only`, set `licenseKey: 'gpl-v3'`)
 - SheetJS 0.20.3 from the SheetJS CDN tarball, pinned with its integrity hash in `package-lock.json` and installed in the dev container, for .xlsx import (not the npm 0.18.5 copy)
@@ -22,8 +22,8 @@ No app code yet. The repo holds docs, the Kiro agents and hooks, a git hook, the
 - Dev server: `docker compose run --rm --service-ports dev npm run dev -- --host` (port 5173, published on 127.0.0.1 only)
 - Enable git hooks once per clone: `git config core.hooksPath .githooks`
 - Gate (run on a clean, committed head before landing on main): `bash local-ci/gate.sh quick`
-  - Exit 0 pass, 1 check failed, 2 refused (dirty tree, bad argument, no HEAD).
-  - Checks: dashes, secrets, commits, kiro, hooks, app. The hooks check runs `scripts/test-hooks.sh` in the container and needs Docker.
+  - Exit 0 pass, 1 check failed, 2 refused (dirty tree, bad argument, no HEAD), 130 or 143 interrupted (a record marked `interrupted` is still written).
+  - Checks: dashes, secrets, commits, kiro, hooks, app. The hooks check runs `scripts/test-hooks.sh` in the container. The app check also runs in the container. Both need Docker.
 - Hook tests: `docker compose run --rm dev bash scripts/test-hooks.sh`
 
 ## Agents, hooks and ignore file

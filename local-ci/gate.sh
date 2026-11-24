@@ -4,9 +4,12 @@
 # Runs the checks on the committed HEAD (a snapshot made with git archive, so
 # ignored and untracked files never count) and writes exactly one JSON record
 # per run, pass or fail. A dirty tree, a bad argument or a missing HEAD is
-# refused with exit 2 and no record. Exit 0 means every check passed.
+# refused with exit 2 and no record. Exit 0 means every check passed. An
+# interrupt (INT or TERM) cleans up, writes a record marked interrupted and
+# exits 130 or 143.
 #
-# Needs only bash, git, grep, tar and jq.
+# Needs bash, git, grep, tar and jq, plus Docker with Compose for the hooks
+# and app checks.
 set -u
 
 owner_email='36963345+pvnarp@users.noreply.github.com'
@@ -27,17 +30,97 @@ if [ -n "$(git status --porcelain --untracked-files=all)" ]; then
   exit 2
 fi
 
+# From here the run is accepted: it must end in exactly one record, so the
+# state the handlers and the cleanup read is set first, then the handlers are
+# installed, and only then are the records folder and the snapshot made.
 records="${COLDSPOT_GATE_RECORDS:-$HOME/.cache/coldspot-gate/records}"
-mkdir -p "$records" || { echo "gate: cannot create $records" >&2; exit 2; }
-
-snap=$(mktemp -d "${TMPDIR:-/tmp}/coldspot-gate.XXXXXX") || { echo "gate: cannot make a temp folder" >&2; exit 2; }
-trap 'rm -rf "$snap"' EXIT
-startMs=$(( $(date +%s) * 1000 ))
-snapok=1
-git archive HEAD | tar -x -C "$snap" || snapok=0
-
 results='[]'
 status=0
+startMs=$(( $(date +%s) * 1000 ))
+snapok=1
+snap=""
+cleanup_error=""
+
+# The app check runs in a command substitution, so the project name is set here
+# and a marker file ($snap.project, set once the snapshot folder exists) tells
+# the cleanup that a Compose project was started.
+project="coldspot-gate-$$-$(date +%s)"
+marker=""
+
+# remove_project: removes the app check's containers, volumes and built image.
+# It makes one attempt. The marker stays until docker compose down succeeds, so
+# a later call retries. When down fails it prints a message and returns 1, so
+# the caller can put the message in the output and the record.
+remove_project() {
+  local down_rc
+  [ -e "$marker" ] || return 0
+  docker compose -p "$project" --project-directory "$snap" down -v --rmi local --remove-orphans >/dev/null 2>&1
+  down_rc=$?
+  if [ "$down_rc" -ne 0 ]; then
+    echo "cleanup failed: docker compose down -v exited $down_rc, so project $project may still hold a volume or image"
+    return 1
+  fi
+  rm -f "$marker"
+  return 0
+}
+
+# cleanup: removes the Compose project, retrying once when the first teardown
+# fails, and only then deletes the snapshot (down needs it as the project
+# directory). The marker file is removed at the end either way. It runs once:
+# after the snapshot is gone it does nothing. The normal path calls it before
+# the record is written, so cleanup_error is final when the record is made.
+cleanup() {
+  local msg
+  [ -n "$snap" ] && [ -d "$snap" ] || return 0
+  msg=$(remove_project) || {
+    msg=$(remove_project) || { cleanup_error="$msg"; echo "gate: $msg" >&2; }
+  }
+  rm -rf "$snap"
+  [ -z "$marker" ] || rm -f "$marker"
+}
+
+# write_record <exit code> <interrupted: true|false>: writes the one JSON record
+# of this run and sets record_path. Returns 1 when it cannot write.
+write_record() {
+  local endMs stamp
+  mkdir -p "$records" || return 1
+  endMs=$(( $(date +%s) * 1000 ))
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  record_path="$records/$stamp-${commit:0:8}-quick-$$.json"
+  jq -n --arg tool "gate.sh" --arg commit "$commit" --arg tree "$tree" \
+    --argjson exitCode "$1" --argjson interrupted "$2" --arg cleanupError "$cleanup_error" \
+    --argjson startMs "$startMs" --argjson endMs "$endMs" --argjson checks "$results" \
+    '{tool: $tool, args: ["quick"], commit: $commit, tree: $tree, startMs: $startMs, endMs: $endMs, exitCode: $exitCode, interrupted: $interrupted, checks: $checks}
+      + (if $cleanupError == "" then {} else {cleanupError: $cleanupError} end)' \
+    > "$record_path.tmp" && mv "$record_path.tmp" "$record_path"
+}
+
+# On INT or TERM: clean up, write a record marked interrupted (with the checks
+# finished so far) and exit with the signal's conventional code. Bash runs the
+# trap once the command it is waiting on has returned.
+interrupted() {
+  trap '' INT TERM
+  echo "gate: interrupted, cleaning up" >&2
+  cleanup
+  if write_record "$1" true; then
+    echo "gate quick: interrupted, record $record_path" >&2
+  else
+    echo "gate: could not write the record" >&2
+  fi
+  exit "$1"
+}
+# The handlers are installed before the records folder and the snapshot are
+# made, so a signal at any point of an accepted run still ends in one record.
+# They are disarmed just before the final cleanup and the normal record.
+trap cleanup EXIT
+trap 'interrupted 130' INT
+trap 'interrupted 143' TERM
+
+mkdir -p "$records" || { echo "gate: cannot create $records" >&2; exit 2; }
+snap=$(mktemp -d "${TMPDIR:-/tmp}/coldspot-gate.XXXXXX") || { snap=""; echo "gate: cannot make a temp folder" >&2; exit 2; }
+marker="$snap.project"
+
+git archive HEAD | tar -x -C "$snap" || snapok=0
 
 # record_check <name> <rc> <evidence>
 record_check() {
@@ -120,18 +203,65 @@ check_kiro() {
   esac
 }
 
-# Placeholder for the app checks (typecheck, lint, tests). While the repo holds
-# no app code the check passes. Once a package.json or src/ is committed it
-# FAILS until real checks replace this body: a gate must not pass on code it
+# The app checks. While the repo holds no package.json or src/ the check
+# passes. Otherwise it runs npm ci, typecheck, lint, tests and build inside the dev
+# container on the git archive snapshot, under a fresh Compose project name,
+# so the node_modules volume is new and every run installs from the lockfile.
+# The project's containers, volumes and built image are removed afterwards.
+# It fails when Docker or Compose is missing: a gate must not pass on code it
 # never ran.
 check_app() {
-  local code
-  code=$(git ls-files | grep -E '^(package\.json|src/)')
-  if [ -n "$code" ]; then
-    echo "app code is committed but no app checks are wired in local-ci/gate.sh (check_app)"
+  local code out rc step summary esc down_note down_failed=0
+  # NUL-separated output is never quoted, so a path such as src/café.ts is seen
+  # as it is (plain git ls-files quotes non-ASCII paths and hides the src/ prefix).
+  code=$(git ls-files -z | tr '\0' '\n' | grep -E '^(package\.json$|src/)')
+  if [ -z "$code" ]; then
+    echo "no app code yet"
+    return 0
+  fi
+  [ "$snapok" -eq 1 ] || { echo "snapshot of HEAD failed"; return 1; }
+  if ! command -v docker >/dev/null 2>&1; then
+    echo "docker not found, so the app checks did not run"
     return 1
   fi
-  echo "placeholder: no app code yet"
+  if ! docker compose version >/dev/null 2>&1; then
+    echo "docker compose not available, so the app checks did not run"
+    return 1
+  fi
+  # Without the marker no teardown would ever run, so Compose is not started
+  # when it cannot be created.
+  if ! : > "$marker" 2>/dev/null; then
+    echo "cannot create the project marker $marker, so the app checks did not run and no Compose project was started"
+    return 1
+  fi
+  # Each step prints a marker first, so a failure names the step that broke.
+  out=$(docker compose -p "$project" --project-directory "$snap" run --rm -T dev sh -c '
+    set -e
+    echo "gate-step: npm ci"; npm ci
+    echo "gate-step: typecheck"; npm run typecheck
+    echo "gate-step: lint"; npm run lint
+    echo "gate-step: test"; NO_COLOR=1 npm test
+    echo "gate-step: build"; npm run build
+  ' 2>&1)
+  rc=$?
+  # A failed teardown fails the app check, with the cleanup message as evidence.
+  # The marker stays, so the EXIT cleanup retries before the snapshot is deleted.
+  down_note=$(remove_project) || { down_failed=1; down_note=" ; $down_note"; }
+  if [ "$rc" -ne 0 ]; then
+    step=$(printf '%s\n' "$out" | grep '^gate-step: ' | tail -n 1 | sed 's/^gate-step: //')
+    echo "app checks failed at step '${step:-container start}' (exit $rc): $(printf '%s' "$out" | tail -n 8 | tr '\n' ' ')$down_note"
+    return 1
+  fi
+  if [ "$down_failed" -eq 1 ]; then
+    echo "the app steps passed, but the project was not removed$down_note"
+    return 1
+  fi
+  # vitest can colour its summary even without a terminal, and NO_COLOR is not
+  # always honoured, so strip ANSI escape sequences before matching.
+  esc=$(printf '\033')
+  summary=$(printf '%s\n' "$out" | sed "s/${esc}\[[0-9;]*[A-Za-z]//g" | grep -E '^ *Tests +[0-9]' | tail -n 1 | sed 's/^ *//')
+  # The step exit codes decide pass or fail. The summary line is evidence only.
+  echo "npm ci, typecheck, lint, test and build passed. vitest: ${summary:-vitest summary not found}"
   return 0
 }
 
@@ -155,13 +285,11 @@ for c in dashes:check_dashes secrets:check_secrets commits:check_commits kiro:ch
   if [ "$rc" -eq 0 ]; then echo "PASS $name${ev:+ ($ev)}"; else echo "FAIL $name: $ev"; fi
 done
 
-endMs=$(( $(date +%s) * 1000 ))
-stamp=$(date -u +%Y%m%dT%H%M%SZ)
-out="$records/$stamp-${commit:0:8}-quick-$$.json"
-jq -n --arg tool "gate.sh" --arg commit "$commit" --arg tree "$tree" \
-  --argjson exitCode "$status" --argjson startMs "$startMs" --argjson endMs "$endMs" \
-  --argjson checks "$results" \
-  '{tool: $tool, args: ["quick"], commit: $commit, tree: $tree, startMs: $startMs, endMs: $endMs, exitCode: $exitCode, checks: $checks}' \
-  > "$out.tmp" && mv "$out.tmp" "$out" || { echo "gate: could not write the record" >&2; exit 2; }
-echo "gate quick: exit $status, record $out"
+# Disarm the signal handlers: the run is over, and a late signal must not write
+# a second record. Finish the cleanup, retry included, before the record is
+# written, so the record shows cleanupError when the retry also failed.
+trap '' INT TERM
+cleanup
+write_record "$status" false || { echo "gate: could not write the record" >&2; exit 2; }
+echo "gate quick: exit $status, record $record_path"
 exit "$status"

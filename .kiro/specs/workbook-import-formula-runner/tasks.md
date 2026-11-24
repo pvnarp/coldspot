@@ -16,8 +16,8 @@ Conventions that apply to every task:
 
 ## Tasks
 
-- [ ] 1. Scaffold the app and wire the gate
-  - [ ] 1.1 Scaffold the Vite, React and TypeScript project in the dev container
+- [x] 1. Scaffold the app and wire the gate
+  - [x] 1.1 Scaffold the Vite, React and TypeScript project in the dev container
     - Create `package.json` (`"license": "GPL-3.0-only"`, `"private": true`, `"type": "module"`), `tsconfig.json` (strict), `vite.config.ts` (React plugin, `build.assetsInlineLimit: 0`, worker format `es`), a Vitest config (Node environment by default, jsdom chosen per file, excludes `e2e/**`), `eslint.config.js`, `index.html`, a minimal `src/main.tsx` and `src/vite-env.d.ts` so typecheck and build run. Task 24.3 replaces the placeholder entry.
     - Install through `docker compose run --rm dev npm install --save-exact ...`: TypeScript 7.0.2, React 19.3.1 and react-dom, Vite 8.3.8, HyperFormula 3.5.0, Vitest, fast-check, jsdom, Testing Library, ESLint, typescript-eslint, `@vitejs/plugin-react` and the type packages. The design's version numbers for the tools other than the four pinned ones are candidates: confirm each against the registry at install time and pin it exactly, with no `^`, `~` or ranges. Keep a one line reason for each dependency for the pull request.
     - Add scripts: `typecheck` (`tsc --noEmit`), `lint`, `test` (`vitest --run`, never watch), `build`, `dev`. The `test:e2e` script is added in task 2.2.
@@ -26,19 +26,19 @@ Conventions that apply to every task:
     - Run `typecheck`, `lint`, `test` and `build` in the container to confirm the empty scaffold passes.
     - _Requirements: 15.1, 15.2, 15.3_
 
-  - [ ] 1.2 Write the `package.json` rules test
+  - [x] 1.2 Write the `package.json` rules test
     - Create `src/config/packageJson.test.ts`. Assert no dependency or devDependency uses a version range (`^`, `~`, `*`, `x`, `latest`, or a URL with no full `major.minor.patch`). A tarball URL that carries a full version, such as the SheetJS CDN URL of task 4.1, passes. Assert `license` is `GPL-3.0-only`.
     - Include negative cases for the checker itself (a range fails, a versionless URL fails).
     - _Requirements: 15.2, 15.3_
 
-  - [ ] 1.3 Wire the app checks into `check_app` in `local-ci/gate.sh`
+  - [x] 1.3 Wire the app checks into `check_app` in `local-ci/gate.sh`
     - Replace the placeholder body. When `git ls-files` lists `package.json` or `src/`, run inside the `git archive` snapshot: `docker compose -p <unique name> --project-directory "$snap" run --rm dev sh -c 'npm ci && npm run typecheck && npm run lint && npm test'`, then remove the project's containers and volumes with `docker compose ... down -v`. A fresh project name gives a fresh `node_modules` volume, so each run installs from the lockfile.
     - Exit 1 (record the check as failed) when any of the four commands fails, and also when Docker or Compose is unavailable, because a gate must not pass on code it never ran. Print the failing step as evidence. Keep the pass path for a repo with no app code.
     - Update `local-ci/README.md`: check 5 now runs typecheck, lint and tests, needs Docker and `cdn.sheetjs.com` reachable, and still fails when Docker is missing.
     - This lands in the same change as the first app code (task 1.1), as `.kiro/steering/tech.md` requires.
     - _Requirements: 15.4, 15.5, 15.6_
 
-  - [ ] 1.4 Write the gate tests
+  - [x] 1.4 Write the gate tests
     - Create `local-ci/gate.test.sh` (bash, git and jq only, run on the Mac like the gate itself). It builds throwaway git repositories under `mktemp -d` with a copy of `gate.sh` and `.githooks/commit-msg`, owner-authored commits, `COLDSPOT_GATE_RECORDS` pointing at a temp folder, and a stub `docker` on `PATH` whose exit code the test controls.
     - Cases: no app code passes with the placeholder message; `package.json` committed with a passing stub gives exit 0 and an app check of 0; a failing stub gives exit 1; `docker` missing gives exit 1; `src/` alone triggers the same path.
     - Limit to state in the test header: the stub proves the gate's control flow, not that the container commands work. The real run is `bash local-ci/gate.sh quick` on the committed head.
