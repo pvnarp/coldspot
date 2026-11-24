@@ -42,25 +42,30 @@ export type EngineRequest =
   | { id: number; type: 'load'; model: WorkbookModel }
   | { id: number; type: 'run'; request: ScenarioRequest };
 
+// A branch that carries no run result. The three fields are declared as optional never, so a value
+// that already has them (a spread from a successful reply, or a variable) does not fit the branch.
+type NoRunResult = { outcome?: never; results?: never; runDurationMs?: never };
+
 export type EngineResponse =
-  | { id: number; type: 'loaded'; summary: WorkbookSummary; findings: Finding[] }
-  | { id: number; type: 'partial'; partialLoad: PartialLoadMessage }
+  | ({ id: number; type: 'loaded'; summary: WorkbookSummary; findings: Finding[] } & NoRunResult)
+  | ({ id: number; type: 'partial'; partialLoad: PartialLoadMessage } & NoRunResult)
   | { id: number; type: 'ran'; outcome: ScenarioOutcome }
-  | { id: number; type: 'rejected'; rejection: ScenarioRejection }
-  | { id: number; type: 'fault'; fault: Fault };
+  | ({ id: number; type: 'rejected'; rejection: ScenarioRejection } & NoRunResult)
+  | ({ id: number; type: 'fault'; fault: Fault } & NoRunResult);
 
 export type ImportRequest = { id: number; type: 'import'; bytes: ArrayBuffer; fileName: string };
 
-// The rejections the Import_Worker can answer with. The three timeout codes are produced only on
-// the main thread (the ImportClient timer for import_timeout, boundedBytes for read_timeout and
-// fetch_timeout), so a worker answer cannot carry them. ImportRejection itself is unchanged.
+// The rejections the Import_Worker can answer with. Five codes are produced only on the page: the
+// three timeout codes (the ImportClient timer for import_timeout, boundedBytes for read_timeout and
+// fetch_timeout), multiple_files (detected before any file is read) and fetch_failed (no import
+// starts). A worker answer cannot carry them. ImportRejection itself is unchanged.
 export type WorkerImportRejection = Exclude<
   ImportRejection,
-  { code: 'import_timeout' | 'read_timeout' | 'fetch_timeout' }
+  { code: 'import_timeout' | 'read_timeout' | 'fetch_timeout' | 'multiple_files' | 'fetch_failed' }
 >;
 
 // No timeout variant: import_timeout is produced only by the ImportClient timer.
 export type ImportResponse =
-  | { id: number; type: 'imported'; model: WorkbookModel; notices: Finding[] }
-  | { id: number; type: 'import_rejected'; rejection: WorkerImportRejection }
-  | { id: number; type: 'fault'; fault: Fault };
+  | ({ id: number; type: 'imported'; model: WorkbookModel; notices: Finding[] } & NoRunResult)
+  | ({ id: number; type: 'import_rejected'; rejection: WorkerImportRejection } & NoRunResult)
+  | ({ id: number; type: 'fault'; fault: Fault } & NoRunResult);

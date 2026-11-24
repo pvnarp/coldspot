@@ -39,6 +39,18 @@ function readField(read: () => unknown): unknown {
   }
 }
 
+// Returns the allowed value that equals the raw one, or 'unknown'. It uses an indexed loop and
+// strict equality only: no method of Array.prototype or of the raw value is called, so a caller
+// that changed an inherited method (for example from a getter) cannot affect the check. The lists
+// are frozen own-data arrays, read by index and length.
+function pick<T extends string>(allowed: readonly T[], raw: unknown): T | 'unknown' {
+  for (let index = 0; index < allowed.length; index += 1) {
+    const known = allowed[index];
+    if (known !== undefined && known === raw) return known;
+  }
+  return 'unknown';
+}
+
 // The only module that writes to the console. One call writes one record made of the category and
 // the code and nothing else, so no message text, stack or cell content can reach the console.
 //
@@ -50,7 +62,5 @@ function readField(read: () => unknown): unknown {
 export function logFault(fault: LogFault): void {
   const rawCategory = readField(() => fault.category);
   const rawCode = readField(() => fault.code);
-  const category = FAULT_CATEGORIES.find((known) => known === rawCategory) ?? 'unknown';
-  const code = LOG_CODES.find((known) => known === rawCode) ?? 'unknown';
-  console.error({ category, code });
+  console.error({ category: pick(FAULT_CATEGORIES, rawCategory), code: pick(LOG_CODES, rawCode) });
 }

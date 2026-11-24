@@ -46,7 +46,7 @@ function expectOneRecord(record: unknown): void {
   const args: unknown[] = error.mock.calls[0] ?? [];
   expect(args).toHaveLength(1);
   expect(args[0]).toEqual(record);
-  expect(Object.keys(args[0] as object)).toEqual(['category', 'code']);
+  expect(Reflect.ownKeys(args[0] as object)).toEqual(['category', 'code']);
   expect(Object.getPrototypeOf(args[0])).toBe(Object.prototype);
   for (const spy of others) expect(spy).not.toHaveBeenCalled();
 }
@@ -116,6 +116,8 @@ describe('logFault', () => {
     ['import', 'load_exception'],
     ['import', 'out_of_memory'],
     ['import', 'unexpected_message'],
+    // Task 18.1: an unknown message sent to the engine.
+    ['engine', 'unexpected_message'],
     // "The Import_Worker takes longer than 30 000 ms"
     ['import', 'timeout'],
     // "Reading a dropped or chosen file into bytes takes longer than 15 000 ms"
@@ -236,6 +238,62 @@ describe('logFault', () => {
     } as unknown as Fault);
     expectOneRecord({ category: 'unknown', code: 'unknown' });
     expect([[...LOG_CODES], [...FAULT_CODES], [...FAULT_CATEGORIES]]).toEqual(before);
+  });
+
+  // PR #24 review round 2, should fix 3: a getter that changes an inherited array method runs before
+  // the allow list check, so the check must not dispatch through any such method.
+  it('PR #24 review round 2, should fix 3: a getter that replaces Array.prototype.find and includes changes nothing', () => {
+    const originalFind = Array.prototype.find;
+    const originalIncludes = Array.prototype.includes;
+    const originalIndexOf = Array.prototype.indexOf;
+    const originalSome = Array.prototype.some;
+    try {
+      logFault({
+        get category(): string {
+          Array.prototype.find = function evilFind(): unknown {
+            throw new Error(MARKER);
+          };
+          Array.prototype.includes = function evilIncludes(): boolean {
+            throw new Error(MARKER);
+          };
+          Array.prototype.indexOf = function evilIndexOf(): number {
+            throw new Error(MARKER);
+          };
+          Array.prototype.some = function evilSome(): boolean {
+            throw new Error(MARKER);
+          };
+          return 'engine';
+        },
+        get code(): string {
+          return 'license';
+        },
+      } as unknown as Fault);
+    } finally {
+      Array.prototype.find = originalFind;
+      Array.prototype.includes = originalIncludes;
+      Array.prototype.indexOf = originalIndexOf;
+      Array.prototype.some = originalSome;
+    }
+    expectOneRecord({ category: 'engine', code: 'license' });
+    expect(JSON.stringify(error.mock.calls)).not.toContain(MARKER);
+  });
+
+  it('PR #24 review round 2, should fix 3: a replaced find that lies cannot put caller text in the record', () => {
+    const originalFind = Array.prototype.find;
+    try {
+      logFault({
+        get category(): string {
+          Array.prototype.find = function liarFind(): unknown {
+            return MARKER;
+          };
+          return MARKER;
+        },
+        code: MARKER,
+      } as unknown as Fault);
+    } finally {
+      Array.prototype.find = originalFind;
+    }
+    expectOneRecord({ category: 'unknown', code: 'unknown' });
   });
 
   it('replaces an object, an error or a missing value in a field with unknown', () => {

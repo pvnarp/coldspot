@@ -173,32 +173,13 @@ describe('isNetworkDisabledError', () => {
 });
 
 describe('import time', () => {
-  // These two tests run in this order on purpose. The install makes the real globals of this test
-  // file non-configurable, so a later vi.stubGlobal (or the restore after it) of the same names
-  // would throw. The not-a-worker test therefore runs first. The worker test does not stub the five
-  // names: it records their values before the import and checks that the import replaced them.
+  // The positive case (a worker scope, install on import) is in lockdown.import.test.ts, so its
+  // non-configurable globals stay out of this file's process.
   it('leaves the globals alone when the scope is not a worker scope', async () => {
     const original = (): string => 'original';
     for (const name of NAMES) vi.stubGlobal(name, original);
     vi.resetModules();
     await import('./lockdown');
     for (const name of NAMES) expect(Reflect.get(globalThis, name)).toBe(original);
-  });
-
-  it('replaces the globals when the global scope is a worker scope', async () => {
-    const before = NAMES.map((name): unknown => Reflect.get(globalThis, name));
-    vi.stubGlobal('WorkerGlobalScope', class {});
-    vi.resetModules();
-    // The module is loaded again after resetModules, so use its own error check (a new class).
-    const fresh = await import('./lockdown');
-    NAMES.forEach((name, index) => {
-      const replaced: unknown = Reflect.get(globalThis, name);
-      expect(replaced).not.toBe(before[index]);
-      const error = capture(() => (replaced as Callable)(MARKER));
-      expect(fresh.isNetworkDisabledError(error)).toBe(true);
-      expect((error as Error).message).toBe(`${name} is disabled in this worker.`);
-      expect(Object.getOwnPropertyDescriptor(globalThis, name)?.writable).toBe(false);
-      expect(Object.getOwnPropertyDescriptor(globalThis, name)?.configurable).toBe(false);
-    });
   });
 });

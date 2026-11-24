@@ -119,11 +119,11 @@ describe('protocol messages', () => {
   // fields, the @ts-expect-error line would be unused and typecheck would fail.
   it('a fault response cannot carry an outcome, results or a duration (type level)', () => {
     const fault = { category: 'engine', code: 'restore_exception' } as const;
+    // @ts-expect-error a fault carries no outcome (the error now sits on the declaration, because the property is typed never)
     const withOutcome: EngineResponse = {
       id: 1,
       type: 'fault',
       fault,
-      // @ts-expect-error a fault carries no outcome
       outcome: { results: [], runDurationMs: 1 },
     };
     const withResults: EngineResponse = {
@@ -171,6 +171,50 @@ describe('protocol messages', () => {
       rejection: { code: 'fetch_timeout', step: 'fetching the sample', limitMs: 15000 },
     };
     expect([importTimeout, readTimeout, fetchTimeout]).toHaveLength(3);
+  });
+
+  // PR #24 review round 2, blocking 1: a spread from a prebuilt reply must not carry a run outcome
+  // into a branch that has none.
+  it('PR #24 review round 2, blocking 1: a fault or other non-run reply cannot keep the outcome through a spread (type level)', () => {
+    const ranReply: Extract<EngineResponse, { type: 'ran' }> = {
+      id: 1,
+      type: 'ran',
+      outcome: { results: [{ kind: 'value', value: 4 }], runDurationMs: 1.5 },
+    };
+    const fault = { category: 'engine', code: 'restore_exception' } as const;
+    // @ts-expect-error a fault built from a ran reply keeps outcome, which a fault must not carry
+    const derivedFault: EngineResponse = { ...ranReply, type: 'fault', fault };
+    // @ts-expect-error a rejected reply carries no outcome
+    const derivedRejected: EngineResponse = { ...ranReply, type: 'rejected', rejection: { code: 'no_workbook' } };
+    // @ts-expect-error a loaded reply carries no outcome
+    const derivedLoaded: EngineResponse = { ...ranReply, type: 'loaded', summary: { fileName: 'b', sheets: [] }, findings: [] };
+    // @ts-expect-error a partial reply carries no outcome
+    const derivedPartial: EngineResponse = { ...ranReply, type: 'partial', partialLoad: { kind: 'partialLoad', fileName: 'b', failedSheets: [], text: 't' } };
+    // @ts-expect-error an import fault built from a ran reply keeps outcome
+    const derivedImportFault: ImportResponse = { ...ranReply, type: 'fault', fault };
+    expect([derivedFault, derivedRejected, derivedLoaded, derivedPartial, derivedImportFault]).toHaveLength(5);
+  });
+
+  // PR #24 review round 2, should fix 4: page-only rejections cannot come from the Import_Worker.
+  it('PR #24 review round 2, should fix 4: an import response cannot carry multiple_files or fetch_failed (type level)', () => {
+    const multipleFiles: ImportResponse = {
+      id: 1,
+      type: 'import_rejected',
+      // @ts-expect-error multiple_files is detected on the page before any import starts
+      rejection: { code: 'multiple_files', count: 2 },
+    };
+    const fetchFailed: ImportResponse = {
+      id: 1,
+      type: 'import_rejected',
+      // @ts-expect-error fetch_failed means no import starts
+      rejection: { code: 'fetch_failed', step: 'fetching the sample' },
+    };
+    const shared: ImportRejection[] = [
+      { code: 'multiple_files', count: 2 },
+      { code: 'fetch_failed', step: 'fetching the sample' },
+    ];
+    expect([multipleFiles, fetchFailed]).toHaveLength(2);
+    expect(shared).toHaveLength(2);
   });
 
   it('the shared ImportRejection still has the three timeout codes (the client uses them)', () => {
