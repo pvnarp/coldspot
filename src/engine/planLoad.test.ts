@@ -90,6 +90,16 @@ describe('planLoad', () => {
     ]);
   });
 
+  it('PR #28 review round 1, should fix 7: extending a single row by one column past the exact limit fails', () => {
+    // Column BXW is 1999, so 1000 rows at BXW are exactly 2000000 slots. Row 1 at BXX adds one slot.
+    const cells: CellModel[] = [num('BXX1')];
+    for (let row = 2; row <= 1000; row += 1) cells.push(num(`BXW${row}`));
+    expect(1000 + 999 * 1999 + 2000).toBe(MAX_ALLOCATION + 1);
+    expect(planLoad(workbook([sheet('Over', cells)])).failed).toEqual([{ name: 'Over', reason: 'too_large' }]);
+    cells[0] = num('BXW1');
+    expect(planLoad(workbook([sheet('At', cells)])).failed).toEqual([]);
+  });
+
   it('fails a sheet with an address outside the limits of 8.2', () => {
     for (const address of ['XFE1', 'A1048577', 'A0', 'A01', 'Sheet1!A1', 'A1:B2', '']) {
       expect(planLoad(workbook([sheet('Bad', [num(address)])])).failed).toEqual([

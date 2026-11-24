@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseCellAddress } from '../model/address';
 import { nameConflictFinding } from '../model/findings';
 import type {
   CellModel,
@@ -7,8 +8,10 @@ import type {
   SheetModel,
   WorkbookModel,
 } from '../model/workbook';
+import { cellKindAt } from './cellKinds';
+import { buildEngine } from './hyperformulaAdapter';
 import { loadWorkbook } from './loadWorkbook';
-import type { LoadedWorkbook } from './loadWorkbook';
+import type { EngineBuilder, LoadedWorkbook } from './loadWorkbook';
 
 function num(address: string, value: number): CellModel {
   return { address, kind: 'constant', value: { type: 'number', value } };
@@ -138,13 +141,198 @@ describe('loadWorkbook: sheets', () => {
   it('records cell kinds, with every cell of an array range as a formula', () => {
     const array: CellModel = { address: 'F1', kind: 'formula', formula: 'A1:A2', arrayRange: 'F1:F2' };
     const loaded = loadWorkbook(model([sheet('S', [num('A1', 1), array])]));
-    expect(loaded.cellKinds.get('S')).toEqual(
+    const kinds = loaded.cellKinds.get('S');
+    if (kinds === undefined) throw new Error('no kinds for S');
+    expect(kinds.cells).toEqual(
       new Map([
         ['A1', 'constant'],
         ['F1', 'formula'],
-        ['F2', 'formula'],
       ]),
     );
+    expect(['A1', 'F1', 'F2', 'F3', 'G1'].map((a) => cellKindAt(kinds, a))).toEqual([
+      'constant',
+      'formula',
+      'formula',
+      undefined,
+      undefined,
+    ]);
+  });
+});
+
+describe('PR #28 review round 1, blocking 2', () => {
+  function serialized(loaded: LoadedWorkbook, address: string): unknown {
+    const id = loaded.engine.sheetId('S');
+    const at = parseCellAddress(address);
+    if (id === undefined || !at.ok) throw new Error('bad test address');
+    return loaded.engine.cellSerialized({ sheet: id, row: at.row - 1, col: at.column - 1 });
+  }
+
+  it('keeps the exact load content of every constant, and a typed #NULL! differs from the text #NULL!', () => {
+    const cells: CellModel[] = [
+      err('A1', '#NULL!'),
+      text('A2', '#NULL!'),
+      err('A3', '#GETTING_DATA'),
+      text('A4', '#GETTING_DATA'),
+      err('A5', '#N/A'),
+      text('A6', '#N/A'),
+      num('A7', 0.1 + 0.2),
+      { address: 'A8', kind: 'constant', value: { type: 'boolean', value: false } },
+      text('A9', ''),
+      f('B1', 'A1'),
+    ];
+    const loaded = loadWorkbook(model([sheet('S', cells)]));
+    const expected = [
+      '#NULL!',
+      "'#NULL!",
+      '#GETTING_DATA',
+      "'#GETTING_DATA",
+      '#N/A',
+      "'#N/A",
+      0.1 + 0.2,
+      false,
+      "'",
+    ];
+    const content = loaded.loadContent.get('S');
+    if (content === undefined) throw new Error('no load content for S');
+    const addresses = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'A9'];
+    expect(addresses.map((a) => content.get(a))).toEqual(expected);
+    expect(addresses.map((a) => serialized(loaded, a))).toEqual(expected);
+    expect(content.has('B1')).toBe(false);
+  });
+});
+
+describe('PR #28 review round 1, blocking 4', () => {
+  it('keeps one range entry, not one entry per cell, for a two-column array range over 1048576 rows', () => {
+    const array: CellModel = { address: 'A1', kind: 'formula', formula: 'C1:D2', arrayRange: 'A1:B1048576' };
+    const loaded = loadWorkbook(model([sheet('S', [array, num('E1', 1)])]));
+    const kinds = loaded.cellKinds.get('S');
+    if (kinds === undefined) throw new Error('no kinds for S');
+    expect(kinds.cells.size).toBe(2);
+    expect(kinds.arrays).toHaveLength(1);
+    for (const address of ['A1', 'B1', 'A2', 'B524288', 'A1048576', 'B1048576']) {
+      expect(cellKindAt(kinds, address)).toBe('formula');
+    }
+    for (const address of ['C1', 'C1048576', 'XFD1']) {
+      expect(cellKindAt(kinds, address)).toBeUndefined();
+    }
+    expect(cellKindAt(kinds, 'E1')).toBe('constant');
+  });
+});
+
+describe('PR #28 review round 1, blocking 6', () => {
+  it('passes TRUE and FALSE at build time as boolean values, not formulas', () => {
+    const loaded = loadWorkbook(model([sheet('S', [f('A1', 'TRUE'), f('A2', 'NOT(FALSE)')])]));
+    expect(loaded.engine.namedExpressionFormula('TRUE')).toBeUndefined();
+    expect(loaded.engine.namedExpressionFormula('FALSE')).toBeUndefined();
+    expect([0, 1].map((r) => value(loaded, 'S', r, 0))).toEqual([true, true]);
+  });
+
+  it('binds sheet-local names by the position of the sheet in the object that is built', () => {
+    const order = ['b', '2020', 'a', '1'];
+    const loaded = loadWorkbook(
+      model(
+        order.map((n, i) => sheet(n, [num('A1', (i + 1) * 100), f('B1', 'Local')])),
+        order.map((n) => ({ name: 'Local', scope: n, reference: `'${n}'!$A$1` })),
+      ),
+    );
+    order.forEach((n, i) => {
+      expect(value(loaded, n, 0, 1)).toBe((i + 1) * 100);
+    });
+  });
+});
+
+describe('PR #28 review round 1, should fix 8', () => {
+  it('agrees with the engine on non-ASCII sheet names', () => {
+    const loaded = loadWorkbook(model([sheet('Sheet1', []), sheet('Éa', []), sheet('straße', [])]));
+    const id = loaded.engine.sheetId('Éa');
+    expect(id).toBeDefined();
+    expect(loaded.engine.sheetId('ÉA')).toBe(id);
+    expect(loaded.sheetKeys.get('ÉA'.toLowerCase())).toBe('Éa');
+    expect(loaded.engine.sheetId('STRASSE')).toBeUndefined();
+    expect(loaded.sheetKeys.get('STRASSE'.toLowerCase())).toBeUndefined();
+    expect(loaded.engine.sheetId('straße')).toBeDefined();
+  });
+
+  it('stores a definition that refers to a missing sheet exactly as written (9.10)', () => {
+    const loaded = loadWorkbook(
+      model(
+        [sheet('Sheet1', [num('A1', 5), f('B1', 'Rate*2')])],
+        [{ name: 'Rate', scope: null, reference: 'Nope!$A$1' }],
+      ),
+    );
+    expect(loaded.engine.namedExpressionFormula('Rate')).toBe('=Nope!$A$1');
+    expect(loaded.names[0]).toEqual({ name: 'Rate', scope: null, text: 'Nope!$A$1', usable: true });
+  });
+
+  it('skips a sheet-local TRUE, reports it, and keeps the built-in value', () => {
+    const loaded = loadWorkbook(
+      model([sheet('S', [f('A1', 'TRUE'), f('A2', 'A1')])], [{ name: 'TRUE', scope: 'S', reference: '0' }]),
+    );
+    expect([0, 1].map((r) => value(loaded, 'S', r, 0))).toEqual([true, true]);
+    expect(loaded.findings).toEqual([nameConflictFinding('TRUE', 'S')]);
+    expect(loaded.names).toEqual([]);
+  });
+});
+
+describe('PR #28 review round 1, should fix 9', () => {
+  it('loads a sheet named __proto__ with its cells and its local names', () => {
+    const loaded = loadWorkbook(
+      model(
+        [sheet('__proto__', [num('A1', 5), f('B1', 'Local*2')]), sheet('Other', [num('A1', 1)])],
+        [{ name: 'Local', scope: '__proto__', reference: "'__proto__'!$A$1" }],
+      ),
+    );
+    expect(loaded.engine.sheetId('__proto__')).toBeDefined();
+    expect(value(loaded, '__proto__', 0, 0)).toBe(5);
+    expect(value(loaded, '__proto__', 0, 1)).toBe(10);
+    expect(loaded.names.map((n) => n.usable)).toEqual([true]);
+    expect(loaded.cellKinds.has('__proto__')).toBe(true);
+  });
+});
+
+describe('PR #28 review round 1, should fix 10', () => {
+  it('disposes of the candidate and propagates when reading a stored name definition throws', () => {
+    let destroyed = 0;
+    const failingRead: EngineBuilder = (sheets, config, names) => {
+      const real = buildEngine(sheets, config, names);
+      return {
+        ...real,
+        namedExpressionFormula: () => {
+          throw new Error('read fault');
+        },
+        destroy: () => {
+          destroyed += 1;
+          real.destroy();
+        },
+      };
+    };
+    expect(() =>
+      loadWorkbook(
+        model([sheet('S', [num('A1', 1)])], [{ name: 'Rate', scope: null, reference: 'S!$A$1' }]),
+        failingRead,
+      ),
+    ).toThrow('read fault');
+    expect(destroyed).toBe(1);
+  });
+
+  it('still treats a refused add as an unusable name, without disposing of the candidate', () => {
+    let destroyed = 0;
+    const counting: EngineBuilder = (sheets, config, names) => {
+      const real = buildEngine(sheets, config, names);
+      return {
+        ...real,
+        destroy: () => {
+          destroyed += 1;
+          real.destroy();
+        },
+      };
+    };
+    const loaded = loadWorkbook(
+      model([sheet('S', [])], [{ name: '1abc', scope: null, reference: 'S!$A$1' }]),
+      counting,
+    );
+    expect(loaded.names.map((n) => n.usable)).toEqual([false]);
+    expect(destroyed).toBe(0);
   });
 });
 

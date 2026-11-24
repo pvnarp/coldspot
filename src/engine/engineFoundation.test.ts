@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ERROR_TYPE_TO_CODE, EngineFaultError, toCellResult } from './cellResult';
 import { buildEngineConfig, supportedFunctionNames } from './config';
-import { buildEngine, registeredFunctionNames } from './hyperformulaAdapter';
+import { buildEngine, buildEngineForTests, registeredFunctionNames } from './hyperformulaAdapter';
 import type { EngineContent } from './hyperformulaAdapter';
 
 function build(rows: EngineContent[][], date1904 = false): ReturnType<typeof buildEngine> {
@@ -32,9 +32,25 @@ describe('buildEngineConfig', () => {
   });
 
   it('observed: the adapter builds a DenseSparseChooseBasedOnThreshold of 0.8', () => {
-    const engine = build([[1]]);
+    const engine = buildEngineForTests({ Sheet1: [[1]] }, buildEngineConfig(false), []);
     expect(engine.addressMappingChoice(0.79)).toBe('sparse');
     expect(engine.addressMappingChoice(0.81)).toBe('dense');
+    engine.destroy();
+  });
+
+  // PR #28 review round 1, blocking 13: the exact boundary, and the strategy found by identity.
+  it('PR #28 review round 1, blocking 13: a sheet exactly 0.8 full is sparse, the next number above is dense', () => {
+    const engine = buildEngineForTests({ Sheet1: [[1]] }, buildEngineConfig(false), []);
+    expect(engine.addressMappingChoice(0.8)).toBe('sparse');
+    expect(engine.addressMappingChoice(0.8 + Number.EPSILON)).toBe('dense');
+    expect(engine.addressMappingChoice(0)).toBe('sparse');
+    expect(engine.addressMappingChoice(1)).toBe('dense');
+    engine.destroy();
+  });
+
+  it('PR #28 review round 1, blocking 13: the production engine has no mapping probe', () => {
+    const engine = build([[1]]);
+    expect('addressMappingChoice' in engine).toBe(false);
     engine.destroy();
   });
 
@@ -206,6 +222,38 @@ describe('adapter operations, observed on HyperFormula 3.5.0', () => {
       end: { sheet: 0, row: 0, col: 1 },
     });
     expect(structuredClone(dependents)).toEqual(dependents);
+  });
+
+  // Task 16.3 reads a lookup range through calculateFormula and checks its order.
+  it('PR #28 review round 1, blocking 1: a sorted two-column range comes back as a matrix of values', () => {
+    const engine = build([
+      [1, 10],
+      [2, 20],
+      [3, 30],
+    ]);
+    expect(engine.calculateFormula('=A1:B3', 0)).toEqual({
+      matrix: [
+        [1, 10],
+        [2, 20],
+        [3, 30],
+      ],
+    });
+  });
+
+  it('PR #28 review round 1, blocking 1: matrix elements are converted one by one (errors, text, empty cells)', () => {
+    const engine = build([['x', '=1/0'], [null, true]]);
+    expect(engine.calculateFormula('=A1:B2', 0)).toEqual({
+      matrix: [
+        ['x', { errorType: 'DIV_BY_ZERO' }],
+        [null, true],
+      ],
+    });
+  });
+
+  it('PR #28 review round 1, blocking 1: a single cell stays a scalar', () => {
+    const engine = build([[4, 5]]);
+    expect(engine.calculateFormula('=A1', 0)).toBe(4);
+    expect(engine.calculateFormula('=A1:A1', 0)).toBe(4);
   });
 
   it('observed: sheet lookup ignores letter case and an unknown sheet gives undefined', () => {

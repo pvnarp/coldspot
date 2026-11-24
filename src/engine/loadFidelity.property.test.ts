@@ -40,25 +40,29 @@ function expectedConstant(value: ConstantValue): Expected {
   return value.value;
 }
 
-const arbExtras: fc.Arbitrary<SheetExtras> = fc.record({
-  operands: fc.array(fc.integer({ min: -9, max: 9 }), {
-    minLength: OPERAND_COUNT,
-    maxLength: OPERAND_COUNT,
+const arbExtras: fc.Arbitrary<SheetExtras | null> = fc.option(
+  fc.record({
+    operands: fc.array(fc.integer({ min: -9, max: 9 }), {
+      minLength: OPERAND_COUNT,
+      maxLength: OPERAND_COUNT,
+    }),
+    exprs: fc.array(arbExpr(3, OPERAND_COUNT), { minLength: 1, maxLength: 4 }),
   }),
-  exprs: fc.array(arbExpr(3, OPERAND_COUNT), { minLength: 1, maxLength: 4 }),
-});
+  // A sheet with no operands and no formulas keeps only its generated constants, and so can be empty.
+  { nil: null },
+);
 
 function operandAddress(index: number): string {
   return `AF${String(FIRST_ROW + index)}`;
 }
 
 // Keeps the generated constants, drops the generated formulas, and adds operand and arithmetic cells.
-function withArithmetic(model: WorkbookModel, extras: SheetExtras[]): WorkbookModel {
+function withArithmetic(model: WorkbookModel, extras: (SheetExtras | null)[]): WorkbookModel {
   const sheets = model.sheets.map((sheet, i): SheetModel => {
     const extra = extras[i];
     const constants = sheet.cells.filter((cell) => cell.kind === 'constant');
     const added: CellModel[] = [];
-    if (extra !== undefined) {
+    if (extra !== undefined && extra !== null) {
       extra.operands.forEach((value, index) => {
         added.push({
           address: operandAddress(index),
@@ -79,7 +83,7 @@ function withArithmetic(model: WorkbookModel, extras: SheetExtras[]): WorkbookMo
   return { ...model, sheets, names: [], externalLinks: [] };
 }
 
-const arbCase: fc.Arbitrary<{ model: WorkbookModel; extras: SheetExtras[] }> = arbWorkbookModel.chain(
+const arbCase: fc.Arbitrary<{ model: WorkbookModel; extras: (SheetExtras | null)[] }> = arbWorkbookModel.chain(
   (model) =>
     fc.tuple(...model.sheets.map(() => arbExtras)).map((extras) => ({
       model: withArithmetic(model, extras),
@@ -125,6 +129,47 @@ function expectConstantReadBack(
   }
 }
 
+interface NullCase {
+  codes: ('#NULL!' | '#GETTING_DATA')[];
+  sheetName: string;
+}
+
+const arbNullCase: fc.Arbitrary<NullCase> = fc.record({
+  codes: fc.array(fc.constantFrom<'#NULL!' | '#GETTING_DATA'>('#NULL!', '#GETTING_DATA'), {
+    minLength: 1,
+    maxLength: 6,
+  }),
+  sheetName: fc.constantFrom('Sheet1', '2020', "O'Brien"),
+});
+
+// The exception of task 15.4: a typed #NULL! or #GETTING_DATA constant reads back as text.
+function checkNullErrors({ codes, sheetName }: NullCase): void {
+  const cells: CellModel[] = codes.map((code, i) => ({
+    address: `A${String(i + 1)}`,
+    kind: 'constant',
+    value: { type: 'error', code },
+  }));
+  const loaded = loadWorkbook({
+    fileName: 'x.xlsx',
+    date1904: false,
+    sheets: [{ name: sheetName, visibility: 'visible', cells }],
+    names: [],
+    externalLinks: [],
+  });
+  try {
+    codes.forEach((code, i) => {
+      const at = engineAt(loaded, sheetName, `A${String(i + 1)}`);
+      const value = loaded.engine.cellValue(at);
+      expect(value).toBe(code);
+      expect(typeof value).toBe('string');
+      // The content handed to the engine is the raw code, not text with an apostrophe.
+      expect(loaded.engine.cellSerialized(at)).toBe(code);
+    });
+  } finally {
+    loaded.engine.destroy();
+  }
+}
+
 describe('load fidelity', () => {
   // Feature: workbook-import-formula-runner, Property 5: Load preserves constants and defines every sheet
   it('Property 5: Load preserves constants and defines every sheet', () => {
@@ -138,10 +183,13 @@ describe('load fidelity', () => {
       integerLikeName: 0,
       formulaNumber: 0,
       formulaDiv0: 0,
+      emptySheet: 0,
     };
 
+    // One property: each run loads a generated workbook and a workbook of typed #NULL! and
+    // #GETTING_DATA constants (the exception of task 15.4).
     fc.assert(
-      fc.property(arbCase, ({ model, extras }) => {
+      fc.property(fc.record({ main: arbCase, nulls: arbNullCase }), ({ main: { model, extras }, nulls }) => {
         const loaded = loadWorkbook(model);
         try {
           // Every sheet name is defined, with its own id.
@@ -151,6 +199,7 @@ describe('load fidelity', () => {
 
           model.sheets.forEach((sheet, sheetIndex) => {
             if (sheet.visibility !== 'visible') seen.hidden += 1;
+            if (sheet.cells.length === 0) seen.emptySheet += 1;
             if (/^[0-9]+$/.test(sheet.name)) seen.integerLikeName += 1;
             const extra = extras[sheetIndex];
             for (const cell of sheet.cells) {
@@ -167,7 +216,9 @@ describe('load fidelity', () => {
               }
               const index = Number(cell.address.slice(2)) - FIRST_ROW;
               const expr = extra?.exprs[index];
-              if (extra === undefined || expr === undefined) throw new Error('formula cell with no expression');
+              if (extra === undefined || extra === null || expr === undefined) {
+                throw new Error('formula cell with no expression');
+              }
               const reference = evaluateExpr(expr, extra.operands);
               const actual = loaded.engine.cellValue(engineAt(loaded, sheet.name, cell.address));
               if (reference === 'div0') {
@@ -185,8 +236,9 @@ describe('load fidelity', () => {
         } finally {
           loaded.engine.destroy();
         }
+        checkNullErrors(nulls);
       }),
-      { numRuns: 100 },
+      { numRuns: 150 },
     );
 
     // The generator reached every case the property claims.
@@ -195,40 +247,5 @@ describe('load fidelity', () => {
     }
 
     expect(seenOutsideBand.count > 0).toBe(true);
-
-    // The exception: a typed #NULL! or #GETTING_DATA constant reads back as text.
-    fc.assert(
-      fc.property(
-        fc.array(fc.constantFrom<'#NULL!' | '#GETTING_DATA'>('#NULL!', '#GETTING_DATA'), {
-          minLength: 1,
-          maxLength: 6,
-        }),
-        fc.constantFrom('Sheet1', '2020', "O'Brien"),
-        (codes, sheetName) => {
-          const cells: CellModel[] = codes.map((code, i) => ({
-            address: `A${String(i + 1)}`,
-            kind: 'constant',
-            value: { type: 'error', code },
-          }));
-          const loaded = loadWorkbook({
-            fileName: 'x.xlsx',
-            date1904: false,
-            sheets: [{ name: sheetName, visibility: 'visible', cells }],
-            names: [],
-            externalLinks: [],
-          });
-          try {
-            codes.forEach((code, i) => {
-              const value = loaded.engine.cellValue(engineAt(loaded, sheetName, `A${String(i + 1)}`));
-              expect(value).toBe(code);
-              expect(typeof value).toBe('string');
-            });
-          } finally {
-            loaded.engine.destroy();
-          }
-        },
-      ),
-      { numRuns: 100 },
-    );
   });
 });

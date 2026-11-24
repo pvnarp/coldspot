@@ -2,6 +2,8 @@ import { parseCellAddress } from '../model/address';
 import { nameConflictFinding } from '../model/findings';
 import type { Finding } from '../model/findings';
 import type { CellModel, ConstantValue, SheetModel, WorkbookModel } from '../model/workbook';
+import { buildSheetCellKinds } from './cellKinds';
+import type { SheetCellKinds } from './cellKinds';
 import { buildEngineConfig } from './config';
 import { toEngineFormula } from './formula/normalize';
 import type { NameDefinition } from './formula/names';
@@ -13,24 +15,31 @@ import type {
   EngineSheets,
 } from './hyperformulaAdapter';
 
-// What the model holds at an address when the workbook is loaded (design, "load steps", step 5).
-export type CellKind = 'constant' | 'formula';
+export type { CellKind, SheetCellKinds } from './cellKinds';
+
+// How the candidate engine is built. Tests pass a wrapper to observe or break the engine.
+export type EngineBuilder = typeof buildEngine;
 
 export interface LoadedWorkbook {
   engine: EngineInstance;
   // Lower-cased sheet name (the engine's own comparison) to the model's sheet name.
   sheetKeys: Map<string, string>;
-  // Per model sheet name, canonical address to kind. Every cell of an array range is a formula.
-  cellKinds: Map<string, Map<string, CellKind>>;
+  // Per model sheet name, the kind at each address. Read it with `cellKindAt`: every cell of an
+  // array range is a formula, and the ranges are kept as boxes, not as one entry per cell.
+  cellKinds: Map<string, SheetCellKinds>;
+  // Per model sheet name, canonical address to the exact content that load handed to the engine
+  // for each constant cell (a number or boolean as it is, a typed error as its code, text as an
+  // apostrophe and the text, an empty text as an apostrophe alone). Formula cells are not listed.
+  loadContent: Map<string, Map<string, EngineContent>>;
   // Every workbook name that was not skipped, with the result of loading it.
   names: NameDefinition[];
   // One nameConflict Finding per skipped TRUE or FALSE definition. No analysis happens here.
   findings: Finding[];
 }
 
-// Typed errors that HyperFormula 3.5.0 does not have load as their own text (task 15.3).
-const ERRORS_LOADED_AS_TEXT: ReadonlySet<string> = new Set(['#NULL!', '#GETTING_DATA']);
-
+// A typed error loads as its code. HyperFormula 3.5.0 has no #NULL! or #GETTING_DATA, so it reads
+// those two as text; the content stays the raw code, distinct from text with the same spelling,
+// which loads with an apostrophe (task 15.3, hyperformulaFacts.test.ts).
 export function constantContent(value: ConstantValue): EngineContent {
   switch (value.type) {
     case 'number':
@@ -39,7 +48,7 @@ export function constantContent(value: ConstantValue): EngineContent {
     case 'text':
       return "'" + value.value;
     case 'error':
-      return ERRORS_LOADED_AS_TEXT.has(value.code) ? "'" + value.code : value.code;
+      return value.code;
   }
 }
 
@@ -68,39 +77,14 @@ function sheetRows(sheet: SheetModel): EngineContent[][] {
   return rows;
 }
 
-function kindsOf(sheet: SheetModel): Map<string, CellKind> {
-  const kinds = new Map<string, CellKind>();
+function constantContents(sheet: SheetModel): Map<string, EngineContent> {
+  const contents = new Map<string, EngineContent>();
   for (const cell of sheet.cells) {
-    const at = position(cell.address);
-    if (at === null) continue;
-    kinds.set(cell.address, cell.kind);
-    if (cell.kind !== 'formula' || cell.arrayRange === undefined) continue;
-    const [first, second] = cell.arrayRange.split(':');
-    const a = position(first ?? '');
-    const b = position(second ?? first ?? '');
-    if (a === null || b === null) continue;
-    for (let row = Math.min(a.row, b.row); row <= Math.max(a.row, b.row); row += 1) {
-      for (let col = Math.min(a.column, b.column); col <= Math.max(a.column, b.column); col += 1) {
-        kinds.set(formatAddress(col, row), 'formula');
-      }
+    if (cell.kind === 'constant' && position(cell.address) !== null) {
+      contents.set(cell.address, constantContent(cell.value));
     }
   }
-  return kinds;
-}
-
-function columnLetters(column: number): string {
-  let rest = column;
-  let letters = '';
-  while (rest > 0) {
-    const digit = (rest - 1) % 26;
-    letters = String.fromCharCode(65 + digit) + letters;
-    rest = (rest - 1 - digit) / 26;
-  }
-  return letters;
-}
-
-function formatAddress(column: number, row: number): string {
-  return columnLetters(column) + String(row);
+  return contents;
 }
 
 function booleanName(name: string): 'TRUE' | 'FALSE' | null {
@@ -111,9 +95,12 @@ function booleanName(name: string): 'TRUE' | 'FALSE' | null {
 
 // Adds one workbook name after the build. The name is loaded when the engine accepts it and the
 // stored definition does not read back as an error (9.10). The value of the name is not tested.
+// Only the add is guarded: the engine refusing a name is expected. Reading the stored definition
+// back is not, so a throw there propagates.
 function addWorkbookName(
   engine: EngineInstance,
   sheetKeys: Map<string, string>,
+  sheetIds: Map<string, number>,
   name: { name: string; scope: string | null; reference: string },
 ): NameDefinition {
   const definition = (usable: boolean): NameDefinition => ({
@@ -125,46 +112,61 @@ function addWorkbookName(
   let scopeId: number | undefined;
   if (name.scope !== null) {
     const sheet = sheetKeys.get(name.scope.toLowerCase());
-    scopeId = sheet === undefined ? undefined : engine.sheetId(sheet);
+    scopeId = sheet === undefined ? undefined : sheetIds.get(sheet);
     if (scopeId === undefined) return definition(false);
   }
   try {
     engine.addNamedExpression(name.name, '=' + toEngineFormula(name.reference), scopeId);
-    const stored = engine.namedExpressionFormula(name.name, scopeId);
-    return definition(stored !== undefined && stored !== '=#ERROR!');
   } catch {
     return definition(false);
   }
+  const stored = engine.namedExpressionFormula(name.name, scopeId);
+  return definition(stored !== undefined && stored !== '=#ERROR!');
 }
 
 // Builds a candidate engine from the sheets of `model` (the caller passes only the sheets that
-// `planLoad` found loadable). Only TRUE and FALSE are passed at build time. A workbook
-// definition of either, in any letter case and scope, is skipped and reported, so the built-in
-// meaning applies to every dependent cell by construction (design, Decision 6, 6.3).
-export function loadWorkbook(model: WorkbookModel): LoadedWorkbook {
-  const sheets: EngineSheets = {};
+// `planLoad` found loadable). Only TRUE and FALSE are passed at build time, as the boolean values
+// true and false. A workbook definition of either, in any letter case and scope, is skipped and
+// reported, so the built-in meaning applies to every dependent cell by construction (design,
+// Decision 6, 6.3). A throw after the build destroys the candidate and propagates.
+export function loadWorkbook(model: WorkbookModel, build: EngineBuilder = buildEngine): LoadedWorkbook {
+  // No prototype, so a sheet named `__proto__` is an ordinary key.
+  const sheets: EngineSheets = Object.create(null) as EngineSheets;
   const sheetKeys = new Map<string, string>();
-  const cellKinds = new Map<string, Map<string, CellKind>>();
+  const cellKinds = new Map<string, SheetCellKinds>();
+  const loadContent = new Map<string, Map<string, EngineContent>>();
   for (const sheet of model.sheets) {
     sheets[sheet.name] = sheetRows(sheet);
     sheetKeys.set(sheet.name.toLowerCase(), sheet.name);
-    cellKinds.set(sheet.name, kindsOf(sheet));
+    cellKinds.set(sheet.name, buildSheetCellKinds(sheet));
+    loadContent.set(sheet.name, constantContents(sheet));
   }
+  // The engine numbers sheets in the key order of the object it is given, which puts integer-like
+  // names first, so ids come from the object and not from the model order.
+  const sheetIds = new Map<string, number>();
+  Object.keys(sheets).forEach((sheetName, id) => {
+    sheetIds.set(sheetName, id);
+  });
   const builtIn: EngineNamedExpression[] = [
-    { name: 'TRUE', expression: '=TRUE()' },
-    { name: 'FALSE', expression: '=FALSE()' },
+    { name: 'TRUE', expression: true },
+    { name: 'FALSE', expression: false },
   ];
-  const engine = buildEngine(sheets, buildEngineConfig(model.date1904), builtIn);
+  const engine = build(sheets, buildEngineConfig(model.date1904), builtIn);
 
   const findings: Finding[] = [];
   const names: NameDefinition[] = [];
-  for (const name of model.names) {
-    const conflict = booleanName(name.name);
-    if (conflict !== null) {
-      findings.push(nameConflictFinding(conflict, name.scope));
-      continue;
+  try {
+    for (const name of model.names) {
+      const conflict = booleanName(name.name);
+      if (conflict !== null) {
+        findings.push(nameConflictFinding(conflict, name.scope));
+        continue;
+      }
+      names.push(addWorkbookName(engine, sheetKeys, sheetIds, name));
     }
-    names.push(addWorkbookName(engine, sheetKeys, name));
+  } catch (error) {
+    engine.destroy();
+    throw error;
   }
-  return { engine, sheetKeys, cellKinds, names, findings };
+  return { engine, sheetKeys, cellKinds, loadContent, names, findings };
 }

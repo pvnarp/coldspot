@@ -1,0 +1,58 @@
+import { parseCellAddress } from '../model/address';
+import type { SheetModel } from '../model/workbook';
+import { coverIndex } from '../import/arrayCover';
+import type { CoverBox } from '../import/arrayCover';
+
+// What the model holds at an address when the workbook is loaded (design, "load steps", step 5).
+export type CellKind = 'constant' | 'formula';
+
+// The kinds of one sheet. `cells` holds only the cells the model lists. An array formula range is
+// kept as one box, so the metadata grows with the number of ranges and not with the number of
+// cells they cover. Read it with `cellKindAt`.
+export interface SheetCellKinds {
+  readonly cells: ReadonlyMap<string, CellKind>;
+  readonly arrays: readonly CoverBox[];
+}
+
+function boxOf(range: string): CoverBox | null {
+  const [first, second] = range.split(':');
+  const a = parseCellAddress(first ?? '');
+  const b = parseCellAddress(second ?? first ?? '');
+  if (!a.ok || !b.ok) return null;
+  return {
+    column1: Math.min(a.column, b.column),
+    row1: Math.min(a.row, b.row),
+    column2: Math.max(a.column, b.column),
+    row2: Math.max(a.row, b.row),
+  };
+}
+
+export function buildSheetCellKinds(sheet: SheetModel): SheetCellKinds {
+  const cells = new Map<string, CellKind>();
+  const arrays: CoverBox[] = [];
+  for (const cell of sheet.cells) {
+    if (!parseCellAddress(cell.address).ok) continue;
+    cells.set(cell.address, cell.kind);
+    if (cell.kind !== 'formula' || cell.arrayRange === undefined) continue;
+    const box = boxOf(cell.arrayRange);
+    if (box !== null) arrays.push(box);
+  }
+  return { cells, arrays };
+}
+
+const coverCache = new WeakMap<SheetCellKinds, (column: number, row: number) => boolean>();
+
+// The kind at an address, or undefined for an empty cell. Every cell of an array range is a formula.
+export function cellKindAt(kinds: SheetCellKinds, address: string): CellKind | undefined {
+  const at = parseCellAddress(address);
+  if (!at.ok) return undefined;
+  if (kinds.arrays.length > 0) {
+    let covered = coverCache.get(kinds);
+    if (covered === undefined) {
+      covered = coverIndex(kinds.arrays);
+      coverCache.set(kinds, covered);
+    }
+    if (covered(at.column, at.row)) return 'formula';
+  }
+  return kinds.cells.get(at.canonical);
+}

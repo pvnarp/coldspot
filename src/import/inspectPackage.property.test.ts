@@ -147,7 +147,7 @@ describe('Property 24: Out-of-scope notices match the package contents', () => {
       { numRuns: 300, examples: COVERAGE_EXAMPLES },
     );
     for (const [name, count] of Object.entries(seen)) {
-      expect(count, `generator never reached ${name}`).toBeGreaterThan(0);
+      expect(count, `no case in this suite (generated or fixed) exercised ${name}`).toBeGreaterThan(0);
     }
 
     // The same packages through importWorkbook: a model comes back whenever notices exist (and in fact

@@ -1,4 +1,10 @@
-import { DenseSparseChooseBasedOnThreshold, DetailedCellError, HyperFormula } from 'hyperformula';
+import {
+  AlwaysDense,
+  AlwaysSparse,
+  DenseSparseChooseBasedOnThreshold,
+  DetailedCellError,
+  HyperFormula,
+} from 'hyperformula';
 import type { RawCellContent, SimpleCellAddress, SimpleCellRange } from 'hyperformula';
 import type { EngineConfig } from './config';
 
@@ -24,6 +30,14 @@ export type EngineNode = ({ kind: 'cell' } & EngineAddress) | ({ kind: 'range' }
 // copied.
 export type EngineValue = number | string | boolean | null | { errorType: string };
 
+// The result of a standalone formula: a scalar, or a matrix when the formula gives a range. Each
+// element of a matrix is converted like a scalar.
+export interface EngineMatrix {
+  matrix: EngineValue[][];
+}
+
+export type EngineResult = EngineValue | EngineMatrix;
+
 export type EngineSheets = Record<string, EngineContent[][]>;
 
 export interface EngineNamedExpression {
@@ -39,13 +53,29 @@ export interface EngineInstance {
   setCells(writes: readonly { address: EngineAddress; content: EngineContent }[]): void;
   addNamedExpression(name: string, expression: string, scope?: number): void;
   namedExpressionFormula(name: string, scope?: number): string | undefined;
-  calculateFormula(formula: string, sheet: number): EngineValue;
+  calculateFormula(formula: string, sheet: number): EngineResult;
   dependents(node: EngineNode): EngineNode[];
   precedents(node: EngineNode): EngineNode[];
+  destroy(): void;
+}
+
+// The library's own error object at a cell. Only tests read it.
+export interface EngineErrorDetail {
+  type: string;
+  value: string;
+  message: string;
+}
+
+// Facts about the library that only tests read, from `buildEngineForTests`. Production code builds
+// with `buildEngine` and never gets this type.
+export interface TestEngineInstance extends EngineInstance {
   // Which address mapping the built engine picks for a sheet that is `fill` full (0 to 1).
   // 'unexpected' means the engine's policy is not the threshold policy.
   addressMappingChoice(fill: number): 'dense' | 'sparse' | 'unexpected';
-  destroy(): void;
+  // The error object at a cell, or undefined when the cell does not hold an error.
+  cellError(address: EngineAddress): EngineErrorDetail | undefined;
+  // The library's value type name at a cell, for example 'STRING' or 'NUMBER'.
+  cellValueType(address: EngineAddress): string;
 }
 
 export function registeredFunctionNames(): string[] {
@@ -56,8 +86,15 @@ function toValue(raw: unknown): EngineValue {
   if (raw instanceof DetailedCellError) return { errorType: raw.type };
   if (raw === null || raw === undefined) return null;
   if (typeof raw === 'number' || typeof raw === 'string' || typeof raw === 'boolean') return raw;
-  // An array result (a spill) is not a scalar the callers read.
+  // Anything else is not a value the callers read.
   return { errorType: 'SPILL' };
+}
+
+function toResult(raw: unknown): EngineResult {
+  if (!Array.isArray(raw)) return toValue(raw);
+  return {
+    matrix: raw.map((row: unknown) => (Array.isArray(row) ? row.map(toValue) : [toValue(row)])),
+  };
 }
 
 function toContent(raw: RawCellContent | undefined): EngineContent {
@@ -100,29 +137,42 @@ function wrap(hf: HyperFormula): EngineInstance {
       hf.addNamedExpression(name, expression, scope);
     },
     namedExpressionFormula: (name, scope) => hf.getNamedExpressionFormula(name, scope),
-    calculateFormula: (formula, sheet) => {
-      return toValue(hf.calculateFormula(formula, sheet));
-    },
+    calculateFormula: (formula, sheet) => toResult(hf.calculateFormula(formula, sheet)),
     dependents: (node) => hf.getCellDependents(toNode(node)).map(fromNode),
     precedents: (node) => hf.getCellPrecedents(toNode(node)).map(fromNode),
-    addressMappingChoice: (fill) => {
-      const policy = hf.getConfig().chooseAddressMappingPolicy;
-      if (!(policy instanceof DenseSparseChooseBasedOnThreshold)) return 'unexpected';
-      return policy.call(fill).name === 'DenseStrategy' ? 'dense' : 'sparse';
-    },
     destroy: () => {
       hf.destroy();
     },
   };
 }
 
-export function buildEngine(
+function wrapForTests(hf: HyperFormula): TestEngineInstance {
+  return {
+    ...wrap(hf),
+    addressMappingChoice: (fill) => {
+      const policy = hf.getConfig().chooseAddressMappingPolicy;
+      if (!(policy instanceof DenseSparseChooseBasedOnThreshold)) return 'unexpected';
+      // The strategy classes are not exported, so compare with what the two fixed policies return.
+      const chosen = policy.call(fill);
+      if (chosen === new AlwaysDense().call()) return 'dense';
+      return chosen === new AlwaysSparse().call() ? 'sparse' : 'unexpected';
+    },
+    cellError: (address) => {
+      const raw = hf.getCellValue(toAddress(address));
+      if (!(raw instanceof DetailedCellError)) return undefined;
+      return { type: raw.type, value: raw.value, message: raw.message };
+    },
+    cellValueType: (address) => hf.getCellValueType(toAddress(address)),
+  };
+}
+
+function buildLibraryEngine(
   sheets: EngineSheets,
   config: EngineConfig,
   namedExpressions: readonly EngineNamedExpression[],
-): EngineInstance {
+): HyperFormula {
   const { addressMapping, ...libraryOptions } = config;
-  const hf = HyperFormula.buildFromSheets(
+  return HyperFormula.buildFromSheets(
     sheets,
     {
       ...libraryOptions,
@@ -134,5 +184,21 @@ export function buildEngine(
       ...(entry.scope === undefined ? {} : { scope: entry.scope }),
     })),
   );
-  return wrap(hf);
+}
+
+export function buildEngine(
+  sheets: EngineSheets,
+  config: EngineConfig,
+  namedExpressions: readonly EngineNamedExpression[],
+): EngineInstance {
+  return wrap(buildLibraryEngine(sheets, config, namedExpressions));
+}
+
+// The same engine as `buildEngine`, with the probes that only tests use.
+export function buildEngineForTests(
+  sheets: EngineSheets,
+  config: EngineConfig,
+  namedExpressions: readonly EngineNamedExpression[],
+): TestEngineInstance {
+  return wrapForTests(buildLibraryEngine(sheets, config, namedExpressions));
 }

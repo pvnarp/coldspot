@@ -65,9 +65,24 @@ const arbPlan: fc.Arbitrary<SheetPlan> = fc.record({
   ),
 });
 
-// Definitions: any letter case, workbook or sheet scope, and any stored text, including a
-// reference to a cell that depends on the name and text that cannot be read.
-const DEFINITION_TEXTS = ['0', '1', '7', 'S!$A$1', 'T!$A$1', 'S!$A$2', '1+', 'Unknown!$A$1'];
+// Definitions: any letter case, workbook or sheet scope, and one of a fixed list of stored texts:
+// numbers, references (one to a cell that depends on the name, one to a missing sheet), quoted
+// text (including text that spells a name or a formula), a formula and text that cannot be read.
+const DEFINITION_TEXTS = [
+  '0',
+  '1',
+  '7',
+  'S!$A$1',
+  'T!$A$1',
+  'S!$A$2',
+  '"text"',
+  '""',
+  '"TRUE"',
+  '"=1+1"',
+  'SUM(1,2)',
+  '1+',
+  'Unknown!$A$1',
+];
 
 const arbDefinition: fc.Arbitrary<DefinedNameModel> = fc
   .boolean()
@@ -176,7 +191,8 @@ describe('workbook names TRUE and FALSE', () => {
     expect(seen.cross).toBeGreaterThan(20);
   });
 
-  // Property 8 also covers definitions that sit beside a normal name: the normal name still loads.
+  // The 6.3 example. Only TRUE and FALSE are defined in this workbook, so no ordinary name is
+  // present; the property above also generates its definitions without any ordinary name.
   it('TRUE or FALSE override (6.3)', () => {
     const cells: CellModel[] = [
       formulaCell('A1', 'TRUE'),

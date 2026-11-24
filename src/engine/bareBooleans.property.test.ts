@@ -117,27 +117,23 @@ describe('bare TRUE and FALSE', () => {
         seen.mixedCase += 1;
       }
     };
+    // One property: each run checks a case with an operand shape and a case with VLOOKUP's fourth
+    // argument or MATCH's third argument.
     fc.assert(
-      fc.property(arbCase(OPERAND_SHAPES), (c) => {
-        seen.operand += 1;
-        tally(c);
-        const r = check(c);
-        expect(r.bare).not.toEqual({ errorType: 'NAME' });
-        expect(r.bare).toEqual(r.called);
-        expect(r.bare).toEqual(r.expected);
-      }),
-      { numRuns: 150 },
-    );
-    // VLOOKUP's fourth argument and MATCH's third argument.
-    fc.assert(
-      fc.property(arbCase(LOOKUP_SHAPES), (c) => {
-        seen.lookup += 1;
-        tally(c);
-        const r = check(c);
-        expect(r.bare).not.toEqual({ errorType: 'NAME' });
-        expect(r.bare).toEqual(r.called);
-        expect(r.bare).toEqual(r.expected);
-      }),
+      fc.property(
+        fc.record({ operand: arbCase(OPERAND_SHAPES), lookup: arbCase(LOOKUP_SHAPES) }),
+        ({ operand, lookup }) => {
+          seen.operand += 1;
+          seen.lookup += 1;
+          for (const c of [operand, lookup]) {
+            tally(c);
+            const r = check(c);
+            expect(r.bare).not.toEqual({ errorType: 'NAME' });
+            expect(r.bare).toEqual(r.called);
+            expect(r.bare).toEqual(r.expected);
+          }
+        },
+      ),
       { numRuns: 150 },
     );
     // The generators reached both booleans, mixed letter case, and both groups of shapes.
