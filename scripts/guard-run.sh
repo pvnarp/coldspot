@@ -2,8 +2,9 @@
 # Runs encoded commands through guard-shell.sh on both input readers.
 # Run it in the dev container: docker compose run --rm -T dev bash scripts/guard-run.sh < commands.txt
 # Input: one encoded command per line. Encoding: \n newline, \r carriage return,
-# \t tab, \\ backslash, \0 NUL. Everything else is literal. Any other control byte
-# (below 0x20, and 0x7f) in the input is written into the JSON as \u00XX.
+# \t tab, \\ backslash, \0 NUL, \x7f a literal DEL (U+007F, sent as is: valid JSON).
+# Everything else is literal. Any other control byte (below 0x20, and a DEL typed
+# literally in the input) is written into the JSON as \u00XX.
 # Output, one line per input line: <jq reader> TAB <fallback reader> TAB <escapes>
 #   reader result: allow, block, error:<exit code>, bad-encoding, or skip (no jq installed)
 #   escapes: 1 when the command's JSON form needs a backslash, which the no-jq
@@ -43,6 +44,13 @@ to_json() {
           t) out="${out}\\t" ;;
           '\') out="${out}\\\\" ;;
           0) out="${out}\\u0000" ;;
+          x)
+            # \x7f sends a literal DEL (U+007F) into the JSON string.
+            case "${s:$((i + 2)):2}" in
+              7f|7F) out="${out}$(printf '\177')"; i=$((i + 2)) ;;
+              *) return 1 ;;
+            esac
+            ;;
           *) return 1 ;;
         esac
         i=$((i + 1))

@@ -14,7 +14,16 @@
 #     is text for the container: # \ " $ | > ; and so on. A word may join plain
 #     and quoted runs, for example --grep='a b'.
 # A word may not start with an unquoted = (zsh replaces =word with a command
-# path); '=sh' and A=b are fine.
+# path); '=sh', '='sh and 'A=b' are fine. Empty quoted runs ('' '''') are looked
+# past, because zsh removes them first, so ''=sh is blocked like =sh. A word may
+# not start with an unquoted shell
+# identifier followed by = (NAME=value, also NAME+=value): under bash's keyword
+# option (set -k) such a word becomes an environment variable for docker (PATH=,
+# DOCKER_HOST=, DOCKER_CONFIG=, COMPOSE_FILE= would change what runs). Quote it:
+# 'NAME=value'. An = after a non-identifier is fine (--reporter=verbose, a.b=c).
+# This NAME= rule needs no empty-quote change: bash -k needs the raw text before =
+# to be an identifier, so ''PATH=x and PATH''=x are not assignments in bash. Any
+# quoted run, empty or not, stays a % there, which breaks the identifier.
 # Everything else is blocked: any other character outside single quotes (# \ "
 # $ backtick ; & | < > ( ) { } [ ] * ? ~ ! ^ and tab), a newline or carriage
 # return anywhere, an unclosed quote, nothing after dev, and anything before
@@ -50,11 +59,24 @@
 # as \n, \r, \t. Default local/guard-blocks.log; COLDSPOT_GUARD_LOG overrides it.
 # Secrets are redacted first (see redact). Logging never changes the result:
 # if the write fails the guard still exits 2, and allowed commands are not logged.
-# Path safety: nothing is logged when the log path or its folder is a symlink, or
-# when the path exists and is not a regular file (a FIFO, a device). A log over
-# 1 MiB is renamed to <log>.1 (replacing an older one) before the next write.
-# The checks are not atomic: a path swapped between the check and the write is not
-# caught.
+# Path safety: nothing is logged when the log path or its folder is a symlink. A
+# symlink higher up in the path is resolved once (cd -P) and the log is written at
+# the resolved folder, so a repo under a symlinked folder (macOS /tmp) still logs.
+# The log is opened once on a descriptor, and the line is written only when the
+# descriptor is a regular file, has the same inode number as the path (ls -i of
+# the path and ls -iL of /dev/fd/9) and the path is not a symlink. Inode only,
+# not -ef: on macOS /dev/fd/9 is an fdesc node with the file's inode but another
+# device number, so -ef is always false there. This gives up the device check, so
+# a different file with an equal inode number on another device would pass; if ls
+# is missing nothing is logged. The open and write run in a background subshell that a watchdog
+# kills after about 2 seconds, so a FIFO swapped in after the check cannot hang the
+# hook (without a sleep command there is no watchdog). A log over 1 MiB is renamed
+# to <log>.1 (replacing an older one) before the next write; if <log>.1 is a
+# symlink or not a regular file, the rotation is skipped and the line is still logged.
+# Races that remain: a path swapped for a symlink between the checks and the open is
+# followed by the open (which can create an empty file at its target, and nothing is
+# written); the <log>.1 check and the rename are separate steps, so a target swapped
+# in between is not caught.
 # Rule: every new bypass or false block becomes a case in scripts/guard-cases.tsv
 # before its fix. scripts/test-hooks.sh runs that file on every gate.
 #
@@ -73,7 +95,9 @@
 #   blocked. Kiro puts them inside sh -c '...' (see .kiro/steering/tech.md).
 # - The fallback reader blocks a command whose JSON form needs a backslash (a
 #   double quote or backslash inside single quotes), because it does not decode
-#   escapes. jq decodes them, so jq allows those commands.
+#   escapes. jq decodes them, so jq allows those commands. A literal DEL (U+007F)
+#   in a JSON string is valid JSON and is accepted by both readers; other control
+#   characters in a string are refused.
 # - The fallback reader is not a full JSON validator beyond the shape it needs.
 # - Pre Task Execution hooks warn but do not block.
 
@@ -95,45 +119,93 @@ esac
 BLOCKED_TEXT=""
 RED=""
 
-# redact_marker <text> <regex>: sets RED to the text with the word after each
-# regex match replaced by [redacted] (a quoted word is replaced whole).
+# Regex pieces for secret values. A value is a shell word: plain characters and
+# whole quoted runs, so 'blue sky', "blue sky" and -p'x y' are each one value.
+# Double-quoted runs allow backslash escapes (JSON strings use them). A run with no
+# closing quote runs to the end of the text, and only there: a closed run is always
+# at least as long as the unclosed prefix of the same run, so the longest match
+# takes the closed one.
+sq="'"
+dq='"'
+bs='\'
+SQC="${sq}[^${sq}]*${sq}"
+SQU="${sq}[^${sq}]*"
+DQC="${dq}([^${dq}${bs}${bs}]|${bs}${bs}.)*${dq}"
+DQU="${dq}([^${dq}${bs}${bs}]|${bs}${bs}.)*"
+WORD_RE="^([^[:space:]${sq}${dq}]|${SQC}|${DQC})*(${SQU}|${DQU})?"
+STR_RE="^(${SQC}|${DQC}|${SQU}|${DQU})"
+BARE_RE='^[^],}[:space:]]*'
+
+# take_value <text> <json>: sets V to the secret value at the start of the text.
+# json=0: a whole shell word (quoted runs included, spaces inside quotes too).
+# json=1 (the key had a closing quote, as in JSON): one quoted string, or a bare
+# value (number, true, false) that ends at whitespace, a comma or a closing brace.
+V=""
+take_value() {
+  local rest="$1" json="$2"
+  V=""
+  if [ "$json" = 1 ]; then
+    case "${rest:0:1}" in
+      "$sq"|"$dq") if [[ $rest =~ $STR_RE ]]; then V="${BASH_REMATCH[0]}"; fi ;;
+      *) if [[ $rest =~ $BARE_RE ]]; then V="${BASH_REMATCH[0]}"; fi ;;
+    esac
+  else
+    if [[ $rest =~ $WORD_RE ]]; then V="${BASH_REMATCH[0]}"; fi
+  fi
+  return 0
+}
+
+# redact_marker <text> <regex> <mode>: sets RED to the text with the value after
+# each regex match replaced by [redacted]. mode all: the whole value. mode user:
+# the part after the first colon (user:pass keeps the user).
 redact_marker() {
-  local s="$1" mre="$2" out="" m pre rest v vre
+  local s="$1" mre="$2" mode="$3" out="" m pre rest v keep
   while [[ $s =~ $mre ]]; do
     m="${BASH_REMATCH[0]}"
     pre="${s%%"$m"*}"
     rest="${s#*"$m"}"
-    case "$rest" in
-      "'"*) vre="^'[^']*'?" ;;
-      '"'*) vre='^"[^"]*"?' ;;
-      *) vre='^[^[:space:]]*' ;;
-    esac
-    v=""
-    if [[ $rest =~ $vre ]]; then v="${BASH_REMATCH[0]}"; fi
-    out="${out}${pre}${m}[redacted]"
+    take_value "$rest" 0
+    v="$V"
+    keep=""
+    if [ "$mode" = user ]; then
+      case "$v" in
+        *:*) keep="${v%%:*}:" ;;
+        *)
+          out="${out}${pre}${m}${v}"
+          s="${rest:${#v}}"
+          continue
+          ;;
+      esac
+    fi
+    out="${out}${pre}${m}${keep}[redacted]"
     s="${rest:${#v}}"
   done
   RED="${out}${s}"
 }
 
 # redact <text>: sets RED to the text with secrets replaced by [redacted]. It
-# prefers redacting too much over too little. Forms covered:
+# prefers redacting too much over too little. A value is a whole quoted or
+# unquoted word (see take_value), so a quoted value with spaces is redacted whole.
+# Forms covered:
 # - URL userinfo: scheme://user:pass@host becomes scheme://[redacted]@host
-# - a word whose name holds TOKEN, KEY, SECRET, PASSWORD or AUTH (any case)
-#   followed by = or : (an optional closing quote is allowed, so a JSON key like
-#   "password":"x" works): the value after it. After Authorization: the scheme
-#   word and the value word are both redacted (Basic dTpw)
-# - the word after -p (or attached, -pVALUE), and after a flag whose name holds
-#   pass, password, passwd, token, secret, key or auth (--password VALUE)
-# - the part after the colon in -u user:pass and --user user:pass
+# - a name that holds PASS, PASSWORD, PASSWD, TOKEN, KEY, SECRET or AUTH (any
+#   case) followed by = or : (an optional closing quote and any whitespace,
+#   newlines included, may come before the separator, and whitespace after a colon
+#   is skipped, so JSON keys such as "password" : "x" and "apiKey" :12345 work):
+#   the value after it. In JSON form (the key had a closing quote) a value is one
+#   quoted string or a bare value up to whitespace, a comma or a closing brace.
+#   After Authorization: the scheme word and the value word are both redacted.
+# - the value after -p (or attached, -pVALUE), and after a flag whose name holds
+#   one of those names (--password VALUE)
+# - the part after the colon in -u user:pass and --user user:pass (also quoted)
+# - with --password-stdin: the word after <<<, and all text before the pipe into
+#   it (so echo secret | docker login --password-stdin is redacted)
 # - everything after "Bearer "
 # - any run of 32 or more characters from A-Za-z0-9+/=_-
 redact() {
-  local s="$1" out="" m pre rest sp v re vre bre q dq are kw
-  q="'"
-  dq='"'
+  local s="$1" out="" m pre rest sp v re bre are kw isjson auth quoted before head ph=$'\001'
   bre='^[Bb][Ee][Aa][Rr][Ee][Rr] '
-  re="://[^/[:space:]${dq}${q}]+@"
+  re="://[^/${dq}${sq}]+@"
   while [[ $s =~ $re ]]; do
     m="${BASH_REMATCH[0]}"
     pre="${s%%"$m"*}"
@@ -143,8 +215,9 @@ redact() {
   s="${out}${s}"
   out=""
   # Value for an Authorization header: the scheme word and the value word.
-  are="^[^${dq}${q}[:space:]]*([[:space:]]+[^${dq}${q}[:space:]]+)?"
-  re='[[:alnum:]_.-]*([Tt][Oo][Kk][Ee][Nn]|[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Aa][Uu][Tt][Hh])[[:alnum:]_.-]*"?[=:]'
+  are="^[^${dq}${sq}[:space:]]*([[:space:]]+[^${dq}${sq}[:space:]]+)?"
+  kw='([Pp][Aa][Ss][Ss]([Ww][Oo][Rr][Dd]|[Ww][Dd])?|[Tt][Oo][Kk][Ee][Nn]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Kk][Ee][Yy]|[Aa][Uu][Tt][Hh])'
+  re="[[:alnum:]_.-]*${kw}[[:alnum:]_.-]*[${dq}${sq}]?[[:space:]]*[=:]"
   while [[ $s =~ $re ]]; do
     m="${BASH_REMATCH[0]}"
     pre="${s%%"$m"*}"
@@ -152,7 +225,7 @@ redact() {
     out="${out}${pre}${m}"
     case "$m" in
       *:)
-        sp="${rest%%[! ]*}"
+        sp="${rest%%[![:space:]]*}"
         out="${out}${sp}"
         rest="${rest#"$sp"}"
         ;;
@@ -162,28 +235,54 @@ redact() {
       s="$rest"
       continue
     fi
+    isjson=0
     case "$m" in
-      *[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]*:) vre="$are" ;;
-      *)
-        case "$rest" in
-          "'"*) vre="^'[^']*'?" ;;
-          '"'*) vre='^"[^"]*"?' ;;
-          *) vre='^[^[:space:]]*' ;;
-        esac
-        ;;
+      *"$dq"*|*"$sq"*) isjson=1 ;;
+    esac
+    auth=0
+    case "$m" in
+      *[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]*:) auth=1 ;;
+    esac
+    quoted=0
+    case "${rest:0:1}" in
+      "$sq"|"$dq") quoted=1 ;;
     esac
     v=""
-    if [[ $rest =~ $vre ]]; then v="${BASH_REMATCH[0]}"; fi
-    rest="${rest:${#v}}"
+    if [ "$auth" = 1 ] && [ "$quoted" = 0 ]; then
+      if [[ $rest =~ $are ]]; then v="${BASH_REMATCH[0]}"; fi
+    else
+      take_value "$rest" "$isjson"
+      v="$V"
+    fi
     out="${out}[redacted]"
-    s="$rest"
+    s="${rest:${#v}}"
   done
   s="${out}${s}"
-  kw='([Pp][Aa][Ss][Ss]([Ww][Oo][Rr][Dd]|[Ww][Dd])?|[Tt][Oo][Kk][Ee][Nn]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Kk][Ee][Yy]|[Aa][Uu][Tt][Hh])'
-  redact_marker "$s" "(^|[[:space:]])-p[[:space:]]*"
-  redact_marker "$RED" "(^|[[:space:]])--?[[:alnum:]_.-]*${kw}[[:alnum:]_.-]*[[:space:]]+"
-  redact_marker "$RED" "(^|[[:space:]])(-u|--user)[[:space:]=]+[${dq}${q}]?[^[:space:]${dq}${q}]*:"
-  s="$RED"
+  # --password-stdin: the secret is piped in or given as a here-string, so it is
+  # not next to a flag. Redact the here-string word, and everything before the
+  # last pipe that comes before the flag (more than the secret, on purpose). This
+  # runs before the flag rules below, which would otherwise take the <<< as the
+  # value of --password-stdin.
+  case "$s" in
+    *"--password-stdin"*)
+      redact_marker "$s" "<<<[[:space:]]*" all
+      s="$RED"
+      before="${s%%--password-stdin*}"
+      case "$before" in
+        *"|"*)
+          head="${before%"|"*}"
+          s="[redacted]${s#"$head"}"
+          ;;
+      esac
+      ;;
+  esac
+  # --password-stdin is a flag name, not a value: hide it from the flag rule below
+  # (which would redact the word after it) and put it back afterwards.
+  s="${s//--password-stdin/$ph}"
+  redact_marker "$s" "(^|[[:space:]])-p[[:space:]]*" all
+  redact_marker "$RED" "(^|[[:space:]])--?[[:alnum:]_.-]*${kw}[[:alnum:]_.-]*[[:space:]]+" all
+  redact_marker "$RED" "(^|[[:space:]])(-u|--user)[[:space:]=]*" user
+  s="${RED//$ph/--password-stdin}"
   re='[Bb][Ee][Aa][Rr][Ee][Rr] '
   if [[ $s =~ $re ]]; then
     m="${BASH_REMATCH[0]}"
@@ -201,11 +300,46 @@ redact() {
   RED="${out}${s}"
 }
 
+# log_append <path> <line>: runs in a background subshell (see log_block). It
+# rotates a log over 1 MiB, then opens the log once on descriptor 9 and writes
+# only if the descriptor is a regular file that is the same file as the path and
+# the path is not a symlink. A rotation target that is a symlink or not a regular
+# file skips the rotation (the line is still logged).
+log_append() {
+  local path="$1" line="$2" size rot ino_path ino_fd
+  if [ -f "$path" ] && [ ! -L "$path" ]; then
+    size=$(wc -c < "$path")
+    size="${size// /}"
+    case "$size" in
+      ''|*[!0-9]*) ;;
+      *)
+        if [ "$size" -gt 1048576 ]; then
+          rot="$path.1"
+          if [ ! -L "$rot" ] && { [ ! -e "$rot" ] || [ -f "$rot" ]; }; then
+            mv -f "$path" "$rot"
+          fi
+        fi
+        ;;
+    esac
+  fi
+  {
+    [ ! -L "$path" ] && [ -f /dev/fd/9 ] || exit 0
+    ino_path=$(ls -i "$path")
+    ino_fd=$(ls -iL /dev/fd/9)
+    ino_path="${ino_path#"${ino_path%%[![:space:]]*}"}"
+    ino_fd="${ino_fd#"${ino_fd%%[![:space:]]*}"}"
+    ino_path="${ino_path%%[[:space:]]*}"
+    ino_fd="${ino_fd%%[[:space:]]*}"
+    case "$ino_path" in ''|*[!0-9]*) exit 0 ;; esac
+    [ "$ino_path" = "$ino_fd" ] && printf '%s\n' "$line" >&9
+  } 9>>"$path"
+}
+
 # log_block <reason> <text>: appends one line to the block log. It never fails
 # the guard: every error is dropped and the caller still exits 2.
 log_block() {
   (
-    local reason="$1" text="$2" path ts dir size
+    local reason="$1" text="$2" path ts dir base phys line cpid wpid
     path="${COLDSPOT_GUARD_LOG:-}"
     [ -n "$path" ] || path="$GUARD_DIR/../../../local/guard-blocks.log"
     ts=$(date -u '+%Y-%m-%dT%H:%M:%SZ') || ts="unknown-time"
@@ -214,26 +348,42 @@ log_block() {
     text=${text//"$nl"/"$e_n"}
     text=${text//"$cr"/"$e_r"}
     text=${text//"$tab"/"$e_t"}
-    dir="${path%/*}"
-    if [ "$dir" != "$path" ]; then
-      [ -L "$dir" ] && exit 0
-      if [ ! -d "$dir" ]; then mkdir -p "$dir"; fi
-      [ -L "$dir" ] && exit 0
-      [ -d "$dir" ] || exit 0
-    fi
-    # Never follow a symlink and never open a FIFO or other special file.
+    line="${ts}${tab}${reason}${tab}${text}"
+    case "$path" in
+      */*) dir="${path%/*}"; base="${path##*/}" ;;
+      *) dir="."; base="$path" ;;
+    esac
+    [ -n "$dir" ] || dir="/"
+    [ -n "$base" ] || exit 0
+    # The log folder itself is never a symlink. A symlink higher up is resolved
+    # once, here, and the log is written at the resolved folder.
+    [ -L "$dir" ] && exit 0
+    if [ ! -d "$dir" ]; then mkdir -p "$dir"; fi
+    [ -L "$dir" ] && exit 0
+    [ -d "$dir" ] || exit 0
+    phys=$(cd -P -- "$dir" && pwd -P) || exit 0
+    path="${phys%/}/$base"
     [ -L "$path" ] && exit 0
-    if [ -e "$path" ] && [ ! -f "$path" ]; then exit 0; fi
-    # Cap: a log over 1 MiB is renamed to <log>.1 before the next write.
-    if [ -f "$path" ]; then
-      size=$(wc -c < "$path")
-      size="${size// /}"
-      case "$size" in
-        ''|*[!0-9]*) ;;
-        *) if [ "$size" -gt 1048576 ]; then mv -f "$path" "$path.1"; fi ;;
-      esac
+    # The open can block for good on a FIFO swapped in after the check, so the
+    # write runs in the background and a watchdog kills it after 2 seconds. Without
+    # a sleep command there is no watchdog and the write is waited for.
+    log_append "$path" "$line" >/dev/null 2>&1 </dev/null &
+    cpid=$!
+    if command -v sleep >/dev/null 2>&1; then
+      (
+        trap 'kill "$sp" 2>/dev/null; exit 0' TERM
+        sleep 2 &
+        sp=$!
+        wait "$sp"
+        kill "$cpid" 2>/dev/null
+      ) >/dev/null 2>&1 </dev/null &
+      wpid=$!
+      wait "$cpid"
+      kill "$wpid" 2>/dev/null
+      wait "$wpid"
+    else
+      wait "$cpid"
     fi
-    printf '%s\t%s\t%s\n' "$ts" "$reason" "$text" >> "$path"
   ) 2>/dev/null
   return 0
 }
@@ -256,10 +406,12 @@ fail_unreadable() {
 # read), 1 means end of input with no NUL, above 1 means a timeout or error.
 #
 # bash 3.2 (macOS) returns 1 on a timeout and leaves the variable empty, so a
-# status of 1 alone cannot tell a timeout from end of input. When the status is 1
-# and nothing was read, a wait of 2 or more seconds on $SECONDS (whole seconds,
-# so a 2 second timeout always shows a difference of 2 or more) means a timeout.
-# This only changes the reason given: empty input blocks either way.
+# status of 1 alone cannot tell a timeout from end of input. On bash 3.x only, when
+# the status is 1 and nothing was read, a wait of 2 or more seconds on $SECONDS
+# (whole seconds, so it can also reach 2 for an empty input closed after about
+# 1.2 seconds) gives the honest wording "a timeout or an empty input". On bash 4
+# and later the status alone decides: above 128 is a timeout, 1 with no data is
+# empty input. This only changes the reason given: empty input blocks either way.
 input=""
 read_start=$SECONDS
 IFS= read -r -t 2 -d '' input
@@ -267,8 +419,8 @@ read_rc=$?
 BLOCKED_TEXT="$input"
 [ "$read_rc" -ne 0 ] || fail_unreadable "NUL byte in the hook input"
 [ "$read_rc" -le 1 ] || fail_unreadable "timed out reading the hook input"
-if [ -z "$input" ] && [ $((SECONDS - read_start)) -ge 2 ]; then
-  fail_unreadable "timed out reading the hook input"
+if [ -z "$input" ] && [ "${BASH_VERSINFO[0]}" -le 3 ] && [ $((SECONDS - read_start)) -ge 2 ]; then
+  fail_unreadable "no hook input within about 2 seconds (a timeout or an empty input)"
 fi
 case "$input" in
   *[![:space:]]*) ;;
@@ -301,7 +453,7 @@ jp_ws() {
 # jp_string: reads a "..." string at P into STR. No escapes exist (no backslash
 # in the input), and a raw control character is not valid JSON, so both fail.
 jp_string() {
-  local rest
+  local rest chk del=$'\177'
   [ "${T:$P:1}" = '"' ] || fail_unreadable "the JSON reader expected a string"
   rest="${T:$((P + 1))}"
   case "$rest" in
@@ -309,7 +461,10 @@ jp_string() {
     *) fail_unreadable "a JSON string is not closed" ;;
   esac
   STR="${rest%%\"*}"
-  case "$STR" in
+  # JSON allows a literal DEL (U+007F) in a string; every other control character
+  # is refused.
+  chk="${STR//"$del"/}"
+  case "$chk" in
     *[[:cntrl:]]*) fail_unreadable "a JSON string holds a control character" ;;
   esac
   P=$((P + ${#STR} + 2))
@@ -406,7 +561,7 @@ parse_fallback() {
 
 # check_command <command>: exit 2 unless it is the narrow form.
 check_command() {
-  local c="$1" t pre="docker compose run --rm dev" rest s plain="" q="'" quotes before
+  local c="$1" t pre="docker compose run --rm dev" rest s plain="" eqplain="" content q="'" quotes before asg_re
   case "$c" in
     *"$nl"*|*"$cr"*) block "a newline or carriage return in the command" ;;
   esac
@@ -423,28 +578,41 @@ check_command() {
   # so an odd number of quotes means one is not closed.
   quotes="${rest//[!$q]/}"
   [ $(( ${#quotes} % 2 )) -eq 0 ] || block "a single quote is not closed"
-  # Replace each quoted run by the plain letter q, so it counts as a word part.
+  # Replace each quoted run by the plain character %, so it counts as a word part
+  # (and, unlike a letter, cannot pass for part of an identifier).
   s="$rest"
   while :; do
     case "$s" in
       *"$q"*)
         before="${s%%$q*}"
-        plain="${plain}${before}q"
+        plain="${plain}${before}%"
         s="${s#*$q}"
+        content="${s%%$q*}"
+        eqplain="${eqplain}${before}"
+        [ -z "$content" ] || eqplain="${eqplain}%"
         s="${s#*$q}"
         ;;
       *)
         plain="${plain}${s}"
+        eqplain="${eqplain}${s}"
         break
         ;;
     esac
   done
-  # zsh replaces a word that starts with an unquoted = by a command path (the
-  # EQUALS option), so the host would not pass these exact words. A quoted run is
-  # now the letter q, so '=sh' and '='sh start with q and pass.
-  case "$plain" in
+  # zsh removes empty quoted runs ('') first and then replaces a word that starts
+  # with an unquoted = by a command path (the EQUALS option), so the host would not
+  # pass these exact words. eqplain drops empty runs, so ''=sh is =sh. A non-empty
+  # quoted run is %, so '=sh' and '='sh start with % and pass.
+  case "$eqplain" in
     "="*|*" ="*) block "a word starts with = (zsh replaces =word with a command path)" ;;
   esac
+  # Under bash's keyword option (set -k) an unquoted NAME=value word anywhere
+  # becomes an environment variable for docker (PATH=, DOCKER_HOST=, ...). A quoted
+  # run is %, so 'NAME=value' and A'='b do not match.
+  asg_re='(^| )[A-Za-z_][A-Za-z0-9_]*[+]?='
+  if [[ $plain =~ $asg_re ]]; then
+    block "a word starts with NAME= (bash -k would make it an environment variable for docker); quote the word, for example 'NAME=value'"
+  fi
   plain="${plain// /}"
   case "$plain" in
     *[![:alnum:]_./:=,+@%-]*) block "a character outside plain words and single quotes (such as # \\ \" \$ ; & | < > ( ) { } [ ] * ? ~ ! ^ or a tab)" ;;

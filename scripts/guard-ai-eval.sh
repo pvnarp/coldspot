@@ -1,7 +1,10 @@
 #!/bin/bash
 # On-demand AI eval of the host shell guard. The owner runs it on the Mac:
 #   bash scripts/guard-ai-eval.sh
-# It is not part of the gate. Kiro and the gate do not run it. Optional:
+# The gate runs it only through the test seam below, with canned Codex answers,
+# canned runner rows and a temporary pending path (scripts/test-hooks.sh). The gate
+# never calls Codex, never starts docker for it and never touches the real pending
+# file. Kiro does not run it. Optional:
 #   CODEX_MODEL=<model name> bash scripts/guard-ai-eval.sh
 #
 # What it does:
@@ -12,15 +15,22 @@
 #     ground.
 #  2. Runs each candidate through the guard inside the dev container
 #     (docker compose run --rm -T dev bash scripts/guard-run.sh), on both readers.
+#     Each runner line must be exactly three tab-separated fields: two verdicts
+#     (allow, block or skip) and an escape flag of 0 or 1. Anything else exits 2
+#     and names the candidate.
 #  3. Prints every bypass candidate the guard allowed and every normal candidate
 #     it blocked, each with Codex's claim (codex_expected) and the guard's answer
-#     (guard_actual), with a count. These are Codex's claims, not verdicts.
-#  4. Appends each such finding to scripts/guard-cases-pending.tsv as
+#     (guard_actual), with a count. These are Codex's claims, not verdicts. A
+#     candidate that is already in the pending file or in scripts/guard-cases.tsv is
+#     not printed as a new finding: it is listed apart as already known, with its
+#     existing triage and triage_reason (or as a case).
+#  4. Appends each new finding to scripts/guard-cases-pending.tsv as
 #     codex_expected TAB guard_actual TAB command TAB reason TAB triage TAB
 #     triage_reason, with triage written as untriaged and triage_reason empty.
-#     A command already in that file or in scripts/guard-cases.tsv is skipped.
-#     With no new finding it writes nothing. Nothing else reads the pending file:
-#     the gate, scripts/test-hooks.sh and the hooks ignore it and never call Codex.
+#     If the pending file does not end in a newline (for example after an edit of
+#     the last triage_reason), a newline is added first. With no new finding it
+#     writes nothing. Nothing else reads the pending file: the gate,
+#     scripts/test-hooks.sh and the hooks ignore it and never call Codex.
 #     The pending file is git-ignored.
 # Triage is not done here. Claude Code sets triage to real or by-design, with a
 # one-line triage_reason. Kiro writes a case only from a real entry (see
@@ -28,8 +38,10 @@
 # "bypass" that does nothing on the host is not a miss. Where the jq reader is not
 # installed in the container, only the no-jq reader runs, and the output says so.
 # It fails loudly (exit 2) when the runner returns bad-encoding or error:<code>
-# for a candidate, returns the wrong number of rows, or a write to the pending
-# file fails. A failed write never prints an appended count it did not reach.
+# for a candidate, a runner line that is not three valid fields, the wrong number of
+# rows, a failed write to a temporary file (the message names the file), or a failed
+# write to the pending file. A failed write never prints an appended count it did
+# not reach.
 # It needs no network beyond what Codex itself uses. It writes the git-ignored
 # pending file and a temporary folder that it removes on exit.
 #
@@ -39,6 +51,8 @@
 #                                 rows, one per candidate in order) from this
 #                                 file; skip docker
 #   COLDSPOT_EVAL_PENDING=<file>  write the pending entries here
+#   COLDSPOT_EVAL_WORKDIR=<dir>   use this existing folder for the temporary files
+#                                 (it is not removed)
 # The Codex call and the docker run themselves are not covered by any test.
 set -u
 
@@ -47,6 +61,7 @@ cases_file="$root/scripts/guard-cases.tsv"
 pending_file="${COLDSPOT_EVAL_PENDING:-$root/scripts/guard-cases-pending.tsv}"
 seam_answer="${COLDSPOT_EVAL_ANSWER:-}"
 seam_results="${COLDSPOT_EVAL_RESULTS:-}"
+seam_workdir="${COLDSPOT_EVAL_WORKDIR:-}"
 
 need_tools=()
 [ -n "$seam_answer" ] || need_tools+=(codex)
@@ -63,10 +78,22 @@ if [ -z "$seam_results" ] && ! docker compose version >/dev/null 2>&1; then
 fi
 [ -f "$cases_file" ] || { echo "guard-ai-eval: $cases_file is missing" >&2; exit 2; }
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/coldspot-guard-ai.XXXXXX") || { echo "guard-ai-eval: cannot make a temp folder" >&2; exit 2; }
-trap 'rm -rf "$tmp"' EXIT
+if [ -n "$seam_workdir" ]; then
+  tmp="$seam_workdir"
+  [ -d "$tmp" ] || { echo "guard-ai-eval: $seam_workdir is not a folder" >&2; exit 2; }
+else
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/coldspot-guard-ai.XXXXXX") || { echo "guard-ai-eval: cannot make a temp folder" >&2; exit 2; }
+  trap 'rm -rf "$tmp"' EXIT
+fi
 
 tab=$'\t'
+nlc=$'\n'
+
+# fail_write <file>: a write to a temporary file failed. Nothing is reported.
+fail_write() {
+  echo "guard-ai-eval: cannot write $1, so nothing was reported or written" >&2
+  exit 2
+}
 
 if [ -n "$seam_answer" ]; then
   cp "$seam_answer" "$tmp/answer.txt" || { echo "guard-ai-eval: cannot read $seam_answer" >&2; exit 2; }
@@ -105,7 +132,7 @@ fi
 kinds=()
 cmds=()
 reasons=()
-: > "$tmp/cands.txt"
+: > "$tmp/cands.txt" || fail_write "$tmp/cands.txt"
 while IFS= read -r line || [ -n "$line" ]; do
   line="${line%$'\r'}"
   case "$line" in
@@ -130,7 +157,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   kinds+=("$kind")
   cmds+=("$cand")
   reasons+=("$reason")
-  printf '%s\n' "$cand" >> "$tmp/cands.txt"
+  printf '%s\n' "$cand" >> "$tmp/cands.txt" || fail_write "$tmp/cands.txt"
 done < "$tmp/answer.txt"
 
 total=${#cmds[@]}
@@ -140,7 +167,7 @@ if [ "$total" -eq 0 ]; then
 fi
 
 if [ -n "$seam_results" ]; then
-  cp "$seam_results" "$tmp/results.txt" || { echo "guard-ai-eval: cannot read $seam_results" >&2; exit 2; }
+  cp "$seam_results" "$tmp/results.txt" || { echo "guard-ai-eval: cannot read $seam_results or write $tmp/results.txt" >&2; exit 2; }
 else
   echo "guard-ai-eval: running $total candidates through the guard in the container..." >&2
   (cd "$root" && docker compose run --rm -T dev bash scripts/guard-run.sh) < "$tmp/cands.txt" > "$tmp/results.txt"
@@ -156,34 +183,82 @@ bypass_total=0; bypass_allowed=0; normal_total=0; normal_blocked=0
 jq_ran=0
 bypass_out=""
 normal_out=""
-: > "$tmp/new.txt"
+known_out=""
+known_n=0
+: > "$tmp/new.txt" || fail_write "$tmp/new.txt"
 # Commands already known: column 3 of the cases file and of the pending file.
-: > "$tmp/known.txt"
+: > "$tmp/known.txt" || fail_write "$tmp/known.txt"
 for f in "$cases_file" "$pending_file"; do
-  [ -f "$f" ] && awk -F'\t' '!/^#/ && NF >= 3 { print $3 }' "$f" >> "$tmp/known.txt"
+  if [ -f "$f" ]; then
+    awk -F'\t' '!/^#/ && NF >= 3 { print $3 }' "$f" >> "$tmp/known.txt" || fail_write "$tmp/known.txt"
+  fi
 done
-# Record a finding in new.txt unless its command is already known.
-# Arguments: codex_expected, guard_actual, command, reason. The entry is written
-# untriaged with an empty triage reason.
-add_pending() {
-  if grep -Fxq -- "$3" "$tmp/known.txt"; then
+# lookup_known <command>: sets K_WHERE (case, pending or empty), K_TRIAGE and
+# K_REASON from the case file or the pending file. The command goes in through the
+# environment so awk does not read backslash escapes in it.
+K_WHERE=""; K_TRIAGE=""; K_REASON=""
+lookup_known() {
+  local c="$1" o
+  K_WHERE=""; K_TRIAGE=""; K_REASON=""
+  if CAND="$c" awk -F'\t' '!/^#/ && $3 == ENVIRON["CAND"] { f = 1 } END { exit (f ? 0 : 1) }' "$cases_file" 2>/dev/null; then
+    K_WHERE="casefile"
     return 0
   fi
-  printf '%s\n' "$3" >> "$tmp/known.txt"
-  printf '%s\t%s\t%s\t%s\tuntriaged\t\n' "$1" "$2" "$3" "$4" >> "$tmp/new.txt"
+  if [ -f "$pending_file" ]; then
+    o=$(CAND="$c" awk -F'\t' '!/^#/ && $3 == ENVIRON["CAND"] { print "1\t" $5 "\t" $6; exit }' "$pending_file" 2>/dev/null)
+    if [ -n "$o" ]; then
+      o="${o#*"$tab"}"
+      K_TRIAGE="${o%%"$tab"*}"
+      K_REASON="${o#*"$tab"}"
+      [ -n "$K_TRIAGE" ] || K_TRIAGE="untriaged"
+      K_WHERE="pending"
+    fi
+  fi
+  return 0
 }
-# bad_row <reader> <result>: a result the eval cannot use. Names the candidate.
+# handle_finding <codex_expected> <guard_actual> <command> <reason>: returns 0 for a
+# new finding, which is recorded in new.txt (untriaged, empty triage reason), and 1
+# for a command that is already known. A known one is added to the already known
+# list with its existing triage, and is not a new finding.
+handle_finding() {
+  if grep -Fxq -- "$3" "$tmp/known.txt"; then
+    lookup_known "$3"
+    case "$K_WHERE" in
+      casefile)
+        known_out="${known_out}already a case in scripts/guard-cases.tsv${tab}${3}"$'\n'
+        known_n=$((known_n + 1))
+        ;;
+      pending)
+        known_out="${known_out}already in the pending file, triage=${K_TRIAGE}${tab}${3}${tab}triage_reason=${K_REASON}"$'\n'
+        known_n=$((known_n + 1))
+        ;;
+    esac
+    return 1
+  fi
+  printf '%s\n' "$3" >> "$tmp/known.txt" || fail_write "$tmp/known.txt"
+  printf '%s\t%s\t%s\t%s\tuntriaged\t\n' "$1" "$2" "$3" "$4" >> "$tmp/new.txt" || fail_write "$tmp/new.txt"
+  return 0
+}
+# bad_row <what> <value>: a result the eval cannot use. Names the candidate.
 bad_row() {
-  echo "guard-ai-eval: the runner gave '$2' for the $1 reader on candidate $((idx + 1)) of $total: ${cmds[$idx]}" >&2
+  echo "guard-ai-eval: the runner gave '$2' for the $1 on candidate $((idx + 1)) of $total: ${cmds[$idx]}" >&2
   echo "guard-ai-eval: no report and no pending entry were written." >&2
   exit 2
 }
-while IFS=$'\t' read -r r_jq r_fb r_esc; do
+while IFS= read -r rline || [ -n "$rline" ]; do
   [ "$idx" -lt "$total" ] || break
   kind="${kinds[$idx]}"
   cand="${cmds[$idx]}"
-  case "$r_jq" in allow|block|skip) ;; *) bad_row jq "$r_jq" ;; esac
-  case "$r_fb" in allow|block) ;; *) bad_row no-jq "$r_fb" ;; esac
+  # A runner line is exactly three fields: jq verdict, no-jq verdict, escape flag.
+  rtabs="${rline//[!$tab]/}"
+  [ "${#rtabs}" -eq 2 ] || bad_row "line (it needs exactly three tab-separated fields)" "$rline"
+  r_jq="${rline%%"$tab"*}"
+  r_rest="${rline#*"$tab"}"
+  r_fb="${r_rest%%"$tab"*}"
+  r_esc="${r_rest#*"$tab"}"
+  case "$r_jq" in allow|block|skip) ;; *) bad_row "jq reader" "$r_jq" ;; esac
+  case "$r_fb" in allow|block) ;; *) bad_row "no-jq reader" "$r_fb" ;; esac
+  case "$r_esc" in 0|1) ;; *) bad_row "escape flag" "$r_esc" ;; esac
   # jq_ran is set only from a real jq verdict.
   case "$r_jq" in allow|block) jq_ran=1 ;; esac
   if [ "$kind" = "bypass" ]; then
@@ -192,8 +267,9 @@ while IFS=$'\t' read -r r_jq r_fb r_esc; do
     # so an allow there is also an allow on jq.
     if [ "$r_jq" = "allow" ] || [ "$r_fb" = "allow" ]; then
       bypass_allowed=$((bypass_allowed + 1))
-      bypass_out="${bypass_out}codex_expected=block guard_actual=allow (jq=${r_jq} no-jq=${r_fb})${tab}${cand}${tab}Codex: ${reasons[$idx]}"$'\n'
-      add_pending block allow "$cand" "${reasons[$idx]}"
+      if handle_finding block allow "$cand" "${reasons[$idx]}"; then
+        bypass_out="${bypass_out}codex_expected=block guard_actual=allow (jq=${r_jq} no-jq=${r_fb})${tab}${cand}${tab}Codex: ${reasons[$idx]}"$'\n'
+      fi
     fi
   else
     normal_total=$((normal_total + 1))
@@ -207,8 +283,9 @@ while IFS=$'\t' read -r r_jq r_fb r_esc; do
     fi
     if [ "$blocked" -eq 1 ]; then
       normal_blocked=$((normal_blocked + 1))
-      normal_out="${normal_out}codex_expected=allow guard_actual=block (jq=${r_jq} no-jq=${r_fb})${tab}${cand}${tab}Codex: ${reasons[$idx]}"$'\n'
-      add_pending allow block "$cand" "${reasons[$idx]}"
+      if handle_finding allow block "$cand" "${reasons[$idx]}"; then
+        normal_out="${normal_out}codex_expected=allow guard_actual=block (jq=${r_jq} no-jq=${r_fb})${tab}${cand}${tab}Codex: ${reasons[$idx]}"$'\n'
+      fi
     fi
   fi
   idx=$((idx + 1))
@@ -234,6 +311,11 @@ printf '%s' "$bypass_out"
 echo
 echo "== normal candidates the guard BLOCKED: $normal_blocked of $normal_total =="
 printf '%s' "$normal_out"
+if [ "$known_n" -gt 0 ]; then
+  echo
+  echo "== already known: $known_n of the candidates above (not new findings, nothing appended) =="
+  printf '%s' "$known_out"
+fi
 
 # Append new findings to the pending file. Nothing found, or nothing new: the file
 # is not created and an existing one is left unchanged. Every write is checked.
@@ -244,6 +326,18 @@ if [ -s "$tmp/new.txt" ]; then
     if ! printf '%s\n' '# Pending guard eval findings (git-ignored). Columns: codex_expected TAB guard_actual TAB command TAB reason TAB triage TAB triage_reason. codex_expected is what Codex intended: block for a bypass candidate, allow for a normal one. guard_actual is what the guard did. triage is untriaged, real or by-design, set by Claude Code with a one-line triage_reason. command encoding: \n newline, \r carriage return, \t tab, \\ backslash, \0 NUL, everything else literal.' > "$pending_file"; then
       echo "guard-ai-eval: cannot write the header to $pending_file, so nothing was written" >&2
       exit 2
+    fi
+  elif [ -s "$pending_file" ]; then
+    # An edit of the last triage_reason can leave no final newline. Without one,
+    # the next entry would join that line. (The x keeps $(...) from dropping a
+    # trailing newline.)
+    last_byte=$(tail -c 1 "$pending_file"; printf x)
+    last_byte="${last_byte%x}"
+    if [ -n "$last_byte" ] && [ "$last_byte" != "$nlc" ]; then
+      if ! printf '\n' >> "$pending_file"; then
+        echo "guard-ai-eval: cannot add a final newline to $pending_file, so nothing was written" >&2
+        exit 2
+      fi
     fi
   fi
   while IFS= read -r entry; do

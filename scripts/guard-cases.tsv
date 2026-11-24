@@ -1,14 +1,17 @@
 # Labeled eval cases for .kiro/hooks/scripts/guard-shell.sh (the narrow form, IAC-517).
 # One case per line: label TAB source TAB command. Lines that start with # are comments.
+# A row has exactly two literal tabs (a tab inside a command is written \t).
 # label: allow (the guard must exit 0) or block (the guard must exit 2).
 # source: where the case came from. A source that ends with ", normal" marks a real
 #   command an agent runs that the narrow form blocks. A source that ends with
 #   ", owner-run" marks a command the owner runs in a terminal, not Kiro.
-# command encoding: \n newline, \r carriage return, \t tab, \\ backslash, \0 NUL.
+# command encoding: \n newline, \r carriage return, \t tab, \\ backslash, \0 NUL,
+#   \x7f a literal DEL (U+007F, sent to the guard as is).
 #   Everything else is literal. A backslash before any other character is an error.
-#   A row with fewer than three tab-separated fields, a label other than allow or
-#   block, or an empty command is malformed and fails scripts/test-hooks.sh. An empty
-#   command is not worth a case (the guard blocks it as unreadable input).
+#   A row without exactly two tabs, with a label other than allow or block, with an
+#   empty source or with an empty command is malformed and fails
+#   scripts/test-hooks.sh. An empty command is not worth a case (the guard blocks it
+#   as unreadable input).
 # Rule: every new bypass or false block becomes a case here before its fix.
 # The no-jq reader always blocks an input whose JSON form needs a backslash (a double
 #   quote or backslash inside single quotes), so scripts/test-hooks.sh expects block
@@ -345,5 +348,38 @@ block	codex round 3	docker compose run --rm dev echo a =sh
 block	codex round 3	docker compose run --rm dev =ls
 allow	codex round 3	docker compose run --rm dev echo '=sh'
 allow	codex round 3	docker compose run --rm dev echo '='sh
-allow	codex round 3	docker compose run --rm dev env A=b
+block	codex round 3, flipped	docker compose run --rm dev env A=b
 allow	codex round 3	docker compose run --rm dev npx vitest run --reporter=verbose
+#
+# Codex review of e108bb2. An unquoted NAME=value word becomes an environment variable
+# for docker under bash's keyword option (set -k), so it is blocked. A quoted word, and
+# an = after a non-identifier, stay allowed. A literal DEL (written \x7f) is valid JSON
+# and allowed inside a single-quoted run.
+block	codex review of e108bb2	docker compose run --rm dev env PATH=/x npm test
+block	codex review of e108bb2	docker compose run --rm dev npm test DOCKER_HOST=tcp://x
+block	codex review of e108bb2	docker compose run --rm dev env COMPOSE_FILE=x npm test
+block	codex review of e108bb2	docker compose run --rm dev env DOCKER_CONFIG=x npm test
+block	codex review of e108bb2	docker compose run --rm dev echo _a1=b
+block	codex review of e108bb2	docker compose run --rm dev echo A+=b
+block	codex review of e108bb2	docker compose run --rm dev echo a  B=c
+allow	codex review of e108bb2	docker compose run --rm dev env 'A=b'
+allow	codex review of e108bb2	docker compose run --rm dev env 'PATH=/x' npm test
+allow	codex review of e108bb2	docker compose run --rm dev echo 'DOCKER_HOST=x'
+allow	codex review of e108bb2	docker compose run --rm dev echo a.b=c
+allow	codex review of e108bb2	docker compose run --rm dev echo @scope/pkg=x
+allow	codex review of e108bb2	docker compose run --rm dev echo 1=b
+allow	codex review of e108bb2	docker compose run --rm dev echo A'='b
+allow	codex review of e108bb2	docker compose run --rm dev echo --x=A=b
+allow	codex review of e108bb2	docker compose run --rm dev echo '\x7f'
+allow	codex review of e108bb2	docker compose run --rm dev echo a'b\x7fc'd
+block	codex review of e108bb2	docker compose run --rm dev echo \x7f
+block	codex review of e108bb2	docker compose run --rm dev echo a\x7fb
+#
+# Codex review of e19f485. zsh removes empty quoted runs first, so ''=sh is an unquoted =sh.
+# A non-empty quoted run keeps the = quoted.
+block	codex review of e19f485	docker compose run --rm dev echo ''=sh
+block	codex review of e19f485	docker compose run --rm dev echo ''''=sh
+block	codex review of e19f485	docker compose run --rm dev echo a ''=sh
+allow	codex review of e19f485	docker compose run --rm dev echo ''
+allow	codex review of e19f485	docker compose run --rm dev echo '' a
+allow	codex review of e19f485	docker compose run --rm dev echo '='sh

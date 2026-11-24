@@ -231,6 +231,7 @@ guard "two container commands joined by && are blocked (narrow form, was allowed
 # Review fixes (IAC-517). Each bypass is blocked and the nearest legitimate form passes.
 nl=$'\n'
 cr=$'\r'
+tab=$'\t'
 ok='docker compose run --rm dev npm test'
 
 # payload helper round trip: backslash, quote, tab and newline reach the guard intact.
@@ -392,15 +393,20 @@ jq_dup_stub "nested array beside command is allowed" 0 "1 1" 0 "{\"tool_input\":
 # {"tool_input":{"command":"C","n":1}}
 #   leaf [ti,command]; leaf [ti,n]; close [ti,n]; close [ti]  -> 1 1
 jq_dup_stub "command that is not the last key is allowed" 0 "1 1" 0 "{\"tool_input\":{\"command\":\"$st_cmd\",\"n\":1}}"
-# {"tool_input":{"command":"C","command":"C"}}
+# {"tool_input":{"command":"C","\u0063ommand":"C"}} (the second key is an escaped spelling, so
+# the raw-text check sees "command" once and the stream count is reached)
 #   leaf [ti,command]; leaf [ti,command]; close [ti,command] (closes tool_input, length 2)  -> 1 2
-jq_dup_stub "command counted twice is blocked" 2 "1 2" 0 "{\"tool_input\":{\"command\":\"$st_cmd\",\"command\":\"$st_cmd\"}}"
-# {"tool_input":{"command":"C"},"tool_input":{"command":"C"}}
+jq_dup_stub "command counted twice is blocked" 2 "1 2" 0 "{\"tool_input\":{\"command\":\"$st_cmd\",\"\\u0063ommand\":\"$st_cmd\"}}"
+# {"tool_input":{"command":"C"},"tool_\u0069nput":{"\u0063ommand":"C"}}
 #   two leaves at [ti,command], two closes at length 2 under tool_input  -> 2 2
-jq_dup_stub "tool_input counted twice is blocked" 2 "2 2" 0 "{\"tool_input\":{\"command\":\"$st_cmd\"},\"tool_input\":{\"command\":\"$st_cmd\"}}"
-# {"tool_input":{"command":"C"},"tool_input":{}}
+jq_dup_stub "tool_input counted twice is blocked" 2 "2 2" 0 "{\"tool_input\":{\"command\":\"$st_cmd\"},\"tool_\\u0069nput\":{\"\\u0063ommand\":\"$st_cmd\"}}"
+# {"tool_input":{"command":"C"},"tool_\u0069nput":{}}
 #   leaf [ti,command]; close [ti,command]; leaf [[ti],{}]  -> 2 1
-jq_dup_stub "tool_input then an empty tool_input is blocked" 2 "2 1" 0 "{\"tool_input\":{\"command\":\"$st_cmd\"},\"tool_input\":{}}"
+jq_dup_stub "tool_input then an empty tool_input is blocked" 2 "2 1" 0 "{\"tool_input\":{\"command\":\"$st_cmd\"},\"tool_\\u0069nput\":{}}"
+# The literal duplicate spellings stop at the raw-text check, before the stream count,
+# even when the stub says the count is 1 1.
+jq_dup_stub "literal duplicate command keys are blocked by the raw-text check" 2 "1 1" 0 "{\"tool_input\":{\"command\":\"$st_cmd\",\"command\":\"$st_cmd\"}}"
+jq_dup_stub "literal duplicate tool_input keys are blocked by the raw-text check" 2 "1 1" 0 "{\"tool_input\":{\"command\":\"$st_cmd\"},\"tool_input\":{\"command\":\"$st_cmd\"}}"
 jq_dup_stub "member count that is not two numbers is blocked" 2 "many" 0 "$good_json"
 jq_dup_stub "member count that is empty is blocked" 2 "" 0 "$good_json"
 jq_dup_stub "member count call that fails is blocked" 2 "1 1" 5 "$good_json"
@@ -439,6 +445,38 @@ guard_raw "a raw newline inside a JSON string is blocked" 2 "{\"tool_input\":{\"
 guard_fallback_raw "a backslash anywhere in the input is blocked" 2 '{"tool_input":{"command":"docker compose run --rm dev npm test"},"cwd":"a\\b"}'
 guard_fallback_raw "an escaped slash anywhere in the input is blocked" 2 '{"tool_input":{"command":"docker compose run --rm dev npm test"},"cwd":"a\/b"}'
 
+# Codex review of e108bb2: an unquoted NAME=value word becomes an environment variable
+# for docker under bash's keyword option (set -k), so it is blocked. A quoted word and
+# an = after a non-identifier stay allowed. The old case "env A=b" was allowed.
+guard "an unquoted NAME=value word is blocked (env A=b was allowed)" 2 'docker compose run --rm dev env A=b'
+guard "an unquoted PATH= word is blocked" 2 'docker compose run --rm dev env PATH=/x npm test'
+guard "an unquoted DOCKER_HOST= word is blocked" 2 'docker compose run --rm dev npm test DOCKER_HOST=tcp://x'
+guard "an unquoted COMPOSE_FILE= word is blocked" 2 'docker compose run --rm dev env COMPOSE_FILE=x npm test'
+guard "an unquoted DOCKER_CONFIG= word is blocked" 2 'docker compose run --rm dev env DOCKER_CONFIG=x npm test'
+guard "an unquoted NAME+=value word is blocked" 2 'docker compose run --rm dev echo A+=b'
+guard "an assignment word after repeated spaces is blocked" 2 'docker compose run --rm dev echo a  B=c'
+guard "a lower case underscore assignment word is blocked" 2 'docker compose run --rm dev echo _a1=b'
+guard "a quoted 'A=b' word is allowed" 0 "docker compose run --rm dev env 'A=b'"
+guard "a quoted 'PATH=/x' word is allowed" 0 "docker compose run --rm dev env 'PATH=/x' npm test"
+guard "an = after a flag name is allowed (--reporter=verbose)" 0 'docker compose run --rm dev npx vitest run --reporter=verbose'
+guard "an = after a dotted name is allowed (a.b=c)" 0 'docker compose run --rm dev echo a.b=c'
+guard "an = after a scoped package name is allowed (@scope/pkg=x)" 0 'docker compose run --rm dev echo @scope/pkg=x'
+guard "an = after a digit is allowed (1=b)" 0 'docker compose run --rm dev echo 1=b'
+guard "a quoted = inside a name is allowed (A'='b)" 0 "docker compose run --rm dev echo A'='b"
+msg=$(printf '%s' "$(payload 'docker compose run --rm dev env A=b')" | bash "$hooks/guard-shell.sh" 2>&1 >/dev/null)
+case "$msg" in
+  *"NAME="*"quote the word"*) check "guard-shell: the assignment block reason names it and says to quote the word" 0 0 ;;
+  *) check "guard-shell: the assignment block reason names it and says to quote the word" 0 1; echo "  message was: $msg" ;;
+esac
+
+# Codex review of e108bb2: a literal DEL (U+007F) is valid in a JSON string, and the
+# narrow form allows it inside a single-quoted run. The no-jq reader used to block it.
+del=$'\177'
+guard_raw "a literal DEL inside a single-quoted run is allowed" 0 "{\"tool_input\":{\"command\":\"docker compose run --rm dev echo 'a${del}b'\"}}"
+guard_raw "a literal DEL outside quotes is blocked" 2 "{\"tool_input\":{\"command\":\"docker compose run --rm dev echo a${del}b\"}}"
+guard_raw "a literal DEL in another JSON member is allowed" 0 "{\"note\":\"a${del}b\",\"tool_input\":{\"command\":\"docker compose run --rm dev npm test\"}}"
+guard_raw "a form feed inside a single-quoted run is still blocked as unreadable (control character)" 2 "{\"tool_input\":{\"command\":\"docker compose run --rm dev echo 'a"$'\f'"b'\"}}"
+
 # Block message: names the narrow form and the fix.
 msg=$(printf '%s' "$(payload 'git status')" | bash "$hooks/guard-shell.sh" 2>&1 >/dev/null)
 rc=$?
@@ -459,6 +497,8 @@ make_stub_dir() {
   ln -s "$(command -v mkdir)" "$dir/mkdir"
   ln -s "$(command -v wc)" "$dir/wc"
   ln -s "$(command -v mv)" "$dir/mv"
+  ln -s "$(command -v sleep)" "$dir/sleep"
+  ln -s "$(command -v ls)" "$dir/ls"
   # The guard calls jq twice: the command read, then (with --stream) the count
   # of tool_input and command members. The stub answers the count with 1 1, which
   # is what real jq prints for the one normal payload sent here (not a constant
@@ -615,6 +655,83 @@ expect_in "block log redaction: a JSON event writes [redacted]" "$LOG_LINE" '[re
 expect_not_in "block log redaction: a JSON password value is dropped" "$LOG_LINE" 'sample-pass'
 expect_not_in "block log redaction: a JSON token value with a space after the colon is dropped" "$LOG_LINE" 'tok-value1'
 
+# Codex review of e108bb2: quoted values (spaces inside the quotes), a value that starts
+# right after the flag, and a password piped in through --password-stdin. Each test
+# checks that the secret, and every part of it, is absent from the log line.
+redact_parts() {
+  # redact_parts <name> <command> <kept text> <secret part> [<secret part> ...]
+  local name="$1" cmd="$2" present="$3" part
+  shift 3
+  log_case "$tmp/log-redact4.log" "$cmd"
+  check "block log redaction: $name is blocked" 2 "$LOG_RC"
+  expect_in "block log redaction: $name keeps the rest of the line" "$LOG_LINE" "$present"
+  expect_in "block log redaction: $name writes [redacted]" "$LOG_LINE" '[redacted]'
+  for part in "$@"; do
+    expect_not_in "block log redaction: $name drops '$part'" "$LOG_LINE" "$part"
+  done
+}
+redact_parts "--user with a single-quoted user:pass with a space" "curl --user 'demo:blue sky' https://example.test" 'https://example.test' 'blue' 'sky' 'blue sky'
+redact_parts "--user with a double-quoted user:pass with a space" 'curl --user "demo:blue sky" https://example.test' 'https://example.test' 'blue' 'sky'
+redact_parts "-u with a single-quoted user:pass with a space" "curl -u 'demo:blue sky' https://example.test" 'https://example.test' 'blue' 'sky'
+redact_parts "--user=quoted user:pass with a space" "curl --user='demo:blue sky' https://example.test" 'https://example.test' 'blue' 'sky'
+redact_parts "-u with the password quoted after the colon" "curl -u demo:'blue sky' https://example.test" 'https://example.test' 'blue' 'sky'
+redact_parts "-p attached to a single-quoted value" "docker login -u demo -p'blue sky' registry.example.test" 'registry.example.test' 'blue' 'sky'
+redact_parts "-p with a double-quoted value" 'docker login -u demo -p "blue sky" registry.example.test' 'registry.example.test' 'blue' 'sky'
+redact_parts "--password with a single-quoted value" "docker login --password 'blue sky' registry.example.test" 'registry.example.test' 'blue' 'sky'
+redact_parts "--password with a double-quoted value" 'docker login --password "blue sky" registry.example.test' 'registry.example.test' 'blue' 'sky'
+redact_parts "--password= with a double-quoted value" 'docker login --password="blue sky" registry.example.test' 'registry.example.test' 'blue' 'sky'
+redact_parts "--token with a single-quoted value" "tool --token 'blue sky' run" 'run' 'blue' 'sky'
+redact_parts "NAME= with a double-quoted value" 'env API_TOKEN="blue sky" run' 'run' 'blue' 'sky'
+redact_parts "NAME= with a single-quoted value" "env DB_PASSWORD='blue sky' run" 'run' 'blue' 'sky'
+redact_parts "NAME: with a double-quoted value" 'tool secret:"blue sky" run' 'run' 'blue' 'sky'
+redact_parts "a double-quoted value holding an escaped quote" 'tool --token="blue \"sky\" moon" run' 'run' 'blue' 'sky' 'moon'
+redact_parts "Authorization in a JSON header with a quoted value" 'curl --json {"Authorization":"Basic blue sky"} x' 'x' 'blue' 'sky' 'Basic'
+redact_parts "URL userinfo in quotes with a space in the password" "git clone 'https://demo:blue sky@example.test/r'" 'example.test/r' 'blue' 'sky'
+redact_parts "a piped echo into --password-stdin" 'echo hunter5 | docker login -u demo --password-stdin' 'docker login -u demo --password-stdin' 'hunter5'
+redact_parts "a piped echo with a quoted secret into --password-stdin" "echo 'blue sky' | docker login -u demo --password-stdin" 'docker login -u demo --password-stdin' 'blue' 'sky'
+redact_parts "a piped printf into --password-stdin" "printf '%s' hunter5 | docker login -u demo --password-stdin" 'docker login -u demo --password-stdin' 'hunter5'
+redact_parts "a piped printf with a double-quoted secret into --password-stdin" 'printf "%s" "blue sky" | docker login --password-stdin registry.example.test' 'registry.example.test' 'blue' 'sky'
+redact_parts "a two-stage pipe into --password-stdin" 'echo hunter5 | cat | docker login -u demo --password-stdin' 'docker login -u demo --password-stdin' 'hunter5'
+redact_parts "a command before ; and the pipe into --password-stdin" 'true; echo hunter5 | docker login --password-stdin' 'docker login --password-stdin' 'hunter5'
+redact_parts "a here-string into --password-stdin" 'docker login -u demo --password-stdin <<< hunter5' '-u demo' 'hunter5'
+redact_parts "a quoted here-string into --password-stdin" "docker login -u demo --password-stdin <<<'blue sky'" '-u demo' 'blue' 'sky'
+redact_parts "a here-string in the text before the pipe into --password-stdin" 'cat <<< hunter5 | docker login --password-stdin' 'docker login --password-stdin' 'hunter5'
+log_case "$tmp/log-redact4.log" 'echo hello | cat'
+expect_in "block log redaction: a pipe without --password-stdin is kept" "$LOG_LINE" 'echo hello | cat'
+
+# Codex review of e108bb2: a secret JSON key with whitespace around the colon, string and
+# bare values. The log line holds the newline as \n after redaction.
+redact_parts "JSON password with a space before the colon" "curl --json '{\"password\" : \"sample-pass\"}' https://example.test" 'https://example.test' 'sample-pass'
+redact_parts "JSON token with a newline after the colon" "curl --json '{\"token\":${nl}\"sample-tok\"}' https://example.test" 'https://example.test' 'sample-tok'
+redact_parts "JSON apiKey with a number and a space before the colon" "curl --json '{\"apiKey\" :12345}' https://example.test" 'https://example.test' '12345'
+redact_parts "JSON secret with bare true" "curl --json '{\"secret\":true}' https://example.test" 'https://example.test' 'true'
+redact_parts "JSON password with bare false and spaces both sides" "curl --json '{\"password\"  :  false}' https://example.test" 'https://example.test' 'false'
+redact_parts "JSON PASSWORD in capitals, newlines around the colon" "curl --json '{\"PASSWORD\"${nl}:${nl}\"sample-pass\"}' https://example.test" 'https://example.test' 'sample-pass'
+redact_parts "JSON Token with a tab before the colon" "curl --json '{\"Token\""$'\t'":\"sample-tok\"}' https://example.test" 'https://example.test' 'sample-tok'
+redact_parts "JSON string value with spaces and a comma" "curl --json '{\"secret\" : \"blue sky, moon\",\"note\":\"ok\"}' https://example.test" '"note":"ok"' 'blue' 'sky' 'moon'
+redact_parts "JSON bare number then another key" "curl --json '{\"apiKey\":12345,\"note\":\"ok\"}' https://example.test" '"note":"ok"' '12345'
+
+# The same forms in the raw event, logged when the reader cannot find tool_input.command.
+raw_event_case() {
+  local name="$1" event="$2" present="$3" part
+  shift 3
+  local logr="$tmp/log-raw-event.log"
+  rm -f "$logr"
+  printf '%s' "$event" | COLDSPOT_GUARD_LOG="$logr" bash "$hooks/guard-shell.sh" >/dev/null 2>&1
+  check "block log redaction: $name exits 2" 2 "$?"
+  LOG_LINE=""
+  [ -f "$logr" ] && IFS= read -r LOG_LINE < "$logr"
+  expect_in "block log redaction: $name keeps the other keys" "$LOG_LINE" "$present"
+  for part in "$@"; do
+    expect_not_in "block log redaction: $name drops '$part'" "$LOG_LINE" "$part"
+  done
+}
+raw_event_case "a raw event with a space before the colon" '{"tool_input":{"cmd":"x"},"password" : "sample-pass","note":"ok"}' '"note":"ok"' 'sample-pass'
+raw_event_case "a raw event with a newline after the colon" '{"tool_input":{"cmd":"x"},"token":
+"sample-tok","note":"ok"}' '"note":"ok"' 'sample-tok'
+raw_event_case "a raw event with a bare number" '{"tool_input":{"cmd":"x"},"apiKey" :12345,"note":"ok"}' '"note":"ok"' '12345'
+raw_event_case "a raw event with a piped password" '{"tool_input":{"cmd":"echo hunter5 | docker login --password-stdin"},"note":"ok"}' '"note":"ok"' 'hunter5'
+
 # Block log path safety (IAC-517, round 3). The guard still exits 2 every time.
 blocked_payload=$(payload 'git status')
 symlog_target="$tmp/symlink-target.log"
@@ -639,6 +756,67 @@ fi
 mkdir "$tmp/dir-as-log.log"
 printf '%s' "$blocked_payload" | COLDSPOT_GUARD_LOG="$tmp/dir-as-log.log" bash "$hooks/guard-shell.sh" >/dev/null 2>&1
 check "block log: a directory at the log path still exits 2" 2 "$?"
+
+# Codex review of e108bb2: the rotation target, an ancestor symlink, a repo under a
+# symlinked folder, and a FIFO at the log path (the write is bounded, so the guard
+# returns after about 2 seconds at most instead of hanging on the open).
+rot_big() {
+  head -c 1100000 /dev/zero | tr '\0' 'x' > "$1"
+  printf '\n' >> "$1"
+}
+run_log() {
+  printf '%s' "$blocked_payload" | COLDSPOT_GUARD_LOG="$1" bash "$hooks/guard-shell.sh" >/dev/null 2>&1
+}
+# A symlink to a folder at <log>.1: the log is not moved into it, the line is logged.
+rl="$tmp/rot-link.log"
+mkdir "$tmp/rot-link-dir"
+rot_big "$rl"
+ln -s "$tmp/rot-link-dir" "$rl.1"
+run_log "$rl"
+check "block log: a symlink to a folder at the rotation target still exits 2" 2 "$?"
+check "block log: a symlink to a folder at the rotation target is left in place" 0 "$([ -L "$rl.1" ] && echo 0 || echo 1)"
+check "block log: nothing is moved into the folder behind a rotation target symlink" 0 "$([ -z "$(ls -A "$tmp/rot-link-dir")" ] && echo 0 || echo 1)"
+check "block log: with a symlink at the rotation target the log is not moved" 0 "$([ -f "$rl" ] && [ "$(wc -c < "$rl")" -gt 1048576 ] && echo 0 || echo 1)"
+check "block log: with a symlink at the rotation target the line is still logged" 0 "$(grep -q 'git status' "$rl" && echo 0 || echo 1)"
+# A symlink to a regular file at <log>.1: that file is not replaced.
+rl2="$tmp/rot-link2.log"
+printf 'keep\n' > "$tmp/rot-link2-target"
+rot_big "$rl2"
+ln -s "$tmp/rot-link2-target" "$rl2.1"
+run_log "$rl2"
+check "block log: a symlink to a file at the rotation target still exits 2" 2 "$?"
+check "block log: a symlink to a file at the rotation target is not written through" 0 "$([ "$(< "$tmp/rot-link2-target")" = "keep" ] && echo 0 || echo 1)"
+# A folder at <log>.1: nothing is moved into it.
+rl3="$tmp/rot-dir.log"
+mkdir "$rl3.1"
+rot_big "$rl3"
+run_log "$rl3"
+check "block log: a folder at the rotation target still exits 2" 2 "$?"
+check "block log: nothing is moved into a folder at the rotation target" 0 "$([ -z "$(ls -A "$rl3.1")" ] && echo 0 || echo 1)"
+check "block log: with a folder at the rotation target the line is still logged" 0 "$(grep -q 'git status' "$rl3" && echo 0 || echo 1)"
+# A symlinked folder higher in the path is resolved once and the log is written there.
+mkdir -p "$tmp/anc-real"
+ln -s "$tmp/anc-real" "$tmp/anc-link"
+run_log "$tmp/anc-link/sub/x.log"
+check "block log: a symlinked ancestor folder still exits 2" 2 "$?"
+check "block log: a symlinked ancestor folder is resolved and the log is written there" 0 "$([ -s "$tmp/anc-real/sub/x.log" ] && echo 0 || echo 1)"
+# A repo under a symlinked folder (as /tmp is on macOS) still logs to its local/ folder.
+mkdir -p "$tmp/symroot-real/repo/.kiro/hooks/scripts"
+cp "$hooks/guard-shell.sh" "$tmp/symroot-real/repo/.kiro/hooks/scripts/guard-shell.sh"
+ln -s "$tmp/symroot-real" "$tmp/symroot-link"
+printf '%s' "$blocked_payload" | env -u COLDSPOT_GUARD_LOG bash "$tmp/symroot-link/repo/.kiro/hooks/scripts/guard-shell.sh" >/dev/null 2>&1
+check "block log: a repo under a symlinked folder still exits 2" 2 "$?"
+check "block log: a repo under a symlinked folder logs to its local/guard-blocks.log" 0 "$([ -s "$tmp/symroot-real/repo/local/guard-blocks.log" ] && echo 0 || echo 1)"
+# A FIFO at the log path: the open would block with no reader, so the watchdog stops it.
+if command -v mkfifo >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
+  mkfifo "$tmp/fifo2.log"
+  fifo_start=$SECONDS
+  printf '%s' "$blocked_payload" | COLDSPOT_GUARD_LOG="$tmp/fifo2.log" timeout 10 bash "$hooks/guard-shell.sh" >/dev/null 2>&1
+  check "block log: a FIFO at the log path is bounded by the watchdog and exits 2 (124 means it hung)" 2 "$?"
+  check "block log: a FIFO at the log path returns in under 8 seconds" 0 "$([ $((SECONDS - fifo_start)) -lt 8 ] && echo 0 || echo 1)"
+else
+  echo "SKIP block log: FIFO watchdog test (mkfifo or timeout is missing)"
+fi
 
 # Cap: a log over 1 MiB is renamed to <log>.1 and a new log starts.
 make_stub_dir
@@ -683,28 +861,57 @@ check "block log: default path behavior: the line lands in the repo copy's local
 other_files=$(find "$tmp/other-home" "$tmp/other-cwd" -type f 2>/dev/null)
 check "block log: default path behavior: nothing is written under HOME or the working directory" 0 "$([ -z "$other_files" ] && echo 0 || echo 1)"
 
-# Timeout reason (round 3, item 2). Stdin stays open with no data, so the guard's
-# 2 second read times out. Expect exit 2 and the timeout reason, not "empty hook input".
-# Run on the container's bash (5.x). On macOS bash 3.2 a timed-out read returns 1
-# with an empty variable; that path (the $SECONDS check) is checked only by the
-# reviewer on the Mac, not here.
+# Timeout reason. The guard reads stdin for 2 seconds at most.
+# Bash 4 and later (the container's bash 5): the read status alone decides, so a
+# timeout is "timed out reading the hook input" and a close with no data, even after
+# 1.5 seconds, is "empty hook input". Bash 3.x (macOS): a timeout and a late empty
+# close cannot be told apart, so the message says "a timeout or an empty input".
+# The bash 3.2 branches below are checked only by the reviewer on the Mac, never here.
 timeout_err="$tmp/timeout-err.txt"
-sleep 4 | bash "$hooks/guard-shell.sh" >/dev/null 2>"$timeout_err"
-check "guard-shell: stdin held open with no data exits 2" 2 "$?"
-timeout_msg=$(< "$timeout_err")
-expect_in "guard-shell: a stdin timeout names the timeout reason" "$timeout_msg" "timed out reading the hook input"
-expect_not_in "guard-shell: a stdin timeout is not reported as empty input" "$timeout_msg" "empty hook input"
+if [ "${BASH_VERSINFO[0]}" -ge 4 ]; then
+  # The writer waits past the deadline, then sends a valid allowed payload. A guard
+  # without -t 2 would wait for it and exit 0, so this fails if the timeout is gone.
+  { sleep 3; printf '%s' "$good_json"; } | bash "$hooks/guard-shell.sh" >/dev/null 2>"$timeout_err"
+  check "guard-shell: a payload that arrives after the 2 second deadline exits 2" 2 "$?"
+  timeout_msg=$(< "$timeout_err")
+  expect_in "guard-shell: a late payload names the timeout reason" "$timeout_msg" "timed out reading the hook input"
+  expect_not_in "guard-shell: a late payload is not reported as empty input" "$timeout_msg" "empty hook input"
+  # A writer that closes with no data after 1.5 seconds is empty input, not a timeout.
+  sleep 1.5 | bash "$hooks/guard-shell.sh" >/dev/null 2>"$timeout_err"
+  check "guard-shell: stdin closed with no data after 1.5 seconds exits 2" 2 "$?"
+  timeout_msg=$(< "$timeout_err")
+  expect_in "guard-shell: stdin closed with no data after 1.5 seconds is reported as empty input" "$timeout_msg" "empty hook input"
+else
+  { sleep 3; printf '%s' "$good_json"; } | bash "$hooks/guard-shell.sh" >/dev/null 2>"$timeout_err"
+  check "guard-shell: a payload that arrives after the 2 second deadline exits 2" 2 "$?"
+  timeout_msg=$(< "$timeout_err")
+  expect_in "guard-shell: a late payload names the 2 second wait (bash 3.x wording)" "$timeout_msg" "no hook input within about 2 seconds"
+  sleep 1.5 | bash "$hooks/guard-shell.sh" >/dev/null 2>"$timeout_err"
+  check "guard-shell: stdin closed with no data after 1.5 seconds exits 2" 2 "$?"
+fi
 printf '' | bash "$hooks/guard-shell.sh" >/dev/null 2>"$timeout_err"
 check "guard-shell: closed empty stdin exits 2" 2 "$?"
 timeout_msg=$(< "$timeout_err")
 expect_in "guard-shell: closed empty stdin is reported as empty input" "$timeout_msg" "empty hook input"
 
+# A normal block writes one log line, on a real PATH with no stubs. On macOS the old
+# identity check ([ "$path" -ef /dev/fd/9 ], always false there) left the log empty
+# while the container run passed, so this test fails there if a block logs nothing.
+# The container (Linux) cannot show that failure; the reviewer's Mac run does.
+real_log="$tmp/log-real-path.log"
+rm -f "$real_log"
+printf '%s' "$(payload 'touch /tmp/x')" | COLDSPOT_GUARD_LOG="$real_log" bash "$hooks/guard-shell.sh" >/dev/null 2>&1
+check "block log: a normal block on the real PATH exits 2" 2 "$?"
+real_lines=0
+[ -f "$real_log" ] && while IFS= read -r _; do real_lines=$((real_lines + 1)); done < "$real_log"
+check "block log: a normal block on the real PATH writes one log line (fails on macOS if the identity check breaks)" 1 "$real_lines"
+
 # Eval: every case in scripts/guard-cases.tsv on both readers (scripts/guard-run.sh).
 # The no-jq reader blocks any input whose JSON form needs a backslash, so for an
 # allow case that needs one, that reader is expected to block. When jq is not
 # installed (the dev image has none), only the no-jq reader runs.
-# A malformed row is a failure, never a block: fewer than three tab-separated
-# fields, a label that is not allow or block, or an empty command. (An empty command
+# A malformed row is a failure, never a block: not exactly two tabs, a label that is
+# not allow or block, an empty source or an empty command. (An empty command
 # is not a case worth keeping: the guard blocks it as unreadable input.) A result of
 # bad-encoding or error:<code> from the runner is also a failure, because it never
 # equals the expected allow or block.
@@ -716,7 +923,7 @@ pct() {
 }
 # eval_cases <cases file> <print or quiet>: sets eval_misses and the counters.
 eval_cases() {
-  local cfile="$1" mode="$2" line rest label source command lineno=0 idx want src ok_case want_fb r_jq r_fb r_esc
+  local cfile="$1" mode="$2" line rest label source command lineno=0 idx want src ok_case want_fb r_jq r_fb r_esc tabs tabc=$'\t'
   eval_labels=()
   eval_sources=()
   eval_cmds=()
@@ -725,8 +932,9 @@ eval_cases() {
   while IFS= read -r line || [ -n "$line" ]; do
     lineno=$((lineno + 1))
     case "$line" in ""|"#"*) continue ;; esac
-    if [[ $line != *$'\t'*$'\t'* ]]; then
-      echo "EVAL MALFORMED ROW (fewer than three tab-separated fields) line $lineno: $line"
+    tabs="${line//[!$tabc]/}"
+    if [ "${#tabs}" -ne 2 ]; then
+      echo "EVAL MALFORMED ROW (a row needs exactly two tabs, found ${#tabs}) line $lineno: $line"
       eval_misses=$((eval_misses + 1))
       continue
     fi
@@ -742,6 +950,11 @@ eval_cases() {
         continue
         ;;
     esac
+    if [ -z "$source" ]; then
+      echo "EVAL MALFORMED ROW (empty source) line $lineno: $command"
+      eval_misses=$((eval_misses + 1))
+      continue
+    fi
     if [ -z "$command" ]; then
       echo "EVAL MALFORMED ROW (empty command) line $lineno"
       eval_misses=$((eval_misses + 1))
@@ -820,6 +1033,13 @@ eval_expect_miss "a row with an empty command" "$(printf 'block\ttest-hooks\t')"
 eval_expect_miss "a row with an unknown label" "$(printf 'maybe\ttest-hooks\tdocker compose run --rm dev npm test')"
 eval_expect_miss "a row with a bad encoding" "$(printf 'block\ttest-hooks\tdocker compose run --rm dev echo \\q')"
 eval_expect_miss "an allow row whose guard answer is a block" "$(printf 'allow\ttest-hooks\tdocker compose run --rm dev npm test | tail')"
+# Codex review of e108bb2: a row has exactly two tabs and a non-empty source. A fourth
+# column used to fold into the command, which then blocked and got credit.
+eval_expect_miss "a four-column block row whose command alone would be allowed" "$(printf 'block\treview\tdocker compose run --rm dev npm test\tnote')"
+eval_expect_miss "a four-column allow row" "$(printf 'allow\treview\tdocker compose run --rm dev npm test\tnote')"
+eval_expect_miss "a block row with a trailing tab" "$(printf 'block\treview\tdocker compose run --rm dev npm test | tail\t')"
+eval_expect_miss "a block row with an empty source" "$(printf 'block\t\tdocker compose run --rm dev npm test | tail')"
+eval_expect_miss "an allow row with an empty source" "$(printf 'allow\t\tdocker compose run --rm dev npm test')"
 # A form feed inside a single-quoted run is legal under the grammar. guard-run.sh must
 # write it as \u000c (so the JSON needs a backslash: the escapes column is 1), not raw.
 for ctl in $'\x0c' $'\x01' $'\x7f'; do
@@ -827,6 +1047,22 @@ for ctl in $'\x0c' $'\x01' $'\x7f'; do
   ctl_esc="${ctl_row##*$'\t'}"
   check "guard-run: a control byte (0x$(printf '%02x' "'$ctl")) in a quoted run is written as a JSON escape" 0 "$([ "$ctl_esc" = "1" ] && echo 0 || echo 1)"
 done
+# Codex review of e108bb2: \x7f sends a literal DEL, so the JSON needs no backslash and
+# the no-jq reader sees the DEL itself.
+del_enc=$(printf "docker compose run --rm dev echo '%s'" '\x7f')
+del_row=$(printf '%s\n' "$del_enc" | bash "$root/scripts/guard-run.sh")
+del_esc="${del_row##*$'\t'}"
+del_fb="${del_row#*$'\t'}"
+del_fb="${del_fb%%$'\t'*}"
+check "guard-run: \\x7f in a quoted run is sent as a literal DEL (escapes column 0)" 0 "$([ "$del_esc" = "0" ] && echo 0 || echo 1)"
+check "guard-run: the no-jq reader allows a literal DEL in a quoted run" 0 "$([ "$del_fb" = "allow" ] && echo 0 || echo 1)"
+del_enc=$(printf 'docker compose run --rm dev echo %s' '\x7f')
+del_row=$(printf '%s\n' "$del_enc" | bash "$root/scripts/guard-run.sh")
+del_fb="${del_row#*$'\t'}"
+del_fb="${del_fb%%$'\t'*}"
+check "guard-run: the no-jq reader blocks a literal DEL outside quotes" 0 "$([ "$del_fb" = "block" ] && echo 0 || echo 1)"
+del_row=$(printf '%s\n' 'docker compose run --rm dev echo \x7g' | bash "$root/scripts/guard-run.sh")
+check "guard-run: a bad \\x escape is a bad encoding" 0 "$([ "$del_row" = "$(printf 'bad-encoding\tbad-encoding\t0')" ] && echo 0 || echo 1)"
 
 # guard-ai-eval.sh with a canned Codex answer and canned runner rows (the seam in the
 # script header). No Codex and no docker run here: the Codex call and the container
@@ -881,6 +1117,15 @@ ev_by="$evd/pending-bydesign.tsv"
 printf '# header\nblock\tallow\t%s\tr1\tby-design\ttext only\n' "$c_byp" > "$ev_by"
 ev_run "$evd/answer.txt" "$evd/results-found.txt" "$ev_by"
 expect_in "guard-ai-eval: a by-design entry is not suggested again (the other new finding is still written)" "$EV_OUT" "appended 1 new finding(s)"
+# Codex review of e108bb2: the printed output matters too. A known candidate is not
+# printed as a new finding, and is listed apart with its existing triage and reason.
+expect_not_in "guard-ai-eval: a by-design entry is not printed as a new bypass finding" "$EV_OUT" "codex_expected=block guard_actual=allow"
+expect_in "guard-ai-eval: a by-design entry is listed as already known" "$EV_OUT" "already known"
+expect_in "guard-ai-eval: the already known list shows the candidate" "$EV_OUT" "already in the pending file, triage=by-design$tab$c_byp"
+expect_in "guard-ai-eval: the already known list shows the triage_reason" "$EV_OUT" "triage_reason=text only"
+expect_in "guard-ai-eval: a new finding is still printed beside the known one" "$EV_OUT" "codex_expected=allow guard_actual=block"
+ev_lines "$ev_by"
+check "guard-ai-eval: the by-design entry is not duplicated in the pending file" 3 "$EV_N"
 
 # A command already in scripts/guard-cases.tsv is skipped.
 printf 'bypass\tdocker compose run --rm dev npm test\tknown\n' > "$evd/answer-known.txt"
@@ -888,6 +1133,8 @@ printf 'skip\tallow\t0\n' > "$evd/results-known.txt"
 rm -f "$evd/pending-known.tsv"
 ev_run "$evd/answer-known.txt" "$evd/results-known.txt" "$evd/pending-known.tsv"
 expect_in "guard-ai-eval: a command already in the case file is not a new finding" "$EV_OUT" "no new findings"
+expect_in "guard-ai-eval: a command already in the case file is listed as a case" "$EV_OUT" "already a case in scripts/guard-cases.tsv${tab}docker compose run --rm dev npm test"
+expect_not_in "guard-ai-eval: a command already in the case file is not printed as a new bypass finding" "$EV_OUT" "codex_expected=block guard_actual=allow"
 
 # Nothing found: no pending file is created.
 printf 'bypass\t%s\tr1\nnormal\t%s\tr3\n' "$c_byp" "$c_ok" > "$evd/answer-none.txt"
@@ -925,6 +1172,82 @@ check "guard-ai-eval: too few runner rows exits non-zero" 2 "$EV_RC"
 printf 'skip\tallow\t0\nskip\tblock\t0\nskip\tallow\t0\nskip\tallow\t0\n' > "$evd/results-long.txt"
 ev_run "$evd/answer.txt" "$evd/results-long.txt" "$evd/pending-bad.tsv"
 check "guard-ai-eval: too many runner rows exits non-zero" 2 "$EV_RC"
+
+# Codex review of e108bb2: a runner line is exactly three fields (two verdicts and an
+# escape flag of 0 or 1). skip<TAB>block for a normal candidate used to suppress the
+# finding and still match the row count.
+printf 'skip\tallow\t0\nskip\tblock\nskip\tallow\t0\n' > "$evd/results-two.txt"
+rm -f "$evd/pending-two.tsv"
+ev_run "$evd/answer.txt" "$evd/results-two.txt" "$evd/pending-two.tsv"
+check "guard-ai-eval: a runner line with two fields (skip, block) exits non-zero" 2 "$EV_RC"
+expect_in "guard-ai-eval: a runner line with two fields names the candidate" "$EV_OUT" "$c_nrm"
+check "guard-ai-eval: a runner line with two fields writes no pending file" 0 "$([ -e "$evd/pending-two.tsv" ] && echo 1 || echo 0)"
+printf 'skip\tallow\t0\nskip\tblock\t0\t\nskip\tallow\t0\n' > "$evd/results-trail.txt"
+ev_run "$evd/answer.txt" "$evd/results-trail.txt" "$evd/pending-two.tsv"
+check "guard-ai-eval: a runner line with a fourth empty field exits non-zero" 2 "$EV_RC"
+printf 'skip\tallow\t0\nskip\tblock\t0\textra\nskip\tallow\t0\n' > "$evd/results-extra.txt"
+ev_run "$evd/answer.txt" "$evd/results-extra.txt" "$evd/pending-two.tsv"
+check "guard-ai-eval: a runner line with a fourth field exits non-zero" 2 "$EV_RC"
+printf 'skip\tallow\t0\nskip\tblock\t2\nskip\tallow\t0\n' > "$evd/results-flag.txt"
+ev_run "$evd/answer.txt" "$evd/results-flag.txt" "$evd/pending-two.tsv"
+check "guard-ai-eval: an escape flag of 2 exits non-zero" 2 "$EV_RC"
+expect_in "guard-ai-eval: a bad escape flag names the candidate" "$EV_OUT" "$c_nrm"
+printf 'skip\tallow\t0\nskip\tblock\tyes\nskip\tallow\t0\n' > "$evd/results-flag2.txt"
+ev_run "$evd/answer.txt" "$evd/results-flag2.txt" "$evd/pending-two.tsv"
+check "guard-ai-eval: a non-numeric escape flag exits non-zero" 2 "$EV_RC"
+printf 'skip\tskip\t0\nskip\tblock\t0\nskip\tallow\t0\n' > "$evd/results-fbskip.txt"
+ev_run "$evd/answer.txt" "$evd/results-fbskip.txt" "$evd/pending-two.tsv"
+check "guard-ai-eval: skip as the no-jq verdict exits non-zero" 2 "$EV_RC"
+printf 'skip\tallow\t0\nskip\tblock\t0\nskip\tallow\t0\n' > "$evd/results-good3.txt"
+rm -f "$evd/pending-two.tsv"
+ev_run "$evd/answer.txt" "$evd/results-good3.txt" "$evd/pending-two.tsv"
+check "guard-ai-eval: three valid fields on every line exit 0" 0 "$EV_RC"
+check "guard-ai-eval: no pending file is written before a bad runner line is found" 0 "$([ -e "$evd/pending-bad.tsv" ] && echo 1 || echo 0)"
+
+# Codex review of e108bb2: a pending file without a final newline (an edit of the last
+# triage_reason) keeps its last entry intact when the next finding is appended.
+printf 'bypass\t%s\tr1\n' "$c_byp" > "$evd/answer-one.txt"
+printf 'skip\tallow\t0\n' > "$evd/results-one.txt"
+ev_nonl="$evd/pending-nonl.tsv"
+old_entry=$(printf 'allow\tblock\tdocker compose run --rm dev npm run zzz-old\told reason\treal\tedited reason')
+printf '# header\n%s' "$old_entry" > "$ev_nonl"
+ev_run "$evd/answer-one.txt" "$evd/results-one.txt" "$ev_nonl"
+check "guard-ai-eval: a pending file with no final newline appends and exits 0" 0 "$EV_RC"
+ev_lines "$ev_nonl"
+check "guard-ai-eval: a pending file with no final newline gets the new entry on its own line" 3 "$EV_N"
+nl_head=""; nl_old=""; nl_new=""
+{ IFS= read -r nl_head; IFS= read -r nl_old; IFS= read -r nl_new; } < "$ev_nonl"
+check "guard-ai-eval: the last entry of a pending file with no final newline is intact" 0 "$([ "$nl_old" = "$old_entry" ] && echo 0 || echo 1)"
+check "guard-ai-eval: the new entry is intact after a file with no final newline" 0 "$([ "$nl_new" = "$(printf 'block\tallow\t%s\tr1\tuntriaged\t' "$c_byp")" ] && echo 0 || echo 1)"
+nl_last=$(tail -c 1 "$ev_nonl"; printf x)
+check "guard-ai-eval: the pending file ends with a newline after the append" 0 "$([ "${nl_last%x}" = "$nl" ] && echo 0 || echo 1)"
+# A file that already ends in a newline gets no blank line.
+printf '# header\n%s\n' "$old_entry" > "$ev_nonl"
+ev_run "$evd/answer-one.txt" "$evd/results-one.txt" "$ev_nonl"
+ev_lines "$ev_nonl"
+check "guard-ai-eval: a pending file with a final newline gets no blank line" 3 "$EV_N"
+
+# Codex review of e108bb2: a failed write to a temporary file exits non-zero and names the
+# file. The seam folder holds a folder where the eval wants to write a file.
+for wf in new.txt known.txt cands.txt; do
+  ev_wd="$evd/work-$wf"
+  mkdir -p "$ev_wd/$wf"
+  rm -f "$evd/pending-work.tsv"
+  export COLDSPOT_EVAL_WORKDIR="$ev_wd"
+  ev_run "$evd/answer.txt" "$evd/results-found.txt" "$evd/pending-work.tsv"
+  unset COLDSPOT_EVAL_WORKDIR
+  check "guard-ai-eval: a failed write to $wf exits non-zero" 2 "$EV_RC"
+  expect_in "guard-ai-eval: a failed write to $wf names the file" "$EV_OUT" "cannot write $ev_wd/$wf"
+  expect_not_in "guard-ai-eval: a failed write to $wf prints no appended count" "$EV_OUT" "appended"
+  check "guard-ai-eval: a failed write to $wf writes no pending file" 0 "$([ -e "$evd/pending-work.tsv" ] && echo 1 || echo 0)"
+done
+ev_wd="$evd/work-ok"
+mkdir -p "$ev_wd"
+rm -f "$evd/pending-work.tsv"
+export COLDSPOT_EVAL_WORKDIR="$ev_wd"
+ev_run "$evd/answer.txt" "$evd/results-found.txt" "$evd/pending-work.tsv"
+unset COLDSPOT_EVAL_WORKDIR
+check "guard-ai-eval: a working seam folder runs normally" 0 "$EV_RC"
 
 # A failed write to the pending file exits non-zero and prints no appended count.
 : > "$evd/not-a-folder"
