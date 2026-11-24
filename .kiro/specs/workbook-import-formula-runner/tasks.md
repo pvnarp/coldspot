@@ -48,7 +48,7 @@ Conventions that apply to every task:
   - [x] 2.1 Extend the `dev` image in `compose.yaml`
     - Keep the single `dev` service, the `node:26.13.1-bookworm-slim` base on arm64, the non-root `node` user, the `node_modules` volume and the 127.0.0.1 port binding.
     - In `dockerfile_inline`, take one `PLAYWRIGHT_VERSION` build argument from `build.args`, switch to root, set `PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`, run `npx -y playwright@${PLAYWRIGHT_VERSION} install --with-deps chromium` (try `--only-shell` first and fall back to the full install if a test needs the new headless mode), `chmod -R a+rX /ms-playwright`, then `USER node`. Browsers live in the image, not a volume.
-    - Add `init: true` and `ipc: host` to the service. No `--no-sandbox`, no root at run time.
+    - Add `init: true` and `ipc: host` to the service. Keep Playwright's default launch flags (which include `--no-sandbox`), no root at run time.
     - Build with `docker compose build dev`. The build needs network. If image size or build time becomes a problem, move the steps to a second `e2e` service (the design's fallback) and record that in `docs/decisions.md` only if the owner agrees.
     - _Requirements: 15.1_
 
