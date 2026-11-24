@@ -121,34 +121,34 @@ Conventions that apply to every task:
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 7. Lookup classification and sort order (`src/engine/lookup`)
-  - [ ] 7.1 Implement the sort order
+- [x] 7. Lookup classification and sort order (`src/engine/lookup`)
+  - [x] 7.1 Implement the sort order
     - Create `src/engine/lookup/order.ts` with `SortValue`, `compareValues`, `isSortedAscending`, `isSortedDescending` following the design: number before text before boolean, case-folded text (`toLowerCase()` code units), `false` before `true`, empty values skipped, `""` is text and not empty, any error value makes both false, at most one non-empty value is sorted both ways.
     - Create `src/testing/arbRange.ts`: matrices with sorted, unsorted, mixed-type, empty and error cells.
     - Unit tests for each rule, including `""` ranking and an error in the list.
     - _Requirements: 11.14, 11.15, 11.16_
 
-  - [ ] 7.2 Write property test for sort checks
+  - [x] 7.2 Write property test for sort checks
     - **Property 21: Sort checks follow the definition**
     - **Validates: Requirements 11.14, 11.15, 11.16**
     - Property-based test: Kiro runs property-based tests only in the IDE. Compare with a separately written reference over adjacent pairs, and check that reversing an ascending list gives a descending one.
 
-  - [ ] 7.3 Implement lookup classification
+  - [x] 7.3 Implement lookup classification
     - Create `src/engine/lookup/classify.ts`: `ArgValue`, `classifyLookup(name, args)` returning `{ approximate, requiredOrder }` by the truth table in the design (omitted versus present-but-empty versus empty cell, `TRUE` counted as 1, `LOOKUP` always approximate and ascending, the XLOOKUP match_mode and search_mode rules, no warning for match_mode -1 or 1 with search_mode 1, -1 or omitted), and `hasEmptyTextMatchType(name, args)` (true only for a `MATCH` third argument that is the text `""`).
     - Unit tests: every row of the truth table, the Decision 3 parity table rows as classification cases, an XLOOKUP empty `search_mode` giving no sort requirement, the empty-text helper for omitted, empty, empty-cell, `0`, `FALSE` and `""`.
     - _Requirements: 11.2, 11.3, 11.4, 11.6, 11.10, 11.11, 11.12, 11.13, 11.18_
 
-  - [ ] 7.4 Write property test for lookup classification
+  - [x] 7.4 Write property test for lookup classification
     - **Property 20: Lookup classification follows the truth table**
     - **Validates: Requirements 11.2, 11.3, 11.4, 11.6, 11.10, 11.11, 11.12, 11.13**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate every function with any combination of slots (omitted, empty, number, boolean, text, error, reference-to-empty) and compare with a separately written reference table.
 
-  - [ ] 7.5 Implement lookup vector selection
+  - [x] 7.5 Implement lookup vector selection
     - Create `src/engine/lookup/vector.ts`: `selectLookupVector(name, args, matrix)` per 11.17: first column for `VLOOKUP`, first row for `HLOOKUP`, the lookup vector for the 3-argument `LOOKUP`, the first row of a wide array (otherwise first column) for the 2-argument `LOOKUP`, and the lookup array for `MATCH` and `XLOOKUP` (first column when the array has several rows and columns).
     - Unit tests for each function and for 1 by n, n by 1 and square matrices.
     - _Requirements: 11.17_
 
-  - [ ] 7.6 Write property test for the searched vector
+  - [x] 7.6 Write property test for the searched vector
     - **Property 22: The searched vector follows the function**
     - **Validates: Requirements 11.17**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate matrices of any shape and every lookup function.
