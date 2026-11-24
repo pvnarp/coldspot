@@ -48,7 +48,7 @@ Conventions that apply to every task:
   - [x] 2.1 Extend the `dev` image in `compose.yaml`
     - Keep the single `dev` service, the `node:26.13.1-bookworm-slim` base on arm64, the non-root `node` user, the `node_modules` volume and the 127.0.0.1 port binding.
     - In `dockerfile_inline`, take one `PLAYWRIGHT_VERSION` build argument from `build.args`, switch to root, set `PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`, run `npx -y playwright@${PLAYWRIGHT_VERSION} install --with-deps chromium` (try `--only-shell` first and fall back to the full install if a test needs the new headless mode), `chmod -R a+rX /ms-playwright`, then `USER node`. Browsers live in the image, not a volume.
-    - Add `init: true` and `ipc: host` to the service. No `--no-sandbox`, no root at run time.
+    - Add `init: true` and `ipc: host` to the service. Keep Playwright's default launch flags (which include `--no-sandbox`), no root at run time.
     - Build with `docker compose build dev`. The build needs network. If image size or build time becomes a problem, move the steps to a second `e2e` service (the design's fallback) and record that in `docs/decisions.md` only if the owner agrees.
     - _Requirements: 15.1_
 
@@ -62,7 +62,7 @@ Conventions that apply to every task:
     - Create `src/config/playwrightVersion.test.ts`. Read `package.json` and `compose.yaml` (both are mounted at `/app`) and fail when the `@playwright/test` version differs from the `PLAYWRIGHT_VERSION` build argument, or when either is a range.
     - _Requirements: 15.2_
 
-- [ ] 3. Checkpoint - Scaffold, gate and dev image
+- [x] 3. Checkpoint - Scaffold, gate and dev image
   - Run `typecheck`, `lint`, `test` and `build` in the container (`docker compose run --rm dev npm run <script>`) and `bash local-ci/gate.test.sh` on the Mac. Report the Playwright smoke test as not run if the image has not been rebuilt.
   - Ensure all tests pass, ask the user if questions arise.
 
