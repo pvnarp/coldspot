@@ -227,13 +227,17 @@ describe('PR #26 review round 1, blocking 6: sizes are checked before anything i
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
   });
 
-  it('pin: SheetJS 0.20.3 writes a size diagnostic to console.error for a signed descriptor (the claim)', () => {
-    const spies = spyOnEveryConsoleWriter();
+  it('pin: SheetJS 0.20.3 writes a size diagnostic to console.error, and to no other console writer, for a signed descriptor (the claim)', () => {
+    const writers = ['error', 'warn', 'log', 'info', 'debug', 'trace'] as const;
+    const spies = new Map(writers.map((name) => [name, vi.spyOn(console, name).mockImplementation(() => undefined)]));
     const bytes = buildRawPackage(parts, {
       [SHEET]: { method: 'deflated', descriptor: 'signed', descriptorBytes: sheetXml.length + 9 },
     });
     readWorkbook(bytes);
-    expect(spies.some((spy) => spy.mock.calls.length > 0)).toBe(true);
+    expect(spies.get('error')?.mock.calls.length).toBeGreaterThan(0);
+    for (const name of writers) {
+      if (name !== 'error') expect(spies.get(name)?.mock.calls.length).toBe(0);
+    }
   });
 
   it('a signed descriptor that disagrees with the central directory gives unreadable and no console record', () => {
