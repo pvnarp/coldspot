@@ -286,7 +286,20 @@ bad_row() {
 # A NUL byte anywhere in the runner output fails the run before any row is counted:
 # bash read drops NUL bytes, so a row made only of a NUL would not be counted and a NUL
 # inside a row would vanish.
-if [ "$(wc -c < "$tmp/results.txt" | tr -d ' ')" != "$(tr -d '\000' < "$tmp/results.txt" | wc -c | tr -d ' ')" ]; then
+nb_all=$(wc -c < "$tmp/results.txt") || nb_all=""
+nb_clean=""
+if tr -d '\000' < "$tmp/results.txt" > "$tmp/results.nonul"; then
+  nb_clean=$(wc -c < "$tmp/results.nonul") || nb_clean=""
+fi
+nb_all="${nb_all//[[:space:]]/}"
+nb_clean="${nb_clean//[[:space:]]/}"
+case "$nb_all" in ''|*[!0-9]*) nb_all="" ;; esac
+case "$nb_clean" in ''|*[!0-9]*) nb_clean="" ;; esac
+if [ -z "$nb_all" ] || [ -z "$nb_clean" ]; then
+  echo "guard-ai-eval: cannot count the bytes of the runner output (wc or tr failed), so a NUL byte cannot be ruled out. No report and no pending entry were written." >&2
+  exit 2
+fi
+if [ "$nb_all" != "$nb_clean" ]; then
   echo "guard-ai-eval: the runner output holds a NUL byte, so its rows cannot be counted. No report and no pending entry were written." >&2
   exit 2
 fi
@@ -362,12 +375,12 @@ echo "== normal candidates the guard BLOCKED: $normal_blocked of $normal_total =
 printf '%s' "$normal_out"
 if [ "$known_n" -gt 0 ]; then
   echo
-  echo "== already known: $known_n of the candidates above (not new findings, nothing appended) =="
+  echo "== already known: $known_n (disagreements that are already a case or a pending entry; not new findings, not appended) =="
   printf '%s' "$known_out"
 fi
 if [ "$repeat_n" -gt 0 ]; then
   echo
-  echo "== repeats within this run: $repeat_n (later copies of a candidate reported above, nothing appended) =="
+  echo "== repeats within this run: $repeat_n (a command Codex gave more than once, listed once here; this list appends nothing) =="
   printf '%s' "$repeat_out"
 fi
 

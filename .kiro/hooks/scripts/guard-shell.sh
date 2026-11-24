@@ -80,7 +80,12 @@
 #   The hash only groups repeats of one command. It is not a secret store: a short
 #   or guessable command (or a password in one) could be recovered from it by
 #   guessing and hashing candidates. The text reaches the hash tool through a pipe,
-#   never a file.
+#   never a file. The tool's own output does go to a file in the private folder made
+#   for the logging (mktemp -d, readable by the user only): the file is removed as soon
+#   as the tool has ended, and the output is accepted only as exactly one line, a
+#   64-hex-character digest with at most the tool's "  -" file name column. A faulty tool
+#   that echoes its input would leave that text in the file for that one step, and an
+#   exit at the deadline leaves it until the folder is removed a moment later.
 # Allowed commands are not logged. Logging never changes the result: if the write
 # fails the guard still exits 2.
 # Path safety: nothing is logged when the log path or its folder is a symlink. A
@@ -92,25 +97,33 @@
 # not -ef: on macOS /dev/fd/9 is an fdesc node with the file's inode but another
 # device number, so -ef is always false there. This gives up the device check, so
 # a different file with an equal inode number on another device would pass.
-# Deadline: one deadline of about 2 seconds covers everything the logging does: the
+# Deadline: one deadline of about 2 seconds covers the work of the logging worker: the
 # time (date), the hash, the folder checks (mkdir), the size check (ls -ln), the
-# rotation (mv), the open and the write. All of it runs in a background worker. A
-# watchdog sleeps 2 seconds, then kills the worker and the one external process it has
-# running. The worker starts every external command in the background and keeps its
-# process id in a private folder made by mktemp -d (bash 3.2 has no setsid, so the
-# processes are tracked by id), and the parent ends the watchdog and its sleep as soon
-# as the worker returns, so a normal block does not wait for the deadline. When the
-# deadline fires nothing more is logged and the guard still exits 2. The open can block
-# for good on a FIFO swapped in after the check; it is a bash redirection, so the
-# worker has no child while it waits and the kill stops it. It needs sleep, ls, mktemp
-# and rm: if any is missing, nothing is logged (and nothing is created or moved),
-# rather than waiting without a bound. The private folder holds only process ids,
-# command output (a digest, a size, an inode number) and is removed at the end.
+# rotation (mv), the open and the write. It is one shared budget, not one per step:
+# the two hash tools (shasum, then sha256sum) share it with everything else, so a slow
+# first tool that uses it up leaves no time for the second tool and no log line. The
+# deadline does not cover the mktemp -d that makes the private folder, the rm -rf that
+# removes it at the end, or the rm -f of the hash output file (all three run without a
+# watchdog). All of the worker runs in the background. A watchdog sleeps 2 seconds,
+# then kills the worker and the one tracked external process it has running (date, a
+# hash tool, mkdir, ls or mv). The worker starts those commands in the background and
+# keeps the process id in the private folder (bash 3.2 has no setsid, so the processes
+# are tracked by id). The parent ends the watchdog's sleep as soon as the worker
+# returns, so a normal block does not wait for the deadline. Once the deadline has
+# fired, the watchdog finishes killing the worker and its child even if the parent
+# signals it meanwhile, and the parent waits for it. When the deadline fires nothing more
+# is logged and the guard still exits 2. The open can block for good on a FIFO swapped
+# in after the check; it is a bash redirection, so the worker has no child while it
+# waits and the kill stops it. It needs sleep, ls, mktemp and rm: if any is missing,
+# nothing is logged (and nothing is created or moved), rather than waiting without a
+# bound. The private folder holds only process ids and command output (a digest that
+# is removed at once, a size, an inode number) and is removed at the end.
 # A log over 1 MiB is renamed to <log>.1 (replacing an older one) before the next
 # write; if <log>.1 is a symlink or not a regular file, the rotation is skipped and
 # the line is still logged. The size is read in bytes: LS_BLOCK_SIZE, BLOCK_SIZE and
-# BLOCKSIZE are unset for the worker, because GNU ls reports other units when they
-# are set.
+# BLOCKSIZE are unset for the worker. GNU ls -l shows sizes in other units when
+# LS_BLOCK_SIZE or BLOCK_SIZE is set (BLOCKSIZE alone does not change it; it is unset
+# as well, to be safe).
 # Races that remain: a path swapped for a symlink between the checks and the open is
 # followed by the open (which can create an empty file at its target, and nothing is
 # written); the <log>.1 check and the rename are separate steps, so a target swapped
@@ -186,8 +199,9 @@ run_tracked() {
 # rotate_log <path>: renames a log over 1 MiB to <path>.1 (replacing an older one).
 # It never opens the log: the size comes from ls -ln (a stat), and mv renames. A
 # <path>.1 that is a symlink or not a regular file skips the rotation (the line is
-# still logged). GNU ls can show sizes in other units when LS_BLOCK_SIZE, BLOCK_SIZE
-# or BLOCKSIZE is set, so log_work unsets them (the size must be in bytes).
+# still logged). GNU ls -l can show sizes in other units when LS_BLOCK_SIZE or
+# BLOCK_SIZE is set (BLOCKSIZE alone does not change it), so log_work unsets all three
+# (the size must be in bytes).
 rotate_log() {
   local path="$1" lsl size rot
   [ -f "$path" ] && [ ! -L "$path" ] || return 0
@@ -249,26 +263,38 @@ first_word() {
 }
 
 # hash_with <tool> [args]: tries one hash tool on HASH_IN. Returns 0 and sets HASH to the
-# first 12 hex characters of the digest when the tool exists, exits 0 and prints a
-# 64-hex-character digest first. Otherwise returns 1 and leaves HASH alone. The tool
-# runs in the background (the text goes in through a pipe, so it is never written to a
-# file) and its process id goes into $WORK_DIR/cur for the watchdog.
+# first 12 hex characters of the digest when the tool exists, exits 0 and prints exactly
+# one line: a 64-hex-character digest, optionally followed by the file name column of the
+# tool (for stdin: two spaces and a dash). Otherwise returns 1 and leaves HASH alone.
+# The text goes in through a pipe, so it is never written to a file. The tool's own output
+# does reach a file in the private folder (bash 3.2 has no way to keep its process id and
+# read a pipe in one step), so the file is removed as soon as the tool has ended, before it
+# is looked at: a faulty tool that echoes its input leaves that text on disk only for the
+# length of this step, in a folder only the user can read, and an exit by the deadline is
+# cleaned up when the folder is removed. The tool's process id goes into $WORK_DIR/cur for
+# the watchdog.
 HASH_IN=""
 hash_with() {
-  local out p re='^[0-9a-f]{64}$'
+  local out p rc digest rest re='^[0-9a-f]{64}$' tail_re='^ +[*]?-$'
   command -v "$1" >/dev/null 2>&1 || return 1
   printf '%s' "$HASH_IN" 2>/dev/null | "$@" > "$WORK_DIR/hash" 2>/dev/null &
   p=$!
   printf '%s\n' "$p" > "$WORK_DIR/cur"
-  if ! wait "$p"; then
-    : > "$WORK_DIR/cur"
-    return 1
-  fi
+  wait "$p"
+  rc=$?
   : > "$WORK_DIR/cur"
-  out=$(< "$WORK_DIR/hash")
-  out="${out%%[[:space:]]*}"
-  [[ $out =~ $re ]] || return 1
-  HASH="${out:0:12}"
+  out=""
+  [ "$rc" -ne 0 ] || out=$(< "$WORK_DIR/hash")
+  rm -f "$WORK_DIR/hash"
+  [ "$rc" -eq 0 ] || return 1
+  case "$out" in
+    *"$nl"*) return 1 ;;
+  esac
+  digest="${out%%[[:space:]]*}"
+  rest="${out#"$digest"}"
+  [[ $digest =~ $re ]] || return 1
+  [ -z "$rest" ] || [[ $rest =~ $tail_re ]] || return 1
+  HASH="${digest:0:12}"
   return 0
 }
 
@@ -291,7 +317,8 @@ hash_text() {
 # and a short hash of the text are written, never the text.
 log_work() {
   local reason="$1" text="$2" kind="${3:-command}" path ts dir base phys line
-  # GNU ls shows sizes in other units when these are set. The size check needs bytes.
+  # GNU ls -l shows sizes in other units when LS_BLOCK_SIZE or BLOCK_SIZE is set. The
+  # size check needs bytes. BLOCKSIZE alone does not change it; it is unset too.
   unset LS_BLOCK_SIZE BLOCK_SIZE BLOCKSIZE
   path="${COLDSPOT_GUARD_LOG:-}"
   [ -n "$path" ] || path="$GUARD_DIR/../../../local/guard-blocks.log"
@@ -333,15 +360,17 @@ log_work() {
 # input), and anything else for a command. It never fails the guard: every error is
 # dropped and the caller still exits 2.
 #
-# One deadline of about 2 seconds covers the hash, the size check, the rotation, the
-# open and the write. They run in a background worker (log_work). A watchdog sleeps 2
-# seconds and then kills the worker and the one external process it has running (the
-# hash tool, ls or mv, whose process id the worker keeps in $WORK_DIR/cur). bash 3.2
-# has no setsid, so the processes are tracked by id. When the deadline fires, nothing
-# more is logged and the guard still exits with its verdict. A normal block does not
-# wait for the deadline: the parent ends the watchdog (and its sleep) as soon as the
-# worker returns. Needs sleep, ls, mktemp and rm: if any is missing nothing is logged,
-# and nothing is created or moved.
+# One deadline of about 2 seconds is shared by the worker's steps (log_work: the time,
+# the hash tools, mkdir, the size check, the rotation, the open and the write); see the
+# Deadline paragraph in the header for what it does not cover. A watchdog sleeps 2
+# seconds and then kills the worker and the one tracked external process it has running
+# (whose process id the worker keeps in $WORK_DIR/cur). bash 3.2 has no setsid, so the
+# processes are tracked by id. When the deadline fires, nothing more is logged and the
+# guard still exits with its verdict. A normal block does not wait for the deadline: the
+# parent ends the watchdog's sleep as soon as the worker returns. After the deadline has
+# fired, a TERM from the parent does not stop the watchdog from killing the child. Needs
+# sleep, ls, mktemp and rm: if any is missing nothing is logged, and nothing is created
+# or moved.
 log_block() {
   (
     local reason="$1" text="$2" kind="${3:-command}" wk wd
@@ -355,12 +384,24 @@ log_block() {
     log_work "$reason" "$text" "$kind" >/dev/null 2>&1 </dev/null &
     wk=$!
     (
-      # The trap is set before sleep starts, so ending the watchdog always ends its
-      # sleep too. At the deadline: the worker first (it would otherwise go on to the
-      # next step), then the process it is waiting for.
-      trap 'kill $(jobs -p) 2>/dev/null; exit 0' TERM
+      # The watchdog. It sleeps 2 seconds in the background and waits for that sleep. The
+      # parent sends TERM when the worker is done: the handler only ends the sleep, so the
+      # wait returns with a status other than 0 and the watchdog leaves. It never exits
+      # inside the handler. A TERM that arrives after the sleep has ended (the deadline
+      # path has started, and the parent's wait on the killed worker returns) is therefore
+      # harmless: the watchdog goes on to kill the worker and then the one process the
+      # worker was waiting for. The trap is set before the sleep starts, so ending the
+      # watchdog always ends its sleep too.
+      stop=0
+      sp=""
+      trap 'stop=1; [ -z "$sp" ] || kill "$sp" 2>/dev/null' TERM
       sleep 2 &
-      wait
+      sp=$!
+      [ "$stop" = 0 ] || kill "$sp" 2>/dev/null
+      wait "$sp"
+      wrc=$?
+      sp=""
+      [ "$wrc" -eq 0 ] || exit 0
       kill "$wk" 2>/dev/null
       cur=""
       read -r cur < "$WORK_DIR/cur"

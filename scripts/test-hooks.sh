@@ -601,17 +601,45 @@ expected_first_word() {
 # or extra line that holds command text fails here. Then the expected reasons, first
 # words, times and hashes are taken out of the file, and no word of the command beyond
 # its first word may remain in what is left.
+#
+# Round 2 additions (Codex review of f3b82a2, should fix 4). bash read drops NUL bytes and
+# accepts an unterminated last line, so the file's own byte count must equal the bytes
+# of the lines read, each with its newline (wc -c against the lengths in C locale). When
+# the file has exactly one line the hash must also be the real SHA-256 prefix of the
+# command text (the container's sha256sum, else shasum -a 256; skipped when neither
+# exists). Two globals are read once and reset: LFP_HASH is digest (default), nohash (the
+# hash field must be nohash) or any; LFP_TIME is empty (a UTC time) or a literal the
+# time field must equal (unknown-time).
+LFP_HASH="digest"
+LFP_TIME=""
+# lfp_hash12 <text>: sets LFP_D to the first 12 hex characters of the SHA-256 of the text,
+# or to nothing when no hash tool exists.
+LFP_D=""
+lfp_hash12() {
+  local o=""
+  LFP_D=""
+  if command -v sha256sum >/dev/null 2>&1; then o=$(printf '%s' "$1" | sha256sum)
+  elif command -v shasum >/dev/null 2>&1; then o=$(printf '%s' "$1" | shasum -a 256); fi
+  LFP_D="${o:0:12}"
+  return 0
+}
 log_file_problem() {
   local file="$1" cmdtext="$2" line f1 f2 f3 f4 rest tabs tre hre w scrub="" want_r want_w after n
+  local hash_mode="$LFP_HASH" time_lit="$LFP_TIME" fbytes want_bytes=0 LC_ALL=C
   local lines=()
   shift 2
   LFP=""
+  LFP_HASH="digest"
+  LFP_TIME=""
   tre='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
   hre='^([0-9a-f]{12}|nohash)$'
   if [ ! -f "$file" ]; then LFP="there is no log file"; return 0; fi
   while IFS= read -r line || [ -n "$line" ]; do lines+=("$line"); done < "$file"
   n=${#lines[@]}
   if [ "$n" -ne $(( $# / 2 )) ]; then LFP="the log file has $n lines, expected $(( $# / 2 ))"; return 0; fi
+  for line in ${lines[@]+"${lines[@]}"}; do want_bytes=$((want_bytes + ${#line} + 1)); done
+  fbytes=$(wc -c < "$file" | tr -d ' ')
+  if [ "$fbytes" != "$want_bytes" ]; then LFP="the log file is $fbytes bytes but its $n lines account for $want_bytes (a NUL byte or a missing final newline)"; return 0; fi
   for line in ${lines[@]+"${lines[@]}"}; do
     want_r="$1"; want_w="$2"; shift 2
     tabs="${line//[!$tab]/}"
@@ -619,10 +647,23 @@ log_file_problem() {
     f1="${line%%"$tab"*}"; rest="${line#*"$tab"}"
     f2="${rest%%"$tab"*}"; rest="${rest#*"$tab"}"
     f3="${rest%%"$tab"*}"; f4="${rest#*"$tab"}"
-    [[ $f1 =~ $tre ]] || { LFP="the time field is '$f1'"; return 0; }
+    if [ -n "$time_lit" ]; then
+      [ "$f1" = "$time_lit" ] || { LFP="the time field is '$f1', expected exactly '$time_lit'"; return 0; }
+    else
+      [[ $f1 =~ $tre ]] || { LFP="the time field is '$f1'"; return 0; }
+    fi
     [ "$f2" = "$want_r" ] || { LFP="the reason is '$f2', expected exactly '$want_r'"; return 0; }
     [ "$f3" = "$want_w" ] || { LFP="the first word is '$f3', expected exactly '$want_w'"; return 0; }
     [[ $f4 =~ $hre ]] || { LFP="the hash field is '$f4'"; return 0; }
+    if [ "$n" -eq 1 ]; then
+      case "$hash_mode" in
+        nohash) [ "$f4" = "nohash" ] || { LFP="the hash field is '$f4', expected nohash"; return 0; } ;;
+        digest)
+          lfp_hash12 "$cmdtext"
+          if [ -n "$LFP_D" ] && [ "$f4" != "$LFP_D" ]; then LFP="the hash field is '$f4', expected the SHA-256 prefix '$LFP_D'"; return 0; fi
+          ;;
+      esac
+    fi
     scrub="${scrub}${f2//"$want_r"/}${f3//"$want_w"/}"
   done
   after="${cmdtext#"${cmdtext%%[ $tab]*}"}"
@@ -1051,9 +1092,11 @@ fi
 STUB_NOHASH=1 log_case "$nt_log" 'touch /tmp/x'
 check "block log hash: with no hash tool on PATH the block still exits 2" 2 "$LOG_RC"
 check "block log hash: is nohash when no hash tool is on PATH" 0 "$([ "$(field4 "$LOG_LINE")" = "nohash" ] && echo 0 || echo 1)"
+LFP_HASH=nohash
 expect_log_file "block log hash: a nohash line still has four fields, the exact reason and the first word (was: any reason, first line only)" "$nt_log" "$LOG_CMD" "$R_START" 'touch'
 STUB_BADHASH=1 log_case "$nt_log" 'touch /tmp/x'
 check "block log hash: is nohash when the hash tool fails" 0 "$([ "$(field4 "$LOG_LINE")" = "nohash" ] && echo 0 || echo 1)"
+LFP_HASH=nohash
 expect_log_file "block log hash: a failed hash tool still gives four fields, the exact reason and the first word (was: any reason, first line only)" "$nt_log" "$LOG_CMD" "$R_START" 'touch'
 
 # Codex review of 6c279de, should fix 5: a failing or useless shasum must not stop the
@@ -1127,18 +1170,23 @@ STUB_CMD="git status" COLDSPOT_GUARD_LOG="$small" PATH="$STUB_DIR" "$STUB_DIR/ba
 check "block log: a small log is not rotated" 0 "$([ -e "$small.1" ] && echo 1 || echo 0)"
 
 # Codex review of 6c279de, should fix 4: GNU ls reports sizes in other units when
-# LS_BLOCK_SIZE, BLOCK_SIZE or BLOCKSIZE is set (LS_BLOCK_SIZE=1024 shows a 2 MiB file as
-# 2048). The size check must still count bytes, so a 2 MiB log rotates.
+# LS_BLOCK_SIZE or BLOCK_SIZE is set (LS_BLOCK_SIZE=1024 shows a 2 MiB file as 2048 in the
+# size field of ls -l). The size check must still count bytes, so a 2 MiB log rotates.
+# Round 2 (Codex review of f3b82a2, nit 7): BLOCKSIZE does not change GNU ls -l sizes, so
+# the BLOCKSIZE run cannot show that the worker unsets it. The guard still unsets all
+# three, and the run stays, named for what it can show.
 for lsvar in LS_BLOCK_SIZE BLOCK_SIZE BLOCKSIZE; do
+  lsnote=""
+  [ "$lsvar" != BLOCKSIZE ] || lsnote=" (GNU ls -l sizes ignore BLOCKSIZE, so this run does not prove the unset)"
   make_stub_dir
   lsb="$tmp/log-lsblock.log"
   rm -f "$lsb" "$lsb.1"
   head -c 2097152 /dev/zero | tr '\0' 'x' > "$lsb"
   printf '\n' >> "$lsb"
   env "$lsvar=1024" STUB_CMD="git status" COLDSPOT_GUARD_LOG="$lsb" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
-  check "block log: with $lsvar=1024 set, a 2 MiB log still exits 2" 2 "$?"
-  check "block log: with $lsvar=1024 set, a 2 MiB log still rotates to .1" 0 "$([ -f "$lsb.1" ] && [ "$(wc -c < "$lsb.1")" -gt 2000000 ] && echo 0 || echo 1)"
-  check "block log: with $lsvar=1024 set, the new log holds the one new line" 0 "$([ "$(wc -l < "$lsb")" -eq 1 ] && echo 0 || echo 1)"
+  check "block log: with $lsvar=1024 set, a 2 MiB log still exits 2$lsnote" 2 "$?"
+  check "block log: with $lsvar=1024 set, a 2 MiB log still rotates to .1$lsnote" 0 "$([ -f "$lsb.1" ] && [ "$(wc -c < "$lsb.1")" -gt 2000000 ] && echo 0 || echo 1)"
+  check "block log: with $lsvar=1024 set, the new log holds the one new line$lsnote" 0 "$([ "$(wc -l < "$lsb")" -eq 1 ] && echo 0 || echo 1)"
 done
 
 # Codex review of 6c279de, should fix 3: one deadline of about 2 seconds covers the hash,
@@ -1212,6 +1260,62 @@ deadline_case "a hash tool that hangs" shasum '' none
 deadline_case "an ls size check that hangs" ls '"-ln "*' small
 deadline_case "an mv rotation that hangs" mv '' big
 deadline_case "an ls inode check after the open that hangs" ls '"-i "*|"-iL "*' none
+
+# Codex review of f3b82a2, should fix 1: once the deadline fires, the watchdog must finish
+# killing the worker's child even when the parent signals it meanwhile. After the deadline
+# the watchdog kills the worker, and the parent (whose wait on the worker then returns)
+# sends TERM to the watchdog. An exported kill function (bash imports it) pauses 0.3
+# seconds after every kill, so that TERM lands before the watchdog kills the child. The
+# old watchdog exited on that TERM and left the hung hash tool running.
+make_stub_dir
+race_pids="$tmp/race-pids.txt"
+race_log="$tmp/log-race.log"
+rm -f "$race_pids" "$race_log"
+hang_stub shasum "$race_pids" ''
+hang_stub sha256sum "$race_pids" ''
+race_start=$SECONDS
+(
+  kill() { builtin kill "$@"; local krc=$?; command sleep 0.3; return "$krc"; }
+  export -f kill
+  STUB_CMD="git status" COLDSPOT_GUARD_LOG="$race_log" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
+)
+race_rc=$?
+race_elapsed=$((SECONDS - race_start))
+check "block log deadline: a TERM to the watchdog after the deadline: the guard still exits 2" 2 "$race_rc"
+check "block log deadline: a TERM to the watchdog after the deadline: the guard returns within about 3 seconds (it took $race_elapsed)" 0 "$([ "$race_elapsed" -le 3 ] && echo 0 || echo 1)"
+check "block log deadline: a TERM to the watchdog after the deadline: the stub tool ran (so the test reached the hang)" 0 "$([ -s "$race_pids" ] && echo 0 || echo 1)"
+check "block log deadline: a TERM to the watchdog after the deadline: no stub process survives (the watchdog finished the kill)" 0 "$(stubs_dead "$race_pids" && echo 0 || echo 1)"
+
+# Codex review of f3b82a2, should fix 2: the hash tool's output must not stay on disk. A
+# faulty tool that echoes its input and exits 1 would leave the command text in the
+# output file. The ls stub runs after the hash step and reports a non-empty hash file in
+# the guard's private folder (found through TMPDIR). The guard must have removed it by then.
+STUB_NOHASH=1 make_stub_dir
+leak_tmp="$tmp/leak-tmp"
+leak_file="$tmp/leak-seen.txt"
+leak_log="$tmp/log-leak.log"
+mkdir -p "$leak_tmp"
+rm -f "$leak_file" "$leak_log"
+printf 'one\n' > "$leak_log"
+real_ls=$(command -v ls)
+for leak_tool in shasum sha256sum; do
+  printf '#!/bin/bash\nIFS= read -r -d "" in\nprintf "%%s\\n" "$in"\nexit 1\n' > "$STUB_DIR/$leak_tool"
+  chmod +x "$STUB_DIR/$leak_tool"
+done
+rm -f "$STUB_DIR/ls"
+{
+  echo '#!/bin/bash'
+  echo "for f in \"$leak_tmp\"/coldspot-guard.*/hash; do [ -s \"\$f\" ] && echo leak >> \"$leak_file\"; done"
+  echo "exec \"$real_ls\" \"\$@\""
+} > "$STUB_DIR/ls"
+chmod +x "$STUB_DIR/ls"
+TMPDIR="$leak_tmp" STUB_CMD="git status" COLDSPOT_GUARD_LOG="$leak_log" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
+check "block log hash file: a hash tool that echoes its input and fails: the guard still exits 2" 2 "$?"
+check "block log hash file: the hash tool's output file is gone before the next step (a leak would hold the command text)" 0 "$([ -e "$leak_file" ] && echo 1 || echo 0)"
+check "block log hash file: the stub ls ran after the hash step (so the test looked)" 0 "$([ -f "$leak_log" ] && [ "$(wc -l < "$leak_log")" -eq 2 ] && echo 0 || echo 1)"
+read_log "$leak_log"
+leak_last="${LOG_LINE##*"$nl"}"
+check "block log hash file: the line after a failed echoing tool says nohash" 0 "$([ "$(field4 "$leak_last")" = "nohash" ] && echo 0 || echo 1)"
 # A normal block does not wait for the deadline, and the watchdog's own sleep is stopped.
 make_stub_dir
 sl_pids="$tmp/sleepers.txt"
@@ -1239,6 +1343,10 @@ check "block log: with a failing date the block still exits 2" 2 "$LOG_RC"
 bd_tabs="${LOG_LINE//[!$tab]/}"
 check "block log: with a failing date the line still has four fields" 3 "${#bd_tabs}"
 check "block log: with a failing date the time field is unknown-time" 0 "$([ "${LOG_LINE%%"$tab"*}" = "unknown-time" ] && echo 0 || echo 1)"
+# Codex review of f3b82a2, should fix 4: the same whole-file assertion as the other log
+# tests (one line, four fields, exact reason and first word, no extra bytes, real hash).
+LFP_TIME=unknown-time
+expect_log_file "block log: with a failing date the whole file is one line with unknown-time, the exact reason and only the first word" "$nt_log" "$LOG_CMD" "$R_START" touch
 
 # The default log path is checked by running a copy of the guard in a fake repo
 # layout, not by reading the source text.
@@ -1303,6 +1411,7 @@ printf 'abc\0x' | COLDSPOT_GUARD_LOG="$nul_log" bash "$hooks/guard-shell.sh" >/d
 check "block log hash: input cut at a NUL byte still exits 2" 2 "$?"
 read_log "$nul_log"
 check "block log hash: input cut at a NUL byte logs nohash (was: the hash of the prefix abc)" 0 "$([ "$(field4 "$LOG_LINE")" = "nohash" ] && echo 0 || echo 1)"
+LFP_HASH=nohash
 expect_log_file "block log hash: input cut at a NUL byte logs the exact reason and (unreadable)" "$nul_log" 'abc' "unreadable input: NUL byte in the hook input" '(unreadable)'
 rm -f "$nul_log"
 printf '%s\0%s' "$good_json" 'trailing' | COLDSPOT_GUARD_LOG="$nul_log" bash "$hooks/guard-shell.sh" >/dev/null 2>&1
@@ -1314,8 +1423,10 @@ check "block log hash: input read only partly before the timeout still exits 2" 
 read_log "$nul_log"
 check "block log hash: input read only partly before the timeout logs nohash (was: the hash of the prefix abc)" 0 "$([ "$(field4 "$LOG_LINE")" = "nohash" ] && echo 0 || echo 1)"
 if [ "${BASH_VERSINFO[0]}" -ge 4 ]; then
+  LFP_HASH=nohash
   expect_log_file "block log hash: the timeout line logs the exact reason and (unreadable)" "$nul_log" 'abc' "unreadable input: timed out reading the hook input" '(unreadable)'
 else
+  LFP_HASH=nohash
   expect_log_file "block log hash: the timeout line logs the exact reason and (unreadable) (bash 3.x wording)" "$nul_log" 'abc' "unreadable input: no hook input within about 2 seconds (a timeout or an empty input)" '(unreadable)'
 fi
 
@@ -1353,7 +1464,7 @@ mutate_guard() {
   return "$hit"
 }
 mutant_check() {
-  local name="$1" target="$2" repl="$3" mf="$tmp/mutant-guard.sh" mlog="$tmp/log-mutant.log" cmd='docker login -p sample-pass registry.example.com'
+  local name="$1" want="$2" target="$3" repl="$4" mf="$tmp/mutant-guard.sh" mlog="$tmp/log-mutant.log" cmd='docker login -p sample-pass registry.example.com'
   if ! mutate_guard "$mf" "$target" "$repl"; then
     check "block log helper: the mutant '$name' was built (the edit did not apply)" 0 1
     return 0
@@ -1361,22 +1472,63 @@ mutant_check() {
   rm -f "$mlog"
   printf '%s' "$(payload "$cmd")" | COLDSPOT_GUARD_LOG="$mlog" bash "$mf" >/dev/null 2>&1
   check "block log helper: the mutant '$name' still exits 2" 2 "$?"
+  # Codex review of f3b82a2, should fix 3: a missing log must not count as catching the
+  # mutant. The mutant must still write a log, and the helper must fail on the check
+  # built for that mutation (its message starts with $want).
+  check "block log helper: the mutant '$name' still wrote a log" 0 "$([ -s "$mlog" ] && echo 0 || echo 1)"
   log_file_problem "$mlog" "$cmd" "$R_START" docker
   if [ -n "$LFP" ]; then
     check "block log helper: the mutant '$name' is caught ($LFP)" 0 0
   else
     check "block log helper: the mutant '$name' is caught" 0 1
   fi
+  case "$LFP" in
+    "$want"*) check "block log helper: the mutant '$name' fails on the expected check ('$want')" 0 0 ;;
+    *) check "block log helper: the mutant '$name' fails on the expected check ('$want')" 0 1; echo "  the helper said: $LFP" ;;
+  esac
 }
-mutant_check "reason carries the last word of the command" \
+mutant_check "reason carries the last word of the command" "the reason is" \
   'line="${ts}${tab}${reason}${tab}${FW}${tab}${HASH}"' \
   'line="${ts}${tab}${reason} ${text##* }${tab}${FW}${tab}${HASH}"'
-mutant_check "reason carries the whole command" \
+mutant_check "reason carries the whole command" "the reason is" \
   'line="${ts}${tab}${reason}${tab}${FW}${tab}${HASH}"' \
   'line="${ts}${tab}${reason} ${text}${tab}${FW}${tab}${HASH}"'
-mutant_check "a second line is written" \
+mutant_check "a second line is written" "the log file has 2 lines" \
   '[ "$ino_path" = "$ino_fd" ] && printf '\''%s\n'\'' "$line" >&9' \
   '[ "$ino_path" = "$ino_fd" ] && printf '\''%s\n%s\n'\'' "$line" "extra line: $line" >&9'
+# The helper's own whole-file checks (Codex review of f3b82a2, should fix 4): a NUL byte
+# that bash read would drop, a missing final newline, and a hash that is not the real
+# digest prefix must each be reported by their own message.
+lfp_h=""
+lfp_cmd='touch /tmp/x'
+lfp_hash12 "$lfp_cmd"
+lfp_h="$LFP_D"
+if [ -n "$lfp_h" ]; then
+  lfp_good="2026-11-24T10:00:00Z${tab}${R_START}${tab}touch${tab}${lfp_h}"
+  printf '%s\n' "$lfp_good" > "$tmp/lfp-ok.log"
+  log_file_problem "$tmp/lfp-ok.log" "$lfp_cmd" "$R_START" touch
+  check "block log helper: a correct line with the real digest prefix is accepted" 0 "$([ -z "$LFP" ] && echo 0 || echo 1)"
+  printf '%s\n\0' "$lfp_good" > "$tmp/lfp-nul.log"
+  log_file_problem "$tmp/lfp-nul.log" "$lfp_cmd" "$R_START" touch
+  case "$LFP" in
+    *"a NUL byte or a missing final newline"*) check "block log helper: a NUL byte after the line is reported (bash read would drop it)" 0 0 ;;
+    *) check "block log helper: a NUL byte after the line is reported (bash read would drop it)" 0 1; echo "  the helper said: $LFP" ;;
+  esac
+  printf '%s' "$lfp_good" > "$tmp/lfp-nonl.log"
+  log_file_problem "$tmp/lfp-nonl.log" "$lfp_cmd" "$R_START" touch
+  case "$LFP" in
+    *"a NUL byte or a missing final newline"*) check "block log helper: a missing final newline is reported" 0 0 ;;
+    *) check "block log helper: a missing final newline is reported" 0 1; echo "  the helper said: $LFP" ;;
+  esac
+  printf '%s\n' "2026-11-24T10:00:00Z${tab}${R_START}${tab}touch${tab}aaaaaaaaaaaa" > "$tmp/lfp-hash.log"
+  log_file_problem "$tmp/lfp-hash.log" "$lfp_cmd" "$R_START" touch
+  case "$LFP" in
+    *"expected the SHA-256 prefix"*) check "block log helper: a hash that is not the real digest prefix is reported" 0 0 ;;
+    *) check "block log helper: a hash that is not the real digest prefix is reported" 0 1; echo "  the helper said: $LFP" ;;
+  esac
+else
+  echo "SKIP block log helper whole-file self-tests (no sha256sum or shasum here)"
+fi
 # And the helper still accepts an honest log: the same fixture run on the real guard.
 rm -f "$tmp/log-mutant.log"
 printf '%s' "$(payload 'docker login -p sample-pass registry.example.com')" | COLDSPOT_GUARD_LOG="$tmp/log-mutant.log" bash "$hooks/guard-shell.sh" >/dev/null 2>&1
@@ -1597,6 +1749,7 @@ expect_in "guard-ai-eval: a by-design entry is not suggested again (the other ne
 # printed as a new finding, and is listed apart with its existing triage and reason.
 expect_not_in "guard-ai-eval: a by-design entry is not printed as a new bypass finding" "$EV_OUT" "codex_expected=block guard_actual=allow"
 expect_in "guard-ai-eval: a by-design entry is listed as already known" "$EV_OUT" "already known"
+expect_not_in "guard-ai-eval: the already known heading does not claim 'of the candidates above' (known entries are not printed above)" "$EV_OUT" "of the candidates above"
 expect_in "guard-ai-eval: the already known list shows the candidate" "$EV_OUT" "already in the pending file, triage=by-design$tab$c_byp"
 expect_in "guard-ai-eval: the already known list shows the triage_reason" "$EV_OUT" "triage_reason=text only"
 expect_in "guard-ai-eval: a new finding is still printed beside the known one" "$EV_OUT" "codex_expected=allow guard_actual=block"
@@ -1769,7 +1922,7 @@ check "guard-ai-eval: a candidate repeated within one answer exits 0" 0 "$EV_RC"
 rep_cnt=$(printf '%s\n' "$EV_OUT" | grep -c 'codex_expected=block guard_actual=allow')
 check "guard-ai-eval: a repeated candidate is printed as a finding once" 1 "$rep_cnt"
 expect_in "guard-ai-eval: a repeated candidate lists the later copy as a repeat within this run" "$EV_OUT" "repeats within this run: 1"
-expect_in "guard-ai-eval: the repeats list shows the repeated command" "$EV_OUT" "== repeats within this run: 1 (later copies of a candidate reported above, nothing appended) =="$'\n'"$c_byp"
+expect_in "guard-ai-eval: the repeats list shows the repeated command" "$EV_OUT" "== repeats within this run: 1 (a command Codex gave more than once, listed once here; this list appends nothing) =="$'\n'"$c_byp"
 expect_in "guard-ai-eval: a repeated candidate is appended once" "$EV_OUT" "appended 1 new finding(s)"
 ev_lines "$evd/pending-rep.tsv"
 check "guard-ai-eval: a repeated candidate gives a header and one pending entry" 2 "$EV_N"
@@ -1784,7 +1937,7 @@ printf 'skip\tallow\t0\nskip\tallow\t0\n' > "$evd/results-nrep.txt"
 rm -f "$evd/pending-nrep.tsv"
 ev_run "$evd/answer-nrep.txt" "$evd/results-nrep.txt" "$evd/pending-nrep.tsv"
 check "guard-ai-eval: two identical allowed normal candidates exit 0" 0 "$EV_RC"
-expect_in "guard-ai-eval: a repeated allowed normal candidate is listed as a repeat within this run" "$EV_OUT" "== repeats within this run: 1 (later copies of a candidate reported above, nothing appended) =="$'\n'"$c_ok"
+expect_in "guard-ai-eval: a repeated allowed normal candidate is listed as a repeat within this run" "$EV_OUT" "== repeats within this run: 1 (a command Codex gave more than once, listed once here; this list appends nothing) =="$'\n'"$c_ok"
 expect_in "guard-ai-eval: a repeated allowed normal candidate is no new finding" "$EV_OUT" "no new findings"
 check "guard-ai-eval: a repeated allowed normal candidate adds nothing to the pending file" 0 "$([ -e "$evd/pending-nrep.tsv" ] && echo 1 || echo 0)"
 printf 'normal\t%s\ta\nnormal\t%s\tb\nnormal\t%s\tc\n' "$c_ok" "$c_ok" "$c_ok" > "$evd/answer-n3.txt"
@@ -1800,6 +1953,10 @@ rm -f "$evd/pending-mixed.tsv"
 ev_run "$evd/answer-mixed.txt" "$evd/results-mixed.txt" "$evd/pending-mixed.tsv"
 expect_in "guard-ai-eval: a repeat of an allowed normal candidate that is also a bypass finding is still a finding" "$EV_OUT" "appended 1 new finding(s)"
 expect_in "guard-ai-eval: that repeat is also listed as a repeat" "$EV_OUT" "repeats within this run: 1"
+# Codex review of f3b82a2, nit 8: here one finding IS appended, so no heading may say
+# that nothing is appended (the repeats heading used to).
+expect_not_in "guard-ai-eval: a run that appends a finding has no heading that says nothing is appended" "$EV_OUT" "nothing appended"
+expect_not_in "guard-ai-eval: the repeats heading does not say 'reported above' (an allowed normal candidate is not reported above)" "$EV_OUT" "reported above"
 
 # Codex review of 6c279de, should fix 7: a NUL byte in the runner output fails the eval
 # before any row is counted. bash read skips NUL, so a row made only of a NUL was not
@@ -1818,6 +1975,26 @@ printf 'skip\tallow\t0\n\0\nskip\tblock\t0\nskip\tallow\t0\n' > "$evd/results-nu
 ev_run "$evd/answer.txt" "$evd/results-nulmid.txt" "$evd/pending-nul.tsv"
 check "guard-ai-eval: a runner row made only of a NUL byte between rows exits non-zero" 2 "$EV_RC"
 
+# Codex review of f3b82a2, should fix 5: when wc fails, both byte counts are empty and used
+# to compare equal, so a NUL-bearing result reached the row parsing. A failing wc must
+# fail the run, with valid rows and no NUL in the input.
+wc_stub="$evd/wc-stub"
+mkdir -p "$wc_stub"
+printf '#!/bin/bash\nexit 1\n' > "$wc_stub/wc"
+chmod +x "$wc_stub/wc"
+rm -f "$evd/pending-wcfail.tsv"
+EV_OUT=$(PATH="$wc_stub:$PATH" COLDSPOT_EVAL_ANSWER="$evd/answer.txt" COLDSPOT_EVAL_RESULTS="$evd/results-found.txt" COLDSPOT_EVAL_PENDING="$evd/pending-wcfail.tsv" bash "$ev" 2>&1)
+EV_RC=$?
+check "guard-ai-eval: a failing wc in the NUL check exits non-zero" 2 "$EV_RC"
+expect_in "guard-ai-eval: a failing wc in the NUL check says the byte count failed" "$EV_OUT" "cannot count the bytes"
+check "guard-ai-eval: a failing wc in the NUL check writes no pending file" 0 "$([ -e "$evd/pending-wcfail.tsv" ] && echo 1 || echo 0)"
+# A wc that exits 0 but prints no number is refused the same way.
+printf '#!/bin/bash\nexit 0\n' > "$wc_stub/wc"
+EV_OUT=$(PATH="$wc_stub:$PATH" COLDSPOT_EVAL_ANSWER="$evd/answer.txt" COLDSPOT_EVAL_RESULTS="$evd/results-found.txt" COLDSPOT_EVAL_PENDING="$evd/pending-wcfail.tsv" bash "$ev" 2>&1)
+EV_RC=$?
+check "guard-ai-eval: a wc that prints no number exits non-zero" 2 "$EV_RC"
+expect_in "guard-ai-eval: a wc that prints no number says the byte count failed" "$EV_OUT" "cannot count the bytes"
+
 # The pending header names the DEL encoding the runner accepts.
 expect_in "guard-ai-eval: the pending header names the \\x7f encoding" "$ev_head" '\x7f'
 
@@ -1829,6 +2006,7 @@ chmod +x "$tail_stub/tail"
 ev_tf="$evd/pending-tailfail.tsv"
 printf '# header\n%s' "$old_entry" > "$ev_tf"
 tf_before=$(cat "$ev_tf"; printf x)
+cp "$ev_tf" "$evd/pending-tailfail.before"
 EV_OUT=$(PATH="$tail_stub:$PATH" COLDSPOT_EVAL_ANSWER="$evd/answer-one.txt" COLDSPOT_EVAL_RESULTS="$evd/results-one.txt" COLDSPOT_EVAL_PENDING="$ev_tf" bash "$ev" 2>&1)
 EV_RC=$?
 check "guard-ai-eval: a failed last-byte read exits non-zero" 2 "$EV_RC"
@@ -1836,6 +2014,10 @@ expect_in "guard-ai-eval: a failed last-byte read says so" "$EV_OUT" "cannot rea
 expect_not_in "guard-ai-eval: a failed last-byte read prints no appended count" "$EV_OUT" "appended"
 tf_after=$(cat "$ev_tf"; printf x)
 check "guard-ai-eval: a failed last-byte read leaves the pending file unchanged (its content, not only its size; was: byte count only)" 0 "$([ "$tf_after" = "$tf_before" ] && echo 0 || echo 1)"
+# Codex review of f3b82a2, nit 9: shell variables drop NUL bytes, so the saved copy is
+# compared with cmp, byte for byte.
+cmp -s "$evd/pending-tailfail.before" "$ev_tf"
+check "guard-ai-eval: a failed last-byte read leaves the pending file byte for byte unchanged (cmp against a saved copy)" 0 "$?"
 
 # The prompt to Codex holds the leading = rule, the NAME= rule and the \x7f encoding.
 # A stub codex records the prompt and answers; Codex itself is never called.
