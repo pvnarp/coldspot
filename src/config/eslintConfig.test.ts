@@ -260,3 +260,67 @@ describe('network APIs reached through a global object', () => {
     expect(await rulesFor('window.navigator.sendBeacon;', FETCH_SAMPLE)).toContain('no-restricted-properties');
   });
 });
+
+describe('console access in src/worker/lockdown.ts', () => {
+  const LOCKDOWN = 'src/worker/lockdown.ts';
+
+  it.each([
+    'export function f(e: unknown): void { self.console.error(e); }',
+    'export function f(e: unknown): void { window.console.error(e); }',
+    'export function f(e: unknown): void { globalThis.console.error(e); }',
+    'export function f(e: unknown): void { const { error } = console; error(e); }',
+  ])('is blocked: %s', async (code) => {
+    const rules = await rulesFor(code, LOCKDOWN);
+    expect(rules.some((rule) => rule === 'no-restricted-properties' || rule === 'no-restricted-globals')).toBe(true);
+  });
+
+  it('still allows the network APIs it replaces', async () => {
+    for (const code of [
+      'fetch;',
+      'XMLHttpRequest;',
+      'WebSocket;',
+      'EventSource;',
+      'importScripts;',
+      'self.fetch;',
+      'globalThis.WebSocket;',
+      'self.importScripts;',
+    ]) {
+      const rules = await rulesFor(code, LOCKDOWN);
+      expect(rules).not.toContain('no-restricted-properties');
+      expect(rules).not.toContain('no-restricted-globals');
+    }
+  });
+});
+
+describe('the bare console global', () => {
+  const SAFE_LOG = 'src/log/safeLog.ts';
+
+  it.each([
+    'const { error: reportError } = console;\nexport function f(e: unknown): void { reportError(e); }',
+    'const c = console;\nexport function f(e: unknown): void { c.error(e); }',
+    'export const c = console;',
+  ])('is blocked in an ordinary source file: %s', async (code) => {
+    expect(await rulesFor(code, OTHER)).toContain('no-restricted-globals');
+  });
+
+  it('is allowed in src/log/safeLog.ts for destructuring and aliasing', async () => {
+    expect(
+      await rulesFor(
+        'const { error: reportError } = console;\nexport function f(e: unknown): void { reportError(e); }',
+        SAFE_LOG,
+      ),
+    ).toEqual([]);
+    expect(
+      await rulesFor('const c = console;\nexport function f(e: unknown): void { c.error(e); }', SAFE_LOG),
+    ).toEqual([]);
+  });
+
+  it('is allowed in test files and under scripts/', async () => {
+    expect(await rulesFor('const c = console;\nexport const d = c;', 'src/other/example.test.ts')).not.toContain(
+      'no-restricted-globals',
+    );
+    expect(await rulesFor('const c = console;\nexport const d = c;', 'scripts/example.ts')).not.toContain(
+      'no-restricted-globals',
+    );
+  });
+});

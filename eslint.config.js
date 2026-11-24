@@ -4,13 +4,26 @@ import tseslint from 'typescript-eslint';
 
 const networkGlobals = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'importScripts'];
 
-const restrictGlobals = (allowed = []) =>
-  networkGlobals
+// The bare console global is restricted too, so destructuring and aliasing such
+// as const { error } = console or const c = console fail lint. no-console sees
+// only member access. Only src/log/safeLog.ts may use the bare console.
+const restrictGlobals = (allowed = [], { console: blockConsole = true } = {}) => [
+  ...networkGlobals
     .filter((name) => !allowed.includes(name))
     .map((name) => ({
       name,
       message: `${name} is disabled. Only the allowed modules may use it.`,
-    }));
+    })),
+  ...(blockConsole ? [{ name: 'console', message: 'Write to the console only from src/log/safeLog.ts.' }] : []),
+];
+
+// Console access through a global object, such as window.console.error(e).
+const restrictConsoleProperties = () =>
+  ['globalThis', 'self', 'window'].map((object) => ({
+    object,
+    property: 'console',
+    message: 'Write to the console only from src/log/safeLog.ts.',
+  }));
 
 // Property access that would reach the same APIs through a global object,
 // such as window.WebSocket or globalThis.fetch.
@@ -137,6 +150,7 @@ export default tseslint.config(
     files: ['src/log/safeLog.ts'],
     rules: {
       'no-console': 'off',
+      'no-restricted-globals': ['error', ...restrictGlobals([], { console: false })],
       'no-restricted-properties': ['error', ...restrictProperties([], { console: false })],
     },
   },
@@ -147,8 +161,17 @@ export default tseslint.config(
       'no-restricted-properties': ['error', ...restrictProperties(['fetch'])],
     },
   },
+  // lockdown.ts replaces the network APIs, so it may touch them. It may not
+  // write to the console, directly or through a global object.
   {
-    files: ['src/worker/lockdown.ts', '**/*.test.{ts,tsx}', 'scripts/**'],
+    files: ['src/worker/lockdown.ts'],
+    rules: {
+      'no-restricted-globals': ['error', ...restrictGlobals(networkGlobals)],
+      'no-restricted-properties': ['error', ...restrictConsoleProperties()],
+    },
+  },
+  {
+    files: ['**/*.test.{ts,tsx}', 'scripts/**'],
     rules: {
       'no-restricted-globals': 'off',
       'no-restricted-properties': 'off',
