@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest';
+import { isPlainData } from './isPlainData';
+import type { WorkbookModel } from './workbook';
+
+const model: WorkbookModel = {
+  fileName: 'book.xlsx',
+  date1904: false,
+  sheets: [
+    {
+      name: 'Sheet1',
+      visibility: 'visible',
+      cells: [
+        { address: 'A1', kind: 'constant', value: { type: 'number', value: 1.5 } },
+        { address: 'A2', kind: 'constant', value: { type: 'text', value: 'x' } },
+        { address: 'A3', kind: 'constant', value: { type: 'boolean', value: true } },
+        { address: 'A4', kind: 'constant', value: { type: 'error', code: '#N/A' } },
+        { address: 'B1', kind: 'formula', formula: 'SUM(A1:A2)', arrayRange: 'B1:B2' },
+      ],
+    },
+  ],
+  names: [{ name: 'Rate', scope: null, reference: '7' }],
+  externalLinks: [{ index: 1, file: null }],
+};
+
+describe('isPlainData', () => {
+  it('accepts the workbook model shape', () => {
+    expect(isPlainData(model)).toBe(true);
+  });
+
+  it('accepts each plain kind', () => {
+    for (const value of ['', 'a', 0, -1.5, true, false, null, [], {}, [1, 'a', null], { a: { b: [] } }]) {
+      expect(isPlainData(value)).toBe(true);
+    }
+  });
+
+  it('accepts an object with a null prototype', () => {
+    expect(isPlainData(Object.assign(Object.create(null) as object, { a: 1 }))).toBe(true);
+  });
+
+  it('rejects undefined, also as a key value or array item', () => {
+    expect(isPlainData(undefined)).toBe(false);
+    expect(isPlainData({ a: undefined })).toBe(false);
+    expect(isPlainData([undefined])).toBe(false);
+    expect(isPlainData({ ...model, names: [{ name: 'a', scope: undefined, reference: '1' }] })).toBe(false);
+  });
+
+  it('rejects class instances', () => {
+    class Cell {
+      address = 'A1';
+    }
+    expect(isPlainData(new Cell())).toBe(false);
+    expect(isPlainData({ cells: [new Cell()] })).toBe(false);
+  });
+
+  it('rejects Map, Set, Date and RegExp', () => {
+    expect(isPlainData(new Map())).toBe(false);
+    expect(isPlainData(new Set())).toBe(false);
+    expect(isPlainData(new Date(0))).toBe(false);
+    expect(isPlainData(/a/)).toBe(false);
+    expect(isPlainData({ a: new Map() })).toBe(false);
+  });
+
+  it('rejects functions, symbols and bigint', () => {
+    expect(isPlainData(() => 1)).toBe(false);
+    expect(isPlainData({ f: () => 1 })).toBe(false);
+    expect(isPlainData(Symbol('s'))).toBe(false);
+    expect(isPlainData(BigInt(1))).toBe(false);
+  });
+
+  it('rejects NaN and infinities', () => {
+    expect(isPlainData(NaN)).toBe(false);
+    expect(isPlainData(Infinity)).toBe(false);
+    expect(isPlainData(-Infinity)).toBe(false);
+    expect(isPlainData({ value: NaN })).toBe(false);
+    expect(isPlainData([Infinity])).toBe(false);
+  });
+
+  it('rejects sparse arrays, symbol keys and cycles', () => {
+    // eslint-disable-next-line no-sparse-arrays
+    expect(isPlainData([1, , 3])).toBe(false);
+    expect(isPlainData({ [Symbol('k')]: 1 })).toBe(false);
+    const cyclic: Record<string, unknown> = {};
+    cyclic.self = cyclic;
+    expect(isPlainData(cyclic)).toBe(false);
+  });
+
+  it('accepts a shared (non-cyclic) reference used twice', () => {
+    const shared = { a: 1 };
+    expect(isPlainData({ x: shared, y: shared })).toBe(true);
+  });
+});

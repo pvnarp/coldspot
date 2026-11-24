@@ -83,7 +83,7 @@ Conventions that apply to every task:
     - _Requirements: 15.1, 15.2_
 
 - [ ] 5. Pure model, address and rejection helpers (`src/model`)
-  - [ ] 5.1 Define the workbook model and the plain-data check
+  - [x] 5.1 Define the workbook model and the plain-data check
     - Create `src/model/workbook.ts` with the types from the design (`WorkbookModel`, `SheetModel`, `CellModel`, `ConstantValue`, `ErrorLiteral`, `DefinedNameModel`, `ExternalLinkModel`) and `src/model/isPlainData.ts` (true only for objects, arrays, strings, finite numbers, booleans, `null`; false for `undefined` keys, classes, `Map`, `Set`, functions, `NaN`, infinities).
     - Create `src/testing/arbWorkbook.ts` with `arbWorkbookModel`: sheet names including integer-like names, spaces, apostrophes and mixed case, visibility, constants of every type including adversarial text, simple formulas, optional defined names, sorted cells, optional fields omitted rather than `undefined`.
     - Unit tests for `isPlainData` (accepts the model shape, rejects each excluded kind).
