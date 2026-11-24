@@ -133,7 +133,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 11.14, 11.15, 11.16**
     - Property-based test: Kiro runs property-based tests only in the IDE. Compare with a separately written reference over adjacent pairs, and check that reversing an ascending list gives a descending one.
 
-  - [ ] 7.3 Implement lookup classification
+  - [x] 7.3 Implement lookup classification
     - Create `src/engine/lookup/classify.ts`: `ArgValue`, `classifyLookup(name, args)` returning `{ approximate, requiredOrder }` by the truth table in the design (omitted versus present-but-empty versus empty cell, `TRUE` counted as 1, `LOOKUP` always approximate and ascending, the XLOOKUP match_mode and search_mode rules, no warning for match_mode -1 or 1 with search_mode 1, -1 or omitted), and `hasEmptyTextMatchType(name, args)` (true only for a `MATCH` third argument that is the text `""`).
     - Unit tests: every row of the truth table, the Decision 3 parity table rows as classification cases, an XLOOKUP empty `search_mode` giving no sort requirement, the empty-text helper for omitted, empty, empty-cell, `0`, `FALSE` and `""`.
     - _Requirements: 11.2, 11.3, 11.4, 11.6, 11.10, 11.11, 11.12, 11.13, 11.18_
