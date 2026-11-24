@@ -352,7 +352,7 @@ Checked: with these names, `=TRUE`, `=false` (any case), `=IF(TRUE,1,2)`, `=AND(
 Defined in Components under "Protocol". Summary of the choices:
 
 - Requests carry a numeric `id` from a per-client counter. Responses echo it. A response with an unknown `id` is dropped, and a worker that has been terminated can no longer deliver anything because its listeners are removed.
-- Only structured-clone-safe types cross the boundary: plain objects, arrays, strings, finite numbers, booleans, `null`. No class instances, `Map`, `Set`, `undefined`-valued keys, or error objects. The one exception is `ImportRequest.bytes`, the file buffer, an `ArrayBuffer` posted as a transfer (see Protocol); the rest of that message is plain data.
+- Only structured-clone-safe types cross the boundary: plain objects, arrays, strings, finite numbers, booleans, `null`. No class instances, `Map`, `Set`, `undefined`-valued keys, or error objects. The one exception is `ImportRequest.bytes`, the file buffer, an `ArrayBuffer` posted as a transfer (see Protocol); the rest of that message is plain data. A `run` request carrying an invalid input (`NaN`, an infinity, an explicit `undefined` sheet value) still crosses by structured clone and reaches worker validation, which answers with its rejection.
 - `Run_Duration` is measured inside the Engine_Worker with `performance.now()`.
 - Library error text never crosses the boundary or reaches the UI or console. It can contain cell content. Faults carry only a category and a code.
 
@@ -965,7 +965,7 @@ export type ImportResponse =
   | { id: number; type: 'fault'; fault: Fault };
 ```
 
-- `bytes` is sent as a transferable. It is the one member that is not plain data (`isPlainData` rejects an `ArrayBuffer`); every other member of every message passes `isPlainData`.
+- `bytes` is sent as a transferable. It is the one member that is not plain data (`isPlainData` rejects an `ArrayBuffer`); every other member of every valid message passes `isPlainData`. A `run` request carrying an invalid input is tested through the rejection path, not through `isPlainData`.
 - A `rejected` response is a normal answer that leaves the worker healthy. A `fault`, a worker `error` or `messageerror` event, a `terminate`, or a 10 000 ms timeout is a worker failure.
 - Library `Error` objects are caught in the worker host and mapped to a `FaultCode`. Their `message` text is dropped.
 
