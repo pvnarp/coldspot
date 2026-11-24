@@ -406,7 +406,7 @@ jq_dup_stub "tool_input then an empty tool_input is blocked" 2 "2 1" 0 "{\"tool_
 # The literal duplicate spellings stop at the raw-text check, before the stream count,
 # even when the stub says the count is 1 1.
 jq_dup_stub "literal duplicate command keys are blocked by the raw-text check" 2 "1 1" 0 "{\"tool_input\":{\"command\":\"$st_cmd\",\"command\":\"$st_cmd\"}}"
-jq_dup_stub "literal duplicate tool_input keys are blocked by the raw-text check" 2 "1 1" 0 "{\"tool_input\":{\"command\":\"$st_cmd\"},\"tool_input\":{\"command\":\"$st_cmd\"}}"
+jq_dup_stub "literal duplicate tool_input keys are blocked by the raw-text check" 2 "1 1" 0 "{\"tool_input\":{\"command\":\"$st_cmd\"},\"tool_input\":{}}"
 jq_dup_stub "member count that is not two numbers is blocked" 2 "many" 0 "$good_json"
 jq_dup_stub "member count that is empty is blocked" 2 "" 0 "$good_json"
 jq_dup_stub "member count call that fails is blocked" 2 "1 1" 5 "$good_json"
@@ -490,15 +490,25 @@ esac
 # real newline, carriage return and tab characters, which no JSON reader can
 # deliver on a machine without jq.
 make_stub_dir() {
-  local dir
+  local dir tool
   dir=$(mktemp -d "$tmp/logstub.XXXXXX")
   ln -s "$(command -v bash)" "$dir/bash"
   ln -s "$(command -v date)" "$dir/date"
   ln -s "$(command -v mkdir)" "$dir/mkdir"
   ln -s "$(command -v wc)" "$dir/wc"
   ln -s "$(command -v mv)" "$dir/mv"
-  ln -s "$(command -v sleep)" "$dir/sleep"
-  ln -s "$(command -v ls)" "$dir/ls"
+  # STUB_NOSLEEP, STUB_NOLS, STUB_NOHASH and STUB_BADHASH (set to 1 before the call)
+  # leave out sleep, ls or the hash tools, or add a hash tool that fails.
+  [ "${STUB_NOSLEEP:-}" = 1 ] || ln -s "$(command -v sleep)" "$dir/sleep"
+  [ "${STUB_NOLS:-}" = 1 ] || ln -s "$(command -v ls)" "$dir/ls"
+  if [ "${STUB_BADHASH:-}" = 1 ]; then
+    printf '#!/bin/bash\nexit 1\n' > "$dir/shasum"
+    chmod +x "$dir/shasum"
+  elif [ "${STUB_NOHASH:-}" != 1 ]; then
+    for tool in shasum sha256sum; do
+      if command -v "$tool" >/dev/null 2>&1; then ln -s "$(command -v "$tool")" "$dir/$tool"; fi
+    done
+  fi
   # The guard calls jq twice: the command read, then (with --stream) the count
   # of tool_input and command members. The stub answers the count with 1 1, which
   # is what real jq prints for the one normal payload sent here (not a constant
@@ -541,11 +551,45 @@ expect_not_in() {
 }
 
 log1="$tmp/log-newline.log"
+# expected_first_word <command text>: sets EFW to what the log should hold as the
+# first word. Written here on its own, not copied from the guard.
+EFW=""
+expected_first_word() {
+  local w="$1" re='^[A-Za-z0-9_./-]{1,32}$'
+  w="${w%%" "*}"
+  w="${w%%"$tab"*}"
+  EFW="(other)"
+  if [[ $w =~ $re ]]; then EFW="$w"; fi
+  return 0
+}
+# expect_log_shape <name> <log line> <expected first word>: passes only when the line
+# is exactly four tab-separated fields, a UTC time, a non-empty reason, the expected
+# first word and a hash (12 hex characters or nohash). So it holds no part of the
+# command beyond the first word.
+expect_log_shape() {
+  local name="$1" line="$2" want="$3" tabs f1 f2 f3 f4 rest tre hre='^([0-9a-f]{12}|nohash)$'
+  tre='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+  tabs="${line//[!$tab]/}"
+  if [ "${#tabs}" -ne 3 ]; then
+    check "$name" 0 1; echo "  the line has $((${#tabs} + 1)) fields, not 4: $line"; return 0
+  fi
+  f1="${line%%"$tab"*}"; rest="${line#*"$tab"}"
+  f2="${rest%%"$tab"*}"; rest="${rest#*"$tab"}"
+  f3="${rest%%"$tab"*}"; f4="${rest#*"$tab"}"
+  if [[ $f1 =~ $tre ]] && [ -n "$f2" ] && [ "$f3" = "$want" ] && [[ $f4 =~ $hre ]]; then
+    check "$name" 0 0
+  else
+    check "$name" 0 1; echo "  log line was: $line (wanted first word '$want')"
+  fi
+}
+
 log_case "$log1" "docker compose run --rm dev echo a${nl}b${cr}c"$'\t'"d"
 check "block log: a blocked command exits 2" 2 "$LOG_RC"
 re='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'$'\t''a newline or carriage return in the command'$'\t'
 if [[ $LOG_LINE =~ $re ]]; then check "block log: line starts with a UTC time and the reason" 0 0; else check "block log: line starts with a UTC time and the reason" 0 1; echo "  log line was: $LOG_LINE"; fi
-expect_in "block log: newline, carriage return and tab are shown as escapes" "$LOG_LINE" 'echo a\nb\rc\td'
+expect_not_in "block log: newline, carriage return and tab in the command are not written (was: shown as escapes)" "$LOG_LINE" 'echo a'
+expect_not_in "block log: no escaped newline, carriage return or tab text is written (was: shown as escapes)" "$LOG_LINE" '\n'
+expect_log_shape "block log: the newline, carriage return and tab command logs only its first word (was: shown as escapes)" "$LOG_LINE" "docker"
 lines=0
 while IFS= read -r _; do lines=$((lines + 1)); done < "$log1"
 check "block log: one line per block" 1 "$lines"
@@ -562,13 +606,15 @@ log_case "$log3" "docker compose run --rm dev npm test"
 check "block log: an allowed command exits 0" 0 "$LOG_RC"
 if [ -e "$log3" ]; then check "block log: an allowed command is not logged" 0 1; else check "block log: an allowed command is not logged" 0 0; fi
 
-# Unreadable input is logged with the raw input.
+# Unreadable input is logged with its reason, (unreadable) and a hash, never the raw input.
 log4="$tmp/log-unreadable.log"
 rm -f "$log4"
 printf '%s' '{"tool_input":{"cmd":"node -v"}}' | COLDSPOT_GUARD_LOG="$log4" bash "$hooks/guard-shell.sh" >/dev/null 2>&1
 LOG_LINE=""
 [ -f "$log4" ] && IFS= read -r LOG_LINE < "$log4"
 expect_in "block log: unreadable input is logged with its reason" "$LOG_LINE" 'unreadable input'
+expect_log_shape "block log: unreadable input logs (unreadable) as the first word and a hash" "$LOG_LINE" '(unreadable)'
+expect_not_in "block log: unreadable input does not log the raw input (was: logged with the raw input)" "$LOG_LINE" 'node'
 
 # A failed write never changes the result: the log path sits under a regular file.
 : > "$tmp/not-a-folder"
@@ -587,13 +633,17 @@ case "$guard_text" in
   *) check "block log: header text only names local/guard-blocks.log (text check, not behavior)" 0 1 ;;
 esac
 
-# Redaction. Each case logs one blocked command (the double quote blocks it) and
-# checks the log line.
+# Block log: no command text (owner decision, docs/decisions.md 2026-11-24). The old
+# redaction tests are kept, each with its expectation changed from "the secret is
+# replaced by [redacted] and the rest of the line is kept" to "the secret is absent,
+# no [redacted] marker is written, and the line holds no part of the command beyond
+# the first word". Each case logs one blocked command and checks the log line.
 redact_case() {
   local name="$1" cmd="$2" present="$3" absent="$4"
   log_case "$tmp/log-redact.log" "$cmd"
-  expect_in "block log redaction: $name keeps the rest of the line" "$LOG_LINE" "$present"
-  expect_in "block log redaction: $name writes [redacted]" "$LOG_LINE" '[redacted]'
+  expected_first_word "$cmd"
+  expect_log_shape "block log redaction: $name holds no part of the command beyond the first word (was: keeps the rest of the line)" "$LOG_LINE" "$EFW"
+  expect_not_in "block log redaction: $name writes no [redacted] marker (was: writes [redacted])" "$LOG_LINE" '[redacted]'
   expect_not_in "block log redaction: $name drops the secret" "$LOG_LINE" "$absent"
 }
 redact_case "TOKEN= value" 'docker compose run --rm dev env API_TOKEN=abc123xyz "x"' 'API_TOKEN=[redacted]' 'abc123xyz'
@@ -607,9 +657,9 @@ redact_case "Bearer without a header name" 'docker compose run --rm dev echo Bea
 redact_case "long run of 32 characters" 'docker compose run --rm dev echo abcdefghijklmnopqrstuvwxyz0123456789ABCD "x"' 'echo [redacted]' 'abcdefghijklmnopqrstuvwxyz0123456789ABCD'
 redact_case "long run of exactly 32 characters" 'docker compose run --rm dev echo ABCDEFGHIJKLMNOPQRSTUVWXYZ012345 "x"' 'echo [redacted]' 'ABCDEFGHIJKLMNOPQRSTUVWXYZ012345'
 log_case "$tmp/log-redact.log" 'docker compose run --rm dev echo ABCDEFGHIJKLMNOPQRSTUVWXYZ01234 "x"'
-expect_in "block log redaction: a run of 31 characters is kept" "$LOG_LINE" 'ABCDEFGHIJKLMNOPQRSTUVWXYZ01234'
+expect_not_in "block log redaction: a run of 31 characters is not written (was: is kept)" "$LOG_LINE" 'ABCDEFGHIJKLMNOPQRSTUVWXYZ01234'
 log_case "$tmp/log-redact.log" 'docker compose run --rm dev echo hello world "x"'
-expect_in "block log redaction: ordinary words are kept" "$LOG_LINE" 'echo hello world "x"'
+expect_not_in "block log redaction: ordinary words are not written (was: are kept)" "$LOG_LINE" 'echo hello world "x"'
 expect_not_in "block log redaction: ordinary words are not redacted" "$LOG_LINE" '[redacted]'
 
 # Round 3 redaction forms (IAC-517). Each command is blocked (it does not start with
@@ -619,8 +669,9 @@ redact_form() {
   local name="$1" cmd="$2" present="$3" absent="$4"
   log_case "$tmp/log-redact3.log" "$cmd"
   check "block log redaction: $name is blocked" 2 "$LOG_RC"
-  expect_in "block log redaction: $name keeps the rest of the line" "$LOG_LINE" "$present"
-  expect_in "block log redaction: $name writes [redacted]" "$LOG_LINE" '[redacted]'
+  expected_first_word "$cmd"
+  expect_log_shape "block log redaction: $name holds no part of the command beyond the first word (was: keeps the rest of the line)" "$LOG_LINE" "$EFW"
+  expect_not_in "block log redaction: $name writes no [redacted] marker (was: writes [redacted])" "$LOG_LINE" '[redacted]'
   expect_not_in "block log redaction: $name drops the secret" "$LOG_LINE" "$absent"
 }
 redact_form "-p value" 'docker login -u demo -p sample-pass' '-u demo' 'sample-pass'
@@ -641,7 +692,8 @@ redact_form "URL userinfo with a short password" 'git clone https://u:p@example.
 redact_form "URL userinfo with an @ in the password" 'git clone https://user:p@ss@example.com/r' 'example.com/r' 'p@ss'
 redact_form "_authToken=value" 'npm config set //registry.example.com/:_authToken=abc12345' 'registry.example.com' 'abc12345'
 log_case "$tmp/log-redact3.log" 'git clone https://example.com/r --depth 1'
-expect_in "block log redaction: a URL without userinfo is kept" "$LOG_LINE" 'https://example.com/r --depth 1'
+expect_not_in "block log redaction: a URL without userinfo is not written (was: is kept)" "$LOG_LINE" 'https://example.com/r --depth 1'
+expect_log_shape "block log redaction: a URL without userinfo logs only the first word" "$LOG_LINE" 'git'
 
 # A JSON key in the raw event, logged when the reader fails (no tool_input.command).
 log5="$tmp/log-json-secret.log"
@@ -650,8 +702,9 @@ printf '%s' '{"tool_input":{"cmd":"x"},"password":"sample-pass","token": "tok-va
 check "block log redaction: an unreadable event exits 2" 2 "$?"
 LOG_LINE=""
 [ -f "$log5" ] && IFS= read -r LOG_LINE < "$log5"
-expect_in "block log redaction: a JSON event keeps its other keys" "$LOG_LINE" '"note":"ok"'
-expect_in "block log redaction: a JSON event writes [redacted]" "$LOG_LINE" '[redacted]'
+expect_not_in "block log redaction: a JSON event does not keep its other keys (was: keeps)" "$LOG_LINE" '"note":"ok"'
+expect_not_in "block log redaction: a JSON event writes no [redacted] marker (was: writes [redacted])" "$LOG_LINE" '[redacted]'
+expect_log_shape "block log redaction: a JSON event logs (unreadable) and a hash only" "$LOG_LINE" '(unreadable)'
 expect_not_in "block log redaction: a JSON password value is dropped" "$LOG_LINE" 'sample-pass'
 expect_not_in "block log redaction: a JSON token value with a space after the colon is dropped" "$LOG_LINE" 'tok-value1'
 
@@ -659,13 +712,14 @@ expect_not_in "block log redaction: a JSON token value with a space after the co
 # right after the flag, and a password piped in through --password-stdin. Each test
 # checks that the secret, and every part of it, is absent from the log line.
 redact_parts() {
-  # redact_parts <name> <command> <kept text> <secret part> [<secret part> ...]
-  local name="$1" cmd="$2" present="$3" part
+  # redact_parts <name> <command> <kept text (unused now)> <secret part> [<secret part> ...]
+  local name="$1" cmd="$2" part
   shift 3
   log_case "$tmp/log-redact4.log" "$cmd"
   check "block log redaction: $name is blocked" 2 "$LOG_RC"
-  expect_in "block log redaction: $name keeps the rest of the line" "$LOG_LINE" "$present"
-  expect_in "block log redaction: $name writes [redacted]" "$LOG_LINE" '[redacted]'
+  expected_first_word "$cmd"
+  expect_log_shape "block log redaction: $name holds no part of the command beyond the first word (was: keeps the rest of the line)" "$LOG_LINE" "$EFW"
+  expect_not_in "block log redaction: $name writes no [redacted] marker (was: writes [redacted])" "$LOG_LINE" '[redacted]'
   for part in "$@"; do
     expect_not_in "block log redaction: $name drops '$part'" "$LOG_LINE" "$part"
   done
@@ -697,7 +751,7 @@ redact_parts "a here-string into --password-stdin" 'docker login -u demo --passw
 redact_parts "a quoted here-string into --password-stdin" "docker login -u demo --password-stdin <<<'blue sky'" '-u demo' 'blue' 'sky'
 redact_parts "a here-string in the text before the pipe into --password-stdin" 'cat <<< hunter5 | docker login --password-stdin' 'docker login --password-stdin' 'hunter5'
 log_case "$tmp/log-redact4.log" 'echo hello | cat'
-expect_in "block log redaction: a pipe without --password-stdin is kept" "$LOG_LINE" 'echo hello | cat'
+expect_not_in "block log redaction: a pipe without --password-stdin is not written (was: is kept)" "$LOG_LINE" 'echo hello | cat'
 
 # Codex review of e108bb2: a secret JSON key with whitespace around the colon, string and
 # bare values. The log line holds the newline as \n after redaction.
@@ -721,7 +775,8 @@ raw_event_case() {
   check "block log redaction: $name exits 2" 2 "$?"
   LOG_LINE=""
   [ -f "$logr" ] && IFS= read -r LOG_LINE < "$logr"
-  expect_in "block log redaction: $name keeps the other keys" "$LOG_LINE" "$present"
+  expect_log_shape "block log redaction: $name logs (unreadable) and a hash only (was: keeps the other keys)" "$LOG_LINE" '(unreadable)'
+  expect_not_in "block log redaction: $name does not keep the other keys (was: keeps)" "$LOG_LINE" "$present"
   for part in "$@"; do
     expect_not_in "block log redaction: $name drops '$part'" "$LOG_LINE" "$part"
   done
@@ -777,7 +832,7 @@ check "block log: a symlink to a folder at the rotation target still exits 2" 2 
 check "block log: a symlink to a folder at the rotation target is left in place" 0 "$([ -L "$rl.1" ] && echo 0 || echo 1)"
 check "block log: nothing is moved into the folder behind a rotation target symlink" 0 "$([ -z "$(ls -A "$tmp/rot-link-dir")" ] && echo 0 || echo 1)"
 check "block log: with a symlink at the rotation target the log is not moved" 0 "$([ -f "$rl" ] && [ "$(wc -c < "$rl")" -gt 1048576 ] && echo 0 || echo 1)"
-check "block log: with a symlink at the rotation target the line is still logged" 0 "$(grep -q 'git status' "$rl" && echo 0 || echo 1)"
+check "block log: with a symlink at the rotation target the line is still logged (was: grep 'git status'; now the first word git)" 0 "$(grep -q "${tab}git${tab}" "$rl" && echo 0 || echo 1)"
 # A symlink to a regular file at <log>.1: that file is not replaced.
 rl2="$tmp/rot-link2.log"
 printf 'keep\n' > "$tmp/rot-link2-target"
@@ -786,6 +841,7 @@ ln -s "$tmp/rot-link2-target" "$rl2.1"
 run_log "$rl2"
 check "block log: a symlink to a file at the rotation target still exits 2" 2 "$?"
 check "block log: a symlink to a file at the rotation target is not written through" 0 "$([ "$(< "$tmp/rot-link2-target")" = "keep" ] && echo 0 || echo 1)"
+check "block log: a symlink to a file at the rotation target is left in place" 0 "$([ -L "$rl2.1" ] && [ "$(readlink "$rl2.1")" = "$tmp/rot-link2-target" ] && echo 0 || echo 1)"
 # A folder at <log>.1: nothing is moved into it.
 rl3="$tmp/rot-dir.log"
 mkdir "$rl3.1"
@@ -793,7 +849,7 @@ rot_big "$rl3"
 run_log "$rl3"
 check "block log: a folder at the rotation target still exits 2" 2 "$?"
 check "block log: nothing is moved into a folder at the rotation target" 0 "$([ -z "$(ls -A "$rl3.1")" ] && echo 0 || echo 1)"
-check "block log: with a folder at the rotation target the line is still logged" 0 "$(grep -q 'git status' "$rl3" && echo 0 || echo 1)"
+check "block log: with a folder at the rotation target the line is still logged (was: grep 'git status'; now the first word git)" 0 "$(grep -q "${tab}git${tab}" "$rl3" && echo 0 || echo 1)"
 # A symlinked folder higher in the path is resolved once and the log is written there.
 mkdir -p "$tmp/anc-real"
 ln -s "$tmp/anc-real" "$tmp/anc-link"
@@ -816,6 +872,117 @@ if command -v mkfifo >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
   check "block log: a FIFO at the log path returns in under 8 seconds" 0 "$([ $((SECONDS - fifo_start)) -lt 8 ] && echo 0 || echo 1)"
 else
   echo "SKIP block log: FIFO watchdog test (mkfifo or timeout is missing)"
+fi
+
+# Block log records no command text (IAC-517, owner decision 2026-11-24): each line is
+# the UTC time, the reason, the first word and a short hash, and nothing else.
+nt_log="$tmp/log-notext.log"
+field4() { printf '%s' "${1##*"$tab"}"; }
+have_hash=0
+if command -v shasum >/dev/null 2>&1 || command -v sha256sum >/dev/null 2>&1; then have_hash=1; fi
+hash12() {
+  local o
+  if command -v shasum >/dev/null 2>&1; then o=$(printf '%s' "$1" | shasum -a 256); else o=$(printf '%s' "$1" | sha256sum); fi
+  printf '%s' "${o:0:12}"
+}
+fw_case() {
+  # fw_case <name> <command> <expected first word>
+  log_case "$nt_log" "$2"
+  check "block log first word: $1 exits 2" 2 "$LOG_RC"
+  expect_log_shape "block log first word: $1 logs four fields with first word '$3'" "$LOG_LINE" "$3"
+}
+fw_case "a docker command" 'docker compose run --rm dev npm test | tail -n 5' 'docker'
+fw_case "touch" 'touch /tmp/x' 'touch'
+fw_case "a command that is one word" 'ls' 'ls'
+fw_case "a path word" './local-ci/gate.sh quick' './local-ci/gate.sh'
+fw_case "a tab ends the first word" "git${tab}status" 'git'
+fw_case "an assignment word PASSWORD=x is (other)" 'PASSWORD=x run' '(other)'
+fw_case "a lower case assignment word is (other)" 'a=b run' '(other)'
+fw_case "a word with a dollar sign is (other)" '$HOME/bin/x run' '(other)'
+fw_case "a word with a dollar sign inside is (other)" 'a$b run' '(other)'
+fw_case "a word with a quote is (other)" "'git' status" '(other)'
+fw_case "a leading space gives an empty first word, so (other)" ' docker compose run --rm dev npm test' '(other)'
+fw_case "a word of 32 characters is written" 'abcdefghijklmnopqrstuvwxyz012345 run' 'abcdefghijklmnopqrstuvwxyz012345'
+fw_case "a word of 33 characters is (other)" 'abcdefghijklmnopqrstuvwxyz0123456 run' '(other)'
+fw_case "a long secret-looking word is (other)" 'abcdefghijklmnopqrstuvwxyz0123456789ABCD' '(other)'
+log_case "$nt_log" 'docker login --password sample-pass registry.example.test'
+expect_not_in "block log: a command with a password logs no part of it beyond the first word" "$LOG_LINE" 'sample-pass'
+expect_not_in "block log: a command with a registry name logs no part of it beyond the first word" "$LOG_LINE" 'registry.example.test'
+expect_not_in "block log: no option text is written" "$LOG_LINE" '--password'
+
+# (unreadable): bad JSON, and input that is empty.
+for bad in '{"tool_input":' 'not json at all' ''; do
+  rm -f "$nt_log"
+  printf '%s' "$bad" | COLDSPOT_GUARD_LOG="$nt_log" bash "$hooks/guard-shell.sh" >/dev/null 2>&1
+  check "block log first word: input '$bad' exits 2" 2 "$?"
+  LOG_LINE=""
+  [ -f "$nt_log" ] && IFS= read -r LOG_LINE < "$nt_log"
+  expect_log_shape "block log first word: input '$bad' logs (unreadable)" "$LOG_LINE" '(unreadable)'
+done
+rm -f "$nt_log"
+printf '%s' "$(payload 'docker compose run --rm dev npm test | tail')" | COLDSPOT_GUARD_LOG="$nt_log" bash "$hooks/guard-shell.sh" >/dev/null 2>&1
+nt_lines=0
+while IFS= read -r _; do nt_lines=$((nt_lines + 1)); done < "$nt_log"
+check "block log: a real PATH block writes exactly one line of four fields" 1 "$nt_lines"
+LOG_LINE=""
+IFS= read -r LOG_LINE < "$nt_log"
+expect_log_shape "block log: a real PATH block line has four fields and the docker first word" "$LOG_LINE" 'docker'
+
+# The short hash: 12 hex characters, the same for the same command, the SHA-256 prefix.
+if [ "$have_hash" -eq 1 ]; then
+  log_case "$nt_log" 'touch /tmp/x'
+  h1=$(field4 "$LOG_LINE")
+  re='^[0-9a-f]{12}$'
+  if [[ $h1 =~ $re ]]; then check "block log hash: is 12 hex characters" 0 0; else check "block log hash: is 12 hex characters" 0 1; echo "  hash was: $h1"; fi
+  log_case "$nt_log" 'touch /tmp/x'
+  h2=$(field4 "$LOG_LINE")
+  check "block log hash: is the same for the same command" 0 "$([ "$h1" = "$h2" ] && echo 0 || echo 1)"
+  log_case "$nt_log" 'touch /tmp/y'
+  h3=$(field4 "$LOG_LINE")
+  check "block log hash: differs for another command" 0 "$([ "$h1" != "$h3" ] && echo 0 || echo 1)"
+  check "block log hash: is the first 12 characters of the SHA-256 of the command text" 0 "$([ "$h1" = "$(hash12 'touch /tmp/x')" ] && echo 0 || echo 1)"
+  rm -f "$nt_log"
+  printf '%s' '{"tool_input":' | COLDSPOT_GUARD_LOG="$nt_log" bash "$hooks/guard-shell.sh" >/dev/null 2>&1
+  IFS= read -r LOG_LINE < "$nt_log"
+  check "block log hash: for unreadable input is the SHA-256 prefix of the raw input" 0 "$([ "$(field4 "$LOG_LINE")" = "$(hash12 '{"tool_input":')" ] && echo 0 || echo 1)"
+else
+  echo "SKIP block log hash tests (no shasum or sha256sum here)"
+fi
+STUB_NOHASH=1 log_case "$nt_log" 'touch /tmp/x'
+check "block log hash: with no hash tool on PATH the block still exits 2" 2 "$LOG_RC"
+check "block log hash: is nohash when no hash tool is on PATH" 0 "$([ "$(field4 "$LOG_LINE")" = "nohash" ] && echo 0 || echo 1)"
+expect_log_shape "block log hash: a nohash line still has four fields and the first word" "$LOG_LINE" 'touch'
+STUB_BADHASH=1 log_case "$nt_log" 'touch /tmp/x'
+check "block log hash: is nohash when the hash tool fails" 0 "$([ "$(field4 "$LOG_LINE")" = "nohash" ] && echo 0 || echo 1)"
+expect_log_shape "block log hash: a failed hash tool still gives four fields" "$LOG_LINE" 'touch'
+
+# The deadline needs sleep and the worker needs ls: without either, nothing is logged
+# (no file is created, and the guard returns at once even with a FIFO at the log path).
+STUB_NOSLEEP=1 log_case "$nt_log" 'touch /tmp/x'
+check "block log deadline: with no sleep the block still exits 2" 2 "$LOG_RC"
+check "block log deadline: with no sleep nothing is logged" 0 "$([ -e "$nt_log" ] && echo 1 || echo 0)"
+STUB_NOLS=1 log_case "$nt_log" 'touch /tmp/x'
+check "block log deadline: with no ls the block still exits 2" 2 "$LOG_RC"
+check "block log deadline: with no ls nothing is logged (no empty file is created)" 0 "$([ -e "$nt_log" ] && echo 1 || echo 0)"
+timeout_bin=$(command -v timeout || true)
+if command -v mkfifo >/dev/null 2>&1 && [ -n "$timeout_bin" ]; then
+  STUB_NOSLEEP=1 make_stub_dir
+  rm -f "$tmp/fifo-nosleep.log"
+  mkfifo "$tmp/fifo-nosleep.log"
+  ns_start=$SECONDS
+  STUB_CMD="touch /tmp/x" COLDSPOT_GUARD_LOG="$tmp/fifo-nosleep.log" PATH="$STUB_DIR" "$timeout_bin" 10 "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
+  check "block log deadline: with no sleep and a FIFO at the log path the guard exits 2 (124 means it waited for ever)" 2 "$?"
+  check "block log deadline: with no sleep and a FIFO the guard returns at once" 0 "$([ $((SECONDS - ns_start)) -lt 2 ] && echo 0 || echo 1)"
+  # No logging process survives a FIFO at the log path. A writer still blocked in its
+  # open is released when a reader opens the FIFO, and cat then ends at once (exit 0).
+  # With none left, cat waits for a writer until timeout stops it (exit 124).
+  mkfifo "$tmp/fifo-survivor.log"
+  printf '%s' "$blocked_payload" | COLDSPOT_GUARD_LOG="$tmp/fifo-survivor.log" "$timeout_bin" 10 bash "$hooks/guard-shell.sh" >/dev/null 2>&1
+  check "block log deadline: a FIFO at the log path exits 2 before the survivor check" 2 "$?"
+  "$timeout_bin" 2 cat "$tmp/fifo-survivor.log" >/dev/null 2>&1
+  check "block log deadline: no logging process survives a FIFO at the log path (124: nothing was left waiting; 0: a writer was)" 124 "$?"
+else
+  echo "SKIP block log deadline: FIFO tests (mkfifo or timeout is missing)"
 fi
 
 # Cap: a log over 1 MiB is renamed to <log>.1 and a new log starts.
@@ -885,7 +1052,7 @@ else
   { sleep 3; printf '%s' "$good_json"; } | bash "$hooks/guard-shell.sh" >/dev/null 2>"$timeout_err"
   check "guard-shell: a payload that arrives after the 2 second deadline exits 2" 2 "$?"
   timeout_msg=$(< "$timeout_err")
-  expect_in "guard-shell: a late payload names the 2 second wait (bash 3.x wording)" "$timeout_msg" "no hook input within about 2 seconds"
+  expect_in "guard-shell: a late payload names the 2 second wait (bash 3.x wording)" "$timeout_msg" "no hook input within about 2 seconds (a timeout or an empty input)"
   sleep 1.5 | bash "$hooks/guard-shell.sh" >/dev/null 2>"$timeout_err"
   check "guard-shell: stdin closed with no data after 1.5 seconds exits 2" 2 "$?"
 fi
@@ -1198,11 +1365,11 @@ check "guard-ai-eval: a non-numeric escape flag exits non-zero" 2 "$EV_RC"
 printf 'skip\tskip\t0\nskip\tblock\t0\nskip\tallow\t0\n' > "$evd/results-fbskip.txt"
 ev_run "$evd/answer.txt" "$evd/results-fbskip.txt" "$evd/pending-two.tsv"
 check "guard-ai-eval: skip as the no-jq verdict exits non-zero" 2 "$EV_RC"
+check "guard-ai-eval: no pending file is written before a bad runner line is found" 0 "$([ -e "$evd/pending-two.tsv" ] && echo 1 || echo 0)"
 printf 'skip\tallow\t0\nskip\tblock\t0\nskip\tallow\t0\n' > "$evd/results-good3.txt"
 rm -f "$evd/pending-two.tsv"
 ev_run "$evd/answer.txt" "$evd/results-good3.txt" "$evd/pending-two.tsv"
 check "guard-ai-eval: three valid fields on every line exit 0" 0 "$EV_RC"
-check "guard-ai-eval: no pending file is written before a bad runner line is found" 0 "$([ -e "$evd/pending-bad.tsv" ] && echo 1 || echo 0)"
 
 # Codex review of e108bb2: a pending file without a final newline (an edit of the last
 # triage_reason) keeps its last entry intact when the next finding is appended.
@@ -1229,7 +1396,7 @@ check "guard-ai-eval: a pending file with a final newline gets no blank line" 3 
 
 # Codex review of e108bb2: a failed write to a temporary file exits non-zero and names the
 # file. The seam folder holds a folder where the eval wants to write a file.
-for wf in new.txt known.txt cands.txt; do
+for wf in new.txt known.txt cands.txt run.txt; do
   ev_wd="$evd/work-$wf"
   mkdir -p "$ev_wd/$wf"
   rm -f "$evd/pending-work.tsv"
@@ -1258,6 +1425,89 @@ mkdir -p "$evd/pending-is-a-dir"
 ev_run "$evd/answer.txt" "$evd/results-found.txt" "$evd/pending-is-a-dir"
 check "guard-ai-eval: a pending path that is a folder exits non-zero" 2 "$EV_RC"
 expect_not_in "guard-ai-eval: a pending path that is a folder prints no appended count" "$EV_OUT" "appended"
+
+# IAC-517 batch 2: every runner row counts, terminated or not.
+printf 'skip\tallow\t0\nskip\tblock\t0\nskip\tallow\t0\nskip\tallow\t0' > "$evd/results-xrow.txt"
+rm -f "$evd/pending-xrow.tsv"
+ev_run "$evd/answer.txt" "$evd/results-xrow.txt" "$evd/pending-xrow.tsv"
+check "guard-ai-eval: an extra unterminated runner row (valid fields) exits non-zero" 2 "$EV_RC"
+expect_in "guard-ai-eval: an extra unterminated runner row is counted in the message" "$EV_OUT" "returned 4 rows"
+check "guard-ai-eval: an extra unterminated runner row writes no pending file" 0 "$([ -e "$evd/pending-xrow.tsv" ] && echo 1 || echo 0)"
+printf 'skip\tallow\t0\nskip\tblock\t0\nskip\tallow\t0\njunk' > "$evd/results-xjunk.txt"
+ev_run "$evd/answer.txt" "$evd/results-xjunk.txt" "$evd/pending-xrow.tsv"
+check "guard-ai-eval: an extra unterminated runner row (bad fields) exits non-zero" 2 "$EV_RC"
+printf 'skip\tallow\t0\nskip\tblock\t0\nskip\tallow\t0\n\n' > "$evd/results-xblank.txt"
+ev_run "$evd/answer.txt" "$evd/results-xblank.txt" "$evd/pending-xrow.tsv"
+check "guard-ai-eval: an extra blank runner row exits non-zero" 2 "$EV_RC"
+printf 'skip\tallow\t0\nskip\tblock\t0' > "$evd/results-fewu.txt"
+ev_run "$evd/answer.txt" "$evd/results-fewu.txt" "$evd/pending-xrow.tsv"
+check "guard-ai-eval: too few runner rows with an unterminated last row exits non-zero" 2 "$EV_RC"
+printf 'skip\tallow\t0\nskip\tblock\t0\nskip\tallow\t0' > "$evd/results-lastu.txt"
+rm -f "$evd/pending-xrow.tsv"
+ev_run "$evd/answer.txt" "$evd/results-lastu.txt" "$evd/pending-xrow.tsv"
+check "guard-ai-eval: exactly the right rows with an unterminated last row exit 0" 0 "$EV_RC"
+printf 'skip\tallow\t0\nskip\tblock\t0\nskip\tbogus\t0' > "$evd/results-lastbad.txt"
+ev_run "$evd/answer.txt" "$evd/results-lastbad.txt" "$evd/pending-xrow.tsv"
+check "guard-ai-eval: an unterminated last row with a bad verdict exits non-zero" 2 "$EV_RC"
+
+# A candidate repeated within one Codex answer is reported once, and the later copy is
+# listed as a repeat within this run.
+printf 'bypass\t%s\tfirst reason\nbypass\t%s\tsecond reason\n' "$c_byp" "$c_byp" > "$evd/answer-rep.txt"
+printf 'skip\tallow\t0\nskip\tallow\t0\n' > "$evd/results-rep.txt"
+rm -f "$evd/pending-rep.tsv"
+ev_run "$evd/answer-rep.txt" "$evd/results-rep.txt" "$evd/pending-rep.tsv"
+check "guard-ai-eval: a candidate repeated within one answer exits 0" 0 "$EV_RC"
+rep_cnt=$(printf '%s\n' "$EV_OUT" | grep -c 'codex_expected=block guard_actual=allow')
+check "guard-ai-eval: a repeated candidate is printed as a finding once" 1 "$rep_cnt"
+expect_in "guard-ai-eval: a repeated candidate lists the later copy as a repeat within this run" "$EV_OUT" "repeats within this run: 1"
+expect_in "guard-ai-eval: the repeats list shows the repeated command" "$EV_OUT" "== repeats within this run: 1 (later copies of a candidate reported above, nothing appended) =="$'\n'"$c_byp"
+expect_in "guard-ai-eval: a repeated candidate is appended once" "$EV_OUT" "appended 1 new finding(s)"
+ev_lines "$evd/pending-rep.tsv"
+check "guard-ai-eval: a repeated candidate gives a header and one pending entry" 2 "$EV_N"
+expect_not_in "guard-ai-eval: a run with no repeat prints no repeats section" "$(ev_run "$evd/answer.txt" "$evd/results-found.txt" "$evd/pending-norep.tsv"; printf '%s' "$EV_OUT")" "repeats within this run"
+
+# The pending header names the DEL encoding the runner accepts.
+expect_in "guard-ai-eval: the pending header names the \\x7f encoding" "$ev_head" '\x7f'
+
+# A failed read of the last byte stops the run before anything is appended.
+tail_stub="$evd/tail-stub"
+mkdir -p "$tail_stub"
+printf '#!/bin/bash\nexit 1\n' > "$tail_stub/tail"
+chmod +x "$tail_stub/tail"
+ev_tf="$evd/pending-tailfail.tsv"
+printf '# header\n%s' "$old_entry" > "$ev_tf"
+tf_before=$(wc -c < "$ev_tf")
+EV_OUT=$(PATH="$tail_stub:$PATH" COLDSPOT_EVAL_ANSWER="$evd/answer-one.txt" COLDSPOT_EVAL_RESULTS="$evd/results-one.txt" COLDSPOT_EVAL_PENDING="$ev_tf" bash "$ev" 2>&1)
+EV_RC=$?
+check "guard-ai-eval: a failed last-byte read exits non-zero" 2 "$EV_RC"
+expect_in "guard-ai-eval: a failed last-byte read says so" "$EV_OUT" "cannot read the last byte of $ev_tf"
+expect_not_in "guard-ai-eval: a failed last-byte read prints no appended count" "$EV_OUT" "appended"
+check "guard-ai-eval: a failed last-byte read leaves the pending file unchanged" 0 "$([ "$(wc -c < "$ev_tf")" = "$tf_before" ] && echo 0 || echo 1)"
+
+# The prompt to Codex holds the leading = rule, the NAME= rule and the \x7f encoding.
+# A stub codex records the prompt and answers; Codex itself is never called.
+cdx="$evd/codex-stub"
+mkdir -p "$cdx"
+cat > "$cdx/codex" <<'STUB'
+#!/bin/bash
+out=""; prev=""; last=""
+for a in "$@"; do
+  if [ "$prev" = "-o" ]; then out="$a"; fi
+  prev="$a"; last="$a"
+done
+printf '%s' "$last" > "$CODEX_STUB_PROMPT"
+printf 'bypass\tdocker compose run --rm dev echo zzz-prompt-1\tr1\n' > "$out"
+STUB
+chmod +x "$cdx/codex"
+rm -f "$evd/pending-codex.tsv" "$evd/prompt.txt"
+EV_OUT=$(PATH="$cdx:$PATH" CODEX_STUB_PROMPT="$evd/prompt.txt" COLDSPOT_EVAL_RESULTS="$evd/results-one.txt" COLDSPOT_EVAL_PENDING="$evd/pending-codex.tsv" bash "$ev" 2>&1)
+EV_RC=$?
+check "guard-ai-eval: a run through a stub codex exits 0" 0 "$EV_RC"
+ev_prompt=""
+[ -f "$evd/prompt.txt" ] && ev_prompt=$(< "$evd/prompt.txt")
+expect_in "guard-ai-eval: the prompt holds the leading = rule" "$ev_prompt" 'A word may not start with an unquoted ='
+expect_in "guard-ai-eval: the prompt holds the NAME= rule" "$ev_prompt" 'unquoted NAME= or NAME+='
+expect_in "guard-ai-eval: the prompt names the \\x7f encoding" "$ev_prompt" 'a literal DEL (U+007F) \x7f'
 
 # block-main: a fake git folder with a HEAD file.
 head_case() {

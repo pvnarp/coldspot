@@ -54,11 +54,26 @@
 #   "\u0063ommand" next to "command" counts twice) and blocks when either is
 #   present more than once. The raw text counts stay as well (fail closed).
 #
-# Block log (learning loop): every block appends one line to a git-ignored log:
-# UTC time, the reason, the command with newline, carriage return and tab shown
-# as \n, \r, \t. Default local/guard-blocks.log; COLDSPOT_GUARD_LOG overrides it.
-# Secrets are redacted first (see redact). Logging never changes the result:
-# if the write fails the guard still exits 2, and allowed commands are not logged.
+# Block log (learning loop): every block appends one line to a git-ignored log,
+# four fields separated by tabs:
+#   UTC time TAB the block reason TAB the first word TAB a short hash
+# Default local/guard-blocks.log; COLDSPOT_GUARD_LOG overrides it. Nothing else
+# from the command or from the raw hook input is ever written (owner decision,
+# docs/decisions.md, 2026-11-24: the log keeps no command text, so there is no
+# redaction to get wrong).
+# - The reason is one of this script's own fixed messages.
+# - The first word is the text before the first space or tab of the command,
+#   written only if it is 1 to 32 characters, all from A-Za-z0-9_./-, and holds
+#   no =. Otherwise (other). When the input could not be read at all,
+#   (unreadable).
+# - The short hash is the first 12 hex characters of the SHA-256 of the full
+#   command text (of the raw input when unreadable), from shasum -a 256 (macOS) or
+#   sha256sum (Debian), whichever exists, or nohash if neither exists or it fails.
+#   The hash only groups repeats of one command. It is not a secret store: a short
+#   or guessable command (or a password in one) could be recovered from it by
+#   guessing and hashing candidates.
+# Allowed commands are not logged. Logging never changes the result: if the write
+# fails the guard still exits 2.
 # Path safety: nothing is logged when the log path or its folder is a symlink. A
 # symlink higher up in the path is resolved once (cd -P) and the log is written at
 # the resolved folder, so a repo under a symlinked folder (macOS /tmp) still logs.
@@ -67,12 +82,18 @@
 # the path and ls -iL of /dev/fd/9) and the path is not a symlink. Inode only,
 # not -ef: on macOS /dev/fd/9 is an fdesc node with the file's inode but another
 # device number, so -ef is always false there. This gives up the device check, so
-# a different file with an equal inode number on another device would pass; if ls
-# is missing nothing is logged. The open and write run in a background subshell that a watchdog
-# kills after about 2 seconds, so a FIFO swapped in after the check cannot hang the
-# hook (without a sleep command there is no watchdog). A log over 1 MiB is renamed
-# to <log>.1 (replacing an older one) before the next write; if <log>.1 is a
-# symlink or not a regular file, the rotation is skipped and the line is still logged.
+# a different file with an equal inode number on another device would pass.
+# Deadline: the open can block for good on a FIFO swapped in after the check, so
+# the open and write run in a background worker that a watchdog kills after about
+# 2 seconds. The watchdog needs sleep: if sleep or ls is missing, nothing is
+# logged (and nothing is created or moved), rather than waiting without a bound.
+# The worker is bash alone while it can block (the open is a bash redirection), so
+# killing it leaves nothing behind. After the open it starts only two ls calls
+# that stat and never open or wait. The size check for rotation (ls -ln) and the
+# rename (mv) run before the worker and never open the log. A log over 1 MiB is
+# renamed to <log>.1 (replacing an older one) before the next write; if <log>.1 is
+# a symlink or not a regular file, the rotation is skipped and the line is still
+# logged.
 # Races that remain: a path swapped for a symlink between the checks and the open is
 # followed by the open (which can create an empty file at its target, and nothing is
 # written); the <log>.1 check and the rename are separate steps, so a target swapped
@@ -106,222 +127,46 @@ export LC_ALL=C
 nl=$'\n'
 tab=$'\t'
 cr=$'\r'
-e_n='\n'
-e_r='\r'
-e_t='\t'
 
 case "$0" in
   */*) GUARD_DIR="${0%/*}" ;;
   *) GUARD_DIR="." ;;
 esac
 
-# What the block log records as the command. Set once the input is known.
+# What the block log hashes: the command, or the raw input when it was unreadable.
+# Set once the input is known. It is never written to the log.
 BLOCKED_TEXT=""
-RED=""
 
-# Regex pieces for secret values. A value is a shell word: plain characters and
-# whole quoted runs, so 'blue sky', "blue sky" and -p'x y' are each one value.
-# Double-quoted runs allow backslash escapes (JSON strings use them). A run with no
-# closing quote runs to the end of the text, and only there: a closed run is always
-# at least as long as the unclosed prefix of the same run, so the longest match
-# takes the closed one.
-sq="'"
-dq='"'
-bs='\'
-SQC="${sq}[^${sq}]*${sq}"
-SQU="${sq}[^${sq}]*"
-DQC="${dq}([^${dq}${bs}${bs}]|${bs}${bs}.)*${dq}"
-DQU="${dq}([^${dq}${bs}${bs}]|${bs}${bs}.)*"
-WORD_RE="^([^[:space:]${sq}${dq}]|${SQC}|${DQC})*(${SQU}|${DQU})?"
-STR_RE="^(${SQC}|${DQC}|${SQU}|${DQU})"
-BARE_RE='^[^],}[:space:]]*'
-
-# take_value <text> <json>: sets V to the secret value at the start of the text.
-# json=0: a whole shell word (quoted runs included, spaces inside quotes too).
-# json=1 (the key had a closing quote, as in JSON): one quoted string, or a bare
-# value (number, true, false) that ends at whitespace, a comma or a closing brace.
-V=""
-take_value() {
-  local rest="$1" json="$2"
-  V=""
-  if [ "$json" = 1 ]; then
-    case "${rest:0:1}" in
-      "$sq"|"$dq") if [[ $rest =~ $STR_RE ]]; then V="${BASH_REMATCH[0]}"; fi ;;
-      *) if [[ $rest =~ $BARE_RE ]]; then V="${BASH_REMATCH[0]}"; fi ;;
-    esac
-  else
-    if [[ $rest =~ $WORD_RE ]]; then V="${BASH_REMATCH[0]}"; fi
+# rotate_log <path>: renames a log over 1 MiB to <path>.1 (replacing an older one).
+# It runs in the foreground, before the worker, and never opens the log: the size
+# comes from ls -ln (a stat), and mv renames. A <path>.1 that is a symlink or not
+# a regular file skips the rotation (the line is still logged).
+rotate_log() {
+  local path="$1" lsl size rot
+  [ -f "$path" ] && [ ! -L "$path" ] || return 0
+  lsl=$(ls -ln "$path" 2>/dev/null) || return 0
+  IFS=' ' read -r _ _ _ _ size _ <<< "$lsl"
+  case "$size" in
+    ''|*[!0-9]*) return 0 ;;
+  esac
+  if [ "$size" -gt 1048576 ]; then
+    rot="$path.1"
+    if [ ! -L "$rot" ] && { [ ! -e "$rot" ] || [ -f "$rot" ]; }; then
+      mv -f "$path" "$rot"
+    fi
   fi
   return 0
 }
 
-# redact_marker <text> <regex> <mode>: sets RED to the text with the value after
-# each regex match replaced by [redacted]. mode all: the whole value. mode user:
-# the part after the first colon (user:pass keeps the user).
-redact_marker() {
-  local s="$1" mre="$2" mode="$3" out="" m pre rest v keep
-  while [[ $s =~ $mre ]]; do
-    m="${BASH_REMATCH[0]}"
-    pre="${s%%"$m"*}"
-    rest="${s#*"$m"}"
-    take_value "$rest" 0
-    v="$V"
-    keep=""
-    if [ "$mode" = user ]; then
-      case "$v" in
-        *:*) keep="${v%%:*}:" ;;
-        *)
-          out="${out}${pre}${m}${v}"
-          s="${rest:${#v}}"
-          continue
-          ;;
-      esac
-    fi
-    out="${out}${pre}${m}${keep}[redacted]"
-    s="${rest:${#v}}"
-  done
-  RED="${out}${s}"
-}
-
-# redact <text>: sets RED to the text with secrets replaced by [redacted]. It
-# prefers redacting too much over too little. A value is a whole quoted or
-# unquoted word (see take_value), so a quoted value with spaces is redacted whole.
-# Forms covered:
-# - URL userinfo: scheme://user:pass@host becomes scheme://[redacted]@host
-# - a name that holds PASS, PASSWORD, PASSWD, TOKEN, KEY, SECRET or AUTH (any
-#   case) followed by = or : (an optional closing quote and any whitespace,
-#   newlines included, may come before the separator, and whitespace after a colon
-#   is skipped, so JSON keys such as "password" : "x" and "apiKey" :12345 work):
-#   the value after it. In JSON form (the key had a closing quote) a value is one
-#   quoted string or a bare value up to whitespace, a comma or a closing brace.
-#   After Authorization: the scheme word and the value word are both redacted.
-# - the value after -p (or attached, -pVALUE), and after a flag whose name holds
-#   one of those names (--password VALUE)
-# - the part after the colon in -u user:pass and --user user:pass (also quoted)
-# - with --password-stdin: the word after <<<, and all text before the pipe into
-#   it (so echo secret | docker login --password-stdin is redacted)
-# - everything after "Bearer "
-# - any run of 32 or more characters from A-Za-z0-9+/=_-
-redact() {
-  local s="$1" out="" m pre rest sp v re bre are kw isjson auth quoted before head ph=$'\001'
-  bre='^[Bb][Ee][Aa][Rr][Ee][Rr] '
-  re="://[^/${dq}${sq}]+@"
-  while [[ $s =~ $re ]]; do
-    m="${BASH_REMATCH[0]}"
-    pre="${s%%"$m"*}"
-    out="${out}${pre}://[redacted]@"
-    s="${s#*"$m"}"
-  done
-  s="${out}${s}"
-  out=""
-  # Value for an Authorization header: the scheme word and the value word.
-  are="^[^${dq}${sq}[:space:]]*([[:space:]]+[^${dq}${sq}[:space:]]+)?"
-  kw='([Pp][Aa][Ss][Ss]([Ww][Oo][Rr][Dd]|[Ww][Dd])?|[Tt][Oo][Kk][Ee][Nn]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Kk][Ee][Yy]|[Aa][Uu][Tt][Hh])'
-  re="[[:alnum:]_.-]*${kw}[[:alnum:]_.-]*[${dq}${sq}]?[[:space:]]*[=:]"
-  while [[ $s =~ $re ]]; do
-    m="${BASH_REMATCH[0]}"
-    pre="${s%%"$m"*}"
-    rest="${s#*"$m"}"
-    out="${out}${pre}${m}"
-    case "$m" in
-      *:)
-        sp="${rest%%[![:space:]]*}"
-        out="${out}${sp}"
-        rest="${rest#"$sp"}"
-        ;;
-    esac
-    # A Bearer value is redacted by the Bearer rule below, which keeps the word.
-    if [[ $rest =~ $bre ]]; then
-      s="$rest"
-      continue
-    fi
-    isjson=0
-    case "$m" in
-      *"$dq"*|*"$sq"*) isjson=1 ;;
-    esac
-    auth=0
-    case "$m" in
-      *[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]*:) auth=1 ;;
-    esac
-    quoted=0
-    case "${rest:0:1}" in
-      "$sq"|"$dq") quoted=1 ;;
-    esac
-    v=""
-    if [ "$auth" = 1 ] && [ "$quoted" = 0 ]; then
-      if [[ $rest =~ $are ]]; then v="${BASH_REMATCH[0]}"; fi
-    else
-      take_value "$rest" "$isjson"
-      v="$V"
-    fi
-    out="${out}[redacted]"
-    s="${rest:${#v}}"
-  done
-  s="${out}${s}"
-  # --password-stdin: the secret is piped in or given as a here-string, so it is
-  # not next to a flag. Redact the here-string word, and everything before the
-  # last pipe that comes before the flag (more than the secret, on purpose). This
-  # runs before the flag rules below, which would otherwise take the <<< as the
-  # value of --password-stdin.
-  case "$s" in
-    *"--password-stdin"*)
-      redact_marker "$s" "<<<[[:space:]]*" all
-      s="$RED"
-      before="${s%%--password-stdin*}"
-      case "$before" in
-        *"|"*)
-          head="${before%"|"*}"
-          s="[redacted]${s#"$head"}"
-          ;;
-      esac
-      ;;
-  esac
-  # --password-stdin is a flag name, not a value: hide it from the flag rule below
-  # (which would redact the word after it) and put it back afterwards.
-  s="${s//--password-stdin/$ph}"
-  redact_marker "$s" "(^|[[:space:]])-p[[:space:]]*" all
-  redact_marker "$RED" "(^|[[:space:]])--?[[:alnum:]_.-]*${kw}[[:alnum:]_.-]*[[:space:]]+" all
-  redact_marker "$RED" "(^|[[:space:]])(-u|--user)[[:space:]=]*" user
-  s="${RED//$ph/--password-stdin}"
-  re='[Bb][Ee][Aa][Rr][Ee][Rr] '
-  if [[ $s =~ $re ]]; then
-    m="${BASH_REMATCH[0]}"
-    pre="${s%%"$m"*}"
-    s="${pre}${m}[redacted]"
-  fi
-  out=""
-  re='[[:alnum:]+/=_-]{32,}'
-  while [[ $s =~ $re ]]; do
-    m="${BASH_REMATCH[0]}"
-    pre="${s%%"$m"*}"
-    out="${out}${pre}[redacted]"
-    s="${s#*"$m"}"
-  done
-  RED="${out}${s}"
-}
-
-# log_append <path> <line>: runs in a background subshell (see log_block). It
-# rotates a log over 1 MiB, then opens the log once on descriptor 9 and writes
-# only if the descriptor is a regular file that is the same file as the path and
-# the path is not a symlink. A rotation target that is a symlink or not a regular
-# file skips the rotation (the line is still logged).
+# log_append <path> <line>: the logging worker, run in a background subshell (see
+# log_block). The open on descriptor 9 is the only step that can block (a FIFO
+# with no reader), and bash does it itself, so the worker has no child process
+# while it waits and killing the worker stops it. After the open it starts only
+# two ls calls that stat and never open or wait (ls -i of the path, ls -iL of
+# /dev/fd/9). It writes only if the descriptor is a regular file that is the same
+# file as the path and the path is not a symlink.
 log_append() {
-  local path="$1" line="$2" size rot ino_path ino_fd
-  if [ -f "$path" ] && [ ! -L "$path" ]; then
-    size=$(wc -c < "$path")
-    size="${size// /}"
-    case "$size" in
-      ''|*[!0-9]*) ;;
-      *)
-        if [ "$size" -gt 1048576 ]; then
-          rot="$path.1"
-          if [ ! -L "$rot" ] && { [ ! -e "$rot" ] || [ -f "$rot" ]; }; then
-            mv -f "$path" "$rot"
-          fi
-        fi
-        ;;
-    esac
-  fi
+  local path="$1" line="$2" ino_path ino_fd
   {
     [ ! -L "$path" ] && [ -f /dev/fd/9 ] || exit 0
     ino_path=$(ls -i "$path")
@@ -335,20 +180,69 @@ log_append() {
   } 9>>"$path"
 }
 
-# log_block <reason> <text>: appends one line to the block log. It never fails
-# the guard: every error is dropped and the caller still exits 2.
+# first_word <command text>: sets FW to what the block log records of the command:
+# the text before the first space or tab, only if it is 1 to 32 characters, all
+# from A-Za-z0-9_./- (so it holds no =). Anything else is (other).
+FW=""
+first_word() {
+  local w="$1"
+  w="${w%%" "*}"
+  w="${w%%"$tab"*}"
+  FW="(other)"
+  [ -n "$w" ] && [ "${#w}" -le 32 ] || return 0
+  case "$w" in
+    *[!A-Za-z0-9_./-]*) return 0 ;;
+    *=*) return 0 ;;
+  esac
+  FW="$w"
+  return 0
+}
+
+# hash_text <text>: sets HASH to the first 12 hex characters of the SHA-256 of the
+# text, from shasum -a 256 (macOS) or sha256sum (Debian), whichever exists. It is
+# nohash if neither exists, the tool fails, or its output is not a SHA-256.
+HASH="nohash"
+hash_text() {
+  local out re='^[0-9a-f]{64}$'
+  HASH="nohash"
+  if command -v shasum >/dev/null 2>&1; then
+    out=$(printf '%s' "$1" | shasum -a 256 2>/dev/null) || return 0
+  elif command -v sha256sum >/dev/null 2>&1; then
+    out=$(printf '%s' "$1" | sha256sum 2>/dev/null) || return 0
+  else
+    return 0
+  fi
+  out="${out%%[[:space:]]*}"
+  [[ $out =~ $re ]] || return 0
+  HASH="${out:0:12}"
+  return 0
+}
+
+# log_block <reason> <text> <kind>: appends one line to the block log. kind is
+# unreadable when the hook input could not be read (the text is then the raw
+# input), and anything else for a command. Only the reason, the first word and a
+# short hash of the text are written, never the text. It never fails the guard:
+# every error is dropped and the caller still exits 2.
 log_block() {
   (
-    local reason="$1" text="$2" path ts dir base phys line cpid wpid
+    local reason="$1" text="$2" kind="${3:-command}" path ts dir base phys line cpid wpid
+    # The deadline needs sleep, and the worker needs ls. Without either, skip the
+    # log before anything is created or moved.
+    command -v sleep >/dev/null 2>&1 || exit 0
+    command -v ls >/dev/null 2>&1 || exit 0
     path="${COLDSPOT_GUARD_LOG:-}"
     [ -n "$path" ] || path="$GUARD_DIR/../../../local/guard-blocks.log"
     ts=$(date -u '+%Y-%m-%dT%H:%M:%SZ') || ts="unknown-time"
-    redact "$text"
-    text="$RED"
-    text=${text//"$nl"/"$e_n"}
-    text=${text//"$cr"/"$e_r"}
-    text=${text//"$tab"/"$e_t"}
-    line="${ts}${tab}${reason}${tab}${text}"
+    reason="${reason//"$nl"/ }"
+    reason="${reason//"$cr"/ }"
+    reason="${reason//"$tab"/ }"
+    if [ "$kind" = unreadable ]; then
+      FW="(unreadable)"
+    else
+      first_word "$text"
+    fi
+    hash_text "$text"
+    line="${ts}${tab}${reason}${tab}${FW}${tab}${HASH}"
     case "$path" in
       */*) dir="${path%/*}"; base="${path##*/}" ;;
       *) dir="."; base="$path" ;;
@@ -364,40 +258,36 @@ log_block() {
     phys=$(cd -P -- "$dir" && pwd -P) || exit 0
     path="${phys%/}/$base"
     [ -L "$path" ] && exit 0
+    rotate_log "$path"
     # The open can block for good on a FIFO swapped in after the check, so the
-    # write runs in the background and a watchdog kills it after 2 seconds. Without
-    # a sleep command there is no watchdog and the write is waited for.
+    # write runs in the background and a watchdog kills it after 2 seconds. The
+    # watchdog's own sleep is stopped when the watchdog is.
     log_append "$path" "$line" >/dev/null 2>&1 </dev/null &
     cpid=$!
-    if command -v sleep >/dev/null 2>&1; then
-      (
-        trap 'kill "$sp" 2>/dev/null; exit 0' TERM
-        sleep 2 &
-        sp=$!
-        wait "$sp"
-        kill "$cpid" 2>/dev/null
-      ) >/dev/null 2>&1 </dev/null &
-      wpid=$!
-      wait "$cpid"
-      kill "$wpid" 2>/dev/null
-      wait "$wpid"
-    else
-      wait "$cpid"
-    fi
+    (
+      trap 'kill $(jobs -p) 2>/dev/null; exit 0' TERM
+      sleep 2 &
+      wait
+      kill "$cpid" 2>/dev/null
+    ) >/dev/null 2>&1 </dev/null &
+    wpid=$!
+    wait "$cpid"
+    kill "$wpid" 2>/dev/null
+    wait "$wpid"
   ) 2>/dev/null
   return 0
 }
 
 block() {
   echo "guard-shell: only docker compose run --rm dev <plain words> runs. No pipes, redirects, ;, &&, double quotes or \$. Put anything complex inside sh -c '...'. ($1)" >&2
-  log_block "$1" "$BLOCKED_TEXT"
+  log_block "$1" "$BLOCKED_TEXT" command
   exit 2
 }
 
 fail_unreadable() {
   local why="${1:-the hook input is not one JSON object with a string at tool_input.command}"
   echo "guard-shell: could not read the shell command from the hook input, so it was blocked. Only docker compose run --rm dev <plain words> runs. ($why)" >&2
-  log_block "unreadable input: $why" "$BLOCKED_TEXT"
+  log_block "unreadable input: $why" "$BLOCKED_TEXT" unreadable
   exit 2
 }
 

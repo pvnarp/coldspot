@@ -3,6 +3,23 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-24: block log records no command text
+
+Owner's words: "stop patching redaction. Have Kiro change the block log to record only the command's
+first word, the rule it broke, a short hash and the time, never the command text."
+
+- Each block appends one line to the git-ignored `local/guard-blocks.log`: UTC time, the block
+  reason, the first word and a short hash, separated by tabs. Nothing else from the command or the
+  raw hook input is written.
+- The first word is kept only if it is 1 to 32 characters from `A-Za-z0-9_./-` with no `=`;
+  otherwise `(other)`, and `(unreadable)` when the input could not be read. The hash is the first 12
+  hex characters of the SHA-256 of the command, or `nohash` if no hash tool works. The hash only
+  groups repeats; a short, guessable command could be recovered from it by guessing.
+- The redaction code and its rules are removed. The old redaction tests stay, each now checking
+  that the secret and the rest of the command are absent from the line.
+- This supersedes the redaction statements in the 2026-11-23 entry "narrow host shell form, block log
+  and guard eval". That entry is not rewritten.
+
 ## 2026-11-23: guard eval pending file is local and triaged
 
 Owner's words: "git-ignore the pending file, like the block log. Add a triage step: before any
