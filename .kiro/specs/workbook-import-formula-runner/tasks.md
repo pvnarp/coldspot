@@ -89,7 +89,7 @@ Conventions that apply to every task:
     - Unit tests for `isPlainData` (accepts the model shape, rejects each excluded kind).
     - _Requirements: 4.1, 4.3_
 
-  - [ ] 5.2 Write property test for the plain-data model
+  - [x] 5.2 Write property test for the plain-data model
     - **Property 1: Workbook model is plain data and survives transfer**
     - **Validates: Requirements 4.3, 4.4**
     - Property-based test: Kiro runs property-based tests only in the IDE. Use `arbWorkbookModel`; assert `isPlainData(model)` and `structuredClone(model)` deep-equals the model.
