@@ -62,7 +62,7 @@ Conventions that apply to every task:
     - Create `src/config/playwrightVersion.test.ts`. Read `package.json` and `compose.yaml` (both are mounted at `/app`) and fail when the `@playwright/test` version differs from the `PLAYWRIGHT_VERSION` build argument, or when either is a range.
     - _Requirements: 15.2_
 
-- [ ] 3. Checkpoint - Scaffold, gate and dev image
+- [x] 3. Checkpoint - Scaffold, gate and dev image
   - Run `typecheck`, `lint`, `test` and `build` in the container (`docker compose run --rm dev npm run <script>`) and `bash local-ci/gate.test.sh` on the Mac. Report the Playwright smoke test as not run if the image has not been rebuilt.
   - Ensure all tests pass, ask the user if questions arise.
 
