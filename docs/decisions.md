@@ -3,6 +3,92 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-24: block log records no command text
+
+Owner's words: "stop patching redaction. Have Kiro change the block log to record only the command's
+first word, the rule it broke, a short hash and the time, never the command text."
+
+- Each block appends one line to the git-ignored `local/guard-blocks.log`: UTC time, the block
+  reason, the first word and a short hash, separated by tabs. Nothing else from the command or the
+  raw hook input is written.
+- The first word is kept only if it is 1 to 32 characters from `A-Za-z0-9_./-` with no `=`;
+  otherwise `(other)`, and `(unreadable)` when the input could not be read. The hash is the first 12
+  hex characters of the SHA-256 of the command, or `nohash` if no hash tool works. The hash only
+  groups repeats; a short, guessable command could be recovered from it by guessing.
+- The redaction code and its rules are removed. The old redaction tests stay, each now checking
+  that the secret and the rest of the command are absent from the line.
+- This supersedes the redaction statements in the 2026-11-23 entry "narrow host shell form, block log
+  and guard eval". That entry is not rewritten.
+
+## 2026-11-23: guard eval pending file is local and triaged
+
+Owner's words: "git-ignore the pending file, like the block log. Add a triage step: before any
+pending entry becomes a case, you [Claude Code, the reviewing session] mark each one real miss or
+by design, with a one-line reason, and Kiro writes cases only from real misses. Put that loop in
+the README note in a line or two."
+
+- `scripts/guard-cases-pending.tsv` is git-ignored (one anchored line in `.gitignore`).
+- `scripts/guard-ai-eval.sh` writes each entry as `untriaged`. Claude Code sets `real` or
+  `by-design` with a one-line reason. Kiro writes a case only from a `real` entry, fixes the guard,
+  then deletes the entry. `by-design` entries stay so the eval does not suggest them again.
+- The loop is described in `.kiro/hooks/README.md`.
+
+## 2026-11-23: narrow host shell form, block log and guard eval
+
+Owner's words: "switch the guard to the narrow form and add a learning loop with a simple eval,
+without hurting the Kiro flows judges will see". The guard stays deterministic: no AI inside the hook.
+
+- `guard-shell.sh` passes only `docker compose run --rm dev` followed by plain words (`A-Za-z0-9_-./:=,+@%`)
+  and single-quoted runs. Pipes, redirects, `;`, `&&`, double quotes, `$`, comments, backslashes,
+  newlines and the rest are blocked, and the old scanner (comments, `$'...'`, backslash-newline,
+  redirect allowlist, `${...}` checks) is gone. Kiro puts anything complex inside `sh -c '...'`
+  (`.kiro/steering/tech.md`, "How Kiro runs commands").
+- Readers: jq reads one top-level object and checks its exit status; the no-jq reader blocks any
+  backslash, trailing commas and a `command` key outside `tool_input`; both block a NUL byte.
+- Learning loop: every block is appended to the git-ignored `local/guard-blocks.log` with secrets
+  redacted. Every new bypass or false block becomes a case in `scripts/guard-cases.tsv` before its
+  fix, and `scripts/test-hooks.sh` (so the gate) runs every case. `scripts/guard-ai-eval.sh` is the
+  owner's on-demand Codex eval.
+- Limits: a text check, not a shell parser; anything inside the container (and inside `sh -c '...'`)
+  is not checked; another tool is not covered.
+
+## 2026-11-23: the host shell guard stays strict for every agent
+
+Owner's words: "keep the guard strict: the reviewer agent and IDE chats stay blocked from host commands"
+
+The hook applies to every agent and chat in this workspace, so the reviewer sub-agent and Kiro IDE
+chats cannot run host git or other host commands. They read files with the file tools instead.
+
+## 2026-11-23: host shell is container only
+
+Owner's words: "a guard that blocks every host shell command except docker compose run --rm dev ...,
+including redirects like `cat > file`"
+
+Cause (IAC-517): in a headless kiro-cli run, `cat > /tmp/edit.py 2>/dev/null; echo skip` ran on the
+host. `guard-shell.sh` was a blocklist and exited 0 because `cat` and `echo` were not on it, and
+kiro-cli 3.5.0 then allowed its built-in read-only commands without a prompt, so the allow list in
+`coldspot.json` never had to match.
+
+What changed:
+- `.kiro/agents/coldspot.json` now has two shell rules, an allow for
+  `docker compose run --rm dev *` and a deny for `*` that excludes it (the shape `reviewer.json`
+  uses). The subagent rule and the tools list are unchanged.
+- `guard-shell.sh` is an allowlist. Every segment must start with
+  `docker compose run --rm dev ` and a command. Host redirects (except `/dev/null` and descriptor
+  copies), `$(`, backticks, `<(`, `>(`, a leading `VAR=value` and wrappers are blocked. The old
+  per-tool blocklist, the nested shell and script checks and the git commit message check were
+  removed, because every host command, git included, is now blocked.
+- `scripts/test-hooks.sh` expects the new results. Existing guard tests that expected 0 for host
+  commands now expect 2.
+
+Limits:
+- Anything inside the container is not checked.
+- An agent that edits `compose.yaml` could add a host mount.
+- Hooks and agent rules are Kiro features, so another tool is not covered.
+- The hook applies to every agent in this workspace. The reviewer sub-agent and Kiro IDE sessions
+  can no longer run host git commands such as `git diff`.
+- The guard is a text check, not a shell parser, and does not look into aliases or functions.
+
 ## 2026-11-23: Chromium runs without its sandbox in the dev container
 
 Owner's words: "accept --no-sandbox inside the container"

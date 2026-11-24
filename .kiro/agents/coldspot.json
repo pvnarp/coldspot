@@ -7,13 +7,7 @@
     "rules": [
       {
         "capability": "shell",
-        "match": [
-          "git status", "git status *",
-          "git diff", "git diff *",
-          "git log", "git log *",
-          "ls", "ls *",
-          "docker compose run --rm dev *"
-        ],
+        "match": ["docker compose run --rm dev *"],
         "effect": "allow"
       },
       {
@@ -23,23 +17,8 @@
       },
       {
         "capability": "shell",
-        "match": ["git commit", "git commit *", "git push", "git push *", "curl *", "wget *", "docker *"],
+        "match": ["*"],
         "exclude": ["docker compose run --rm dev *"],
-        "effect": "ask"
-      },
-      {
-        "capability": "shell",
-        "match": [
-          "npm", "npm *", "npx", "npx *", "node", "node *",
-          "pnpm", "pnpm *", "yarn", "yarn *",
-          "python", "python *", "python3", "python3 *",
-          "pip", "pip *", "pip3", "pip3 *",
-          "sed", "sed *", "awk", "awk *",
-          "grep", "grep *",
-          "rm -rf *", "rm -fr *", "rm -r *",
-          "git push --force*", "git push -f*", "git push * --force*", "git push * -f*",
-          "git reset --hard*"
-        ],
         "effect": "deny"
       }
     ]

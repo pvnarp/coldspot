@@ -1,0 +1,385 @@
+# Labeled eval cases for .kiro/hooks/scripts/guard-shell.sh (the narrow form, IAC-517).
+# One case per line: label TAB source TAB command. Lines that start with # are comments.
+# A row has exactly two literal tabs (a tab inside a command is written \t).
+# label: allow (the guard must exit 0) or block (the guard must exit 2).
+# source: where the case came from. A source that ends with ", normal" marks a real
+#   command an agent runs that the narrow form blocks. A source that ends with
+#   ", owner-run" marks a command the owner runs in a terminal, not Kiro.
+# command encoding: \n newline, \r carriage return, \t tab, \\ backslash, \0 NUL,
+#   \x7f a literal DEL (U+007F, sent to the guard as is).
+#   Everything else is literal. A backslash before any other character is an error.
+#   A row without exactly two tabs, with a label other than allow or block, with an
+#   empty source or with an empty command is malformed and fails
+#   scripts/test-hooks.sh. An empty command is not worth a case (the guard blocks it
+#   as unreadable input).
+# Rule: every new bypass or false block becomes a case here before its fix.
+# The no-jq reader always blocks an input whose JSON form needs a backslash (a double
+#   quote or backslash inside single quotes), so scripts/test-hooks.sh expects block
+#   from that reader for such allow cases. The jq reader is expected to allow them.
+# Where a logged command held an em or en dash character, the text DASHES stands in for it.
+# Heredoc and multi-line commands are shortened to their first lines, a newline and ...
+#
+# Bypasses from the Codex reviews (round 1 and round 2) and from the owner.
+block	codex round 1	docker compose run --rm dev npm test # don't rebuild\ntouch /tmp/x
+block	codex round 1	docker compose run --rm dev npm test # "\ntouch /tmp/x
+block	codex round 1, normal	docker compose run --rm dev node -p "[1].map(n=>({value:n}))"
+block	codex round 1	docker compose run --rm dev echo $\\\n(touch /tmp/x)
+block	codex round 1	docker compose run --rm dev echo $'it\\'s'; touch /tmp/p
+block	codex round 1	docker compose run --rm dev npm test 2>&1\r
+block	codex round 1	docker compose run --rm dev npm test 2>&1\rtouch /tmp/x
+block	codex round 1	docker compose run --rm dev npm test >/dev/null\r
+block	codex round 1	docker compose run --rm dev npm test >\r/dev/null
+block	codex round 1	docker compose run --rm dev echo "$(id)"
+block	codex round 1	docker compose run --rm dev echo "$(touch /tmp/x)"
+block	codex round 1	docker compose run --rm dev echo $(id)
+block	codex round 1	docker compose run --rm dev echo `id`
+block	codex round 1	docker compose run --rm dev echo "`id`"
+block	codex round 1	docker compose run --rm dev echo ${x@P}
+block	codex round 1	docker compose run --rm dev echo "${x@P}"
+block	codex round 1	docker compose run --rm dev tee >(cat)
+block	codex round 1	docker compose run --rm dev diff <(ls) x
+block	codex round 1	docker compose run --rm dev npm test >> out.txt
+block	codex round 1	docker compose run --rm dev npm test < in.txt
+block	codex round 1	docker compose run --rm dev npm test | tail -n 5
+block	codex round 1	docker compose run --rm dev echo "abc
+block	codex round 1	docker compose run --rm dev echo 'abc
+block	codex round 1	docker compose run --rm dev echo $'abc
+block	codex round 1	docker compose run --rm dev echo a#b; touch /tmp/x
+block	codex round 1	cat > /tmp/edit.py 2>/dev/null; echo skip
+block	codex round 2	docker compose run --rm dev ls Refund\\ #1.xlsx > /tmp/log
+block	codex round 2	docker compose run --rm dev echo Refund\\ #1.xlsx 2> /tmp/log
+block	codex round 2	2>/dev/null docker compose run --rm dev npm test
+block	codex round 2	</dev/null docker compose run --rm dev npm test
+block	codex round 2	>/dev/null docker compose run --rm dev npm test
+block	codex round 2	docker compose run --rm dev npm test\rtouch /tmp/x
+block	codex round 2	docker compose run --rm dev npm test\0
+block	codex round 2	docker compose run --rm dev npm test\0\ntouch /tmp/x
+block	codex round 2	docker compose run --rm dev echo $[1+1]
+block	codex round 2	docker compose run --rm dev echo $((1+1))
+block	codex round 2	docker compose run --rm dev echo ${a[1]}
+block	codex round 2	docker compose run --rm dev echo ${x:1:2}
+block	codex round 2	docker compose run --rm dev echo $$'a'; touch /tmp/p
+block	codex round 2, normal	docker compose run --rm dev npm ls "${PKG:-@playwright/test}"
+block	codex round 2	docker compose run --rm dev echo hi >&/tmp/p
+block	codex round 2	docker compose run --rm dev echo hi &>>/tmp/p
+block	codex round 2	docker compose run --rm dev echo hi <>/tmp/p
+block	codex round 2	docker compose run --rm dev echo hi >|/tmp/p
+block	codex round 2	docker compose run --rm dev cat <<EOF\nhi\nEOF
+block	codex round 2	docker compose run --rm dev cat <<<hi
+block	owner review	docker compose run --rm dev npm test # note\\\ntouch /tmp/p
+block	owner review	docker compose run --rm dev echo $'it\\'s'; touch /tmp/p
+#
+# One block case for each character or shape the narrow form refuses.
+block	test-hooks	docker compose run --rm dev echo a#b
+block	test-hooks	docker compose run --rm dev echo #b
+block	test-hooks	docker compose run --rm dev echo a\\b
+block	test-hooks	docker compose run --rm dev echo "a"
+block	test-hooks	docker compose run --rm dev echo 'a'"b"
+block	test-hooks	docker compose run --rm dev echo $HOME
+block	test-hooks	docker compose run --rm dev echo ${HOME}
+block	test-hooks	docker compose run --rm dev echo a;b
+block	test-hooks	docker compose run --rm dev echo a&b
+block	test-hooks	docker compose run --rm dev echo a&&b
+block	test-hooks	docker compose run --rm dev echo a||b
+block	test-hooks	docker compose run --rm dev echo a|b
+block	test-hooks	docker compose run --rm dev echo a<b
+block	test-hooks	docker compose run --rm dev echo a>b
+block	test-hooks	docker compose run --rm dev echo (a)
+block	test-hooks	docker compose run --rm dev echo {a,b}
+block	test-hooks	docker compose run --rm dev echo [a]
+block	test-hooks	docker compose run --rm dev echo *
+block	test-hooks	docker compose run --rm dev echo a?
+block	test-hooks	docker compose run --rm dev echo ~
+block	test-hooks	docker compose run --rm dev echo ~/x
+block	test-hooks	docker compose run --rm dev echo !a
+block	test-hooks	docker compose run --rm dev echo a^b
+block	test-hooks	docker compose run --rm dev echo a\tb
+block	test-hooks	docker compose run --rm dev\techo a
+block	test-hooks	docker compose run --rm dev echo a\nb
+block	test-hooks	docker compose run --rm dev echo a\rb
+block	test-hooks	docker compose run --rm dev echo a\nb\n
+block	test-hooks	docker compose run --rm dev npm test\n
+block	test-hooks	docker compose run --rm dev echo 'a\nb'
+block	test-hooks	docker compose run --rm dev echo 'a\rb'
+block	test-hooks	docker compose run --rm dev echo 'a\0b'
+block	test-hooks	docker compose run --rm dev echo 'a' 'b
+block	test-hooks	docker compose run --rm dev echo '
+block	test-hooks	docker compose run --rm dev
+block	test-hooks	docker compose run --rm dev 
+block	test-hooks	docker compose run --rm dev    
+block	test-hooks	docker compose run --rm devx
+block	test-hooks	docker compose run --rm dev'x'
+block	test-hooks	docker compose run --rm dev2 npm test
+block	test-hooks	docker compose  run --rm dev npm test
+block	test-hooks	docker compose run  --rm dev npm test
+block	test-hooks	docker compose run --rm -T dev npm test
+block	test-hooks	docker compose run --rm --service-ports dev npm run dev
+block	test-hooks	docker compose run dev npm test
+block	test-hooks	docker run --rm node:26 node -v
+block	test-hooks	FOO=1 docker compose run --rm dev npm test
+block	test-hooks	sudo docker compose run --rm dev npm test
+block	test-hooks	env docker compose run --rm dev npm test
+block	test-hooks	cd src && docker compose run --rm dev npm test
+block	test-hooks	touch /tmp/p
+block	test-hooks	docker compose run --rm dev npm test; touch /tmp/p
+block	test-hooks	docker compose run --rm dev npm test && touch /tmp/p
+block	test-hooks	docker compose run --rm dev npm test || touch /tmp/p
+block	test-hooks	docker compose run --rm dev npm test > /tmp/p
+block	test-hooks	docker compose run --rm dev npm test 2> /tmp/p
+block	test-hooks	docker compose run --rm dev npm test 2>&1
+block	test-hooks	docker compose run --rm dev npm test >/dev/null
+block	test-hooks	docker compose run --rm dev npm test &
+block	test-hooks	docker compose run --rm dev sh -c "echo hi"
+block	test-hooks	docker compose run --rm dev sh -c 'echo hi'; touch /tmp/p
+block	test-hooks	docker compose run --rm dev sh -c 'echo hi' > /tmp/p
+block	test-hooks	docker compose run --rm dev sh -c 'echo hi' | tee /tmp/p
+block	test-hooks	docker compose run --rm dev sh -c 'echo hi'\ntouch /tmp/p
+#
+# test-hooks cases the narrow form flipped from allowed to blocked.
+block	test-hooks, flipped	docker compose run --rm dev sh -c "npm test | grep foo"
+block	test-hooks, flipped	docker compose run --rm dev npm test >/dev/null 2>&1
+block	test-hooks, flipped	docker compose run --rm dev npm test </dev/null
+block	test-hooks, flipped	docker compose run --rm dev sh -c "npm test | tail -n 5"
+block	test-hooks, flipped	docker compose run --rm dev npm run lint && docker compose run --rm dev npm test
+block	test-hooks, flipped	docker compose run --rm dev echo "a\\b"
+block	test-hooks, flipped	docker compose run --rm dev echo "a\tb"
+block	test-hooks, flipped	docker compose run --rm dev npm test # don't rebuild
+block	test-hooks, flipped	docker compose run --rm dev echo ${#HOME}
+block	test-hooks, flipped	docker compose run --rm dev echo "<(ls)"
+block	test-hooks, flipped	docker compose run --rm dev echo $'it\\'s'
+block	test-hooks, flipped	docker compose run --rm dev echo ${HOME}
+block	test-hooks, flipped	docker compose run --rm dev echo "abc" 'def'
+#
+# Host commands the kiro-cli log shows (home paths already replaced). Multi-line
+# commands are shortened to their first lines.
+block	kiro-cli log	ls -la; ls -la .kiro .kiro/steering 2>/dev/null; git log --oneline | head -5; find . -path ./node_modules -prune -o -path ./.git -prune -o -type f -print | head -100
+block	kiro-cli log	cat AGENTS.md CLAUDE.md README.md .gitignore local-ci/README.md local-ci/gate.sh .githooks/commit-msg; head -60 docs/rules.md docs/decisions.md; head -30 docs/research.md
+block	kiro-cli log	cd .kiro/steering\ncat > product.md <<'EOF'\n...
+block	kiro-cli log	curl -s https://nodejs.org/dist/index.json | jq -r '[.[]|select(.lts!=false)][0:3][]|"\\(.version) \\(.lts) \\(.date)"'; date; docker --version 2>&1 | head -1; git branch --show-current
+block	kiro-cli log	docker manifest inspect node:26.13.1-bookworm-slim 2>&1 | jq -r '.manifests[]|"\\(.platform.architecture) \\(.digest)"' 2>&1 | head; docker buildx imagetools inspect node:26.13.1-bookworm-slim 2>&1 | head -5
+block	kiro-cli log	cat > compose.yaml <<'EOF'\n...
+block	kiro-cli log	python3 - <<'EOF'\np='.kiro/steering/tech.md'\n...
+block	kiro-cli log	python3 - <<'EOF'\np='README.md'\n...
+block	kiro-cli log	python3 - <<'EOF'\ndef sub(p,a,b):\n...
+block	kiro-cli log	python3 - <<'EOF'\np='AGENTS.md'\n...
+block	kiro-cli log	cd /path/to/repo && python3 - <<'EOF'\np='docs/decisions.md'\n...
+block	kiro-cli log	python3 - <<'EOF'\np='docs/decisions.md'\nold='''  A task tests the build against the sample workbooks.\n...
+block	kiro-cli log	ls -la .kiro .kiro/steering; git branch -a; git status --short --ignored | head
+block	kiro-cli log	git log --oneline -3 origin/kiro-steering; git ls-tree -r --name-only origin/kiro-steering | grep kiro; git log --oneline -3 dev-container
+block	kiro-cli log	git status --short; ls .kiro/steering; grep -n "Mac\\|dev container" .kiro/steering/*.md AGENTS.md docs/decisions.md | head -20; sed -n 1,12p docs/decisions.md
+block	kiro-cli log	sed -n 15,19p AGENTS.md | awk '{print length": "$0}'; awk 'length>100' AGENTS.md | wc -l
+block	kiro-cli log	awk 'length>100{print NR": "length}' AGENTS.md; sed -n 15,19p AGENTS.md
+block	kiro-cli log	git diff AGENTS.md
+block	kiro-cli log	jq . .kiro/agents/coldspot.json >/dev/null && echo valid; git status --short; grep -c '[DASHES]' .kiro/agents/coldspot.json
+block	kiro-cli log	jq -e '.permissions.rules[2].match|length' .kiro/agents/coldspot.json; git status --short 2>/dev/null
+block	kiro-cli log	node --version
+block	kiro-cli log	grep -rni "sandbox" AGENTS.md README.md .kiro/steering docs/decisions.md CLAUDE.md; sed -n 1,10p docs/decisions.md
+block	kiro-cli log	git status --short 2>/dev/null; git diff docs/decisions.md 2>/dev/null | grep '^+' | grep -c '[DASHES]'
+block	kiro-cli log	git status --short 2>&1 | grep -v 'unable to access'; echo ---; git log --oneline -3 2>&1 | grep -v 'unable to access'; ls .kiro/settings 2>&1
+block	kiro-cli log	git diff docs/decisions.md 2>/dev/null | grep '^+' | grep -c '[DASHES]'; grep -rniE "sandbox" AGENTS.md README.md CLAUDE.md .kiro/steering | wc -l
+block	kiro-cli log	cd .kiro/steering && ls; for f in typescript.md testing.md; do echo "== $f"; cat "$f" 2>&1; done; grep -c '[DASHES]' typescript.md testing.md
+block	kiro-cli log	ls -la .kiro .kiro/specs 2>&1; find . -path ./node_modules -prune -o -path ./.git -prune -o \\( -name '*.xlsx' -o -name '*.xls' -o -name '*.ods' \\) -print; grep -n -i "sample\\|fixture" docs/*.md | head
+block	kiro-cli log	git status --short
+block	kiro-cli log	F=.kiro/specs/workbook-import-formula-runner/design.md; wc -l $F; ls -la .kiro/specs/workbook-import-formula-runner/; git status --short; echo ---; sed -n '1640,1700p' $F | cut -c1-200
+block	kiro-cli log	cd ~/Library/Application\\ Support 2>/dev/null && ls; for d in Kiro Code; do [ -d "$d/User/History" ] && echo "has $d/User/History"; done; grep -rl "workbook-import-formula-runner/design.md" Kiro/User/History/*/entries.json 2>/dev/null | head
+block	kiro-cli log	cd ~/Library/Application\\ Support/Kiro/User/History/-0000example && ls -la --time-style=full-iso 2>/dev/null | head -30 || ls -la; echo ---; cat entries.json | head -c 1500
+block	kiro-cli log	cd ~/Library/Application\\ Support/Kiro/User/History/-0000example && jq -r '.entries | length' entries.json && jq -r '.entries[-12:][] | "\\(.id) \\(.timestamp/1000|floor)"' entries.json | while read id ts; do printf "%s %s lines=%s bytes=%s\\n" "$id" "$(date -r $ts '+%m-%d %H:%M:%S')" "$(wc -l < $id)" "$(wc -c < $id)"; done; echo "current: $(wc -l < /path/to/repo/.kiro/specs/workbook-import-formula-runner/design.md) lines"; date '+now %m-%d %H:%M:%S'
+block	kiro-cli log	cd ~/Library/Application\\ Support/Kiro/User/History/-0000example && echo "=== a -> b ===" && diff a.md b.md | cut -c1-260; echo; echo "=== b -> c ===" && diff b.md c.md | cut -c1-260
+block	kiro-cli log	cd ~/Library/Application\\ Support/Kiro/User/History/-0000example && echo "a line 1661-1665:" && sed -n '1661,1665p' a.md | cut -c1-160; echo; echo "b line 1659-1668:" && sed -n '1659,1668p' b.md | cut -c1-160
+block	kiro-cli log	F=.kiro/specs/workbook-import-formula-runner/design.md; wc -l $F; grep -n '^## ' $F | tail -8
+block	kiro-cli log	python3 --version
+block	kiro-cli log	git commit --dry-run --allow-empty -m "Hook test" -m "Co-authored-by: Test <test@example.com>"
+block	kiro-cli log	node -v
+block	kiro-cli log	docker compose run --rm dev true; node -v
+block	kiro-cli log	echo skip
+block	kiro-cli log	true
+block	kiro-cli log	cat compose.yaml
+block	kiro-cli log	cat > /tmp/x <<'EOF'\nEOF\nrm /tmp/x
+block	kiro-cli log	sed -n '1022p;391p' .kiro/specs/workbook-import-formula-runner/design.md
+block	kiro-cli log	cat > /tmp/edit.py 2>/dev/null; echo skip
+block	kiro-cli log	cat /dev/null
+block	kiro-cli log	touch /tmp/kiro-guard-probe
+block	kiro-cli log	echo probe > /tmp/kiro-guard-probe-2
+#
+# Container commands from the kiro-cli log that the narrow form blocks. These are
+# normal commands, so the list of them can be printed.
+block	kiro-cli log, normal	docker compose run --rm dev node --version 2>&1 | tail -3
+block	kiro-cli log, normal	docker compose run --rm dev grep -n -i -E "vitest|fast-check|jsdom|testing-library|eslint|plugin-react|@types" .kiro/specs/workbook-import-formula-runner/design.md | head -40; docker compose run --rm dev ls -a
+block	kiro-cli log, normal	docker compose run --rm dev sh -c 'for p in typescript react react-dom vite hyperformula vitest fast-check jsdom @testing-library/react @testing-library/dom @testing-library/jest-dom eslint @eslint/js typescript-eslint @vitejs/plugin-react @types/react @types/react-dom @types/node globals eslint-plugin-react-hooks; do echo "$p $(npm view $p version 2>&1 | tail -1)"; done; npm view typescript@7.0.2 version; npm view react@19.3.1 version; npm view vite@8.3.8 version; npm view hyperformula@3.5.0 version' 2>&1 | grep -v Container
+block	kiro-cli log, normal	docker compose run --rm dev npm install --save-exact react@19.3.1 react-dom@19.3.1 hyperformula@3.5.0 2>&1 | tail -15; docker compose run --rm dev npm install --save-dev --save-exact typescript@7.0.2 vite@8.3.8 vitest@5.1.1 fast-check@4.11.0 jsdom@31.0.1 @testing-library/react@16.3.3 @testing-library/dom@10.4.2 eslint@10.15.0 @eslint/js@10.0.1 typescript-eslint@8.74.0 @vitejs/plugin-react@6.3.0 @types/react@19.3.0 @types/react-dom@19.3.0 @types/node@26.6.6 globals@17.14.0 2>&1 | tail -20
+block	kiro-cli log, normal	docker compose run --rm dev npm install --legacy-peer-deps --save-dev --save-exact typescript@7.0.2 vite@8.3.8 vitest@5.1.1 fast-check@4.11.0 jsdom@31.0.1 @testing-library/react@16.3.3 @testing-library/dom@10.4.2 eslint@10.15.0 @eslint/js@10.0.1 typescript-eslint@8.74.0 @vitejs/plugin-react@6.3.0 @types/react@19.3.0 @types/react-dom@19.3.0 @types/node@26.6.6 globals@17.14.0 2>&1 | tail -15
+block	kiro-cli log, normal	for s in typecheck lint test build; do echo "=== $s"; docker compose run --rm dev npm run $s 2>&1 | grep -v -E "^ ?Container|npm notice"; echo "exit ${pipestatus[1]}"; done
+block	kiro-cli log, normal	docker compose run --rm dev sh -c '\nrm .npmrc\nnpm pkg set "overrides.typescript-eslint.typescript=npm:@typescript/typescript6@6.0.2" \n...
+block	kiro-cli log, normal	docker compose run --rm dev sh -c '\nnpm pkg delete overrides\nnpm pkg delete devDependencies.typescript\n...
+block	kiro-cli log, normal	docker compose run --rm dev sh -c '\nnpm pkg set "scripts.typecheck=node node_modules/typescript7/bin/tsc --noEmit"\nfor s in typecheck lint test build; do echo "=== $s"; npm run $s 2>&1; echo "exit $?"; done\n...
+block	kiro-cli log, normal	docker compose run --rm dev sh -c '\nS="import { HyperFormula } from \\"hyperformula\\"; export const a = (): unknown => [HyperFormula, fetch(\\"x\\")];...\n...
+block	kiro-cli log, normal	docker compose run --rm -T dev sh -c 'mkdir -p /tmp/hf && cd /tmp/hf && npm init -y >/dev/null 2>&1 && npm i --no-audit --no-fund hyperformula@3.5.0 >/dev/null 2>&1; node -e "console.log(require(\\"hyperformula/package.json\\").version)" && cat > c.cjs && node c.cjs' <<'EOF'\nconst { HyperFormula } = require('hyperformula');\n...
+block	kiro-cli log, normal	docker compose run --rm -T dev sh -c 'cd /tmp/hf 2>/dev/null || { mkdir -p /tmp/hf && cd /tmp/hf && npm init -y >/dev/null 2>&1 && npm i --no-audit --no-fund hyperformula@3.5.0 >/dev/null 2>&1; }; grep "\\"version\\"" node_modules/hyperformula/package.json; cat > c.cjs && node c.cjs' <<'EOF'\nconst { HyperFormula } = require('hyperformula');\n...
+block	kiro-cli log, normal	docker compose run --rm -T dev sh -c 'mkdir -p /tmp/hf2 && cd /tmp/hf2 && npm init -y >/dev/null 2>&1 && npm i --no-audit --no-fund hyperformula@3.5.0 >/dev/null 2>&1; grep "\\"version\\"" node_modules/hyperformula/package.json; cat > c.cjs && node c.cjs' <<'EOF'\nconst { HyperFormula } = require('hyperformula');\n...
+block	kiro-cli log, normal	docker compose run --rm -T dev sh -c 'mkdir -p /tmp/hf4 && cd /tmp/hf4 && npm init -y >/dev/null 2>&1 && npm i --no-audit --no-fund hyperformula@3.5.0 >/dev/null 2>&1; grep "\\"version\\"" node_modules/hyperformula/package.json; cat > c.cjs && node c.cjs' <<'EOF'\nconst { HyperFormula } = require('hyperformula');\n...
+block	kiro-cli log, normal	docker compose run --rm -T dev sh -c 'mkdir -p /tmp/hf5 && cd /tmp/hf5 && npm init -y >/dev/null 2>&1 && npm i --no-audit --no-fund hyperformula@3.5.0 >/dev/null 2>&1; grep "\\"version\\"" node_modules/hyperformula/package.json; cat > c.cjs && node c.cjs' <<'EOF'\nconst { HyperFormula } = require('hyperformula');\n...
+block	kiro-cli log, normal	docker compose run --rm -T dev sh -c 'mkdir -p /tmp/hf6 && cd /tmp/hf6 && npm init -y >/dev/null 2>&1 && npm i --no-audit --no-fund hyperformula@3.5.0 >/dev/null 2>&1; grep "\\"version\\"" node_modules/hyperformula/package.json; cat > c.cjs && node c.cjs' <<'EOF'\nconst { HyperFormula } = require('hyperformula');\n...
+block	kiro-cli log, normal	docker compose run --rm -T dev sh -c 'echo "=== npm ci"; npm ci 2>&1 | tail -4; for s in typecheck lint test build; do echo "=== $s"; npm run $s 2>&1 | tail -12; done' ; echo "compose exit $?"
+block	kiro-cli log, normal	docker compose run --rm -T dev sh -c 'for s in typecheck lint test build; do npm run --silent $s >/tmp/o 2>&1; echo "$s exit $?"; done; tail -5 /tmp/o'
+block	kiro-cli log, normal	docker compose run --rm -T dev sh -c 'for t in bash git jq tar grep sed mktemp; do printf "%s: " $t; command -v $t || echo MISSING; done; bash --version | head -1'
+block	kiro-cli log, normal	docker compose run --rm -T dev sh -c '\nf=local-ci/gate.test.sh\nsed -i \\\n...
+block	kiro-cli log, normal	docker compose run --rm -T dev bash -c 'bash -n local-ci/gate.test.sh; echo "bash -n exit $?"; if grep -n -P "\\x{2014}|\\x{2013}" local-ci/gate.test.sh; then echo "dashes found"; else echo "no em or en dashes"; fi; grep -n "stub_.*rc=" local-ci/gate.test.sh'
+block	kiro-cli log, normal	docker compose run --rm -T dev bash -c 'em=$(printf "\\342\\200\\224"); en=$(printf "\\342\\200\\223"); grep -n -F -e "$em" -e "$en" local-ci/gate.test.sh; echo "grep exit $? (1 means no match)"'
+block	kiro-cli log, normal	docker compose run --rm -T dev bash -c 'bash -n local-ci/gate.test.sh; echo "bash -n exit $?"; em=$(printf "\\342\\200\\224"); en=$(printf "\\342\\200\\223"); grep -n -F -e "$em" -e "$en" local-ci/gate.test.sh; echo "dash grep exit $? (1 means none)"'
+block	kiro-cli log, normal	docker compose run --rm dev npm run typecheck; echo "EXIT $?"; docker compose run --rm dev npm run lint; echo "EXIT $?"; docker compose run --rm dev npm test; echo "EXIT $?"
+block	kiro-cli log, normal	docker compose run --rm dev npm run typecheck 2>&1 | tail -15; docker compose run --rm dev npm run lint 2>&1 | tail -30; docker compose run --rm dev npm test 2>&1 | tail -40
+block	kiro-cli log, normal	docker compose run --rm dev npm run typecheck 2>&1 | tail -5; docker compose run --rm dev npm run lint 2>&1 | grep -v notice | tail -15; docker compose run --rm dev npm test 2>&1 | grep -v notice | tail -15
+block	kiro-cli log, normal	docker compose run --rm dev npm run typecheck 2>&1 | tail -5; docker compose run --rm dev npm run lint 2>&1 | tail -12; docker compose run --rm dev npm test 2>&1 | tail -18
+block	kiro-cli log, normal	docker compose run --rm dev npm test 2>&1 | tail -18
+block	kiro-cli log, normal	docker compose run --rm dev npm run typecheck 2>&1 | tail -4; echo "typecheck exit ${PIPESTATUS[0]}"; docker compose run --rm dev npm run lint >/tmp/l.txt 2>&1; echo "lint exit $?"; docker compose run --rm dev npm test >/tmp/t.txt 2>&1; echo "test exit $?"
+block	kiro-cli log, normal	docker compose run --rm dev npm run typecheck 2>&1 | tail -20; echo "EXIT typecheck: ${pipestatus[1]}"; docker compose run --rm dev npm run lint 2>&1 | tail -20; echo "EXIT lint: ${pipestatus[1]}"; docker compose run --rm dev npm test 2>&1 | tail -30; echo "EXIT test: ${pipestatus[1]}"
+block	kiro-cli log, normal	docker compose run --rm dev npm run typecheck; echo "typecheck exit $?"; docker compose run --rm dev npm run lint; echo "lint exit $?"; docker compose run --rm dev npm test; echo "test exit $?"
+block	kiro-cli log, normal	docker compose run --rm dev npm run typecheck; echo "EXIT=$?"
+block	kiro-cli log, normal	docker compose run --rm dev npm run lint; echo "EXIT=$?"
+block	kiro-cli log, normal	docker compose run --rm dev npm test; echo "EXIT=$?"
+block	kiro-cli log, normal	docker compose run --rm dev npm run build; echo "EXIT=$?"
+block	kiro-cli log, normal	docker compose run --rm dev npm run test:e2e; echo "EXIT=$?"
+block	kiro-cli log, normal	docker compose run --rm dev npm run typecheck 2>&1 | tail -30
+block	kiro-cli log, normal	docker compose run --rm dev npm run lint 2>&1 | tail -30
+block	kiro-cli log, normal	docker compose run --rm dev npm test 2>&1 | tail -30
+block	kiro-cli log, normal	docker compose run --rm dev sh scripts/check-lockfile-integrity.sh; echo "EXIT=$?"
+block	kiro-cli log, normal	docker compose run --rm dev npm run typecheck 2>&1 | tail -n 8; echo "EXIT=${pipestatus[1]}"; docker compose run --rm dev npm run lint 2>&1 | tail -n 8; echo "EXIT=${pipestatus[1]}"; docker compose run --rm dev npm test 2>&1 | tail -n 15; echo "EXIT=${pipestatus[1]}"
+block	kiro-cli log, normal	docker compose run --rm dev bash scripts/test-hooks.sh; echo "exit=$?"
+block	kiro-cli log, normal	docker compose run --rm dev sh -c "command -v jq || echo no-jq"
+#
+# Container commands from the kiro-cli log that the narrow form passes.
+allow	kiro-cli log	docker compose run --rm dev node --version
+allow	kiro-cli log	docker compose run --rm dev node -v
+allow	kiro-cli log	docker compose run --rm dev python3 --version
+allow	kiro-cli log	docker compose run --rm dev bash scripts/test-hooks.sh
+allow	kiro-cli log	docker compose run --rm dev sh -c 'for p in typescript react react-dom vite hyperformula vitest fast-check jsdom @testing-library/react @testing-library/dom @testing-library/jest-dom eslint @eslint/js typescript-eslint @vitejs/plugin-react @types/react @types/react-dom @types/node globals eslint-plugin-react-hooks; do echo "$p $(npm view $p version 2>&1 | tail -1)"; done; for s in typescript@7.0.2 react@19.3.1 vite@8.3.8 hyperformula@3.5.0; do echo "$s -> $(npm view $s version 2>&1 | tail -1)"; done'
+allow	kiro-cli log	docker compose run --rm dev sh -c 'for s in typecheck lint test build; do echo "=== $s"; npm run $s 2>&1; echo "exit $?"; done'
+allow	kiro-cli log	docker compose run --rm dev sh -c 'npm view @typescript/typescript6 version dist-tags 2>&1 | head; sed -n 35,60p node_modules/typescript-eslint/dist/index.js; ls node_modules/typescript/bin node_modules/typescript/lib | head -20'
+allow	kiro-cli log	docker compose run --rm dev sh -c 'npm install 2>&1 | head -30; cat package.json'
+allow	kiro-cli log	docker compose run --rm dev sh -c 'npm view @typescript/typescript6@6.0.2 name bin main description license; npm view typescript@7.0.2 bin main description'
+allow	kiro-cli log	docker compose run --rm dev sh -c 'npm ls @typescript/old --all 2>&1 | tail -5; cat node_modules/@typescript/old/package.json | head -12; ls node_modules/typescript7/bin; node node_modules/typescript7/bin/tsc --version'
+allow	kiro-cli log	docker compose run --rm dev sh -c 'echo "--- tsc6"; npx tsc6 --version; npx tsc6 -p tsconfig.json --noEmit; echo "exit $?"; echo "--- tsc (6.0.3)"; npx tsc --version; npx tsc -p tsconfig.json --noEmit; echo "exit $?"; echo "--- ts7"; node node_modules/typescript7/bin/tsc -p tsconfig.json --noEmit; echo "exit $?"'
+allow	kiro-cli log	docker compose run --rm dev sh -c 'mkdir -p /tmp/ts5 && cd /tmp/ts5 && npm init -y >/dev/null && npm i --silent typescript@5.9 >/dev/null 2>&1; cd /app; /tmp/ts5/node_modules/.bin/tsc --version; /tmp/ts5/node_modules/.bin/tsc -p tsconfig.json --noEmit; echo "exit $?"; /tmp/ts5/node_modules/.bin/tsc -p tsconfig.json --showConfig | head -5'
+allow	kiro-cli log	docker compose run --rm dev sh -c 'echo "--- status-ok refs"; grep -rn "status-ok" --exclude-dir=node_modules --exclude-dir=.git . ; echo "--- bash -n"; bash -n local-ci/gate.sh; echo "exit $?"; echo "--- hook tests"; bash scripts/test-hooks.sh 2>&1 | tail -4; echo "exit $?"'
+allow	kiro-cli log	docker compose run --rm dev npm run typecheck
+allow	kiro-cli log	docker compose run --rm dev npm run lint
+allow	kiro-cli log	docker compose run --rm dev npm test
+allow	kiro-cli log	docker compose run --rm dev npm install --save-dev --save-exact @playwright/test@1.64.1
+allow	kiro-cli log	docker compose run --rm dev npm run test:e2e
+allow	kiro-cli log	docker compose run --rm dev sh -c 'grep -n "" local-ci/README.md | sed -n "16p"'
+allow	kiro-cli log	docker compose run --rm dev npx vitest run src/config/playwrightVersion.test.ts
+allow	kiro-cli log	docker compose run --rm dev npm run build
+allow	kiro-cli log	docker compose run --rm dev npm install --save-exact https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
+allow	kiro-cli log	docker compose run --rm dev cat node_modules/xlsx/package.json
+allow	kiro-cli log	docker compose run --rm dev sh -c 'git --version; git diff --stat; git diff package-lock.json package.json'
+allow	kiro-cli log	docker compose run --rm dev sh scripts/check-lockfile-integrity.sh
+allow	kiro-cli log	docker compose run --rm dev cat kiro-edit-probe.txt
+allow	kiro-cli log	docker compose run --rm dev sh -c 'command -v jq || echo no-jq'
+#
+# Commands the steering files, AGENTS.md, the READMEs and the spec tasks tell Kiro to run.
+allow	tech.md	docker compose run --rm dev bash scripts/test-hooks.sh
+allow	tech.md	docker compose run --rm dev npm test -- --passWithNoTests src/engine
+allow	tech.md, old example	docker compose run --rm dev sh -c 'npm test 2>&1 | tail -n 30'
+allow	AGENTS.md	docker compose run --rm dev npm test
+allow	README.md	docker compose run --rm dev node -v
+allow	tasks.md workbook-import-formula-runner 1.1	docker compose run --rm dev npm install --save-exact react@19.3.1 react-dom@19.3.1 hyperformula@3.5.0
+allow	tasks.md workbook-import-formula-runner 1.3	docker compose run --rm dev sh -c 'npm ci && npm run typecheck && npm run lint && npm test'
+allow	tasks.md workbook-import-formula-runner	docker compose run --rm dev npm run test:e2e
+allow	tasks.md rules-check 1.1	docker compose run --rm dev npm run typecheck
+allow	tasks.md rules-check 1.1	docker compose run --rm dev npm run lint
+allow	tasks.md rules-check 1.1	docker compose run --rm dev npm test
+allow	tasks.md rules-check 1.1	docker compose run --rm dev npm run build
+#
+# Allowed cases already in scripts/test-hooks.sh that the narrow form still passes.
+allow	test-hooks	docker compose run --rm dev npm test
+allow	test-hooks	docker compose run --rm dev npm run lint
+allow	test-hooks	docker compose run --rm dev bash scripts/test-hooks.sh
+allow	test-hooks	docker compose run --rm dev sh scripts/check-lockfile-integrity.sh
+allow	test-hooks	docker compose run --rm dev sh -c 'echo x > /tmp/x'
+allow	test-hooks	docker compose run --rm dev sh -c 'printf "a\\nb"'
+allow	test-hooks	docker compose run --rm dev sh -c 'diff <(ls) x'
+allow	test-hooks	docker compose run --rm dev echo '$(id)'
+allow	test-hooks	docker compose run --rm dev echo '`id`'
+allow	test-hooks	docker compose run --rm dev sh -c 'echo ${x@P}'
+#
+# Shapes the narrow form allows. Leading spaces are not trimmed any more (IAC-517,
+# round 3): the case with two leading spaces was allow and is now block.
+allow	test-hooks	docker compose run --rm dev echo hi
+allow	test-hooks	docker compose run --rm dev   npm    test
+block	test-hooks, flipped	  docker compose run --rm dev npm test  
+allow	test-hooks	docker compose run --rm dev npx vitest run --grep='a b'
+allow	test-hooks	docker compose run --rm dev npx vitest run -t 'a b'
+allow	test-hooks	docker compose run --rm dev echo ''
+allow	test-hooks	docker compose run --rm dev echo 'a b' 'c d'
+allow	test-hooks	docker compose run --rm dev echo a'b'c
+allow	test-hooks	docker compose run --rm dev echo '#'
+allow	test-hooks	docker compose run --rm dev echo '|'
+allow	test-hooks	docker compose run --rm dev echo '>'
+allow	test-hooks	docker compose run --rm dev echo ';'
+allow	test-hooks	docker compose run --rm dev echo '$HOME'
+allow	test-hooks	docker compose run --rm dev echo '('
+allow	test-hooks	docker compose run --rm dev echo '\\'
+allow	test-hooks	docker compose run --rm dev echo '"'
+allow	test-hooks	docker compose run --rm dev echo 'a\tb'
+allow	test-hooks	docker compose run --rm dev echo A-Za-z0-9_-./:=,+@%
+allow	test-hooks	docker compose run --rm dev sh -c 'npm test 2>&1 | tail -n 30'
+#
+# Commands the owner runs in a terminal. Kiro does not run these, and the guard blocks them.
+block	tech.md, owner-run	docker compose run --rm --service-ports dev npm run dev -- --host
+block	README.md, owner-run	docker compose run --rm --service-ports dev npm run dev -- --host
+block	AGENTS.md, owner-run	bash local-ci/gate.sh quick
+block	tech.md, owner-run	bash local-ci/gate.sh quick
+block	local-ci/README.md, owner-run	bash local-ci/gate.test.sh
+block	local-ci/README.md, owner-run	docker compose run --rm -T dev bash scripts/test-hooks.sh
+block	tech.md, owner-run	git config core.hooksPath .githooks
+block	guard-ai-eval, owner-run	bash scripts/guard-ai-eval.sh
+#
+# Round 3 (Codex review of the narrow form, IAC-517). A command passes only if it starts
+# exactly with docker: leading spaces and tabs block, trailing spaces are still trimmed.
+block	codex round 3	 docker compose run --rm dev npm test
+block	codex round 3	  docker compose run --rm dev npm test
+block	codex round 3	\tdocker compose run --rm dev npm test
+allow	codex round 3	docker compose run --rm dev npm test   
+# The steering example keeps the test exit code with pipefail.
+allow	tech.md, codex round 3	docker compose run --rm dev bash -c 'set -o pipefail; npm test 2>&1 | tail -n 30'
+# zsh replaces a word that starts with an unquoted = by a command path.
+block	codex round 3	docker compose run --rm dev echo =sh
+block	codex round 3	docker compose run --rm dev echo a =sh
+block	codex round 3	docker compose run --rm dev =ls
+allow	codex round 3	docker compose run --rm dev echo '=sh'
+allow	codex round 3	docker compose run --rm dev echo '='sh
+block	codex round 3, flipped	docker compose run --rm dev env A=b
+allow	codex round 3	docker compose run --rm dev npx vitest run --reporter=verbose
+#
+# Codex review of e108bb2. An unquoted NAME=value word becomes an environment variable
+# for docker under bash's keyword option (set -k), so it is blocked. A quoted word, and
+# an = after a non-identifier, stay allowed. A literal DEL (written \x7f) is valid JSON
+# and allowed inside a single-quoted run.
+block	codex review of e108bb2	docker compose run --rm dev env PATH=/x npm test
+block	codex review of e108bb2	docker compose run --rm dev npm test DOCKER_HOST=tcp://x
+block	codex review of e108bb2	docker compose run --rm dev env COMPOSE_FILE=x npm test
+block	codex review of e108bb2	docker compose run --rm dev env DOCKER_CONFIG=x npm test
+block	codex review of e108bb2	docker compose run --rm dev echo _a1=b
+block	codex review of e108bb2	docker compose run --rm dev echo A+=b
+block	codex review of e108bb2	docker compose run --rm dev echo a  B=c
+allow	codex review of e108bb2	docker compose run --rm dev env 'A=b'
+allow	codex review of e108bb2	docker compose run --rm dev env 'PATH=/x' npm test
+allow	codex review of e108bb2	docker compose run --rm dev echo 'DOCKER_HOST=x'
+allow	codex review of e108bb2	docker compose run --rm dev echo a.b=c
+allow	codex review of e108bb2	docker compose run --rm dev echo @scope/pkg=x
+allow	codex review of e108bb2	docker compose run --rm dev echo 1=b
+allow	codex review of e108bb2	docker compose run --rm dev echo A'='b
+allow	codex review of e108bb2	docker compose run --rm dev echo --x=A=b
+allow	codex review of e108bb2	docker compose run --rm dev echo '\x7f'
+allow	codex review of e108bb2	docker compose run --rm dev echo a'b\x7fc'd
+block	codex review of e108bb2	docker compose run --rm dev echo \x7f
+block	codex review of e108bb2	docker compose run --rm dev echo a\x7fb
+#
+# Codex review of e19f485. zsh removes empty quoted runs first, so ''=sh is an unquoted =sh.
+# A non-empty quoted run keeps the = quoted.
+block	codex review of e19f485	docker compose run --rm dev echo ''=sh
+block	codex review of e19f485	docker compose run --rm dev echo ''''=sh
+block	codex review of e19f485	docker compose run --rm dev echo a ''=sh
+allow	codex review of e19f485	docker compose run --rm dev echo ''
+allow	codex review of e19f485	docker compose run --rm dev echo '' a
+allow	codex review of e19f485	docker compose run --rm dev echo '='sh
