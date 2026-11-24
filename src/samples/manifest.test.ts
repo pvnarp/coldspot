@@ -32,9 +32,10 @@ describe('sample manifest', () => {
   );
 
   it.each(SAMPLE_WORKBOOKS.map((s) => [s.id, s] as const))(
-    'PR #25 review round 1, blocking 1: entry %s description contains "Invented test material" (2.2)',
+    'PR #25 review round 2, nit: entry %s label or description contains "Invented test material" (2.2, 12.2)',
     (_id, sample) => {
-      expect(sample.description).toContain('Invented test material');
+      const phrase = 'Invented test material';
+      expect(sample.label.includes(phrase) || sample.description.includes(phrase)).toBe(true);
     },
   );
 

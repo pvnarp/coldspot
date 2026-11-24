@@ -33,6 +33,37 @@ function entryText(fileName: string, part: string): string {
   return decoder.decode(entry.data);
 }
 
+// The part name of the worksheet called sheetName, found through workbook.xml and its relationships.
+function sheetPart(fileName: string, sheetName: string): string {
+  const workbook = entryText(fileName, 'xl/workbook.xml');
+  const id = new RegExp(`<sheet name="${sheetName}"[^>]* r:id="(rId\\d+)"`).exec(workbook)?.[1];
+  if (id === undefined) throw new Error(`No sheet ${sheetName} in ${fileName}`);
+  const rels = entryText(fileName, 'xl/_rels/workbook.xml.rels');
+  const target = new RegExp(`<Relationship Id="${id}" [^>]*Target="([^"]+)"`).exec(rels)?.[1];
+  if (target === undefined) throw new Error(`No relationship ${id} in ${fileName}`);
+  return `xl/${target}`;
+}
+
+// The numeric values of a single-column range such as A2:A4 on the named sheet, in cell order.
+function numericKeys(fileName: string, sheetName: string, range: string): number[] {
+  const bounds = /^([A-Z]+)(\d+):\1(\d+)$/.exec(range);
+  if (bounds === null) throw new Error(`Not a single-column range: ${range}`);
+  const column = bounds[1] ?? '';
+  const sheet = entryText(fileName, sheetPart(fileName, sheetName));
+  const keys: number[] = [];
+  for (let row = Number(bounds[2]); row <= Number(bounds[3]); row++) {
+    const match = new RegExp(`<c r="${column}${row}"[^>]*><v>([^<]*)</v>`).exec(sheet);
+    const value = Number(match?.[1]);
+    if (match === null || Number.isNaN(value)) throw new Error(`No numeric key in ${sheetName}!${column}${row}`);
+    keys.push(value);
+  }
+  return keys;
+}
+
+function hasDescendingPair(keys: number[]): boolean {
+  return keys.some((key, i) => i > 0 && key < (keys[i - 1] ?? Number.NEGATIVE_INFINITY));
+}
+
 describe('sample workbooks', () => {
   it('lists one fixture for each manifest entry', () => {
     expect(WORKBOOKS.map((w) => w.fileName).sort()).toEqual(SAMPLE_WORKBOOKS.map((s) => s.fileName).sort());
@@ -125,6 +156,39 @@ describe('sample workbooks', () => {
     const sheet = entryText('commission-basic.xlsx', 'xl/worksheets/sheet1.xml');
     expect(formulaOf(sheet, 'C2').text).toBe('VLOOKUP(B2,Rates!$A$2:$B$4,2,TRUE)');
     expect(formulaOf(sheet, 'E4').text).toBe('MIN(D4,$F$2)');
+  });
+
+  it('PR #25 review round 2, should fix 1: the lookup keys used by Tour!B2 and Tour!B4 contain a descending pair', () => {
+    const tour = entryText('findings-tour.xlsx', 'xl/worksheets/sheet1.xml');
+    const approximate = /^VLOOKUP\([^,]+,Data!(A\d+:A\d+|[A-Z]+\d+:[A-Z]+\d+),\d+,TRUE\)$/.exec(formulaOf(tour, 'B2').text);
+    const lookup = /^LOOKUP\([^,]+,Data!([A-Z]+\d+:[A-Z]+\d+),/.exec(formulaOf(tour, 'B4').text);
+    expect(approximate, 'B2 is an approximate VLOOKUP over Data').not.toBeNull();
+    expect(lookup, 'B4 is a LOOKUP over Data').not.toBeNull();
+    // The first column of the VLOOKUP table holds its keys.
+    const tableRange = /^([A-Z]+)(\d+):[A-Z]+(\d+)$/.exec(approximate?.[1] ?? '');
+    const vlookupKeys = numericKeys('findings-tour.xlsx', 'Data', `${tableRange?.[1]}${tableRange?.[2]}:${tableRange?.[1]}${tableRange?.[3]}`);
+    const lookupKeys = numericKeys('findings-tour.xlsx', 'Data', lookup?.[1] ?? '');
+    expect(hasDescendingPair(vlookupKeys), `B2 keys ${vlookupKeys.join(',')}`).toBe(true);
+    expect(hasDescendingPair(lookupKeys), `B4 keys ${lookupKeys.join(',')}`).toBe(true);
+  });
+
+  it('PR #25 review round 2, should fix 2: the external book id matches the relationship to invented-prices.xlsx', () => {
+    const link = entryText('findings-tour.xlsx', 'xl/externalLinks/externalLink1.xml');
+    const bookId = /<externalBook [^>]*r:id="(rId\d+)"/.exec(link)?.[1];
+    expect(bookId, 'externalBook has an r:id').toBeDefined();
+    const rels = entryText('findings-tour.xlsx', 'xl/externalLinks/_rels/externalLink1.xml.rels');
+    const target = new RegExp(`<Relationship Id="${bookId}" [^>]*Target="invented-prices\\.xlsx"`);
+    expect(rels).toMatch(target);
+  });
+
+  it('PR #25 review round 2, should fix 2: the Data worksheet relates to the pivot table and the cache source names Data', () => {
+    const dataPart = sheetPart('findings-tour.xlsx', 'Data');
+    const relsPart = dataPart.replace('worksheets/', 'worksheets/_rels/') + '.rels';
+    const rels = entryText('findings-tour.xlsx', relsPart);
+    expect(rels).toMatch(/Type="[^"]*\/pivotTable" Target="\.\.\/pivotTables\/pivotTable1\.xml"/);
+    expect(partNames('findings-tour.xlsx')).toContain('xl/pivotTables/pivotTable1.xml');
+    const cache = entryText('findings-tour.xlsx', 'xl/pivotCache/pivotCacheDefinition1.xml');
+    expect(cache).toMatch(/<worksheetSource [^>]*sheet="Data"/);
   });
 
   it('PR #25 review round 1, blocking 2: writes a formula cell with no cached value', () => {
