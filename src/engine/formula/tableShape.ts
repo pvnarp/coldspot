@@ -28,58 +28,102 @@ function isColon(t: FormulaToken | undefined): boolean {
   return t !== undefined && t.kind === 'operator' && t.text === ':';
 }
 
-// Drops one sheet qualifier (`Sheet2!` or `'My Sheet'!`) at the front.
-function withoutQualifier(tokens: readonly FormulaToken[]): readonly FormulaToken[] {
-  const first = tokens[0];
-  if (
-    first !== undefined &&
-    (first.kind === 'name' || first.kind === 'sheetName') &&
-    isBang(tokens[1])
-  ) {
-    return tokens.slice(2);
-  }
-  return tokens;
+function skipWhitespace(tokens: readonly FormulaToken[], from: number): number {
+  let i = from;
+  while (tokens[i]?.kind === 'whitespace') i += 1;
+  return i;
 }
 
+// A sheet qualifier read at the front of an operand. `none`: no qualifier. `sheet`: one sheet,
+// quoted or not, in lower case for comparing. `invalid`: an external reference (`[1]Sheet!`,
+// `'[1]Sheet'!`, `[1]!`) or a range of sheets (`Jan:Dec!`, `'Jan:Dec'!`, `'Jan':'Dec'!`), which
+// is never a one-cell reference (design step 6 puts external references under `other`).
+type Qualifier =
+  | { kind: 'none'; next: number }
+  | { kind: 'sheet'; sheet: string; next: number }
+  | { kind: 'invalid'; next: number };
+
+const EXTERNAL_QUOTED = /^'\[\d+\]/;
+
+function isQualifierRunToken(t: FormulaToken): boolean {
+  return t.kind === 'name' || t.kind === 'number' || (t.kind === 'operator' && t.text === ':');
+}
+
+function readQualifier(tokens: readonly FormulaToken[], pos: number): Qualifier {
+  const first = tokens[pos];
+  if (first === undefined) return { kind: 'none', next: pos };
+  if (first.kind === 'bracket') return { kind: 'invalid', next: pos }; // `[1]Sheet!A1`, `[1]!A1`
+  if (first.kind === 'sheetName') {
+    if (isBang(tokens[pos + 1])) {
+      const inner = unquote(first.text);
+      if (EXTERNAL_QUOTED.test(first.text) || inner.includes(':')) return { kind: 'invalid', next: pos };
+      return { kind: 'sheet', sheet: inner.toLowerCase(), next: pos + 2 };
+    }
+    // `'Jan':'Dec'!A1`
+    if (isColon(tokens[pos + 1]) && tokens[pos + 2]?.kind === 'sheetName' && isBang(tokens[pos + 3])) {
+      return { kind: 'invalid', next: pos };
+    }
+    return { kind: 'none', next: pos };
+  }
+  // An unquoted sheet name is a run of touching tokens: one name (`Data`), or a number then a
+  // name (`2025Q1`). A `:` in the run makes it a range of sheets (`Jan:Dec`).
+  let j = pos;
+  while (j < tokens.length && isQualifierRunToken(tokens[j] as FormulaToken)) {
+    if (j > pos && (tokens[j - 1] as FormulaToken).end !== (tokens[j] as FormulaToken).start) break;
+    j += 1;
+  }
+  if (j > pos && isBang(tokens[j]) && (tokens[j - 1] as FormulaToken).end === (tokens[j] as FormulaToken).start) {
+    const run = tokens.slice(pos, j);
+    if (run.some((t) => t.kind === 'operator')) return { kind: 'invalid', next: pos };
+    return { kind: 'sheet', sheet: run.map((t) => t.text).join('').toLowerCase(), next: j + 1 };
+  }
+  return { kind: 'none', next: pos };
+}
+
+// Text of a quoted sheet name without its quotes, with `''` read as `'`.
+function unquote(text: string): string {
+  const closed = text.length >= 2 && text.endsWith("'");
+  return text.slice(1, closed ? -1 : undefined).replace(/''/g, "'");
+}
+
+// Canonical address of a cell token. The address parser decides where `$` may stand, so `A$$1`
+// and `A1$` are not cells.
 function canonicalOf(token: FormulaToken | undefined): string | null {
   if (token === undefined || token.kind !== 'name') return null;
-  const parsed = parseCellAddress(token.text.replace(/\$/g, ''));
+  const parsed = parseCellAddress(token.text);
   return parsed.ok ? parsed.canonical : null;
 }
 
-// Design step 3: one cell address, or two corners with the same canonical address. Text with
-// whitespace inside is not read as a reference.
+// Design step 3: one cell address, or two corners with the same canonical address, with an
+// optional sheet qualifier. The second corner may repeat the first corner's qualifier (the
+// same sheet) or leave it out. Spaces around the range operator are allowed, as the stored
+// formula grammar allows them; a space between two references is not the range operator.
 function isOneCellReference(trimmed: readonly FormulaToken[]): boolean {
-  const body = withoutQualifier(trimmed);
-  if (body.length === 1) return canonicalOf(body[0]) !== null;
-  if (body.length === 3 && isColon(body[1])) {
-    const a = canonicalOf(body[0]);
-    const b = canonicalOf(body[2]);
-    return a !== null && a === b;
-  }
-  return false;
+  const q1 = readQualifier(trimmed, 0);
+  if (q1.kind === 'invalid') return false;
+  const a = canonicalOf(trimmed[q1.next]);
+  if (a === null) return false;
+  let p = q1.next + 1;
+  if (p === trimmed.length) return true;
+  p = skipWhitespace(trimmed, p);
+  if (!isColon(trimmed[p])) return false;
+  p = skipWhitespace(trimmed, p + 1);
+  const q2 = readQualifier(trimmed, p);
+  if (q2.kind === 'invalid') return false;
+  if (q2.kind === 'sheet' && (q1.kind !== 'sheet' || q1.sheet !== q2.sheet)) return false;
+  const b = canonicalOf(trimmed[q2.next]);
+  return b !== null && a === b && q2.next + 1 === trimmed.length;
 }
 
 // The one name the tokens consist of, with an optional sheet qualifier, or null.
 function singleNameUse(trimmed: readonly FormulaToken[]): NameUse | null {
-  const first = trimmed[0];
-  if (trimmed.length === 1 && first !== undefined && first.kind === 'name') return { name: first.text };
-  const last = trimmed[2];
-  if (
-    trimmed.length === 3 &&
-    first !== undefined &&
-    (first.kind === 'name' || first.kind === 'sheetName') &&
-    isBang(trimmed[1]) &&
-    last !== undefined &&
-    last.kind === 'name'
-  ) {
-    const sheet =
-      first.kind === 'name'
-        ? first.text
-        : first.text.slice(1, first.text.length >= 2 && first.text.endsWith("'") ? -1 : undefined).replace(/''/g, "'");
-    return { name: last.text, sheet };
-  }
-  return null;
+  const q = readQualifier(trimmed, 0);
+  if (q.kind === 'invalid') return null;
+  const nameToken = trimmed[q.next];
+  if (nameToken === undefined || nameToken.kind !== 'name' || q.next + 1 !== trimmed.length) return null;
+  if (q.kind === 'none') return { name: nameToken.text };
+  // The qualifier is read lower case for comparing; resolution compares by `toLowerCase()`.
+  return { name: nameToken.text, sheet: q.sheet };
 }
 
 function pathKey(def: NameDefinition): string {

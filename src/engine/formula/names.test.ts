@@ -116,7 +116,7 @@ describe('expandNames', () => {
       def('R', 'C+2'),
       def('C', 'TODAY()'),
       def('D', 'E+1'),
-      def('E', 'D+1'),
+      def('E', 'D+C'),
     ];
     const e = only(expand('Top', defs));
     expect(e.circular).toBe(true);
@@ -236,5 +236,104 @@ describe('expandNames', () => {
     const defs: NameDefinition[] = [];
     for (let i = 0; i < 300; i += 1) defs.push(def(`N${String(i)}x`, i === 299 ? 'NOW()' : `N${String(i + 1)}x+1`));
     expect(only(expand('N0x', defs)).volatile).toEqual(['NOW']);
+  });
+
+  it('PR #22 review round 1, should fix 9: a chain of 20,000 names does not overflow the stack', () => {
+    const size = 20000;
+    const defs: NameDefinition[] = [];
+    for (let i = 0; i < size; i += 1) {
+      defs.push(def(`N${String(i)}x`, i === size - 1 ? 'NOW()' : `N${String(i + 1)}x+1`));
+    }
+    const e = only(expand('N0x', defs));
+    expect(e.volatile).toEqual(['NOW']);
+    expect(e.circular).toBe(false);
+  });
+
+  it('PR #22 review round 1, should fix 9: a long chain closed into a ring is circular and ends', () => {
+    const size = 20000;
+    const defs: NameDefinition[] = [];
+    for (let i = 0; i < size; i += 1) defs.push(def(`N${String(i)}x`, `N${String((i + 1) % size)}x+1`));
+    expect(only(expand('N0x', defs)).circular).toBe(true);
+  });
+
+  it('PR #22 review round 1, should fix 9: each definition is expanded once', () => {
+    // Two paths reach Shared. Its function call is read once, not once per path.
+    const defs = [
+      def('Top', 'L+R'),
+      def('L', 'Shared+1'),
+      def('R', 'Shared+2'),
+      def('Shared', 'Probe()'),
+    ];
+    let reads = 0;
+    const counting = (fn: string): boolean => {
+      if (fn === 'PROBE') reads += 1;
+      return true;
+    };
+    expandNames('Top', 'Sheet1', defs, counting);
+    expect(reads).toBe(1);
+  });
+
+  it('PR #22 review round 1, should fix 10: refused names that differ only in case keep one spelling, in either operand order', () => {
+    // Rule: the spelling that sorts first by UTF-16 code units ("TAX" before "Tax").
+    const north = def('Tax', '1', { scope: 'North', usable: false });
+    const south = def('TAX', '1', { scope: 'South', usable: false });
+    const forward = [def('Top', 'North!Tax+South!TAX', { scope: 'Sheet1' }), north, south];
+    const backward = [def('Top', 'South!TAX+North!Tax', { scope: 'Sheet1' }), south, north];
+    expect(only(expand('Top', forward)).unusable).toEqual(['TAX']);
+    expect(only(expand('Top', backward)).unusable).toEqual(['TAX']);
+    const sameScopeOrder = [def('Top', 'A1+Tax+TAX'), def('Tax', '1', { usable: false })];
+    expect(only(expand('Top', sameScopeOrder)).unusable).toEqual(['Tax']);
+  });
+});
+
+describe('namesUsedBy (PR #22 review round 1)', () => {
+  it('blocking 6: a name used as a range endpoint is a name unless both ends are columns', () => {
+    expect(namesUsedBy('A1:Cap')).toEqual([{ name: 'Cap' }]);
+    expect(namesUsedBy('Cap:A1')).toEqual([{ name: 'Cap' }]);
+    expect(namesUsedBy('$A$1:Cap')).toEqual([{ name: 'Cap' }]);
+    expect(namesUsedBy('Cap : A1')).toEqual([{ name: 'Cap' }]);
+    expect(namesUsedBy('Sheet2!A1:Cap')).toEqual([{ name: 'Cap' }]);
+    expect(namesUsedBy('A1:Rate2024x')).toEqual([{ name: 'Rate2024x' }]);
+  });
+
+  it('blocking 6: two column ends are column references, not names', () => {
+    expect(namesUsedBy('A:C')).toEqual([]);
+    expect(namesUsedBy('$A:$XFD')).toEqual([]);
+    expect(namesUsedBy('A : C')).toEqual([]);
+    expect(namesUsedBy('Sheet2!A:Sheet2!C')).toEqual([]);
+    expect(namesUsedBy('SUM(Cap:Cap)')).toEqual([]);
+  });
+
+  it('blocking 6: a column letter beside a range end that is a name is itself read as a name', () => {
+    expect(namesUsedBy('A:Total')).toEqual([{ name: 'A' }, { name: 'Total' }]);
+    expect(namesUsedBy('Total:A')).toEqual([{ name: 'Total' }, { name: 'A' }]);
+  });
+
+  it('blocking 6: a sheet range qualifier is not a name', () => {
+    expect(namesUsedBy('Jan:Dec!A1+Rate')).toEqual([{ name: 'Rate' }]);
+  });
+
+  it('blocking 7: a name after an external link is not a name of this workbook', () => {
+    expect(namesUsedBy('[1]!BudgetRate')).toEqual([]);
+    expect(namesUsedBy("'[1]Sheet'!Name")).toEqual([]);
+    expect(namesUsedBy('[2]Sheet1!Name+Rate')).toEqual([{ name: 'Rate' }]);
+    expect(namesUsedBy("'[12]My Sheet'!Name*Local")).toEqual([{ name: 'Local' }]);
+    expect(namesUsedBy('[1]Jan:Dec!Name')).toEqual([]);
+  });
+
+  it('blocking 7: a local name of the same spelling is not reached through the link', () => {
+    const defs = [def('BudgetRate', 'NOW()')];
+    expect(expand('[1]!BudgetRate', defs)).toEqual([]);
+    expect(expand("'[1]Sheet'!BudgetRate", defs)).toEqual([]);
+    expect(expand('BudgetRate', defs)).toHaveLength(1);
+  });
+
+  it('blocking 5 (names): a digit-leading sheet qualifier is read as one sheet', () => {
+    expect(namesUsedBy('2025Q1!Rate')).toEqual([{ name: 'Rate', sheet: '2025Q1' }]);
+  });
+
+  it('nit 15: absolute row references are not names', () => {
+    expect(namesUsedBy('$1:$2')).toEqual([]);
+    expect(namesUsedBy('SUM($1:$2)+Rate')).toEqual([{ name: 'Rate' }]);
   });
 });

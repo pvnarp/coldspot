@@ -141,7 +141,13 @@ describe('collectOwnReasons', () => {
     ]);
   });
 
-  it('gives one externalFile mark per distinct file and "another file" when unknown', () => {
+  // PR #22 review round 1, blocking 8: CHANGED expectation (not on the list of permitted
+  // changes; item 8 requires it, so it is flagged in the report).
+  // Old: indexes 2 and 9 (no file name) collapsed into one "another file" mark and equal
+  // base names collapsed too, giving three marks: null, Budget.xlsx, budget.xlsx.
+  // New: one mark per distinct link index, so the four indexes 1, 2, 9 and 3 give four marks,
+  // and the two unresolved indexes (2 and 9) give two "another file" marks.
+  it('gives one externalFile mark per distinct link index, "another file" for each unknown one', () => {
     const links: ExternalLinkModel[] = [
       { index: 1, file: 'Budget.xlsx' },
       { index: 2, file: null },
@@ -150,9 +156,41 @@ describe('collectOwnReasons', () => {
     const reasons = run('[1]Sheet1!A1+[2]Sheet1!A1+[1]Sheet1!B1+[9]Sheet1!A1+[3]Sheet1!A1', { links });
     expect(reasons).toEqual([
       { type: 'externalFile', file: null },
+      { type: 'externalFile', file: null },
       { type: 'externalFile', file: 'Budget.xlsx' },
       { type: 'externalFile', file: 'budget.xlsx' },
     ]);
+  });
+
+  it('PR #22 review round 1, blocking 8: two links with the same base name give two marks', () => {
+    const links: ExternalLinkModel[] = [
+      { index: 1, file: 'Budget.xlsx' },
+      { index: 2, file: 'Budget.xlsx' },
+    ];
+    const reasons = run('[1]Sheet1!A1+[2]Sheet1!A1+[1]Sheet1!B2+[2]Sheet1!B2', { links });
+    expect(reasons).toEqual([
+      { type: 'externalFile', file: 'Budget.xlsx' },
+      { type: 'externalFile', file: 'Budget.xlsx' },
+    ]);
+  });
+
+  it('PR #22 review round 1, blocking 8: three unresolved indexes give three marks', () => {
+    const reasons = run("[4]Sheet1!A1+'[5]Plan'!A1+[6]!Name");
+    expect(reasons.filter((r) => r.type === 'externalFile')).toHaveLength(3);
+  });
+
+  // PR #22 review round 1, blocking 4: an external quoted table is not a one-cell lookup.
+  it('PR #22 review round 1, blocking 4: VLOOKUP over a quoted external cell has only the external-file mark', () => {
+    const links: ExternalLinkModel[] = [{ index: 1, file: 'Plan.xlsx' }];
+    expect(types(run("VLOOKUP(D1,'[1]Sales Plan'!A1,1,0)", { links }))).toEqual(['externalFile']);
+  });
+
+  it('PR #22 review round 1, blocking 7: a name after an external link gets no local volatile reason', () => {
+    const names = [def('BudgetRate', 'NOW()')];
+    const links: ExternalLinkModel[] = [{ index: 1, file: 'Plan.xlsx' }];
+    expect(types(run('[1]!BudgetRate*2', { names, links }))).toEqual(['externalFile']);
+    expect(types(run("'[1]Sheet'!BudgetRate*2", { names, links }))).toEqual(['externalFile']);
+    expect(types(run('BudgetRate*2', { names, links }))).toEqual(['volatileViaName']);
   });
 
   describe('MATCH match type (11.18)', () => {

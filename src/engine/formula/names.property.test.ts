@@ -50,6 +50,8 @@ interface UseSpec {
   use: ReferenceUse;
   caseMode: 0 | 1 | 2; // as written, lower case, upper case
   wrap: boolean;
+  // Written alone, as the end of a range after a cell (`A1:Name`), or as its start (`Name:A1`).
+  layout: 'plain' | 'rangeEnd' | 'rangeStart';
 }
 interface FuncSpec {
   name: string;
@@ -62,8 +64,16 @@ interface DefSpec {
   usable: boolean;
   uses: UseSpec[];
   funcs: FuncSpec[];
+  cells: string[]; // standalone cell and range references, which are never names
   noise: boolean;
+  junk: string; // deliberately unparsable text kept at the very end of the definition
 }
+
+// Standalone references: cells, absolute cells, columns, rows, and a sheet qualified cell.
+const CELL_POOL: readonly string[] = ['A1', '$B$2', 'c3', 'A1:B2', 'A:C', '$A:$XFD', '$1:$2', 'S1!D4', "'My Sheet'!E5"];
+// Text the engine cannot parse. It holds no defined name, and it sits last so that an unclosed
+// quote or bracket cannot swallow a name or a call written before it.
+const JUNK_POOL: readonly string[] = ['', '', ')', '(', 'SUM(', '1+', '+*/', '"unclosed', "'unclosed", '[unclosed', '#BOGUS!', '{1,2'];
 
 function applyCase(text: string, mode: 0 | 1 | 2): string {
   if (mode === 1) return text.toLowerCase();
@@ -77,8 +87,10 @@ function quoteSheet(sheet: string): string {
 
 function useText(spec: UseSpec): string {
   const name = applyCase(spec.use.name, spec.caseMode);
-  if (spec.use.sheet === undefined) return name;
-  return `${quoteSheet(applyCase(spec.use.sheet, spec.caseMode))}!${name}`;
+  const written = spec.use.sheet === undefined ? name : `${quoteSheet(applyCase(spec.use.sheet, spec.caseMode))}!${name}`;
+  if (spec.layout === 'rangeEnd') return `A1:${written}`;
+  if (spec.layout === 'rangeStart') return `${written}:A1`;
+  return written;
 }
 
 function partsOf(def: DefSpec, reverse: boolean): string {
@@ -87,10 +99,12 @@ function partsOf(def: DefSpec, reverse: boolean): string {
   for (const f of def.funcs) {
     parts.push(`${f.prefixed ? '_xlfn.' : ''}${applyCase(f.name, f.caseMode)}(1)`);
   }
+  parts.push(...def.cells);
   // Text that mentions names and calls but holds none: a string and a quoted sheet reference.
   if (def.noise) parts.push('"Alpha+NOW()+INDEX(1)+beta"', "'Sheet 1'!A1");
   if (parts.length === 0) parts.push('7');
-  return (reverse ? [...parts].reverse() : parts).join('+');
+  const body = (reverse ? [...parts].reverse() : parts).join('+');
+  return def.junk === '' ? body : `${body}+${def.junk}`;
 }
 
 function toEngineDefs(specs: readonly DefSpec[], reverse: boolean): NameDefinition[] {
@@ -113,8 +127,10 @@ function toReferenceDefs(specs: readonly DefSpec[]): ReferenceDefinition[] {
   }));
 }
 
+// The exact name is compared, with its spelling as defined. Entries are sorted so the order of
+// the two lists does not matter here; the order of `expandNames` has its own check below.
 function canonical(list: readonly (NameExpansion | ReturnType<typeof referenceExpansions>[number])[]): string[] {
-  return list.map((e) => JSON.stringify({ ...e, name: lower(e.name) })).sort();
+  return list.map((e) => JSON.stringify(e)).sort();
 }
 
 function nameOrderIgnoringCase(list: readonly NameExpansion[]): boolean {
@@ -131,11 +147,13 @@ const arbUseSpec: fc.Arbitrary<UseSpec> = fc
     sheet: fc.option(fc.constantFrom(...SHEETS), { nil: undefined }),
     caseMode: arbCaseMode,
     wrap: fc.boolean(),
+    layout: fc.constantFrom<'plain' | 'rangeEnd' | 'rangeStart'>('plain', 'plain', 'rangeEnd', 'rangeStart'),
   })
   .map((r) => ({
     use: r.sheet === undefined ? { name: r.name } : { name: r.name, sheet: r.sheet },
     caseMode: r.caseMode,
     wrap: r.wrap,
+    layout: r.layout,
   }));
 const arbFuncSpec: fc.Arbitrary<FuncSpec> = fc.record({
   name: fc.constantFrom(...FUNCTION_POOL),
@@ -155,7 +173,9 @@ const arbDefSpecs: fc.Arbitrary<DefSpec[]> = fc
           usable: fc.integer({ min: 0, max: 3 }).map((n) => n !== 0),
           uses: fc.array(arbUseSpec, { maxLength: 4 }),
           funcs: fc.array(arbFuncSpec, { maxLength: 3 }),
+          cells: fc.array(fc.constantFrom(...CELL_POOL), { maxLength: 3 }),
           noise: fc.boolean(),
+          junk: fc.constantFrom(...JUNK_POOL),
         }).map((rest): DefSpec => ({ name, scope, ...rest })),
       ),
     ),
@@ -172,8 +192,16 @@ describe('name walk (property)', () => {
         arbDefSpecs,
         fc.array(arbUseSpec, { minLength: 1, maxLength: 4 }),
         fc.constantFrom(...SHEETS),
-        (specs, formulaUses, formulaSheet) => {
-          const formula = formulaUses.map(useText).join('+');
+        fc.array(fc.constantFrom(...CELL_POOL), { maxLength: 3 }),
+        fc.constantFrom(...JUNK_POOL),
+        (specs, formulaUses, formulaSheet, formulaCells, formulaJunk) => {
+          // Standalone references and unparsable text go in the formula too. The junk is last,
+          // so that an unclosed quote cannot swallow a name written before it.
+          const write = (uses: readonly UseSpec[]): string => {
+            const body = [...uses.map(useText), ...formulaCells].join('+');
+            return formulaJunk === '' ? body : `${body}+${formulaJunk}`;
+          };
+          const formula = write(formulaUses);
           const expected = canonical(
             referenceExpansions(
               toReferenceDefs(specs),
@@ -186,7 +214,7 @@ describe('name walk (property)', () => {
           expect(canonical(forward)).toEqual(expected);
           expect(nameOrderIgnoringCase(forward)).toBe(true);
           const backward = expandNames(
-            [...formulaUses].reverse().map(useText).join('+'),
+            write([...formulaUses].reverse()),
             formulaSheet,
             toEngineDefs(specs, true),
             isSupported,
@@ -197,12 +225,14 @@ describe('name walk (property)', () => {
       { numRuns: 500 },
     );
 
-    // A diamond is not circular: Top uses L and R, both use C, C calls NOW. Names vary.
+    // A diamond is not circular: Top uses L and R, both use C, C calls NOW. Names vary. A
+    // second diamond has a cycle whose member E also uses C, so a cycle member reaches the
+    // shared name: the walk is circular and still finds NOW once.
     fc.assert(
       fc.property(
-        fc.shuffledSubarray([...NAME_POOL], { minLength: 4, maxLength: 4 }),
+        fc.shuffledSubarray([...NAME_POOL], { minLength: 6, maxLength: 6 }),
         (names) => {
-          const [top, l, r, c] = names as [string, string, string, string];
+          const [top, l, r, c, d, e] = names as [string, string, string, string, string, string];
           const defs: NameDefinition[] = [
             { name: top, scope: null, text: `${l}+${r}`, usable: true },
             { name: l, scope: null, text: `${c}+1`, usable: true },
@@ -217,6 +247,24 @@ describe('name walk (property)', () => {
             volatile: ['NOW'],
             unusable: [],
             circular: false,
+            indexOrOffset: false,
+          });
+          const withCycle: NameDefinition[] = [
+            { name: top, scope: null, text: `${l}+${r}`, usable: true },
+            { name: l, scope: null, text: `${c}+${d}`, usable: true },
+            { name: r, scope: null, text: `${c}+2`, usable: true },
+            { name: c, scope: null, text: 'NOW()', usable: true },
+            { name: d, scope: null, text: `${e}+1`, usable: true },
+            { name: e, scope: null, text: `${d}+${c}`, usable: true },
+          ];
+          const [looped] = expandNames(top, 'S1', withCycle, isSupported);
+          expect(looped).toEqual({
+            name: top,
+            ownUnusable: false,
+            unsupported: [],
+            volatile: ['NOW'],
+            unusable: [],
+            circular: true,
             indexOrOffset: false,
           });
         },

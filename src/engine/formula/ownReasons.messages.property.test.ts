@@ -143,7 +143,6 @@ describe('cannot-test message text', () => {
         const messages = messagesOf(callText(calls) + NOISE);
         const expected = `This cell uses ${joinNames(listed)}, which Coldspot cannot calculate, so it cannot be tested.`;
         expect(messages).toEqual([expected]);
-        for (const name of listed) expect(messages[0]?.split(name).length).toBeGreaterThanOrEqual(2);
       }),
       { numRuns: RUNS },
     );
@@ -255,14 +254,17 @@ describe('cannot-test message text', () => {
       { numRuns: RUNS },
     );
 
-    // External files: one message per distinct file, A to Z by name ignoring case, "another file"
-    // for a link with no known file or an index with no link entry.
+    // External files: one message per distinct link index, A to Z by name ignoring case, "another
+    // file" for a link with no known file or an index with no link entry. Two links with the same
+    // base name give two messages (PR #22 review round 1, blocking 8). Every run writes at least
+    // one reference, so every run reaches the assertion.
     fc.assert(
       fc.property(
-        fc.uniqueArray(fc.constantFrom(...FILE_POOL), { minLength: 0, maxLength: 3 }),
+        fc.array(fc.constantFrom(...FILE_POOL), { minLength: 0, maxLength: 3 }),
         fc.boolean(),
         fc.boolean(),
-        (files, withNullLink, withMissingIndex) => {
+        (files, withNullLink, withMissingIndexChoice) => {
+          const withMissingIndex = withMissingIndexChoice || (files.length === 0 && !withNullLink);
           const links: ExternalLinkModel[] = files.map((file, i) => ({ index: i + 1, file }));
           const refs = files.map((_f, i) => `[${i + 1}]Sheet1!A1`);
           if (withNullLink) {
@@ -270,18 +272,15 @@ describe('cannot-test message text', () => {
             refs.push('[20]Sheet1!A1');
           }
           if (withMissingIndex) refs.push('[99]Sheet1!A1');
-          if (refs.length === 0) return;
-          const keys: string[] = [...files];
-          const hasUnknown = withNullLink || withMissingIndex;
-          const lowered = codeUnitSort(keys.map((f) => f.toLowerCase()));
-          const ordered = lowered.map((l) => keys.find((f) => f.toLowerCase() === l) as string);
-          const expected = ordered.map(
-            (f) => `This cell refers to the file "${f}", which Coldspot does not open, so it cannot be tested.`,
-          );
+          expect(refs.length).toBeGreaterThan(0);
           const unknownText = 'This cell refers to another file, which Coldspot does not open, so it cannot be tested.';
           // "another file" sorts as the text "another file" among the file names.
-          const all = [...ordered.map((f) => ({ key: f.toLowerCase(), text: expected[ordered.indexOf(f)] as string }))];
-          if (hasUnknown) all.push({ key: 'another file', text: unknownText });
+          const all = files.map((f) => ({
+            key: f.toLowerCase(),
+            text: `This cell refers to the file "${f}", which Coldspot does not open, so it cannot be tested.`,
+          }));
+          if (withNullLink) all.push({ key: 'another file', text: unknownText });
+          if (withMissingIndex) all.push({ key: 'another file', text: unknownText });
           all.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
           expect(messagesOf(`${refs.join('+')}+1`, { links })).toEqual(all.map((x) => x.text));
         },

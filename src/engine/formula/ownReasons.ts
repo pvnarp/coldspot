@@ -103,13 +103,13 @@ export function collectOwnReasons(
     }
   }
 
-  // One mark per distinct file. A link index with no entry names no file.
-  const files = new Set<string | null>();
+  // One mark per distinct link index, which is the model's identity for a linked file. Two links
+  // with the same base name give two marks, and each unresolved index gives its own "another
+  // file" mark. The message text names only the base name, so equal names read alike.
   for (const index of findExternalLinkIndexes(formula.text)) {
     const link = context.links.find((l) => l.index === index);
-    files.add(link === undefined ? null : link.file);
+    reasons.push({ type: 'externalFile', file: link === undefined ? null : link.file });
   }
-  for (const file of files) reasons.push({ type: 'externalFile', file });
 
   if (calls.some((call) => matchHasEmptyTextType(call, context))) {
     reasons.push({ type: 'matchEmptyText' });

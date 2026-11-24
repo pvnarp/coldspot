@@ -4,79 +4,49 @@ import type { CellKey } from './cycles';
 //
 // `dependentsOf(cell)` returns the cells that read `cell`, with ranges and names already
 // resolved to cells by the caller. The result maps each dependent cell to the nearest marked
-// cell it was reached from. Found by breadth first search that starts from every root at once,
-// so the first root to reach a cell in the fewest steps wins; ties go to the root that comes
-// first in `roots` (the caller lists roots in sheet order, then row-major order).
+// cell it can be reached from through at least one edge.
 //
-// A root that depends on another root gets an entry too (9.3 does not exempt it). A cell is
-// never its own upstream: a cell that is reached only from itself gets no entry.
+// One ordered breadth first traversal, seeded with the outgoing edges of every root (roots in
+// the given order, each root's dependents in the order returned). Claims reach a cell in order
+// of edges, and among claims with the same number of edges in the order of the roots, because
+// the queue keeps seed order level by level. So the first claim is the nearest root, and at equal
+// distance the root listed first wins (design.md lines 247 and 856, task 9.5).
+//
+// A root counts like any other root. A root that reaches itself, directly or through a loop,
+// gets an entry (9.3 counts reachability through at least one edge), and it names itself when
+// its own way back is the nearest, ties included: a root listed first beats a later root at
+// equal distance even when the first root is the cell itself.
+//
+// A root is never queued: its dependents were already claimed by its seed step at one edge,
+// nearer than any path through it. Every cell is queued at most once, so the work is linear in
+// cells plus edges.
+interface Pending {
+  cell: CellKey;
+  origin: CellKey;
+  edges: number;
+}
+
 export function propagateMarks(
   roots: readonly CellKey[],
   dependentsOf: (cell: CellKey) => readonly CellKey[],
 ): Map<CellKey, CellKey> {
   const upstream = new Map<CellKey, CellKey>();
-  const expanded = new Set<CellKey>();
-  let queue: { cell: CellKey; origin: CellKey }[] = [];
+  const rootSet = new Set<CellKey>(roots);
+  const seeded = new Set<CellKey>();
+  const queue: Pending[] = [];
+  const claim = (cell: CellKey, origin: CellKey, edges: number): void => {
+    if (upstream.has(cell)) return;
+    upstream.set(cell, origin);
+    if (!rootSet.has(cell)) queue.push({ cell, origin, edges });
+  };
   for (const root of roots) {
-    if (expanded.has(root)) continue;
-    expanded.add(root);
-    queue.push({ cell: root, origin: root });
+    if (seeded.has(root)) continue;
+    seeded.add(root);
+    for (const dependent of dependentsOf(root)) claim(dependent, root, 1);
   }
-  while (queue.length > 0) {
-    const nextLevel: { cell: CellKey; origin: CellKey }[] = [];
-    for (const { cell, origin } of queue) {
-      for (const dependent of dependentsOf(cell)) {
-        if (dependent === origin || upstream.has(dependent)) continue;
-        upstream.set(dependent, origin);
-        if (!expanded.has(dependent)) {
-          expanded.add(dependent);
-          nextLevel.push({ cell: dependent, origin });
-        }
-      }
-    }
-    queue = nextLevel;
-  }
-  // A root that sits in a loop can be claimed by itself first (its own search reaches the loop
-  // and comes back), which hides a path from another root. For each root still without an
-  // entry, look for the nearest other root that reaches it (fewest steps, ties to the root
-  // listed first).
-  for (const root of roots) {
-    if (upstream.has(root)) continue;
-    let best: { origin: CellKey; steps: number } | undefined;
-    for (const other of roots) {
-      if (other === root) continue;
-      const steps = stepsBetween(other, root, dependentsOf);
-      if (steps !== undefined && (best === undefined || steps < best.steps)) {
-        best = { origin: other, steps };
-      }
-    }
-    if (best !== undefined) upstream.set(root, best.origin);
+  for (let head = 0; head < queue.length; head++) {
+    const { cell, origin, edges } = queue[head] as Pending;
+    for (const dependent of dependentsOf(cell)) claim(dependent, origin, edges + 1);
   }
   return upstream;
-}
-
-// Fewest edges from `from` to `to` (at least one), or undefined when `to` is not reachable.
-function stepsBetween(
-  from: CellKey,
-  to: CellKey,
-  dependentsOf: (cell: CellKey) => readonly CellKey[],
-): number | undefined {
-  const seen = new Set<CellKey>([from]);
-  let level: CellKey[] = [from];
-  let steps = 0;
-  while (level.length > 0) {
-    steps += 1;
-    const next: CellKey[] = [];
-    for (const cell of level) {
-      for (const dependent of dependentsOf(cell)) {
-        if (dependent === to) return steps;
-        if (!seen.has(dependent)) {
-          seen.add(dependent);
-          next.push(dependent);
-        }
-      }
-    }
-    level = next;
-  }
-  return undefined;
 }

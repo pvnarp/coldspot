@@ -103,22 +103,63 @@ function cellDependentsOf(
   return out;
 }
 
+// Reference distance: fewest cell-to-cell edges (through at least one edge) from `start` to
+// every cell it reaches, by repeated relaxation (no queue). Ranges and names in the middle of
+// a path cost no edge, as in the caller's `dependentsOf`.
+function distancesFrom(
+  start: CellKey,
+  dependents: ReadonlyMap<string, readonly string[]>,
+): Map<CellKey, number> {
+  const dist = new Map<CellKey, number>();
+  for (const d of cellDependentsOf(start, dependents)) dist.set(d, 1);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const [cell, steps] of [...dist]) {
+      for (const d of cellDependentsOf(cell, dependents)) {
+        const known = dist.get(d);
+        if (known === undefined || known > steps + 1) {
+          dist.set(d, steps + 1);
+          changed = true;
+        }
+      }
+    }
+  }
+  return dist;
+}
+
 function checkStructure(s: Structure): void {
   const result = propagateMarks(s.roots, (c) => cellDependentsOf(c, s.dependents));
   const rootSet = new Set(s.roots);
   const expected = new Set<CellKey>();
   const reach = new Map<CellKey, Set<string>>();
-  for (const r of s.roots) reach.set(r, reachableFrom(r, s.dependents));
+  const dist = new Map<CellKey, Map<CellKey, number>>();
+  for (const r of s.roots) {
+    reach.set(r, reachableFrom(r, s.dependents));
+    dist.set(r, distancesFrom(r, s.dependents));
+  }
+  // PR #22 review round 1, blocking 1: a root that reaches itself is expected too.
   for (const cell of s.cells) {
     for (const r of s.roots) {
-      if (r !== cell && reach.get(r)?.has(cell)) expected.add(cell);
+      if (reach.get(r)?.has(cell)) expected.add(cell);
     }
   }
   expect(new Set(result.keys())).toEqual(expected);
   for (const [cell, upstream] of result) {
     expect(rootSet.has(upstream)).toBe(true);
-    expect(upstream).not.toBe(cell);
     expect(reach.get(upstream)?.has(cell)).toBe(true);
+    // PR #22 review round 1, blocking 2: the named root is the nearest. Ties go to the root
+    // listed first, and a root counts like any other root, including the cell itself.
+    let best: CellKey | undefined;
+    let bestSteps = Infinity;
+    for (const r of s.roots) {
+      const steps = dist.get(r)?.get(cell);
+      if (steps !== undefined && steps < bestSteps) {
+        best = r;
+        bestSteps = steps;
+      }
+    }
+    expect(upstream).toBe(best);
   }
 }
 
@@ -126,6 +167,10 @@ describe('mark propagation (labeled regression)', () => {
   // Found while writing Property 17: a root X in a loop with Y, and another root R that
   // reads Y. X is reachable from R (R -> Y -> X), so X needs an upstream even if X is
   // listed before R.
+  // Note: the expectation changed in review round 1 because the self-exclusion reading was
+  // dropped (a cell is never its own upstream). Old: result.get('X') is 'R'. New: 'X'. Under
+  // the spec X reaches itself in 2 edges (X -> Y -> X) and R reaches X in 2 edges (R -> Y -> X),
+  // and X is listed first, so X names X.
   it('gives a root in a loop an upstream when another root reaches it', () => {
     const dependents = new Map<string, readonly string[]>([
       ['X', ['Y']],
@@ -133,7 +178,8 @@ describe('mark propagation (labeled regression)', () => {
       ['R', ['Y']],
     ]);
     const result = propagateMarks(['X', 'R'], (c) => dependents.get(c) ?? []);
-    expect(result.get('X')).toBe('R');
+    expect(result.get('X')).toBe('X');
+    expect(result.get('Y')).toBe('X');
   });
 });
 
@@ -141,8 +187,7 @@ describe('mark propagation (property)', () => {
   // Feature: workbook-import-formula-runner, Property 17: Propagation equals reachability
   it('Property 17: Propagation equals reachability', () => {
     // Sparse and dense structures, with ranges and names in the middle of paths. A root that
-    // is reached only from itself (a self loop) has no other marked cell upstream, so it is
-    // not expected; a root reached from another root is expected.
+    // reaches itself through at least one edge is expected, and names itself or a nearer root.
     fc.assert(fc.property(arbStructure(12), checkStructure), { numRuns: 300 });
     fc.assert(fc.property(arbStructure(40), checkStructure), { numRuns: 300 });
   });

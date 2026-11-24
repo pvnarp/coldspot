@@ -65,18 +65,59 @@ const QUALIFIERS: readonly string[] = [
   "'Offset(1)'!",
   "'O''Neil'!",
   "'Z\u00fcrich'!",
+  '2025Q1!', // a digit-leading sheet name, read as a number then a name
+  "'2025Q1'!",
+  '1Q!',
 ];
 const arbQualifier: fc.Arbitrary<string> = fc.constantFrom(...QUALIFIERS);
 
-// One cell, written as a reference or as a range with equal corners.
+// Ways to write the range operator, with or without spaces around it.
+const arbRangeOperator: fc.Arbitrary<string> = fc.constantFrom(':', ':', ' : ', ': ', ' :');
+
+// One cell, written as a reference or as a range with equal corners. The second corner may
+// carry the same qualifier as the first.
 const arbOneCellText: fc.Arbitrary<string> = fc
-  .record({ c: arbCell, q: arbQualifier, same: fc.boolean(), dc: fc.boolean(), dr: fc.boolean() })
-  .map((r) => (r.same ? `${r.q}${cellText(r.c)}:${sameCellText(r.c, r.dc, r.dr)}` : `${r.q}${cellText(r.c)}`));
+  .record({
+    c: arbCell,
+    q: arbQualifier,
+    same: fc.boolean(),
+    dc: fc.boolean(),
+    dr: fc.boolean(),
+    op: arbRangeOperator,
+    both: fc.boolean(),
+  })
+  .map((r) =>
+    r.same
+      ? `${r.q}${cellText(r.c)}${r.op}${r.both ? r.q : ''}${sameCellText(r.c, r.dc, r.dr)}`
+      : `${r.q}${cellText(r.c)}`,
+  );
 
 // A range whose corners differ.
 const arbTwoCornerText: fc.Arbitrary<string> = fc
-  .record({ c: arbCell, q: arbQualifier, byRow: fc.boolean() })
-  .map((r) => `${r.q}${cellText(r.c)}:${otherCellText(r.c, r.byRow)}`);
+  .record({ c: arbCell, q: arbQualifier, byRow: fc.boolean(), op: arbRangeOperator, both: fc.boolean() })
+  .map((r) => `${r.q}${cellText(r.c)}${r.op}${r.both ? r.q : ''}${otherCellText(r.c, r.byRow)}`);
+
+// References to another file (bracketed link index), sheet ranges, ends with different
+// qualifiers, and malformed dollar signs. None of them is a one-cell table.
+const EXTERNAL_TEXTS: readonly string[] = [
+  '[1]Sheet1!A1',
+  "'[1]Sales Plan'!A1",
+  "'[12]Sales Plan'!A1:A1",
+  '[2]!A1',
+  '[1]Sheet1!A1:A1',
+  '[1]!Rate',
+  "'[1]Sheet'!Idx",
+  "'Jan:Dec'!A1",
+  'Jan:Dec!A1',
+  "'Jan':'Dec'!A1",
+  'Data!A1:Other!A1',
+  'Data!A1:Data!A2',
+  'A1:Data!A1',
+  'A$$1',
+  '$$A1',
+  'A1$',
+  'A1:A$$1',
+];
 
 // ---------- INDEX and OFFSET calls ----------
 
@@ -157,13 +198,16 @@ const arbPlainTable: fc.Arbitrary<TableCase> = fc.oneof(
   fc
     .constantFrom(...UNMARKED_TEXTS)
     .map((text): TableCase => ({ tag: 'unmarked', text, marked: false, hasCall: false })),
+  fc
+    .constantFrom(...EXTERNAL_TEXTS)
+    .map((text): TableCase => ({ tag: 'external', text, marked: false, hasCall: false })),
   arbCallTable.map((text): TableCase => ({ tag: 'call', text, marked: true, hasCall: true })),
 );
 
 // ---------- defined names and the reference ----------
 
 const NAME_POOL: readonly string[] = ['Rate', 'Z\u00e4hl', 'Idx', 'Link'];
-const SCOPES: ReadonlyArray<string | null> = [null, null, 'Data', 'DATA', 'Other', "O'Neil"];
+const SCOPES: ReadonlyArray<string | null> = [null, null, 'Data', 'DATA', 'Other', "O'Neil", '2025Q1'];
 
 type AbsKind =
   | { t: 'cell'; text: string } // exactly one cell reference
@@ -184,7 +228,19 @@ const arbNameText: fc.Arbitrary<string> = fc
   .record({ name: fc.constantFrom(...NAME_POOL), mode: arbMode })
   .map((r) => applyCase(r.name, r.mode));
 
-const PLAIN_DEF_TEXTS: readonly string[] = ['A1:B3', '7', 'A:A', 'Sheet1!$A$1:$B$2', 'B2*2', '"INDEX(A1)"'];
+const PLAIN_DEF_TEXTS: readonly string[] = [
+  'A1:B3',
+  '7',
+  'A:A',
+  'Sheet1!$A$1:$B$2',
+  'B2*2',
+  '"INDEX(A1)"',
+  '[1]Sheet1!A1',
+  "'[1]Sales Plan'!A1",
+  '[1]!Rate', // a name of another file, not a use of this workbook's Rate
+  "'[1]Sheet'!Idx",
+  'Jan:Dec!A1',
+];
 
 const arbKind: fc.Arbitrary<AbsKind> = fc.oneof(
   arbOneCellText.map((text): AbsKind => ({ t: 'cell', text })),
@@ -317,22 +373,27 @@ function endsInOneCell(defs: readonly AbsDef[], first: number): boolean {
 // ---------- name tables ----------
 
 interface NameUseCase {
-  form: 'bare' | 'plus' | 'inIf' | 'inFn';
+  form: 'bare' | 'plus' | 'inIf' | 'inFn' | 'rangeEnd' | 'rangeStart';
   name: string; // as written
-  qualifier: { text: string; sheet: string | undefined };
+  qualifier: { text: string; sheet: string | undefined; external?: boolean };
 }
 
-const QUALIFIER_CHOICES: ReadonlyArray<{ text: string; sheet: string | undefined }> = [
+const QUALIFIER_CHOICES: ReadonlyArray<NameUseCase['qualifier']> = [
   { text: '', sheet: undefined },
   { text: 'Data!', sheet: 'Data' },
   { text: 'DATA!', sheet: 'DATA' },
   { text: 'Other!', sheet: 'Other' },
   { text: "'O''Neil'!", sheet: "O'Neil" },
   { text: 'Nowhere!', sheet: 'Nowhere' },
+  { text: '2025Q1!', sheet: '2025Q1' },
+  // A name after an external link belongs to another file: never resolved here.
+  { text: '[1]!', sheet: undefined, external: true },
+  { text: "'[1]Sheet'!", sheet: undefined, external: true },
+  { text: '[2]Sheet1!', sheet: undefined, external: true },
 ];
 
 const arbNameUse: fc.Arbitrary<NameUseCase> = fc.record({
-  form: fc.constantFrom<NameUseCase['form']>('bare', 'plus', 'inIf', 'inFn'),
+  form: fc.constantFrom<NameUseCase['form']>('bare', 'plus', 'inIf', 'inFn', 'rangeEnd', 'rangeStart'),
   name: arbNameText,
   qualifier: fc.constantFrom(...QUALIFIER_CHOICES),
 });
@@ -348,15 +409,37 @@ function nameTableText(u: NameUseCase): string {
       return `IF(cond,${n},A1)`;
     case 'inFn':
       return `N(${n})`;
+    case 'rangeEnd':
+      return `A1:${n}`;
+    case 'rangeStart':
+      return `${n}:A1`;
   }
 }
 
 // Expected answer for a table that uses one name, from the abstract definitions.
 function expectedForName(defs: readonly AbsDef[], u: NameUseCase): boolean {
+  if (u.qualifier.external === true) return false;
   const start = resolveIndex(defs, u.name, u.qualifier.sheet, FORMULA_SHEET);
   if (start < 0 || !(defs[start] as AbsDef).usable) return false;
   if (!leadsToCycle(defs, start) && walkHasCall(defs, start)) return true;
   return u.form === 'bare' && endsInOneCell(defs, start);
+}
+
+// The definitions the table actually uses: the start, then each single name it points at, in
+// order, ending at a refused or repeated one (which is included).
+function usedDefinitions(defs: readonly AbsDef[], u: NameUseCase): AbsDef[] {
+  if (u.qualifier.external === true) return [];
+  const out: AbsDef[] = [];
+  const seen = new Set<number>();
+  let at = resolveIndex(defs, u.name, u.qualifier.sheet, FORMULA_SHEET);
+  while (at >= 0 && !seen.has(at)) {
+    seen.add(at);
+    const d = defs[at] as AbsDef;
+    out.push(d);
+    const ref = d.usable ? refOf(d.kind) : null;
+    at = ref === null ? -1 : resolveIndex(defs, ref, undefined, d.scope);
+  }
+  return out;
 }
 
 // ---------- the other arguments and the formula ----------
@@ -468,25 +551,47 @@ describe('table shape property', () => {
 // table form, both lookup functions, argument counts 2 to 5, non-ASCII names and both answers.
 describe('table shape generators (supplementary, no design property)', () => {
   it('reach every form the property claims', () => {
-    const plain = fc.sample(arbPlainTable, { numRuns: 600, seed: 7 });
-    expect(new Set(plain.map((p) => p.tag))).toEqual(new Set(['oneCell', 'twoCorners', 'unmarked', 'call']));
+    const plain = fc.sample(arbPlainTable, { numRuns: 800, seed: 7 });
+    expect(new Set(plain.map((p) => p.tag))).toEqual(
+      new Set(['oneCell', 'twoCorners', 'unmarked', 'external', 'call']),
+    );
     expect(plain.some((p) => p.text.includes(':') && p.marked && !p.hasCall)).toBe(true);
     expect(plain.some((p) => /[a-z]/.test(p.text) && p.hasCall)).toBe(true);
     expect(plain.some((p) => p.text.includes('_xlfn.'))).toBe(true);
+    // The forms of the review: bracketed external references, sheet ranges, a digit-leading
+    // sheet name, spaces around the range operator, and the same qualifier on both ends.
+    const oneCells = plain.filter((p) => p.tag === 'oneCell').map((p) => p.text);
+    expect(plain.some((p) => p.tag === 'external' && p.text.includes('[1]'))).toBe(true);
+    expect(plain.some((p) => p.tag === 'external' && /^'?Jan/.test(p.text))).toBe(true);
+    expect(oneCells.some((t) => /^'?\d/.test(t))).toBe(true);
+    expect(oneCells.some((t) => / :|: /.test(t))).toBe(true);
+    expect(oneCells.some((t) => /^(.+!)[^:]+:\1/.test(t))).toBe(true);
 
     const shapes = fc.sample(arbShape(LOOKUP_ONLY), { numRuns: 400, seed: 7 });
     expect(new Set(shapes.map((s) => s.fn.toUpperCase()))).toEqual(new Set(LOOKUP_ONLY));
     expect(new Set(shapes.map((s) => s.rest.length + 2))).toEqual(new Set([2, 3, 4, 5]));
 
     const uses = fc.sample(arbNameUse, { numRuns: 400, seed: 7 });
-    expect(new Set(uses.map((u) => u.form)).size).toBe(4);
+    expect(new Set(uses.map((u) => u.form)).size).toBe(6);
     expect(uses.some((u) => /\u00e4|\u00c4/.test(u.name))).toBe(true);
+    expect(uses.some((u) => u.qualifier.external === true)).toBe(true);
 
-    const withDefs = fc.sample(fc.tuple(arbNameUse, arbDefs), { numRuns: 1000, seed: 7 });
+    // Each check below counts only the definitions the table uses (the name it writes and the
+    // names its chain reaches), not every definition in the pool.
+    const withDefs = fc.sample(fc.tuple(arbNameUse, arbDefs), { numRuns: 3000, seed: 7 });
     const answers = withDefs.map(([u, d]) => expectedForName(d, u));
     expect(answers.some((a) => a)).toBe(true);
     expect(answers.some((a) => !a)).toBe(true);
-    expect(withDefs.some(([, d]) => d.some((x) => !x.usable))).toBe(true);
-    expect(withDefs.some(([, d]) => d.some((x) => x.kind.t === 'alias'))).toBe(true);
+    const used = withDefs.map(([u, d]) => usedDefinitions(d, u));
+    expect(used.some((list) => list.some((x) => !x.usable))).toBe(true);
+    expect(used.some((list) => list.length >= 2 && list[0]?.kind.t === 'alias')).toBe(true);
+    // A chain that reaches a refused name after at least one step.
+    expect(used.some((list) => list.length >= 2 && list.slice(1).some((x) => !x.usable))).toBe(true);
+    // A chain that ends in a call, and a circular chain.
+    expect(used.some((list) => list.length >= 2 && list.some((x) => hasCall(x.kind)))).toBe(true);
+    expect(withDefs.some(([u, d]) => {
+      const at = resolveIndex(d, u.name, u.qualifier.sheet, FORMULA_SHEET);
+      return u.qualifier.external !== true && at >= 0 && (d[at] as AbsDef).usable && leadsToCycle(d, at);
+    })).toBe(true);
   });
 });

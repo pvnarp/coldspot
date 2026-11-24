@@ -147,14 +147,109 @@ describe('propagateMarks', () => {
     expect(result.has('S!A1')).toBe(false);
   });
 
-  it('terminates on a cycle and never names a cell as its own upstream', () => {
+  // PR #22 review round 1, blocking 1: CHANGED expectation.
+  // Old: a root reachable only from itself gets no entry, so the result was [[B1, A1]].
+  // New: Property 17 and 9.3 count reachability through at least one edge, so a root that
+  // reaches itself (a self edge or a loop) has an entry naming itself: [[B1, A1], [A1, A1]].
+  it('terminates on a cycle and names a root that reaches itself as its own upstream', () => {
     const edges: [CellKey, CellKey][] = [
       ['S!A1', 'S!B1'],
       ['S!B1', 'S!A1'],
       ['S!A1', 'S!A1'],
     ];
     const result = propagateMarks(['S!A1'], dependents(edges));
-    expect([...result]).toEqual([['S!B1', 'S!A1']]);
+    expect([...result]).toEqual([
+      ['S!B1', 'S!A1'],
+      ['S!A1', 'S!A1'],
+    ]);
+  });
+
+  it('PR #22 review round 1, blocking 1: a self-referencing root such as A1 = A1 + NOW() names itself', () => {
+    const result = propagateMarks(['S!A1'], dependents([['S!A1', 'S!A1']]));
+    expect([...result]).toEqual([['S!A1', 'S!A1']]);
+  });
+
+  it('PR #22 review round 1, blocking 2: a root that is not reachable gets no entry', () => {
+    const result = propagateMarks(['S!A1', 'S!B1'], dependents([['S!A1', 'S!C1']]));
+    expect(result.has('S!A1')).toBe(false);
+    expect(result.has('S!B1')).toBe(false);
+  });
+
+  it('PR #22 review round 1, blocking 2: the nearest root wins even for a root in a loop (review example)', () => {
+    // Note: the expectations for A in the first and third checks changed in review round 1,
+    // because the self-exclusion reading was dropped. Old: A names B in both. New: A names A in
+    // both. Spec rule (design.md lines 247 and 856, task 9.5): the nearest root wins, ties go to
+    // the root listed first, and a root counts like any other root, including the cell itself.
+    //
+    // Graph: A -> M -> A, B -> M -> A, C -> N -> A. Roots [A, B, C]:
+    //   A reaches A in 2 edges (A -> M -> A), B reaches A in 2 (B -> M -> A), C reaches A in
+    //   2 (C -> N -> A). All tie at 2, A is listed first, so A names A.
+    //   B and C have no incoming edge, so nobody reaches them and neither has an entry.
+    const edges: [CellKey, CellKey][] = [
+      ['S!A', 'S!M'],
+      ['S!M', 'S!A'],
+      ['S!B', 'S!M'],
+      ['S!C', 'S!N'],
+      ['S!N', 'S!A'],
+    ];
+    const result = propagateMarks(['S!A', 'S!B', 'S!C'], dependents(edges));
+    expect(result.get('S!A')).toBe('S!A');
+    expect(result.has('S!B')).toBe(false);
+    expect(result.has('S!C')).toBe(false);
+    // Roots listed C first: C ties at two edges and now comes first.
+    const reordered = propagateMarks(['S!C', 'S!B', 'S!A'], dependents(edges));
+    expect(reordered.get('S!A')).toBe('S!C');
+    // Roots [A, C, B] with C now three edges from A (C -> N -> P -> A): A reaches A in 2, B in 2,
+    // C in 3. A is listed first among the tied, so A names A.
+    const farther = dependents([
+      ['S!A', 'S!M'],
+      ['S!M', 'S!A'],
+      ['S!B', 'S!M'],
+      ['S!C', 'S!N'],
+      ['S!N', 'S!P'],
+      ['S!P', 'S!A'],
+    ]);
+    expect(propagateMarks(['S!A', 'S!C', 'S!B'], farther).get('S!A')).toBe('S!A');
+    // Listed B first, then A: B ties with A at 2 edges and is first, so A is attributed to B.
+    expect(propagateMarks(['S!B', 'S!A', 'S!C'], farther).get('S!A')).toBe('S!B');
+  });
+
+  it('PR #22 review round 1, blocking 2: a root names itself when its own way back is strictly nearer', () => {
+    // A reaches itself in one edge, B in two.
+    const edges: [CellKey, CellKey][] = [
+      ['S!A', 'S!A'],
+      ['S!B', 'S!M'],
+      ['S!M', 'S!A'],
+    ];
+    expect(propagateMarks(['S!B', 'S!A'], dependents(edges)).get('S!A')).toBe('S!A');
+  });
+
+  it('PR #22 review round 1, blocking 2: a nearer later root beats a farther earlier root', () => {
+    // A reaches D in three edges, B in one.
+    const edges: [CellKey, CellKey][] = [
+      ['S!A', 'S!X'],
+      ['S!X', 'S!Y'],
+      ['S!Y', 'S!D'],
+      ['S!B', 'S!D'],
+      ['S!D', 'S!A'],
+    ];
+    const result = propagateMarks(['S!A', 'S!B'], dependents(edges));
+    expect(result.get('S!D')).toBe('S!B');
+    // A is reached from D, which B claimed, so A's nearest root is B at two edges.
+    expect(result.get('S!A')).toBe('S!B');
+  });
+
+  it('PR #22 review round 1, blocking 3: 10,000 independent roots with no dependents do linear work', () => {
+    const roots = Array.from({ length: 10000 }, (_, i) => `S!A${i + 1}`);
+    let calls = 0;
+    const result = propagateMarks(roots, () => {
+      calls += 1;
+      // The old code made about 100 million calls here; stop it early.
+      if (calls > 4 * roots.length) throw new Error('more than linear work');
+      return [];
+    });
+    expect(result.size).toBe(0);
+    expect(calls).toBeLessThanOrEqual(2 * roots.length);
   });
 
   it('gives two marked cells in a cycle each other as upstream', () => {

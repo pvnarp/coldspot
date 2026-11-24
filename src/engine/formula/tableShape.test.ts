@@ -134,6 +134,82 @@ describe('tableShape: other', () => {
   });
 });
 
+describe('tableShape (PR #22 review round 1)', () => {
+  it.each([
+    "'[1]Sales Plan'!A1",
+    "'[12]Sales Plan'!A1:A1",
+    '[1]Sheet1!A1',
+    '[1]!A1',
+    "'Jan:Dec'!A1",
+    'Jan:Dec!A1',
+    "'Jan':'Dec'!A1",
+    "'Jan:Dec'!A1:A1",
+  ])('blocking 4: %s is other, not a one-cell table', (text) => {
+    expect(shape(text)).toBe('other');
+  });
+
+  it('blocking 4: a cell with an external-reference table gets no oneCellLookup', () => {
+    const call = findFunctionCalls(tokenizeFormula("VLOOKUP(D1,'[1]Sales Plan'!A1,1,0)"))[0];
+    if (call === undefined) throw new Error('no call');
+    expect(isOneCellLookup(call, 'Sheet1', [])).toBe(false);
+  });
+
+  it.each([
+    '2025Q1!B4',
+    '2025Q1!$B$4:B4',
+    '1Q!A1',
+    "'2025Q1'!B4",
+    'A1 : A1',
+    'A1: A1',
+    'A1 :A1',
+    '  $A$1 \t:\t $a$1 ',
+    'Data!A1:Data!A1',
+    "Data!A1:'Data'!A1",
+    "'My Sheet'!A1:'My Sheet'!$A$1",
+    'data!A1:DATA!A1',
+    '2025Q1!B4:2025Q1!B4',
+    'Data!A1 : Data!A1',
+    'Data!A1:A1',
+  ])('blocking 5: %s is oneCell', (text) => {
+    expect(shape(text)).toBe('oneCell');
+  });
+
+  it.each(['Data!A1:Other!A1', 'Data!A1:Data!A2', 'A1:Data!A1', '2025Q1!B4:2025Q2!B4', 'A1 B1', 'A1 : B1'])(
+    'blocking 5: %s is other (different qualifier, different cell or no range operator)',
+    (text) => {
+      expect(shape(text)).toBe('other');
+    },
+  );
+
+  it('blocking 5: a digit-leading qualifier works for a name and for a chain', () => {
+    const defs = [def('Cap', '2025Q1!B4'), def('Outer', '2025Q1!Cap'), def('Wide', '2025Q1!B4:C5')];
+    expect(shape('Cap', defs)).toBe('oneCell');
+    expect(shape('Outer', defs)).toBe('oneCell');
+    expect(shape('Wide', defs)).toBe('other');
+  });
+
+  it('blocking 7 (table): a name after an external link is not resolved here', () => {
+    const defs = [def('BudgetRate', 'INDEX(A1:A5,2)')];
+    expect(shape('[1]!BudgetRate', defs)).toBe('other');
+    expect(shape("'[1]Sheet'!BudgetRate", defs)).toBe('other');
+    expect(shape('BudgetRate', defs)).toBe('containsIndexOrOffset');
+  });
+
+  it('blocking 6 (table): a name used as a range end that holds INDEX is found', () => {
+    const defs = [def('Cap', 'INDEX(Data!$B$1:$B$99,10)')];
+    expect(shape('A1:Cap', defs)).toBe('containsIndexOrOffset');
+    expect(shape('Cap:A1', defs)).toBe('containsIndexOrOffset');
+  });
+
+  it.each(['A$$1', '$$A1', 'A1$', '$A$$1', 'A$1$', '$A:$A'])('should fix 13: %s is not one cell', (text) => {
+    expect(shape(text)).toBe('other');
+  });
+
+  it('should fix 13: legal dollar placements are still one cell', () => {
+    for (const text of ['A1', '$A1', 'A$1', '$A$1', '$A$1:A$1']) expect(shape(text)).toBe('oneCell');
+  });
+});
+
 describe('isOneCellLookup', () => {
   function firstCall(formula: string): ReturnType<typeof findFunctionCalls>[number] {
     const call = findFunctionCalls(tokenizeFormula(formula))[0];

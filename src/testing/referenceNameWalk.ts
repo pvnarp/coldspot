@@ -120,7 +120,10 @@ function expandStart(
       const target = resolveIndex(defs, use, d.scope);
       if (target >= 0 && !(defs[target] as ReferenceDefinition).usable) {
         const refused = defs[target] as ReferenceDefinition;
-        if (!unusable.has(lower(refused.name))) unusable.set(lower(refused.name), refused.name);
+        // Names that differ only in letter case count once; the spelling kept is the one that
+        // sorts first by UTF-16 code units, whatever order the definitions were met in.
+        const kept = unusable.get(lower(refused.name));
+        if (kept === undefined || refused.name < kept) unusable.set(lower(refused.name), refused.name);
       }
     }
     if (reachable(defs, [v], false).has(v)) circular = true;
