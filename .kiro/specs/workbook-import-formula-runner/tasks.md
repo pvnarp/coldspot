@@ -82,37 +82,37 @@ Conventions that apply to every task:
     - Print the three exit codes and the error line. The script is not part of the gate. If step 2 does not refuse, report that the pin gives no protection and that the gate needs another check, as the design says. Do not claim a result until the script has run, and record that it needs `cdn.sheetjs.com` reachable.
     - _Requirements: 15.1, 15.2_
 
-- [ ] 5. Pure model, address and rejection helpers (`src/model`)
-  - [ ] 5.1 Define the workbook model and the plain-data check
+- [x] 5. Pure model, address and rejection helpers (`src/model`)
+  - [x] 5.1 Define the workbook model and the plain-data check
     - Create `src/model/workbook.ts` with the types from the design (`WorkbookModel`, `SheetModel`, `CellModel`, `ConstantValue`, `ErrorLiteral`, `DefinedNameModel`, `ExternalLinkModel`) and `src/model/isPlainData.ts` (true only for objects, arrays, strings, finite numbers, booleans, `null`; false for `undefined` keys, classes, `Map`, `Set`, functions, `NaN`, infinities).
     - Create `src/testing/arbWorkbook.ts` with `arbWorkbookModel`: sheet names including integer-like names, spaces, apostrophes and mixed case, visibility, constants of every type including adversarial text, simple formulas, optional defined names, sorted cells, optional fields omitted rather than `undefined`.
     - Unit tests for `isPlainData` (accepts the model shape, rejects each excluded kind).
     - _Requirements: 4.1, 4.3_
 
-  - [ ] 5.2 Write property test for the plain-data model
+  - [x] 5.2 Write property test for the plain-data model
     - **Property 1: Workbook model is plain data and survives transfer**
     - **Validates: Requirements 4.3, 4.4**
     - Property-based test: Kiro runs property-based tests only in the IDE. Use `arbWorkbookModel`; assert `isPlainData(model)` and `structuredClone(model)` deep-equals the model.
 
-  - [ ] 5.3 Implement the address parser
+  - [x] 5.3 Implement the address parser
     - Create `src/model/address.ts`: `parseCellAddress(text: unknown)` with the grammar of the design ("Address grammar (8.2)"): one cell in A1 form, optional `$` before column and row, ASCII letters in either case, columns `A` to `XFD`, rows 1 to 1 048 576 with no leading zero, exact text with no trimming. Returns `{ ok: true, column, row, canonical }` or `{ ok: false }` and never throws. Also export the limits and a formatter from `(column, row)` to canonical text.
     - Create `src/testing/arbAddress.ts`: valid addresses from the grammar and near misses (any column case, each dollar placement, `A01`, `A001`, `A0`, `A00`, row 1 048 576 and 1 048 577, `XFD` and `XFE`, four-letter columns, `A1:B2`, `R1C1`, `R[1]C[1]`, `1:1`, `A:A`, a sheet prefix, spaces, non-ASCII, empty text, non-string values).
     - Unit tests: accepted `A1`, `a1`, `$a$1`, `$A1`, `A$1`, `XFD1048576`, `RC1` (column RC, row 1); rejected `A01`, `A0`, `A00`, `A1048577`, `XFE1`, `AAAA1`, `A1:B2`, `R1C1`, `R[1]C[1]`, `1:1`, `A:A`, `Sheet1!A1`, an address with a space, empty text and a non-string; canonical form joins `a1`, `$A$1`, `$a1` and `A$1`; round trip from `(column, row, dollar placement, case)` to text and back.
     - _Requirements: 8.2_
 
-  - [ ] 5.4 Define the Finding types, ordering and message builders
+  - [x] 5.4 Define the Finding types, ordering and message builders
     - Create `src/model/findings.ts`: `CellRef`, `CannotTestReason` (all thirteen reasons), `CANNOT_TEST_RANK` in the order of 9.2, `compareReasons` (rank, then the named defined name or file A to Z without regard to letter case, by lower-cased code units), `ErrorCode`, `Finding` and pure builders that produce each `message` from the table in Decision 5, the lookup warning wording (11.5), the out-of-scope texts (12.1 to 12.3) and the name-conflict text.
     - Create `src/engine/formula/listNames.ts`: `listNames` ("A", "A and B", "A, B and C") and `volatileMessage` (`gives` for one, `give` for two or more).
     - Unit tests: every message equals its template exactly (9.2, 9.7, 9.8, 9.9, 9.10, 9.11, 9.12, 9.13, 9.14, 9.15, 9.3, 11.18, 12.4 with a known file and with "another file"); `compareReasons` order and A to Z tie-break ignoring case; the lookup warning names the function, states that the result depends on the order of the data, and names no spreadsheet program; out-of-scope texts.
     - _Requirements: 9.2, 9.3, 9.6, 9.7, 9.8, 9.9, 9.10, 9.11, 9.12, 9.13, 9.14, 9.15, 11.5, 11.18, 12.1, 12.2, 12.3, 12.4, 6.3_
 
-  - [ ] 5.5 Define scenario, result and rejection types with their text
+  - [x] 5.5 Define scenario, result and rejection types with their text
     - Create `src/model/results.ts` (`ScalarValue`, `InputAssignment`, `OutputCell`, `ScenarioRequest`, `CellResult` as a discriminated union with `cannotTest` distinct from `value` and `error`, `ScenarioOutcome`) and `src/model/rejections.ts` (`ImportRejection` with the codes `bad_extension`, `not_workbook`, `unreadable`, `password_protected`, `too_large`, `empty`, `multiple_files`, `import_timeout`, `read_timeout`, `fetch_timeout`, `fetch_failed`; `ItemReasonCode`, `ITEM_REASON_ORDER`, `RejectedItem`, `ScenarioRejection`; `EngineFailure`).
     - Implement the pure text functions: `describeSheetValue(value, requestPosition)` (`sheet 3 is a number`, `sheet 3 is null` with no article, `sheet 2 is an array`, `sheet 1 is an undefined`, `sheet 4 is an object`), `describeRejection` (one line per entry naming the list, position and every reason), `describeImportRejection` (the `too_large` text with MiB to two decimals and exact bytes and the limit as 10 MiB and 10 485 760 bytes, the `import_timeout`, `read_timeout`, `fetch_timeout` and `fetch_failed` texts of the design, naming the step "reading the file" or "fetching the sample") and `describeEngineFailure` (names the failure, says the engine stopped, asks the user to open the file again, names "Web Workers" for the unsupported-browser case).
     - Unit tests: each text; `sheet N is null` with no article, `an` before a TYPE word that starts with a vowel (`an array`, `an object`, `an undefined`) and `a` before every other TYPE word; the `too_large` text for 12.50 MiB; an `invalid_request` rejection with several entries and an entry with several reasons.
     - _Requirements: 3.5, 3.10, 3.11, 3.12, 3.15, 8.1, 8.10, 9.5, 13.1, 13.5, 13.6_
 
-  - [ ] 5.6 Define the summary and partial-load types
+  - [x] 5.6 Define the summary and partial-load types
     - Create `src/model/summary.ts`: `WorkbookSummary`, `FailedSheet`, `PartialLoadMessage`, `LoadOutcome`, and `summarize(model)` (sheet names in model order, visibility, `formulaCellCount` equal to the number of `kind: 'formula'` cells, so an array formula counts once). Add `describePartialLoad` that names each sheet that did not load.
     - Unit tests: hidden sheets listed, an array formula counted once, the partial-load text names every failed sheet.
     - _Requirements: 1.4, 1.6, 14.6_
