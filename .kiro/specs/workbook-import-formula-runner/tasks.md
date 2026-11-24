@@ -298,7 +298,7 @@ Conventions that apply to every task:
     - Per-worker lockdown tests for the Import_Worker (Node set): load the entry with a fake scope carrying the five names and check that each throws, the messages hold no marker string, and no request is recorded.
     - _Requirements: 5.6, 16.5, 16.8, 3.3_
 
-- [ ] 14. Checkpoint - Importer
+- [x] 14. Checkpoint - Importer
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE. State which SheetJS behaviors were actually observed in task 13.10.
   - Ensure all tests pass, ask the user if questions arise.
 
