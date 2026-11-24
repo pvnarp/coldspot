@@ -617,3 +617,70 @@ describe('PR #28 review round 2, blocking 2', () => {
     loaded.engine.destroy();
   });
 });
+
+describe('PR #28 review round 4', () => {
+  const cutoff: DefinedNameModel[] = [
+    { name: 'Cutoff', scope: null, reference: '100' },
+    { name: 'Cutoff', scope: 'S', reference: 'S!$C$1' },
+  ];
+  function fixture(formula: string, arrayRange: string | undefined): SheetModel {
+    const anchor: CellModel =
+      arrayRange === undefined ? f('B2', formula) : { address: 'B2', kind: 'formula', formula, arrayRange };
+    return sheet('S', [num('C1', 2), num('A2', 1), num('A3', 3), num('A4', 5), anchor]);
+  }
+  function recorder(written: { sheet: number; row: number; col: number }[]): EngineBuilder {
+    return (sheets, config, namedExpressions) => {
+      const engine = buildEngine(sheets, config, namedExpressions);
+      return {
+        ...engine,
+        setCells: (writes) => {
+          for (const write of writes) written.push(write.address);
+          engine.setCells(writes);
+        },
+      };
+    };
+  }
+
+  it('PR #28 review round 4, blocking 1: an unannotated spill is a formula on every cell it covers, and nowhere else', () => {
+    for (const names of [cutoff, []]) {
+      const loaded = loadWorkbook(model([fixture('FILTER(A2:A4,A2:A4>2)', undefined)], names));
+      const kinds = loaded.cellKinds.get('S');
+      if (kinds === undefined) throw new Error('no kinds');
+      expect(cellKindAt(kinds, 'B2')).toBe('formula');
+      expect(cellKindAt(kinds, 'B3')).toBe('formula');
+      expect(cellKindAt(kinds, 'B4')).toBeUndefined();
+      expect(cellKindAt(kinds, 'C2')).toBeUndefined();
+      expect(cellKindAt(kinds, 'A2')).toBe('constant');
+      expect(kinds.arrays.length).toBe(1);
+      loaded.engine.destroy();
+    }
+  });
+
+  it('PR #28 review round 4, blocking 1: a scalar formula adds no array box', () => {
+    const loaded = loadWorkbook(model([fixture('SUM(FILTER(A2:A4,A2:A4>2))', undefined)], cutoff));
+    expect(loaded.cellKinds.get('S')?.arrays).toEqual([]);
+    loaded.engine.destroy();
+  });
+
+  it('PR #28 review round 4, blocking 2: a scalar SUM(FILTER(...)) writes nothing, annotated or not', () => {
+    for (const arrayRange of ['B2', undefined]) {
+      const written: { sheet: number; row: number; col: number }[] = [];
+      const loaded = loadWorkbook(
+        model([fixture('SUM(FILTER(A2:A4,A2:A4>Cutoff))', arrayRange)], cutoff),
+        recorder(written),
+      );
+      expect(written).toEqual([]);
+      loaded.engine.destroy();
+    }
+  });
+
+  it('PR #28 review round 4, blocking 2: a real annotated multi-row array is still re-set', () => {
+    const written: { sheet: number; row: number; col: number }[] = [];
+    const loaded = loadWorkbook(
+      model([fixture('FILTER(A2:A4,A2:A4>Cutoff)', 'B2:B3')], cutoff),
+      recorder(written),
+    );
+    expect(written).toEqual([{ sheet: 0, row: 1, col: 1 }]);
+    loaded.engine.destroy();
+  });
+});

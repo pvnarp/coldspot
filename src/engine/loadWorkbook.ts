@@ -4,6 +4,7 @@ import type { Finding } from '../model/findings';
 import type { CellModel, ConstantValue, SheetModel, WorkbookModel } from '../model/workbook';
 import { buildSheetCellKinds } from './cellKinds';
 import type { SheetCellKinds } from './cellKinds';
+import type { CoverBox } from '../import/arrayCover';
 import { buildEngineConfig } from './config';
 import { toEngineFormula } from './formula/normalize';
 import type { NameDefinition } from './formula/names';
@@ -146,11 +147,49 @@ function resetArrayFormulas(engine: EngineInstance, model: WorkbookModel, sheetI
       const at = position(cell.address);
       if (at === null) continue;
       const address = { sheet: id, row: at.row - 1, col: at.column - 1 };
-      if (cell.arrayRange === undefined && !engine.isArrayCell(address)) continue;
+      // The engine decides for every formula, annotated or not: a scalar formula stored with a
+      // one-cell array range is not written either. (PR #28 review round 4, blocking 2.)
+      if (!engine.isArrayCell(address)) continue;
       writes.push({ address, content: cellContent(cell) });
     }
   }
   if (writes.length > 0) engine.setCells(writes);
+}
+
+// Adds to each sheet's kinds one box for every formula cell without array-range metadata that the
+// engine reports as part of an array. The extent is the size of the matrix the formula gives when
+// it is evaluated on its own (the adapter has no spill-range call in HyperFormula 3.5.0). It is
+// fixed here, at load time: a later change to an input that makes the spill larger or smaller is
+// not followed by these boxes. (PR #28 review round 4, blocking 1.)
+function addSpillBoxes(
+  engine: EngineInstance,
+  model: WorkbookModel,
+  sheetIds: Map<string, number>,
+  cellKinds: Map<string, SheetCellKinds>,
+): void {
+  for (const sheet of model.sheets) {
+    const id = sheetIds.get(sheet.name);
+    const kinds = cellKinds.get(sheet.name);
+    if (id === undefined || kinds === undefined) continue;
+    const boxes: CoverBox[] = [];
+    for (const cell of sheet.cells) {
+      if (cell.kind !== 'formula' || cell.arrayRange !== undefined) continue;
+      const at = position(cell.address);
+      if (at === null || !engine.isArrayCell({ sheet: id, row: at.row - 1, col: at.column - 1 })) continue;
+      const result = engine.calculateFormula('=' + toEngineFormula(cell.formula), id);
+      if (typeof result !== 'object' || result === null || !('matrix' in result)) continue;
+      const rows = result.matrix.length;
+      const columns = result.matrix.reduce((widest, row) => Math.max(widest, row.length), 0);
+      if (rows * columns <= 1) continue;
+      boxes.push({
+        column1: at.column,
+        row1: at.row,
+        column2: at.column + columns - 1,
+        row2: at.row + rows - 1,
+      });
+    }
+    if (boxes.length > 0) cellKinds.set(sheet.name, { cells: kinds.cells, arrays: [...kinds.arrays, ...boxes] });
+  }
 }
 
 // Builds a candidate engine from the sheets of `model` (the caller passes only the sheets that
@@ -194,6 +233,7 @@ export function loadWorkbook(model: WorkbookModel, build: EngineBuilder = buildE
       names.push(addWorkbookName(engine, sheetKeys, sheetIds, name));
     }
     if (names.length > 0) resetArrayFormulas(engine, model, sheetIds);
+    addSpillBoxes(engine, model, sheetIds, cellKinds);
   } catch (error) {
     engine.destroy();
     throw error;

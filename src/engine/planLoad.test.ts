@@ -76,7 +76,7 @@ describe('planLoad', () => {
     ]);
   });
 
-  it('accepts a sheet at exactly the allocation limit and rejects one slot more', () => {
+  it('accepts a sheet at exactly the allocation limit and rejects one more column on all 1000 rows', () => {
     // 1000 rows of 1999 columns: 1000 + 1000 * 1999 = 2000000 slots.
     const cells = (columns: string): CellModel[] => {
       const out: CellModel[] = [];
