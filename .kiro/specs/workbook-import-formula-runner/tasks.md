@@ -100,7 +100,7 @@ Conventions that apply to every task:
     - Unit tests: accepted `A1`, `a1`, `$a$1`, `$A1`, `A$1`, `XFD1048576`, `RC1` (column RC, row 1); rejected `A01`, `A0`, `A00`, `A1048577`, `XFE1`, `AAAA1`, `A1:B2`, `R1C1`, `R[1]C[1]`, `1:1`, `A:A`, `Sheet1!A1`, an address with a space, empty text and a non-string; canonical form joins `a1`, `$A$1`, `$a1` and `A$1`; round trip from `(column, row, dollar placement, case)` to text and back.
     - _Requirements: 8.2_
 
-  - [ ] 5.4 Define the Finding types, ordering and message builders
+  - [x] 5.4 Define the Finding types, ordering and message builders
     - Create `src/model/findings.ts`: `CellRef`, `CannotTestReason` (all thirteen reasons), `CANNOT_TEST_RANK` in the order of 9.2, `compareReasons` (rank, then the named defined name or file A to Z without regard to letter case, by lower-cased code units), `ErrorCode`, `Finding` and pure builders that produce each `message` from the table in Decision 5, the lookup warning wording (11.5), the out-of-scope texts (12.1 to 12.3) and the name-conflict text.
     - Create `src/engine/formula/listNames.ts`: `listNames` ("A", "A and B", "A, B and C") and `volatileMessage` (`gives` for one, `give` for two or more).
     - Unit tests: every message equals its template exactly (9.2, 9.7, 9.8, 9.9, 9.10, 9.11, 9.12, 9.13, 9.14, 9.15, 9.3, 11.18, 12.4 with a known file and with "another file"); `compareReasons` order and A to Z tie-break ignoring case; the lookup warning names the function, states that the result depends on the order of the data, and names no spreadsheet program; out-of-scope texts.
