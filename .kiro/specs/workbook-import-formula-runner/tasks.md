@@ -282,7 +282,7 @@ Conventions that apply to every task:
     - Unit tests: a valid workbook; a handcrafted OLE with `EncryptedPackage` and `EncryptionInfo` gives `password_protected`; a legacy OLE file gives `not_workbook`; plain text, CSV and an empty buffer give `not_workbook`; a truncated zip gives `unreadable`; a Word-like zip gives `not_workbook`; a workbook with no cells gives `empty`; macros, a pivot table and an external link each produce their notice and a model; a workbook with no features produces no notice.
     - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 12.1, 12.2, 12.3, 12.5, 12.6_
 
-  - [ ] 13.9 Write property test for unreadable input
+  - [x] 13.9 Write property test for unreadable input
     - **Property 25: Unreadable input is rejected, never thrown or half-read**
     - **Validates: Requirements 3.1, 3.2, 3.3, 3.5, 3.6, 3.7**
     - Property-based test: Kiro runs property-based tests only in the IDE. Create `src/testing/arbBytes.ts` (valid generated workbook bytes plus truncation and byte-damage mutations, random bytes, text, zips without workbook parts, byte counts around 10 485 760 passed to the pure size check so no 10 MiB file is stored). Assert `importWorkbook` returns `imported` or a rejection with code `unreadable` or `not_workbook` and never throws, that a bad extension gives `bad_extension` naming the accepted types and received type, that the size rule and message are exact at and around the limit, that two or more files give `multiple_files`, and that a model with no non-empty cell gives `empty`.
