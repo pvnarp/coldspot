@@ -128,7 +128,7 @@ Conventions that apply to every task:
     - Unit tests for each rule, including `""` ranking and an error in the list.
     - _Requirements: 11.14, 11.15, 11.16_
 
-  - [ ] 7.2 Write property test for sort checks
+  - [x] 7.2 Write property test for sort checks
     - **Property 21: Sort checks follow the definition**
     - **Validates: Requirements 11.14, 11.15, 11.16**
     - Property-based test: Kiro runs property-based tests only in the IDE. Compare with a separately written reference over adjacent pairs, and check that reversing an ascending list gives a descending one.
