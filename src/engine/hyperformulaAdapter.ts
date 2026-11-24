@@ -56,6 +56,8 @@ export interface EngineInstance {
   sheetId(name: string): number | undefined;
   cellValue(address: EngineAddress): EngineValue;
   cellSerialized(address: EngineAddress): EngineContent;
+  // True when the cell is part of an array (spill) formula, as the engine reports it.
+  isArrayCell(address: EngineAddress): boolean;
   setCells(writes: readonly { address: EngineAddress; content: EngineContent }[]): void;
   addNamedExpression(name: string, expression: string, scope?: number): void;
   namedExpressionFormula(name: string, scope?: number): string | undefined;
@@ -174,6 +176,7 @@ function wrap(hf: HyperFormula): EngineInstance {
     sheetId: (name) => hf.getSheetId(name),
     cellValue: (address) => convertRawValue(hf.getCellValue(toAddress(address))),
     cellSerialized: (address) => toContent(hf.getCellSerialized(toAddress(address))),
+    isArrayCell: (address) => hf.isCellPartOfArray(toAddress(address)),
     setCells: (writes) => {
       hf.batch(() => {
         for (const write of writes) hf.setCellContents(toAddress(write.address), write.content);

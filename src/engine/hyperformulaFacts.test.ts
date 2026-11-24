@@ -163,7 +163,8 @@ describe('PR #28 review round 2, blocking 1 (characterization)', () => {
   const P: Definition = ['PayRate', 'S', 'BaseRate*2'];
 
   it('observed: loadWorkbook gives 20 in every order of the three definitions, and marks all three usable', () => {
-    for (const order of [[W, L, P], [L, W, P], [P, L, W], [P, W, L]]) {
+    // Old form: four of the six orders. New form: all six, the same list as the adapter tests.
+    for (const order of [[W, L, P], [L, W, P], [P, L, W], [P, W, L], [W, P, L], [L, P, W]]) {
       const model: WorkbookModel = {
         fileName: 'x.xlsx',
         date1904: false,
@@ -237,13 +238,16 @@ describe('PR #28 review round 2, blocking 2 (characterization)', () => {
   function sheetRows(formula: string): EngineContent[][] {
     return [[null, null, 2], [1, '=' + formula], [3], [5]];
   }
-  const NA = { errorType: 'NA' };
 
-  it('observed: through loadWorkbook a multi-row FILTER keeps the workbook cutoff 100 after load (#N/A), and stays #N/A after C1 becomes 4', () => {
+  it('observed: through loadWorkbook a multi-row FILTER without array-range metadata gives 3, 5 after load, and 5 alone after C1 becomes 4', () => {
+    // Old form: #N/A, #N/A, #N/A after load and after C1 becomes 4 (the workbook cutoff 100 was
+    // kept, because the re-set skipped a formula with no arrayRange). New form: 3, 5, then 5.
+    // Why: PR #28 review round 3, blocking 1. The loader now re-sets every anchor the engine
+    // reports as an array, so the sheet-local Cutoff is used and followed.
     const loaded = loadWorkbook(model('FILTER(A2:A4,A2:A4>Cutoff)'));
-    expect(columnB(loaded.engine)).toEqual([NA, NA, NA]);
+    expect(columnB(loaded.engine)).toEqual([3, 5, null]);
     loaded.engine.setCells([{ address: cell(0, 2), content: 4 }]);
-    expect(columnB(loaded.engine)).toEqual([NA, NA, NA]);
+    expect(columnB(loaded.engine)).toEqual([5, null, null]);
     loaded.engine.destroy();
   });
 

@@ -547,11 +547,57 @@ describe('PR #28 review round 2, blocking 2', () => {
     }
   });
 
-  it('an array formula that uses no name is unchanged by the re-set, and still follows its inputs', () => {
-    const loaded = loadWorkbook(model([cutoffSheet('FILTER(A2:A4,A2:A4>2)', 'B2:B4')]));
+  // The build wrapper records every address that load writes through setCells.
+  function recordingBuilder(written: { sheet: number; row: number; col: number }[]): EngineBuilder {
+    return (sheets, config, namedExpressions) => {
+      const engine = buildEngine(sheets, config, namedExpressions);
+      return {
+        ...engine,
+        setCells: (writes) => {
+          for (const write of writes) written.push(write.address);
+          engine.setCells(writes);
+        },
+      };
+    };
+  }
+  const unrelatedName: DefinedNameModel = { name: 'Unrelated', scope: null, reference: '7' };
+
+  it('an array formula that uses no name is re-set when the workbook has an unrelated name, keeps its value, and still follows its inputs', () => {
+    // Old form: the workbook had no name, so the re-set did not run and the test proved nothing
+    // about it. New form: an unrelated ordinary name makes the re-set run, and the anchor is in
+    // the batch with its value unchanged. (PR #28 review round 3, should fix.)
+    const written: { sheet: number; row: number; col: number }[] = [];
+    const loaded = loadWorkbook(
+      model([cutoffSheet('FILTER(A2:A4,A2:A4>2)', 'B2:B4')], [unrelatedName]),
+      recordingBuilder(written),
+    );
+    expect(written).toEqual([{ sheet: 0, row: 1, col: 1 }]);
     expect(columnB(loaded)).toEqual([3, 5, null]);
     loaded.engine.setCells([{ address: { sheet: 0, row: 1, col: 0 }, content: 4 }]);
     expect(columnB(loaded)).toEqual([4, 3, 5]);
+    loaded.engine.destroy();
+  });
+
+  it('PR #28 review round 3, blocking 1: a multi-row FILTER stored without array-range metadata is re-set, gives 3 and 5 on load, and 5 alone after C1 becomes 4', () => {
+    const written: { sheet: number; row: number; col: number }[] = [];
+    const loaded = loadWorkbook(
+      model([cutoffSheet('FILTER(A2:A4,A2:A4>Cutoff)', undefined)], cutoffNames),
+      recordingBuilder(written),
+    );
+    expect(written).toEqual([{ sheet: 0, row: 1, col: 1 }]);
+    expect(columnB(loaded)).toEqual([3, 5, null]);
+    setC1(loaded, 4);
+    expect(columnB(loaded)).toEqual([5, null, null]);
+    loaded.engine.destroy();
+  });
+
+  it('PR #28 review round 3, blocking 1: a scalar formula is not re-set, so the re-set stays bounded to array formulas', () => {
+    const written: { sheet: number; row: number; col: number }[] = [];
+    const loaded = loadWorkbook(
+      model([cutoffSheet('SUM(FILTER(A2:A4,A2:A4>Cutoff))', undefined)], cutoffNames),
+      recordingBuilder(written),
+    );
+    expect(written).toEqual([]);
     loaded.engine.destroy();
   });
 

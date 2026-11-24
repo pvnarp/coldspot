@@ -131,19 +131,23 @@ function addWorkbookName(
 // HyperFormula 3.5.0 builds an array (spill) formula before the names are added, so a multi-row
 // result keeps the dependencies and the value it had without them (a sheet-local name was read
 // as the workbook name, and a change to the cell the local name points at is not followed). After
-// every name is added, each array formula is written back into its anchor cell with the content
-// it was loaded with, so the engine rebuilds the dependencies. Constants and the model are not
-// touched. (PR #28 review round 2, blocking 2, owner decision 2026-11-24.)
+// every name is added, each formula cell that the engine reports as part of an array is written
+// back with the content it was loaded with, so the engine rebuilds the dependencies. That covers a
+// formula stored without array-range metadata that still spills, and leaves scalar formulas,
+// constants and the model alone. (PR #28 review round 2, blocking 2, and round 3, blocking 1,
+// owner decision 2026-11-24.)
 function resetArrayFormulas(engine: EngineInstance, model: WorkbookModel, sheetIds: Map<string, number>): void {
   const writes: { address: { sheet: number; row: number; col: number }; content: EngineContent }[] = [];
   for (const sheet of model.sheets) {
     const id = sheetIds.get(sheet.name);
     if (id === undefined) continue;
     for (const cell of sheet.cells) {
-      if (cell.kind !== 'formula' || cell.arrayRange === undefined) continue;
+      if (cell.kind !== 'formula') continue;
       const at = position(cell.address);
       if (at === null) continue;
-      writes.push({ address: { sheet: id, row: at.row - 1, col: at.column - 1 }, content: cellContent(cell) });
+      const address = { sheet: id, row: at.row - 1, col: at.column - 1 };
+      if (cell.arrayRange === undefined && !engine.isArrayCell(address)) continue;
+      writes.push({ address, content: cellContent(cell) });
     }
   }
   if (writes.length > 0) engine.setCells(writes);

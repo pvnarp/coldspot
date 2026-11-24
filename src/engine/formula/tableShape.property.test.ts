@@ -566,50 +566,66 @@ const NEVER_MARKED: readonly string[] = ['LOOKUP', 'MATCH', 'XLOOKUP'];
 describe('table shape property', () => {
   // Feature: workbook-import-formula-runner, Property 34: A VLOOKUP or HLOOKUP table is marked exactly for the forms of 9.12
   it('marks a VLOOKUP or HLOOKUP table exactly for the forms of 9.12', () => {
-    // Tables without names, with the answer fixed by construction, whatever the defined names are.
-    fc.assert(
-      fc.property(arbPlainTable, arbShape(LOOKUP_ONLY), arbDefs, (table, shape, defs) => {
-        const formula = buildFormula(shape, table.text);
-        expect(anyMarked(formula, toNameDefinitions(defs)), formula).toBe(table.marked);
-      }),
-      { numRuns: RUNS },
-    );
-
-    // Tables that use a defined name, against the reachability reference.
-    fc.assert(
-      fc.property(arbNameUse, arbShape(LOOKUP_ONLY), arbDefs, (use, shape, defs) => {
-        const formula = buildFormula(shape, nameTableText(use));
-        const expected = expectedForName(defs, use);
-        expect(anyMarked(formula, toNameDefinitions(defs)), `${formula} ${JSON.stringify(defs)}`).toBe(expected);
-      }),
-      { numRuns: RUNS },
-    );
-
-    // LOOKUP, MATCH and XLOOKUP never get the reason, for any table form.
-    fc.assert(
-      fc.property(
-        fc.oneof(
+    // One property, as the design requires (PR #28 review round 3, should fix): the four forms
+    // of case are one generator, and each form is counted so none can go unrun.
+    type Value<A> = A extends fc.Arbitrary<infer T> ? T : never;
+    type Defs = Value<typeof arbDefs>;
+    type Case =
+      | { form: 'plain'; table: Value<typeof arbPlainTable>; shape: LookupShape; defs: Defs }
+      | { form: 'name'; use: Value<typeof arbNameUse>; shape: LookupShape; defs: Defs }
+      | { form: 'neverMarked'; text: string; shape: LookupShape; defs: Defs }
+      | { form: 'call'; callText: string; defs: Defs };
+    const arbCase: fc.Arbitrary<Case> = fc.oneof(
+      // Tables without names, with the answer fixed by construction, whatever the defined names are.
+      fc.record({ form: fc.constant('plain' as const), table: arbPlainTable, shape: arbShape(LOOKUP_ONLY), defs: arbDefs }),
+      // Tables that use a defined name, against the reachability reference.
+      fc.record({ form: fc.constant('name' as const), use: arbNameUse, shape: arbShape(LOOKUP_ONLY), defs: arbDefs }),
+      // LOOKUP, MATCH and XLOOKUP never get the reason, for any table form.
+      fc.record({
+        form: fc.constant('neverMarked' as const),
+        text: fc.oneof(
           arbPlainTable.map((t) => t.text),
           arbNameUse.map(nameTableText),
         ),
-        arbShape(NEVER_MARKED),
-        arbDefs,
-        (text, shape, defs) => {
-          const formula = buildFormula(shape, text);
-          expect(anyMarked(formula, toNameDefinitions(defs)), formula).toBe(false);
-        },
-      ),
-      { numRuns: RUNS },
+        shape: arbShape(NEVER_MARKED),
+        defs: arbDefs,
+      }),
+      // An INDEX or OFFSET call outside a lookup table never gives the reason.
+      fc.record({ form: fc.constant('call' as const), callText: arbCallTable, defs: arbDefs }),
     );
-
-    // An INDEX or OFFSET call outside a lookup table never gives the reason.
+    const seen = { plain: 0, name: 0, neverMarked: 0, call: 0 };
     fc.assert(
-      fc.property(arbCallTable, arbDefs, (callText, defs) => {
-        expect(anyMarked(callText, toNameDefinitions(defs)), callText).toBe(false);
-        expect(anyMarked(`SUM(${callText},A1)`, toNameDefinitions(defs)), callText).toBe(false);
+      fc.property(arbCase, (c) => {
+        seen[c.form] += 1;
+        const defs = toNameDefinitions(c.defs);
+        switch (c.form) {
+          case 'plain': {
+            const formula = buildFormula(c.shape, c.table.text);
+            expect(anyMarked(formula, defs), formula).toBe(c.table.marked);
+            return;
+          }
+          case 'name': {
+            const formula = buildFormula(c.shape, nameTableText(c.use));
+            const expected = expectedForName(c.defs, c.use);
+            expect(anyMarked(formula, defs), `${formula} ${JSON.stringify(c.defs)}`).toBe(expected);
+            return;
+          }
+          case 'neverMarked': {
+            const formula = buildFormula(c.shape, c.text);
+            expect(anyMarked(formula, defs), formula).toBe(false);
+            return;
+          }
+          case 'call': {
+            expect(anyMarked(c.callText, defs), c.callText).toBe(false);
+            expect(anyMarked(`SUM(${c.callText},A1)`, defs), c.callText).toBe(false);
+          }
+        }
       }),
       { numRuns: RUNS },
     );
+    for (const [form, count] of Object.entries(seen)) {
+      expect(count, `no generated case had the form ${form}`).toBeGreaterThan(0);
+    }
   });
 });
 
