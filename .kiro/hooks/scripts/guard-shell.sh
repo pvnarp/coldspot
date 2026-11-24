@@ -1,26 +1,42 @@
 #!/bin/bash
-# Pre Tool Use on shell. Blocks host node and python tooling and bad commit text.
+# Pre Tool Use on shell. Allows only container commands on the host shell.
 # Works with macOS bash 3.2 and newer. It uses jq when present and a bash-only
 # fallback otherwise to read the command. Exit 2 blocks the command.
 #
-# This is a text check, not a shell parser. It splits the command into
-# segments on these characters outside quotes: ; and & and | and newline.
-# So &&, || and |& split too. It checks the first word of every segment.
-# A segment that starts with "docker compose run --rm dev" is allowed.
+# The rule: a command passes only when every segment starts with exactly
+# "docker compose run --rm dev " followed by a command. Segments are made by
+# splitting on these characters outside quotes: ; and & and | and newline.
+# So &&, || and |& split too, and a pipe into a host command is blocked.
+# Everything else is blocked, read-only host commands included (cat, echo, ls,
+# git, cd, true, scripts, loops). Also blocked:
+# - any redirect the host shell would perform, outside quotes, except
+#   >/dev/null, 2>/dev/null, &>/dev/null, </dev/null and descriptor copies
+#   such as 2>&1;
+# - $( and backticks outside single quotes, and <( and >( anywhere outside
+#   single quotes, because the host expands them before docker runs;
+# - a leading VAR=value assignment or wrapper (env, sudo, nohup, time,
+#   command, exec) before the docker command, because it no longer matches.
+# Redirect characters inside quotes are text for the container command.
 # When the hook input cannot be read, the command is blocked.
 #
 # Limits:
-# - It does not look inside $(...), <(...) or backticks, or into aliases or functions.
-# - Case patterns are not parsed.
-# - Interpreters not on the blocklist are not checked.
-# - Scripts run inside the container are not checked.
-# - Any docker command passes the guard, and an agent that edits compose.yaml
-#   could add a host mount, so coldspot.json asks before docker commands other
-#   than docker compose run --rm dev.
+# - This is a text check, not a shell parser. Aliases and functions are not
+#   looked into.
+# - Anything inside the container is not checked.
+# - Any argument after "dev" goes to the container, and an agent that edits
+#   compose.yaml could add a host mount.
+# - It is a Kiro hook, so another tool is not covered.
+# - It applies to every agent in this workspace, so the reviewer sub-agent
+#   and IDE sessions cannot run host git commands either.
 # - Pre Task Execution hooks warn but do not block.
 
 fail_unreadable() {
   echo "guard-shell: could not read the shell command from the hook input, so it was blocked" >&2
+  exit 2
+}
+
+block() {
+  echo "guard-shell: $1 Host shell commands are blocked. Run it as docker compose run --rm dev <command>" >&2
   exit 2
 }
 
@@ -62,305 +78,78 @@ trim() {
   printf '%s' "$s"
 }
 
-is_commit=0    # 1 when some segment is a git commit
-assign_re='^[A-Za-z_][A-Za-z0-9_]*='
-redir_re='^([0-9]*[<>]|&>)'
-redir_op_re='^([0-9]*(>|>>)|<|&>)$'
 nl=$'\n'
+# An allowed redirect is followed by a space, a separator or the end.
+allow_null_re='^((&>|[<>])[[:space:]]*/dev/null)([[:space:]]|[;&|]|$)'
+allow_copy_re='^([<>]&[0-9]+)([[:space:]]|[;&|]|$)'
 
-block_word() {
-  echo "guard-shell: '$1' is blocked on the host. Run it as docker compose run --rm dev <command>" >&2
-  exit 2
-}
-
-# Drop leading option words from the caller's variable rest. $1 lists the
-# options that take a separate argument; that argument is dropped too.
-drop_opts() {
-  local w1
-  while :; do
-    rest=$(trim "$rest")
-    w1="${rest%%[[:space:]]*}"
-    case "$w1" in
-      --) rest=$(trim "${rest#"$w1"}"); return 0 ;;
-      -?*) ;;
-      *) return 0 ;;
-    esac
-    rest=$(trim "${rest#"$w1"}")
-    case " $1 " in
-      *" $w1 "*) w1="${rest%%[[:space:]]*}"; rest=$(trim "${rest#"$w1"}") ;;
-    esac
-  done
-}
-
-# Read the next shell word from the caller's variable t into tok, without quotes.
-next_token() {
-  local i=0 len ch q=""
-  t=$(trim "$t")
-  len=${#t}
-  tok=""
+# Walk the command once. Block substitutions and every redirect except the
+# allowed ones. Put the command with the allowed redirects removed in the
+# global SANITIZED, with quotes kept.
+sanitize() {
+  local text="$1" i=0 len=${#1} ch nx q="" out="" rest d n
   while [ "$i" -lt "$len" ]; do
-    ch="${t:$i:1}"
-    if [ -n "$q" ]; then
-      if [ "$ch" = "$q" ]; then
-        q=""
-      elif [ "$q" = '"' ] && [ "$ch" = "\\" ]; then
-        i=$((i + 1))
-        tok="$tok${t:$i:1}"
-      else
-        tok="$tok$ch"
-      fi
+    ch="${text:$i:1}"
+    nx="${text:$((i + 1)):1}"
+    if [ "$q" = "'" ]; then
+      out="$out$ch"
+      [ "$ch" = "'" ] && q=""
+    elif [ "$q" = '"' ]; then
+      case "$ch" in
+        "\\") out="$out$ch$nx"; i=$((i + 1)) ;;
+        '`') block "a backtick substitution is expanded by the host shell." ;;
+        '$')
+          [ "$nx" = "(" ] && block "a \$( substitution is expanded by the host shell."
+          out="$out$ch"
+          ;;
+        '<'|'>')
+          [ "$nx" = "(" ] && block "a $ch( process substitution is expanded by the host shell."
+          out="$out$ch"
+          ;;
+        '"') q=""; out="$out$ch" ;;
+        *) out="$out$ch" ;;
+      esac
     else
       case "$ch" in
-        [[:space:]]) break ;;
-        "'"|'"') q="$ch" ;;
-        "\\") i=$((i + 1)); tok="$tok${t:$i:1}" ;;
-        *) tok="$tok$ch" ;;
+        "'"|'"') q="$ch"; out="$out$ch" ;;
+        "\\") out="$out$ch$nx"; i=$((i + 1)) ;;
+        '`') block "a backtick substitution is expanded by the host shell." ;;
+        '$')
+          [ "$nx" = "(" ] && block "a \$( substitution is expanded by the host shell."
+          out="$out$ch"
+          ;;
+        '<'|'>'|'&')
+          if [ "$nx" = "(" ]; then
+            block "a $ch( process substitution is expanded by the host shell."
+          fi
+          rest="${text:$i}"
+          n=0
+          if [ "$ch" = "&" ] && [ "$nx" != ">" ]; then
+            out="$out$ch"          # a plain separator
+          else
+            if [[ $rest =~ $allow_null_re ]]; then
+              n=${#BASH_REMATCH[1]}
+            elif [ "$ch" != "&" ] && [[ $rest =~ $allow_copy_re ]]; then
+              n=${#BASH_REMATCH[1]}
+            fi
+            [ "$n" -gt 0 ] || block "a host redirect is blocked, only /dev/null and descriptor copies such as 2>&1 are allowed."
+            # Drop file descriptor digits that sit right before the operator.
+            d="$out"
+            while :; do
+              case "${d: -1}" in [0-9]) d="${d%?}" ;; *) break ;; esac
+            done
+            case "${d: -1}" in
+              ""|[[:space:]]|";"|"&"|"|") out="$d" ;;
+            esac
+            i=$((i + n - 1))
+          fi
+          ;;
+        *) out="$out$ch" ;;
       esac
     fi
     i=$((i + 1))
   done
-  t="${t:$i}"
-}
-
-# A script file may run on the host only from these folders.
-script_check() {
-  local f="${1//\"/}"
-  f=${f//\'/}
-  f="${f#./}"
-  case "$f" in
-    *..*) ;;
-    .kiro/hooks/scripts/*|scripts/*|local-ci/*) return 0 ;;
-  esac
-  echo "guard-shell: running '$f' on the host is blocked. Run it as docker compose run --rm dev bash $f" >&2
-  exit 2
-}
-
-# Check text as a command one level deeper. Strips one pair of outer quotes.
-# Uses depth from the calling check_segment.
-nested_check() {
-  local inner="$1" first last
-  if [ "$depth" -ge 3 ]; then
-    echo "guard-shell: shell commands nested more than 3 deep are blocked" >&2
-    exit 2
-  fi
-  first="${inner:0:1}"
-  if [ "$first" = '"' ] || [ "$first" = "'" ]; then
-    inner="${inner:1}"
-    last="${inner: -1}"
-    [ "$last" = "$first" ] && inner="${inner%?}"
-    [ "$first" = '"' ] && inner="${inner//\\\"/\"}"
-  fi
-  check_command "$inner" $((depth + 1))
-}
-
-# bash, sh, zsh or dash: check the -c command, or the script file.
-shell_check() {
-  local r="$rest" w1 mode="" f
-  while :; do
-    r=$(trim "$r")
-    w1="${r%%[[:space:]]*}"
-    [ -n "$w1" ] || break
-    case "$w1" in
-      --) r=$(trim "${r#"$w1"}"); break ;;
-      -o|+o|-O|+O|--rcfile|--init-file)
-        r=$(trim "${r#"$w1"}")
-        w1="${r%%[[:space:]]*}"
-        r=$(trim "${r#"$w1"}")
-        ;;
-      --*|+*) r=$(trim "${r#"$w1"}") ;;
-      -*c*) mode=c; r=$(trim "${r#"$w1"}"); break ;;
-      -*) r=$(trim "${r#"$w1"}") ;;
-      *) break ;;
-    esac
-  done
-  if [ "$mode" = "c" ]; then
-    nested_check "$r"
-    return 0
-  fi
-  f="${r%%[[:space:]]*}"
-  case "$f" in
-    ""|"<"*)
-      echo "guard-shell: a shell reading commands from stdin is blocked on the host. Run it as docker compose run --rm dev bash <file>" >&2
-      exit 2
-      ;;
-  esac
-  script_check "$f"
-}
-
-# git: find commit after the global options, and refuse -F and -t.
-git_check() {
-  local t="$rest" tok="" k len ch
-  while :; do
-    next_token
-    case "$tok" in
-      "") return 0 ;;
-      -C|-c|--git-dir|--work-tree|--namespace|--exec-path) next_token ;;
-      -*) ;;
-      commit) break ;;
-      *) return 0 ;;
-    esac
-  done
-  is_commit=1
-  while :; do
-    next_token
-    [ -n "$tok" ] || return 0
-    case "$tok" in
-      --) return 0 ;;
-      -F|--file|--file=*|-t|--template|--template=*)
-        echo "guard-shell: git commit with -F, --file, -t or --template is blocked. Pass the message with -m so it can be checked" >&2
-        exit 2
-        ;;
-      -m|--message|--reuse-message|--reedit-message|--author|--date|--fixup|--squash|--cleanup) next_token ;;
-      --*) ;;
-      -?*)
-        len=${#tok}
-        k=1
-        while [ "$k" -lt "$len" ]; do
-          ch="${tok:$k:1}"
-          case "$ch" in
-            F|t)
-              echo "guard-shell: git commit with -F, --file, -t or --template is blocked. Pass the message with -m so it can be checked" >&2
-              exit 2
-              ;;
-            m|C|c)
-              [ "$k" -eq $((len - 1)) ] && next_token
-              break
-              ;;
-          esac
-          k=$((k + 1))
-        done
-        ;;
-    esac
-  done
-}
-
-check_segment() {
-  local seg="$1" depth="$2" w nw base val q rest t opt
-  while :; do
-    seg=$(trim "$seg")
-    [ -n "$seg" ] || return 0
-
-    # Drop a leading ( or { or !.
-    case "${seg:0:1}" in
-      "("|"{"|"!") seg="${seg:1}"; continue ;;
-    esac
-
-    w="${seg%%[[:space:]]*}"
-
-    # Drop a leading VAR=value assignment.
-    if [[ $w =~ $assign_re ]]; then
-      val="${w#*=}"
-      seg=$(trim "${seg#"$w"}")
-      q="${val:0:1}"
-      if [ "$q" = '"' ] || [ "$q" = "'" ]; then
-        case "${val:1}" in
-          *"$q"*) ;;
-          *) seg=$(trim "${seg#*"$q"}") ;;
-        esac
-      fi
-      continue
-    fi
-
-    # Drop a leading redirect word: starts with >, <, &>, or digits then > or <.
-    # When the word is only the operator, the next word is its target; drop it too.
-    if [[ $w =~ $redir_re ]]; then
-      seg=$(trim "${seg#"$w"}")
-      if [[ $w =~ $redir_op_re ]]; then
-        nw="${seg%%[[:space:]]*}"
-        seg=$(trim "${seg#"$nw"}")
-      fi
-      continue
-    fi
-
-    # The first word without backslashes and quotes, and its base name.
-    nw=${w//\\/}
-    nw=${nw//\"/}
-    nw=${nw//\'/}
-    base="${nw##*/}"
-    rest=$(trim "${seg#"$w"}")
-
-    case "$base" in
-      if|then|elif|else|do|while|until|builtin|nohup)
-        seg="$rest"; continue ;;
-      time)
-        drop_opts ""; seg="$rest"; continue ;;
-      exec)
-        drop_opts "-a"; seg="$rest"; continue ;;
-      command)
-        case "${rest%%[[:space:]]*}" in
-          -p) rest=$(trim "${rest#-p}") ;;
-        esac
-        seg="$rest"; continue ;;
-      env)
-        drop_opts "-u -C --unset --chdir"; seg="$rest"; continue ;;
-      nice)
-        drop_opts "-n --adjustment"; seg="$rest"; continue ;;
-      sudo)
-        drop_opts "-u -g -h -p -C -D -R -T -U -r -t"; seg="$rest"; continue ;;
-      timeout)
-        drop_opts "-s -k --signal --kill-after"
-        w="${rest%%[[:space:]]*}"
-        seg=$(trim "${rest#"$w"}"); continue ;;
-      xargs)
-        drop_opts "-I -n -P -L -d -E -s -a --max-args --max-procs --max-lines --delimiter --eof --arg-file"
-        seg="$rest"; continue ;;
-      arch)
-        drop_opts ""; seg="$rest"; continue ;;
-      caffeinate)
-        drop_opts "-t -w"; seg="$rest"; continue ;;
-      stdbuf)
-        drop_opts "-i -o -e"; seg="$rest"; continue ;;
-      watch)
-        drop_opts "-n"; seg="$rest"; continue ;;
-    esac
-    break
-  done
-
-  # A segment that starts with the container command is allowed.
-  case "$seg" in
-    "docker compose run --rm dev"|"docker compose run --rm dev "*) return 0 ;;
-  esac
-
-  # A script run directly by a relative or home path is checked like bash <file>.
-  # Absolute paths keep the base-name check below.
-  # A word that starts with > or < is a redirect left over from a split on &.
-  case "$nw" in
-    /*|">"*|"<"*) ;;
-    ./*|../*|"~/"*|*/*) script_check "$nw" ;;
-  esac
-
-  case "$base" in
-    node|npm|npx|pnpm|yarn|python|python3|pip|pip3|sed|awk|grep|egrep|fgrep|perl|ruby|osascript|rg|gsed|gawk|bun|deno|tsx|ts-node|corepack)
-      block_word "$base"
-      ;;
-    eval)
-      nested_check "$rest"
-      ;;
-    python*|pip*)
-      block_word "$base"
-      ;;
-    bash|sh|zsh|dash)
-      shell_check
-      ;;
-    source|.)
-      w="${rest%%[[:space:]]*}"
-      [ -n "$w" ] && script_check "$w"
-      ;;
-    find)
-      for opt in -exec -execdir -ok -okdir; do
-        t=" $rest "
-        while :; do
-          case "$t" in *" $opt "*) ;; *) break ;; esac
-          t="${t#*" $opt "}"
-          check_segment "$t" "$depth"
-        done
-      done
-      ;;
-    git)
-      git_check
-      ;;
-  esac
-  return 0
+  SANITIZED="$out"
 }
 
 # Split text on ; & && || | and newlines, only outside single and double
@@ -397,17 +186,6 @@ split_command() {
   SEGS+=("$cur")
 }
 
-# Check every segment of a command.
-check_command() {
-  local text="$1" depth="$2" seg
-  local segs=()
-  split_command "$text"
-  segs=("${SEGS[@]}")
-  for seg in "${segs[@]}"; do
-    check_segment "$seg" "$depth"
-  done
-}
-
 # Read the command from the event JSON.
 cmd=""
 if command -v jq >/dev/null 2>&1; then
@@ -422,23 +200,21 @@ if [ -z "$cmd" ]; then
   esac
 fi
 
-check_command "$cmd" 0
-
-# For git commit, refuse tool trailers and dashes anywhere in the command text.
-if [ "$is_commit" -eq 1 ]; then
-  em=$(printf '\342\200\224')
-  en=$(printf '\342\200\223')
-  lower=$(printf '%s' "$cmd" | tr '[:upper:]' '[:lower:]')
-  case "$lower" in
-    *co-authored-by*)
-      echo "guard-shell: commit text contains Co-authored-by, which AGENTS.md rule 5 forbids" >&2; exit 2 ;;
-    *"generated with"*|*"generated by"*)
-      echo "guard-shell: commit text contains a Generated with/by trailer, which AGENTS.md rule 5 forbids" >&2; exit 2 ;;
+prefix="docker compose run --rm dev "
+SANITIZED=""
+sanitize "$cmd"
+split_command "$SANITIZED"
+segs=("${SEGS[@]}")
+count=0
+for seg in "${segs[@]}"; do
+  seg=$(trim "$seg")
+  [ -n "$seg" ] || continue
+  count=$((count + 1))
+  case "$seg" in
+    "$prefix"?*) ;;
+    *) block "'${seg%%[[:space:]]*}' does not start with the container form." ;;
   esac
-  case "$cmd" in
-    *"$em"*|*"$en"*|*'\u2014'*|*'\u2013'*)
-      echo "guard-shell: commit text contains an em or en dash, which AGENTS.md rule 9 forbids" >&2; exit 2 ;;
-  esac
-fi
+done
+[ "$count" -gt 0 ] || fail_unreadable
 
 exit 0

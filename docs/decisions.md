@@ -3,6 +3,36 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-23: host shell is container only
+
+Owner's words: "a guard that blocks every host shell command except docker compose run --rm dev ...,
+including redirects like `cat > file`"
+
+Cause (IAC-517): in a headless kiro-cli run, `cat > /tmp/edit.py 2>/dev/null; echo skip` ran on the
+host. `guard-shell.sh` was a blocklist and exited 0 because `cat` and `echo` were not on it, and
+kiro-cli 3.5.0 then allowed its built-in read-only commands without a prompt, so the allow list in
+`coldspot.json` never had to match.
+
+What changed:
+- `.kiro/agents/coldspot.json` now has two shell rules, an allow for
+  `docker compose run --rm dev *` and a deny for `*` that excludes it (the shape `reviewer.json`
+  uses). The subagent rule and the tools list are unchanged.
+- `guard-shell.sh` is an allowlist. Every segment must start with
+  `docker compose run --rm dev ` and a command. Host redirects (except `/dev/null` and descriptor
+  copies), `$(`, backticks, `<(`, `>(`, a leading `VAR=value` and wrappers are blocked. The old
+  per-tool blocklist, the nested shell and script checks and the git commit message check were
+  removed, because every host command, git included, is now blocked.
+- `scripts/test-hooks.sh` expects the new results. Existing guard tests that expected 0 for host
+  commands now expect 2.
+
+Limits:
+- Anything inside the container is not checked.
+- An agent that edits `compose.yaml` could add a host mount.
+- Hooks and agent rules are Kiro features, so another tool is not covered.
+- The hook applies to every agent in this workspace. The reviewer sub-agent and Kiro IDE sessions
+  can no longer run host git commands such as `git diff`.
+- The guard is a text check, not a shell parser, and does not look into aliases or functions.
+
 ## 2026-11-23: Chromium runs without its sandbox in the dev container
 
 Owner's words: "accept --no-sandbox inside the container"
