@@ -82,7 +82,7 @@ Conventions that apply to every task:
     - Print the three exit codes and the error line. The script is not part of the gate. If step 2 does not refuse, report that the pin gives no protection and that the gate needs another check, as the design says. Do not claim a result until the script has run, and record that it needs `cdn.sheetjs.com` reachable.
     - _Requirements: 15.1, 15.2_
 
-- [ ] 5. Pure model, address and rejection helpers (`src/model`)
+- [x] 5. Pure model, address and rejection helpers (`src/model`)
   - [x] 5.1 Define the workbook model and the plain-data check
     - Create `src/model/workbook.ts` with the types from the design (`WorkbookModel`, `SheetModel`, `CellModel`, `ConstantValue`, `ErrorLiteral`, `DefinedNameModel`, `ExternalLinkModel`) and `src/model/isPlainData.ts` (true only for objects, arrays, strings, finite numbers, booleans, `null`; false for `undefined` keys, classes, `Map`, `Set`, functions, `NaN`, infinities).
     - Create `src/testing/arbWorkbook.ts` with `arbWorkbookModel`: sheet names including integer-like names, spaces, apostrophes and mixed case, visibility, constants of every type including adversarial text, simple formulas, optional defined names, sorted cells, optional fields omitted rather than `undefined`.
@@ -112,7 +112,7 @@ Conventions that apply to every task:
     - Unit tests: each text; `sheet N is null` with no article, `an` before a TYPE word that starts with a vowel (`an array`, `an object`, `an undefined`) and `a` before every other TYPE word; the `too_large` text for 12.50 MiB; an `invalid_request` rejection with several entries and an entry with several reasons.
     - _Requirements: 3.5, 3.10, 3.11, 3.12, 3.15, 8.1, 8.10, 9.5, 13.1, 13.5, 13.6_
 
-  - [ ] 5.6 Define the summary and partial-load types
+  - [x] 5.6 Define the summary and partial-load types
     - Create `src/model/summary.ts`: `WorkbookSummary`, `FailedSheet`, `PartialLoadMessage`, `LoadOutcome`, and `summarize(model)` (sheet names in model order, visibility, `formulaCellCount` equal to the number of `kind: 'formula'` cells, so an array formula counts once). Add `describePartialLoad` that names each sheet that did not load.
     - Unit tests: hidden sheets listed, an array formula counted once, the partial-load text names every failed sheet.
     - _Requirements: 1.4, 1.6, 14.6_
