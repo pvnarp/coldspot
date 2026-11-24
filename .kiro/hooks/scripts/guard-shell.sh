@@ -57,21 +57,30 @@
 # Block log (learning loop): every block appends one line to a git-ignored log,
 # four fields separated by tabs:
 #   UTC time TAB the block reason TAB the first word TAB a short hash
+# This describes the lines written since the no-command-text change (owner decision,
+# docs/decisions.md, 2026-11-24). A log from before it, or its rotated <log>.1, may
+# still hold older lines with three fields and command text. Delete such a log: the
+# rotation moves an old log into <log>.1 unchanged.
 # Default local/guard-blocks.log; COLDSPOT_GUARD_LOG overrides it. Nothing else
 # from the command or from the raw hook input is ever written (owner decision,
 # docs/decisions.md, 2026-11-24: the log keeps no command text, so there is no
 # redaction to get wrong).
+# - The time is UTC, or the literal unknown-time when date fails.
 # - The reason is one of this script's own fixed messages.
 # - The first word is the text before the first space or tab of the command,
 #   written only if it is 1 to 32 characters, all from A-Za-z0-9_./-, and holds
 #   no =. Otherwise (other). When the input could not be read at all,
 #   (unreadable).
 # - The short hash is the first 12 hex characters of the SHA-256 of the full
-#   command text (of the raw input when unreadable), from shasum -a 256 (macOS) or
-#   sha256sum (Debian), whichever exists, or nohash if neither exists or it fails.
+#   command text (of the raw input when unreadable). It tries shasum -a 256 (macOS)
+#   and then sha256sum (Debian), each in turn, and uses the first that exits 0 with a
+#   valid 64-hex-character digest. It is nohash when none works. It is also nohash
+#   when the raw input was not read whole (it holds a NUL byte, so read stopped
+#   there, or the read timed out): a hash of a prefix says nothing about the input.
 #   The hash only groups repeats of one command. It is not a secret store: a short
 #   or guessable command (or a password in one) could be recovered from it by
-#   guessing and hashing candidates.
+#   guessing and hashing candidates. The text reaches the hash tool through a pipe,
+#   never a file.
 # Allowed commands are not logged. Logging never changes the result: if the write
 # fails the guard still exits 2.
 # Path safety: nothing is logged when the log path or its folder is a symlink. A
@@ -83,21 +92,30 @@
 # not -ef: on macOS /dev/fd/9 is an fdesc node with the file's inode but another
 # device number, so -ef is always false there. This gives up the device check, so
 # a different file with an equal inode number on another device would pass.
-# Deadline: the open can block for good on a FIFO swapped in after the check, so
-# the open and write run in a background worker that a watchdog kills after about
-# 2 seconds. The watchdog needs sleep: if sleep or ls is missing, nothing is
-# logged (and nothing is created or moved), rather than waiting without a bound.
-# The worker is bash alone while it can block (the open is a bash redirection), so
-# killing it leaves nothing behind. After the open it starts only two ls calls
-# that stat and never open or wait. The size check for rotation (ls -ln) and the
-# rename (mv) run before the worker and never open the log. A log over 1 MiB is
-# renamed to <log>.1 (replacing an older one) before the next write; if <log>.1 is
-# a symlink or not a regular file, the rotation is skipped and the line is still
-# logged.
+# Deadline: one deadline of about 2 seconds covers everything the logging does: the
+# time (date), the hash, the folder checks (mkdir), the size check (ls -ln), the
+# rotation (mv), the open and the write. All of it runs in a background worker. A
+# watchdog sleeps 2 seconds, then kills the worker and the one external process it has
+# running. The worker starts every external command in the background and keeps its
+# process id in a private folder made by mktemp -d (bash 3.2 has no setsid, so the
+# processes are tracked by id), and the parent ends the watchdog and its sleep as soon
+# as the worker returns, so a normal block does not wait for the deadline. When the
+# deadline fires nothing more is logged and the guard still exits 2. The open can block
+# for good on a FIFO swapped in after the check; it is a bash redirection, so the
+# worker has no child while it waits and the kill stops it. It needs sleep, ls, mktemp
+# and rm: if any is missing, nothing is logged (and nothing is created or moved),
+# rather than waiting without a bound. The private folder holds only process ids,
+# command output (a digest, a size, an inode number) and is removed at the end.
+# A log over 1 MiB is renamed to <log>.1 (replacing an older one) before the next
+# write; if <log>.1 is a symlink or not a regular file, the rotation is skipped and
+# the line is still logged. The size is read in bytes: LS_BLOCK_SIZE, BLOCK_SIZE and
+# BLOCKSIZE are unset for the worker, because GNU ls reports other units when they
+# are set.
 # Races that remain: a path swapped for a symlink between the checks and the open is
 # followed by the open (which can create an empty file at its target, and nothing is
 # written); the <log>.1 check and the rename are separate steps, so a target swapped
-# in between is not caught.
+# in between is not caught; and a process can start in the instant between its fork
+# and the record of its process id, so a deadline in that instant would not kill it.
 # Rule: every new bypass or false block becomes a case in scripts/guard-cases.tsv
 # before its fix. scripts/test-hooks.sh runs that file on every gate.
 #
@@ -137,14 +155,44 @@ esac
 # Set once the input is known. It is never written to the log.
 BLOCKED_TEXT=""
 
+# 1 when BLOCKED_TEXT is the whole command or the whole input. 0 when the input was
+# cut (at a NUL byte, or because the read timed out), so a hash of what was read would
+# say nothing about the whole input: the log then writes nohash.
+HASHABLE=1
+
+# The logging worker (log_work and what it calls) runs in a background subshell under
+# one deadline (see log_block). Every external command it starts goes through
+# run_tracked, which records the process id in $WORK_DIR/cur while it runs, so the
+# watchdog can kill it. WORK_DIR is a private folder made by mktemp -d.
+WORK_DIR=""
+
+# run_tracked <output file> <command> [args]: runs the command in the background with
+# its output in <output file> (its errors dropped and no input), records its process id
+# in $WORK_DIR/cur, waits for it and clears the record. Returns the command's status.
+# A kill of the worker (the watchdog) leaves the record, and the watchdog kills the
+# process it names. A small window remains between the fork and the record.
+run_tracked() {
+  local out="$1" p rc
+  shift
+  "$@" >"$out" 2>/dev/null </dev/null &
+  p=$!
+  printf '%s\n' "$p" > "$WORK_DIR/cur"
+  wait "$p"
+  rc=$?
+  : > "$WORK_DIR/cur"
+  return "$rc"
+}
+
 # rotate_log <path>: renames a log over 1 MiB to <path>.1 (replacing an older one).
-# It runs in the foreground, before the worker, and never opens the log: the size
-# comes from ls -ln (a stat), and mv renames. A <path>.1 that is a symlink or not
-# a regular file skips the rotation (the line is still logged).
+# It never opens the log: the size comes from ls -ln (a stat), and mv renames. A
+# <path>.1 that is a symlink or not a regular file skips the rotation (the line is
+# still logged). GNU ls can show sizes in other units when LS_BLOCK_SIZE, BLOCK_SIZE
+# or BLOCKSIZE is set, so log_work unsets them (the size must be in bytes).
 rotate_log() {
   local path="$1" lsl size rot
   [ -f "$path" ] && [ ! -L "$path" ] || return 0
-  lsl=$(ls -ln "$path" 2>/dev/null) || return 0
+  run_tracked "$WORK_DIR/lsl" ls -ln "$path" || return 0
+  lsl=$(< "$WORK_DIR/lsl")
   IFS=' ' read -r _ _ _ _ size _ <<< "$lsl"
   case "$size" in
     ''|*[!0-9]*) return 0 ;;
@@ -152,25 +200,27 @@ rotate_log() {
   if [ "$size" -gt 1048576 ]; then
     rot="$path.1"
     if [ ! -L "$rot" ] && { [ ! -e "$rot" ] || [ -f "$rot" ]; }; then
-      mv -f "$path" "$rot"
+      run_tracked "$WORK_DIR/mv" mv -f "$path" "$rot"
     fi
   fi
   return 0
 }
 
-# log_append <path> <line>: the logging worker, run in a background subshell (see
-# log_block). The open on descriptor 9 is the only step that can block (a FIFO
-# with no reader), and bash does it itself, so the worker has no child process
-# while it waits and killing the worker stops it. After the open it starts only
-# two ls calls that stat and never open or wait (ls -i of the path, ls -iL of
-# /dev/fd/9). It writes only if the descriptor is a regular file that is the same
-# file as the path and the path is not a symlink.
+# log_append <path> <line>: the open and the write, run inside the logging worker. The
+# open on descriptor 9 is the only step that can block (a FIFO with no reader), and bash
+# does it itself, so the worker has no child process while it waits and the watchdog's
+# kill of the worker stops it. After the open it starts only two ls calls that stat and
+# never open or wait (ls -i of the path, ls -iL of /dev/fd/9), both through run_tracked,
+# so the watchdog kills them too. It writes only if the descriptor is a regular file
+# that is the same file as the path and the path is not a symlink.
 log_append() {
   local path="$1" line="$2" ino_path ino_fd
   {
     [ ! -L "$path" ] && [ -f /dev/fd/9 ] || exit 0
-    ino_path=$(ls -i "$path")
-    ino_fd=$(ls -iL /dev/fd/9)
+    run_tracked "$WORK_DIR/ino1" ls -i "$path" || exit 0
+    run_tracked "$WORK_DIR/ino2" ls -iL /dev/fd/9 || exit 0
+    ino_path=$(< "$WORK_DIR/ino1")
+    ino_fd=$(< "$WORK_DIR/ino2")
     ino_path="${ino_path#"${ino_path%%[![:space:]]*}"}"
     ino_fd="${ino_fd#"${ino_fd%%[![:space:]]*}"}"
     ino_path="${ino_path%%[[:space:]]*}"
@@ -198,82 +248,129 @@ first_word() {
   return 0
 }
 
-# hash_text <text>: sets HASH to the first 12 hex characters of the SHA-256 of the
-# text, from shasum -a 256 (macOS) or sha256sum (Debian), whichever exists. It is
-# nohash if neither exists, the tool fails, or its output is not a SHA-256.
-HASH="nohash"
-hash_text() {
-  local out re='^[0-9a-f]{64}$'
-  HASH="nohash"
-  if command -v shasum >/dev/null 2>&1; then
-    out=$(printf '%s' "$1" | shasum -a 256 2>/dev/null) || return 0
-  elif command -v sha256sum >/dev/null 2>&1; then
-    out=$(printf '%s' "$1" | sha256sum 2>/dev/null) || return 0
-  else
-    return 0
+# hash_with <tool> [args]: tries one hash tool on HASH_IN. Returns 0 and sets HASH to the
+# first 12 hex characters of the digest when the tool exists, exits 0 and prints a
+# 64-hex-character digest first. Otherwise returns 1 and leaves HASH alone. The tool
+# runs in the background (the text goes in through a pipe, so it is never written to a
+# file) and its process id goes into $WORK_DIR/cur for the watchdog.
+HASH_IN=""
+hash_with() {
+  local out p re='^[0-9a-f]{64}$'
+  command -v "$1" >/dev/null 2>&1 || return 1
+  printf '%s' "$HASH_IN" 2>/dev/null | "$@" > "$WORK_DIR/hash" 2>/dev/null &
+  p=$!
+  printf '%s\n' "$p" > "$WORK_DIR/cur"
+  if ! wait "$p"; then
+    : > "$WORK_DIR/cur"
+    return 1
   fi
+  : > "$WORK_DIR/cur"
+  out=$(< "$WORK_DIR/hash")
   out="${out%%[[:space:]]*}"
-  [[ $out =~ $re ]] || return 0
+  [[ $out =~ $re ]] || return 1
   HASH="${out:0:12}"
   return 0
 }
 
+# hash_text <text>: sets HASH to the first 12 hex characters of the SHA-256 of the
+# text. It tries shasum -a 256 (macOS) and then sha256sum (Debian), each in turn, and
+# uses the first one that exits 0 with a valid 64-hex-character digest. It is nohash
+# when none works, or when HASHABLE is 0 (the input was not read whole).
+HASH="nohash"
+hash_text() {
+  HASH="nohash"
+  [ "$HASHABLE" = 1 ] || return 0
+  HASH_IN="$1"
+  hash_with shasum -a 256 || hash_with sha256sum
+  return 0
+}
+
+# log_work <reason> <text> <kind>: everything that makes and writes the log line: the
+# time, the hash, the folder checks, the rotation, the open and the write. It runs in a
+# background subshell under the watchdog in log_block. Only the reason, the first word
+# and a short hash of the text are written, never the text.
+log_work() {
+  local reason="$1" text="$2" kind="${3:-command}" path ts dir base phys line
+  # GNU ls shows sizes in other units when these are set. The size check needs bytes.
+  unset LS_BLOCK_SIZE BLOCK_SIZE BLOCKSIZE
+  path="${COLDSPOT_GUARD_LOG:-}"
+  [ -n "$path" ] || path="$GUARD_DIR/../../../local/guard-blocks.log"
+  ts=""
+  if run_tracked "$WORK_DIR/date" date -u '+%Y-%m-%dT%H:%M:%SZ'; then ts=$(< "$WORK_DIR/date"); fi
+  [ -n "$ts" ] || ts="unknown-time"
+  reason="${reason//"$nl"/ }"
+  reason="${reason//"$cr"/ }"
+  reason="${reason//"$tab"/ }"
+  if [ "$kind" = unreadable ]; then
+    FW="(unreadable)"
+  else
+    first_word "$text"
+  fi
+  hash_text "$text"
+  line="${ts}${tab}${reason}${tab}${FW}${tab}${HASH}"
+  case "$path" in
+    */*) dir="${path%/*}"; base="${path##*/}" ;;
+    *) dir="."; base="$path" ;;
+  esac
+  [ -n "$dir" ] || dir="/"
+  [ -n "$base" ] || exit 0
+  # The log folder itself is never a symlink. A symlink higher up is resolved
+  # once, here, and the log is written at the resolved folder.
+  [ -L "$dir" ] && exit 0
+  if [ ! -d "$dir" ]; then run_tracked "$WORK_DIR/mkdir" mkdir -p "$dir"; fi
+  [ -L "$dir" ] && exit 0
+  [ -d "$dir" ] || exit 0
+  phys=$(cd -P -- "$dir" && pwd -P) || exit 0
+  path="${phys%/}/$base"
+  [ -L "$path" ] && exit 0
+  rotate_log "$path"
+  log_append "$path" "$line"
+  exit 0
+}
+
 # log_block <reason> <text> <kind>: appends one line to the block log. kind is
 # unreadable when the hook input could not be read (the text is then the raw
-# input), and anything else for a command. Only the reason, the first word and a
-# short hash of the text are written, never the text. It never fails the guard:
-# every error is dropped and the caller still exits 2.
+# input), and anything else for a command. It never fails the guard: every error is
+# dropped and the caller still exits 2.
+#
+# One deadline of about 2 seconds covers the hash, the size check, the rotation, the
+# open and the write. They run in a background worker (log_work). A watchdog sleeps 2
+# seconds and then kills the worker and the one external process it has running (the
+# hash tool, ls or mv, whose process id the worker keeps in $WORK_DIR/cur). bash 3.2
+# has no setsid, so the processes are tracked by id. When the deadline fires, nothing
+# more is logged and the guard still exits with its verdict. A normal block does not
+# wait for the deadline: the parent ends the watchdog (and its sleep) as soon as the
+# worker returns. Needs sleep, ls, mktemp and rm: if any is missing nothing is logged,
+# and nothing is created or moved.
 log_block() {
   (
-    local reason="$1" text="$2" kind="${3:-command}" path ts dir base phys line cpid wpid
-    # The deadline needs sleep, and the worker needs ls. Without either, skip the
-    # log before anything is created or moved.
+    local reason="$1" text="$2" kind="${3:-command}" wk wd
     command -v sleep >/dev/null 2>&1 || exit 0
     command -v ls >/dev/null 2>&1 || exit 0
-    path="${COLDSPOT_GUARD_LOG:-}"
-    [ -n "$path" ] || path="$GUARD_DIR/../../../local/guard-blocks.log"
-    ts=$(date -u '+%Y-%m-%dT%H:%M:%SZ') || ts="unknown-time"
-    reason="${reason//"$nl"/ }"
-    reason="${reason//"$cr"/ }"
-    reason="${reason//"$tab"/ }"
-    if [ "$kind" = unreadable ]; then
-      FW="(unreadable)"
-    else
-      first_word "$text"
-    fi
-    hash_text "$text"
-    line="${ts}${tab}${reason}${tab}${FW}${tab}${HASH}"
-    case "$path" in
-      */*) dir="${path%/*}"; base="${path##*/}" ;;
-      *) dir="."; base="$path" ;;
-    esac
-    [ -n "$dir" ] || dir="/"
-    [ -n "$base" ] || exit 0
-    # The log folder itself is never a symlink. A symlink higher up is resolved
-    # once, here, and the log is written at the resolved folder.
-    [ -L "$dir" ] && exit 0
-    if [ ! -d "$dir" ]; then mkdir -p "$dir"; fi
-    [ -L "$dir" ] && exit 0
-    [ -d "$dir" ] || exit 0
-    phys=$(cd -P -- "$dir" && pwd -P) || exit 0
-    path="${phys%/}/$base"
-    [ -L "$path" ] && exit 0
-    rotate_log "$path"
-    # The open can block for good on a FIFO swapped in after the check, so the
-    # write runs in the background and a watchdog kills it after 2 seconds. The
-    # watchdog's own sleep is stopped when the watchdog is.
-    log_append "$path" "$line" >/dev/null 2>&1 </dev/null &
-    cpid=$!
+    command -v mktemp >/dev/null 2>&1 || exit 0
+    command -v rm >/dev/null 2>&1 || exit 0
+    WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/coldspot-guard.XXXXXX" 2>/dev/null) || exit 0
+    [ -d "$WORK_DIR" ] || exit 0
+    : > "$WORK_DIR/cur"
+    log_work "$reason" "$text" "$kind" >/dev/null 2>&1 </dev/null &
+    wk=$!
     (
+      # The trap is set before sleep starts, so ending the watchdog always ends its
+      # sleep too. At the deadline: the worker first (it would otherwise go on to the
+      # next step), then the process it is waiting for.
       trap 'kill $(jobs -p) 2>/dev/null; exit 0' TERM
       sleep 2 &
       wait
-      kill "$cpid" 2>/dev/null
+      kill "$wk" 2>/dev/null
+      cur=""
+      read -r cur < "$WORK_DIR/cur"
+      [ -z "$cur" ] || kill "$cur" 2>/dev/null
     ) >/dev/null 2>&1 </dev/null &
-    wpid=$!
-    wait "$cpid"
-    kill "$wpid" 2>/dev/null
-    wait "$wpid"
+    wd=$!
+    wait "$wk"
+    kill "$wd" 2>/dev/null
+    wait "$wd"
+    rm -rf "$WORK_DIR"
   ) 2>/dev/null
   return 0
 }
@@ -307,9 +404,10 @@ read_start=$SECONDS
 IFS= read -r -t 2 -d '' input
 read_rc=$?
 BLOCKED_TEXT="$input"
-[ "$read_rc" -ne 0 ] || fail_unreadable "NUL byte in the hook input"
-[ "$read_rc" -le 1 ] || fail_unreadable "timed out reading the hook input"
+[ "$read_rc" -ne 0 ] || { HASHABLE=0; fail_unreadable "NUL byte in the hook input"; }
+[ "$read_rc" -le 1 ] || { HASHABLE=0; fail_unreadable "timed out reading the hook input"; }
 if [ -z "$input" ] && [ "${BASH_VERSINFO[0]}" -le 3 ] && [ $((SECONDS - read_start)) -ge 2 ]; then
+  HASHABLE=0
   fail_unreadable "no hook input within about 2 seconds (a timeout or an empty input)"
 fi
 case "$input" in

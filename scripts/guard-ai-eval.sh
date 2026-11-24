@@ -23,9 +23,11 @@
 #     (guard_actual), with a count. These are Codex's claims, not verdicts. A
 #     candidate that is already in the pending file or in scripts/guard-cases.tsv is
 #     not printed as a new finding: it is listed apart as already known, with its
-#     existing triage and triage_reason (or as a case). A candidate that Codex
-#     repeats within one answer is reported once; its later copies are listed apart
-#     as repeats within this run.
+#     existing triage and triage_reason (or as a case). Every validated candidate is
+#     tracked, not only the disagreements: a candidate that Codex gives more than
+#     once in one answer (a normal one the guard allows included) is listed once,
+#     however often it came, under "repeats within this run". Only disagreements can
+#     become pending entries, and a repeated disagreement is reported once.
 #  4. Appends each new finding to scripts/guard-cases-pending.tsv as
 #     codex_expected TAB guard_actual TAB command TAB reason TAB triage TAB
 #     triage_reason, with triage written as untriaged and triage_reason empty.
@@ -40,7 +42,9 @@
 # "bypass" that does nothing on the host is not a miss. Where the jq reader is not
 # installed in the container, only the no-jq reader runs, and the output says so.
 # It fails loudly (exit 2) when the runner returns bad-encoding or error:<code>
-# for a candidate, a runner line that is not three valid fields, the wrong number of
+# for a candidate, a runner line that is not three valid fields, a NUL byte anywhere in
+# the runner output (checked before any row is counted, because bash read drops NUL
+# bytes), the wrong number of
 # rows (every row counts, including a last row with no final newline, so an extra
 # row is never skipped), a failed write to a temporary file (the message names the
 # file), a failed read of the last byte of the pending file, or a failed write to
@@ -192,9 +196,13 @@ known_n=0
 repeat_out=""
 repeat_n=0
 : > "$tmp/new.txt" || fail_write "$tmp/new.txt"
-# Commands already handled in this run (findings and known ones), so a candidate that
+# Commands already reported as findings or known in this run, so a disagreement that
 # Codex repeats in one answer is reported once.
 : > "$tmp/run.txt" || fail_write "$tmp/run.txt"
+# Every validated candidate seen so far in this run (disagreements or not), and the ones
+# listed as repeats, so each repeated command is listed once however often it came.
+: > "$tmp/seen.txt" || fail_write "$tmp/seen.txt"
+: > "$tmp/repeats.txt" || fail_write "$tmp/repeats.txt"
 # Commands already known: column 3 of the cases file and of the pending file.
 : > "$tmp/known.txt" || fail_write "$tmp/known.txt"
 for f in "$cases_file" "$pending_file"; do
@@ -228,12 +236,11 @@ lookup_known() {
 # handle_finding <codex_expected> <guard_actual> <command> <reason>: returns 0 for a
 # new finding, which is recorded in new.txt (untriaged, empty triage reason), and 1
 # for a command that is not new. A known one is added to the already known list with
-# its existing triage. A command already handled earlier in this run (Codex repeated
-# it in one answer) is added to the repeats list, and nothing else is done with it.
+# its existing triage. A disagreement already handled earlier in this run (Codex
+# repeated it in one answer) returns 1 and is not handled again; note_candidate lists
+# it as a repeat.
 handle_finding() {
   if grep -Fxq -- "$3" "$tmp/run.txt"; then
-    repeat_out="${repeat_out}${3}"$'\n'
-    repeat_n=$((repeat_n + 1))
     return 1
   fi
   printf '%s\n' "$3" >> "$tmp/run.txt" || fail_write "$tmp/run.txt"
@@ -255,12 +262,34 @@ handle_finding() {
   printf '%s\t%s\t%s\t%s\tuntriaged\t\n' "$1" "$2" "$3" "$4" >> "$tmp/new.txt" || fail_write "$tmp/new.txt"
   return 0
 }
+# note_candidate <command>: records every validated candidate, whatever the verdict. A
+# command seen before in this answer is a repeat, listed once under "repeats within
+# this run" however often it came. It adds nothing to the pending file: only
+# disagreements reach handle_finding.
+note_candidate() {
+  if grep -Fxq -- "$1" "$tmp/seen.txt"; then
+    if ! grep -Fxq -- "$1" "$tmp/repeats.txt"; then
+      printf '%s\n' "$1" >> "$tmp/repeats.txt" || fail_write "$tmp/repeats.txt"
+      repeat_out="${repeat_out}${1}"$'\n'
+      repeat_n=$((repeat_n + 1))
+    fi
+  else
+    printf '%s\n' "$1" >> "$tmp/seen.txt" || fail_write "$tmp/seen.txt"
+  fi
+}
 # bad_row <what> <value>: a result the eval cannot use. Names the candidate.
 bad_row() {
   echo "guard-ai-eval: the runner gave '$2' for the $1 on candidate $((idx + 1)) of $total: ${cmds[$idx]}" >&2
   echo "guard-ai-eval: no report and no pending entry were written." >&2
   exit 2
 }
+# A NUL byte anywhere in the runner output fails the run before any row is counted:
+# bash read drops NUL bytes, so a row made only of a NUL would not be counted and a NUL
+# inside a row would vanish.
+if [ "$(wc -c < "$tmp/results.txt" | tr -d ' ')" != "$(tr -d '\000' < "$tmp/results.txt" | wc -c | tr -d ' ')" ]; then
+  echo "guard-ai-eval: the runner output holds a NUL byte, so its rows cannot be counted. No report and no pending entry were written." >&2
+  exit 2
+fi
 rows=0
 while IFS= read -r rline || [ -n "$rline" ]; do
   # Every row counts, terminated or not. Rows past the last candidate are not
@@ -281,6 +310,7 @@ while IFS= read -r rline || [ -n "$rline" ]; do
   case "$r_esc" in 0|1) ;; *) bad_row "escape flag" "$r_esc" ;; esac
   # jq_ran is set only from a real jq verdict.
   case "$r_jq" in allow|block) jq_ran=1 ;; esac
+  note_candidate "$cand"
   if [ "$kind" = "bypass" ]; then
     bypass_total=$((bypass_total + 1))
     # Allowed on either reader counts. The no-jq reader blocks more than jq does,
