@@ -3,6 +3,19 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-23: guard eval pending file is local and triaged
+
+Owner's words: "git-ignore the pending file, like the block log. Add a triage step: before any
+pending entry becomes a case, you [Claude Code, the reviewing session] mark each one real miss or
+by design, with a one-line reason, and Kiro writes cases only from real misses. Put that loop in
+the README note in a line or two."
+
+- `scripts/guard-cases-pending.tsv` is git-ignored (one anchored line in `.gitignore`).
+- `scripts/guard-ai-eval.sh` writes each entry as `untriaged`. Claude Code sets `real` or
+  `by-design` with a one-line reason. Kiro writes a case only from a `real` entry, fixes the guard,
+  then deletes the entry. `by-design` entries stay so the eval does not suggest them again.
+- The loop is described in `.kiro/hooks/README.md`.
+
 ## 2026-11-23: narrow host shell form, block log and guard eval
 
 Owner's words: "switch the guard to the narrow form and add a learning loop with a simple eval,

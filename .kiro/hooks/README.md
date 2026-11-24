@@ -7,6 +7,12 @@ Each `.kiro/hooks/*.json` file runs one script from `scripts/`.
 - `app-checks-after-task.json` runs `check-app.sh` after a spec task. It runs typecheck, lint and tests in the container.
 - `no-tasks-on-main.json` runs `block-main.sh` before a spec task. It warns when the branch is `main` or a detached head. It does not block.
 
-Block log: every command the guard blocks is appended to `local/guard-blocks.log` (git-ignored; `COLDSPOT_GUARD_LOG` overrides the path) with a UTC time, the reason and the command. Secrets are redacted. Read it to see what Kiro tried.
+Block log: every command the guard blocks is appended to `local/guard-blocks.log` (git-ignored; `COLDSPOT_GUARD_LOG` overrides the path) with a UTC time, the reason and the command. Secrets are redacted (`-p` and `--password` values, `-u user:pass`, `Authorization:` values, `user:pass@` in a URL, `_authToken=`, JSON keys such as `"password"`, and token, key and Bearer values). Nothing is logged through a symlink or to a FIFO or other special file, and a log over 1 MiB moves to `guard-blocks.log.1`. Read it to see what Kiro tried.
 
-Rule: every new bypass or false block becomes a case in `scripts/guard-cases.tsv` before its fix. `scripts/test-hooks.sh` runs that file through the guard on both readers, and the gate runs `scripts/test-hooks.sh`. `bash scripts/guard-ai-eval.sh` (owner, on the Mac, needs Codex) asks Codex for new candidates and prints the ones worth adding and appends each to `scripts/guard-cases-pending.tsv` (not read by the gate or any hook). In the next fix batch, Kiro turns each pending entry into a labeled case, then fixes the guard, then deletes the entry.
+A command must start exactly with `docker`: trailing spaces are trimmed, leading spaces and tabs block.
+
+When the exit code decides success, keep it: run `docker compose run --rm dev npm test`, or `docker compose run --rm dev bash -c 'set -o pipefail; npm test 2>&1 | tail -n 30'`. A plain `sh -c '... | tail'` returns the exit code of `tail`.
+
+Rule: every new bypass or false block becomes a case in `scripts/guard-cases.tsv` before its fix. `scripts/test-hooks.sh` runs that file through the guard on both readers, and the gate runs `scripts/test-hooks.sh`. A malformed case row fails that run.
+
+Eval loop: `bash scripts/guard-ai-eval.sh` (owner, on the Mac, needs Codex) asks Codex for new candidates and appends each disagreement to the git-ignored `scripts/guard-cases-pending.tsv` as `untriaged`, with Codex's claim (`codex_expected`) beside the guard's answer (`guard_actual`). Claude Code, the reviewing session, then marks each entry `real` (a real miss) or `by-design` with a one-line `triage_reason`. In a fix batch Kiro writes a case only from a `real` entry, fixes the guard, then deletes that entry. `by-design` entries stay in the file so the eval does not suggest them again. The gate, `scripts/test-hooks.sh` and the hooks never read the pending file or call Codex.

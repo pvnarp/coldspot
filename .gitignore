@@ -2,7 +2,7 @@
 
 # private notes, recordings and scratch work
 local/
-
+/scripts/guard-cases-pending.tsv
 # env and secrets
 .env
 .env.*

@@ -16,7 +16,8 @@
 # Everything else is blocked: any other character outside single quotes (# \ "
 # $ backtick ; & | < > ( ) { } [ ] * ? ~ ! ^ and tab), a newline or carriage
 # return anywhere, an unclosed quote, nothing after dev, and anything before
-# docker. Leading and trailing spaces are trimmed. Because no character that
+# docker. Trailing spaces are trimmed. Leading spaces and tabs are not: the
+# command must start exactly with docker. Because no character that
 # bash or zsh treats as syntax can appear outside single quotes, the host shell
 # runs exactly one docker command with these words, in bash 3.2 and in zsh.
 # Anything complex goes inside sh -c '...', which runs in the container.
@@ -37,12 +38,21 @@
 #   command key is a direct member of the tool_input object.
 # - Both block when the input holds a NUL byte, including trailing bytes after
 #   it, and when the text "command" or "tool_input" appears more than once.
+# - jq also counts the tool_input and tool_input.command members as jq sees them
+#   (jq -n --stream reports every member, so an escaped spelling such as
+#   "\u0063ommand" next to "command" counts twice) and blocks when either is
+#   present more than once. The raw text counts stay as well (fail closed).
 #
 # Block log (learning loop): every block appends one line to a git-ignored log:
 # UTC time, the reason, the command with newline, carriage return and tab shown
 # as \n, \r, \t. Default local/guard-blocks.log; COLDSPOT_GUARD_LOG overrides it.
 # Secrets are redacted first (see redact). Logging never changes the result:
 # if the write fails the guard still exits 2, and allowed commands are not logged.
+# Path safety: nothing is logged when the log path or its folder is a symlink, or
+# when the path exists and is not a regular file (a FIFO, a device). A log over
+# 1 MiB is renamed to <log>.1 (replacing an older one) before the next write.
+# The checks are not atomic: a path swapped between the check and the write is not
+# caught.
 # Rule: every new bypass or false block becomes a case in scripts/guard-cases.tsv
 # before its fix. scripts/test-hooks.sh runs that file on every gate.
 #
@@ -83,14 +93,56 @@ esac
 BLOCKED_TEXT=""
 RED=""
 
-# redact <text>: sets RED to the text with secrets replaced by [redacted]:
-# everything after "Bearer ", the value after = or : in a word whose name holds
-# TOKEN, KEY, SECRET, PASSWORD or AUTH (any case), and any run of 32 or more
-# characters from A-Za-z0-9+/=_-.
+# redact_marker <text> <regex>: sets RED to the text with the word after each
+# regex match replaced by [redacted] (a quoted word is replaced whole).
+redact_marker() {
+  local s="$1" mre="$2" out="" m pre rest v vre
+  while [[ $s =~ $mre ]]; do
+    m="${BASH_REMATCH[0]}"
+    pre="${s%%"$m"*}"
+    rest="${s#*"$m"}"
+    case "$rest" in
+      "'"*) vre="^'[^']*'?" ;;
+      '"'*) vre='^"[^"]*"?' ;;
+      *) vre='^[^[:space:]]*' ;;
+    esac
+    v=""
+    if [[ $rest =~ $vre ]]; then v="${BASH_REMATCH[0]}"; fi
+    out="${out}${pre}${m}[redacted]"
+    s="${rest:${#v}}"
+  done
+  RED="${out}${s}"
+}
+
+# redact <text>: sets RED to the text with secrets replaced by [redacted]. It
+# prefers redacting too much over too little. Forms covered:
+# - URL userinfo: scheme://user:pass@host becomes scheme://[redacted]@host
+# - a word whose name holds TOKEN, KEY, SECRET, PASSWORD or AUTH (any case)
+#   followed by = or : (an optional closing quote is allowed, so a JSON key like
+#   "password":"x" works): the value after it. After Authorization: the scheme
+#   word and the value word are both redacted (Basic dTpw)
+# - the word after -p (or attached, -pVALUE), and after a flag whose name holds
+#   pass, password, passwd, token, secret, key or auth (--password VALUE)
+# - the part after the colon in -u user:pass and --user user:pass
+# - everything after "Bearer "
+# - any run of 32 or more characters from A-Za-z0-9+/=_-
 redact() {
-  local s="$1" out="" m pre rest sp v re vre bre
+  local s="$1" out="" m pre rest sp v re vre bre q dq are kw
+  q="'"
+  dq='"'
   bre='^[Bb][Ee][Aa][Rr][Ee][Rr] '
-  re='[[:alnum:]_.-]*([Tt][Oo][Kk][Ee][Nn]|[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Aa][Uu][Tt][Hh])[[:alnum:]_.-]*[=:]'
+  re="://[^/[:space:]${dq}${q}]+@"
+  while [[ $s =~ $re ]]; do
+    m="${BASH_REMATCH[0]}"
+    pre="${s%%"$m"*}"
+    out="${out}${pre}://[redacted]@"
+    s="${s#*"$m"}"
+  done
+  s="${out}${s}"
+  out=""
+  # Value for an Authorization header: the scheme word and the value word.
+  are="^[^${dq}${q}[:space:]]*([[:space:]]+[^${dq}${q}[:space:]]+)?"
+  re='[[:alnum:]_.-]*([Tt][Oo][Kk][Ee][Nn]|[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Aa][Uu][Tt][Hh])[[:alnum:]_.-]*"?[=:]'
   while [[ $s =~ $re ]]; do
     m="${BASH_REMATCH[0]}"
     pre="${s%%"$m"*}"
@@ -108,10 +160,15 @@ redact() {
       s="$rest"
       continue
     fi
-    case "$rest" in
-      "'"*) vre="^'[^']*'?" ;;
-      '"'*) vre='^"[^"]*"?' ;;
-      *) vre='^[^[:space:]]*' ;;
+    case "$m" in
+      *[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]*:) vre="$are" ;;
+      *)
+        case "$rest" in
+          "'"*) vre="^'[^']*'?" ;;
+          '"'*) vre='^"[^"]*"?' ;;
+          *) vre='^[^[:space:]]*' ;;
+        esac
+        ;;
     esac
     v=""
     if [[ $rest =~ $vre ]]; then v="${BASH_REMATCH[0]}"; fi
@@ -120,6 +177,11 @@ redact() {
     s="$rest"
   done
   s="${out}${s}"
+  kw='([Pp][Aa][Ss][Ss]([Ww][Oo][Rr][Dd]|[Ww][Dd])?|[Tt][Oo][Kk][Ee][Nn]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Kk][Ee][Yy]|[Aa][Uu][Tt][Hh])'
+  redact_marker "$s" "(^|[[:space:]])-p[[:space:]]*"
+  redact_marker "$RED" "(^|[[:space:]])--?[[:alnum:]_.-]*${kw}[[:alnum:]_.-]*[[:space:]]+"
+  redact_marker "$RED" "(^|[[:space:]])(-u|--user)[[:space:]=]+[${dq}${q}]?[^[:space:]${dq}${q}]*:"
+  s="$RED"
   re='[Bb][Ee][Aa][Rr][Ee][Rr] '
   if [[ $s =~ $re ]]; then
     m="${BASH_REMATCH[0]}"
@@ -141,7 +203,7 @@ redact() {
 # the guard: every error is dropped and the caller still exits 2.
 log_block() {
   (
-    local reason="$1" text="$2" path ts dir
+    local reason="$1" text="$2" path ts dir size
     path="${COLDSPOT_GUARD_LOG:-}"
     [ -n "$path" ] || path="$GUARD_DIR/../../../local/guard-blocks.log"
     ts=$(date -u '+%Y-%m-%dT%H:%M:%SZ') || ts="unknown-time"
@@ -151,7 +213,24 @@ log_block() {
     text=${text//"$cr"/"$e_r"}
     text=${text//"$tab"/"$e_t"}
     dir="${path%/*}"
-    if [ "$dir" != "$path" ] && [ ! -d "$dir" ]; then mkdir -p "$dir"; fi
+    if [ "$dir" != "$path" ]; then
+      [ -L "$dir" ] && exit 0
+      if [ ! -d "$dir" ]; then mkdir -p "$dir"; fi
+      [ -L "$dir" ] && exit 0
+      [ -d "$dir" ] || exit 0
+    fi
+    # Never follow a symlink and never open a FIFO or other special file.
+    [ -L "$path" ] && exit 0
+    if [ -e "$path" ] && [ ! -f "$path" ]; then exit 0; fi
+    # Cap: a log over 1 MiB is renamed to <log>.1 before the next write.
+    if [ -f "$path" ]; then
+      size=$(wc -c < "$path")
+      size="${size// /}"
+      case "$size" in
+        ''|*[!0-9]*) ;;
+        *) if [ "$size" -gt 1048576 ]; then mv -f "$path" "$path.1"; fi ;;
+      esac
+    fi
     printf '%s\t%s\t%s\n' "$ts" "$reason" "$text" >> "$path"
   ) 2>/dev/null
   return 0
@@ -319,8 +398,7 @@ check_command() {
   case "$c" in
     *"$nl"*|*"$cr"*) block "a newline or carriage return in the command" ;;
   esac
-  t="${c#"${c%%[! ]*}"}"
-  t="${t%"${t##*[! ]}"}"
+  t="${c%"${c##*[! ]}"}"
   case "$t" in
     "$pre "*) ;;
     "$pre") block "nothing after dev" ;;
@@ -371,6 +449,38 @@ if command -v jq >/dev/null 2>&1; then
   jq_out="${jq_out%X*}"
   [ "$jq_rc" = "0" ] || fail_unreadable "jq could not read one JSON object with a string at tool_input.command"
   cmd="${jq_out%$'\n'}"
+  # Count the members as jq sees them (escaped key spellings included).
+  # jq --stream emits a leaf event [path, value] (two elements) for each scalar
+  # or empty container, and a closing event [path] (one element) for each
+  # non-empty container, where path is the path of that container's LAST child.
+  # So a container at depth d closes with a path of length d + 1.
+  #   tool_input members (depth 1): a leaf with path exactly ["tool_input"]
+  #     (scalar or empty object), or a closing event with a path of length 2
+  #     starting "tool_input" (a non-empty tool_input object closing).
+  #   command members (depth 2): a leaf with path exactly ["tool_input","command"],
+  #     or a closing event with a path of length 3 starting "tool_input","command"
+  #     (a non-empty command container closing). The closing event of tool_input
+  #     itself, [["tool_input","command"]] when command is the last key, has
+  #     length 2 and is not counted as a command member.
+  # Expected output "<tool_input count> <command count>" for:
+  #   {"tool_input":{"command":"x"}}  events: [[ti,command],"x"] [[ti,command]] [[ti]]   -> 1 1
+  #   {"tool_input":{"command":"x","command":"y"}}  two leaves at [ti,command]          -> 1 2
+  #   {"tool_input":{"command":"x"},"tool_input":{"command":"y"}}  two of each           -> 2 2
+  #   {"tool_input":{"command":"x","o":{"k":1}}}  [[ti,o,k],1] [[ti,o,k]] [[ti,o]] ...  -> 1 1
+  #   {"tool_input":{"command":"x","o":[1]}}  same shape with index 0                     -> 1 1
+  #   {"tool_input":{"command":"x","n":1}}  command not last: [[ti,n],1] [[ti,n]]        -> 1 1
+  #   {"tool_input":{}}  one leaf [["tool_input"],{}]                                    -> 1 0
+  # Only real jq proves this filter; scripts/test-hooks.sh stubs return fixed text.
+  jq_dup_filter='reduce inputs as $e ([0,0]; ($e | length) as $n | $e[0] as $p | (if ($n == 2 and $p == ["tool_input"]) or ($n == 1 and ($p | length) == 2 and $p[0] == "tool_input") then .[0] += 1 else . end) | (if ($n == 2 and $p == ["tool_input","command"]) or ($n == 1 and ($p | length) == 3 and $p[0] == "tool_input" and $p[1] == "command") then .[1] += 1 else . end)) | "\(.[0]) \(.[1])"'
+  jq_out=$(printf '%s' "$input" | jq -n --stream -r "$jq_dup_filter" 2>/dev/null; printf 'X%s' "$?")
+  jq_rc="${jq_out##*X}"
+  jq_out="${jq_out%X*}"
+  jq_out="${jq_out%$'\n'}"
+  [ "$jq_rc" = "0" ] || fail_unreadable "jq could not count the tool_input and command members"
+  dup_re='^[0-9]+ [0-9]+$'
+  [[ $jq_out =~ $dup_re ]] || fail_unreadable "jq gave an unreadable member count"
+  [ "${jq_out% *}" -le 1 ] || fail_unreadable "tool_input appears more than once (as jq reads the keys)"
+  [ "${jq_out#* }" -le 1 ] || fail_unreadable "tool_input.command appears more than once (as jq reads the keys)"
 else
   parse_fallback "$input"
 fi

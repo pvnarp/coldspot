@@ -175,6 +175,22 @@ guard_raw "command with an escaped tab is blocked" 2 '{"tool_input":{"command":"
 # Allowed commands.
 guard "container npm test is allowed" 0 'docker compose run --rm dev npm test'
 
+# Round 3 (IAC-517): no trimming of leading spaces; trailing spaces are still trimmed.
+guard "one leading space before docker is blocked (was trimmed and allowed)" 2 ' docker compose run --rm dev npm test'
+guard "two leading spaces before docker are blocked (was trimmed and allowed)" 2 '  docker compose run --rm dev npm test'
+guard "a leading tab before docker is blocked" 2 $'\tdocker compose run --rm dev npm test'
+guard "leading and trailing spaces are blocked" 2 '  docker compose run --rm dev npm test  '
+guard "only spaces is blocked" 2 '   '
+guard "trailing spaces after the command are still allowed" 0 'docker compose run --rm dev npm test   '
+
+# The steering example keeps the test exit code (IAC-517, round 3). The guard allows it,
+# and pipefail makes the pipeline fail when the first command fails.
+guard "container bash -c with pipefail and a tail is allowed" 0 "docker compose run --rm dev bash -c 'set -o pipefail; npm test 2>&1 | tail -n 30'"
+bash -c 'set -o pipefail; false 2>&1 | tail -n 30' >/dev/null 2>&1
+check "pipefail: a failing first command fails the pipeline" 1 "$?"
+sh -c 'false 2>&1 | tail -n 30' >/dev/null 2>&1
+check "no pipefail: tail hides the failing first command (why the old example was wrong)" 0 "$?"
+
 # More blocked host commands.
 guard "cd then a container command is blocked" 2 'cd src && docker compose run --rm dev npm test'
 guard "ls -la is blocked" 2 'ls -la'
@@ -327,7 +343,7 @@ jq_stub_case() {
   dir=$(mktemp -d "$tmp/jqstub.XXXXXX")
   ln -s "$(command -v bash)" "$dir/bash"
   ln -s "$(command -v tr)" "$dir/tr"
-  printf '#!/bin/bash\n%s\n' "$body" > "$dir/jq"
+  printf '#!/bin/bash\n# "1 1" is what real jq prints for the one normal payload these tests send.\ncase "$*" in *--stream*) echo "1 1"; exit 0 ;; esac\n%s\n' "$body" > "$dir/jq"
   chmod +x "$dir/jq"
   printf '%s' "$good_json" | PATH="$dir" "$dir/bash" "$hooks/guard-shell.sh" >/dev/null 2>&1
   rc=$?
@@ -337,6 +353,63 @@ jq_stub_case "jq exiting non-zero is blocked" 2 'exit 5'
 jq_stub_case "jq printing nothing is blocked" 2 'exit 0'
 jq_stub_case "jq printing an allowed command and then exiting non-zero is blocked" 2 'echo "docker compose run --rm dev npm test"; exit 5'
 jq_stub_case "jq printing the command is allowed" 0 'echo "docker compose run --rm dev npm test"'
+
+# Round 3 (IAC-517): jq counts the members as jq sees them (jq -n --stream).
+# These stubs answer that second call. They test how the guard reads the counts,
+# not jq itself: ONLY REAL JQ PROVES THE FILTER. A stub that answered "1 1" for
+# every payload hid a filter that real jq made print "1 2" for every payload.
+# So each stub below is given the payload it stands for, with the count that real
+# jq prints for that payload (worked out from the stream events in the comments
+# in guard-shell.sh, not measured). The reviewer reruns every case with real jq.
+jq_dup_stub() {
+  local name="$1" want="$2" stream_out="$3" stream_rc="$4" payload="$5" dir rc
+  dir=$(mktemp -d "$tmp/jqdup.XXXXXX")
+  ln -s "$(command -v bash)" "$dir/bash"
+  ln -s "$(command -v tr)" "$dir/tr"
+  {
+    echo '#!/bin/bash'
+    echo 'case "$*" in *--stream*)'
+    echo "  echo '$stream_out'; exit $stream_rc ;;"
+    echo 'esac'
+    echo 'echo "docker compose run --rm dev npm test"'
+  } > "$dir/jq"
+  chmod +x "$dir/jq"
+  printf '%s' "$payload" | PATH="$dir" "$dir/bash" "$hooks/guard-shell.sh" >/dev/null 2>&1
+  rc=$?
+  check "guard-shell: $name (stub jq)" "$want" "$rc"
+}
+st_cmd='docker compose run --rm dev npm test'
+# Payload and the events real jq --stream prints for it, then the filter result.
+# {"tool_input":{"command":"C"}}
+#   [["tool_input","command"],"C"] [["tool_input","command"]] [["tool_input"]]  -> 1 1
+jq_dup_stub "member counts 1 and 1 are allowed" 0 "1 1" 0 "{\"tool_input\":{\"command\":\"$st_cmd\"}}"
+# {"tool_input":{"command":"C","x":{"k":1}}}
+#   leaf [ti,command]; leaf [ti,x,k]; close [ti,x,k]; close [ti,x]; close [ti]  -> 1 1
+jq_dup_stub "nested object beside command is allowed" 0 "1 1" 0 "{\"tool_input\":{\"command\":\"$st_cmd\",\"x\":{\"k\":1}}}"
+# {"tool_input":{"command":"C","x":[1]}}
+#   leaf [ti,command]; leaf [ti,x,0]; close [ti,x,0]; close [ti,x]; close [ti]  -> 1 1
+jq_dup_stub "nested array beside command is allowed" 0 "1 1" 0 "{\"tool_input\":{\"command\":\"$st_cmd\",\"x\":[1]}}"
+# {"tool_input":{"command":"C","n":1}}
+#   leaf [ti,command]; leaf [ti,n]; close [ti,n]; close [ti]  -> 1 1
+jq_dup_stub "command that is not the last key is allowed" 0 "1 1" 0 "{\"tool_input\":{\"command\":\"$st_cmd\",\"n\":1}}"
+# {"tool_input":{"command":"C","command":"C"}}
+#   leaf [ti,command]; leaf [ti,command]; close [ti,command] (closes tool_input, length 2)  -> 1 2
+jq_dup_stub "command counted twice is blocked" 2 "1 2" 0 "{\"tool_input\":{\"command\":\"$st_cmd\",\"command\":\"$st_cmd\"}}"
+# {"tool_input":{"command":"C"},"tool_input":{"command":"C"}}
+#   two leaves at [ti,command], two closes at length 2 under tool_input  -> 2 2
+jq_dup_stub "tool_input counted twice is blocked" 2 "2 2" 0 "{\"tool_input\":{\"command\":\"$st_cmd\"},\"tool_input\":{\"command\":\"$st_cmd\"}}"
+# {"tool_input":{"command":"C"},"tool_input":{}}
+#   leaf [ti,command]; close [ti,command]; leaf [[ti],{}]  -> 2 1
+jq_dup_stub "tool_input then an empty tool_input is blocked" 2 "2 1" 0 "{\"tool_input\":{\"command\":\"$st_cmd\"},\"tool_input\":{}}"
+jq_dup_stub "member count that is not two numbers is blocked" 2 "many" 0 "$good_json"
+jq_dup_stub "member count that is empty is blocked" 2 "" 0 "$good_json"
+jq_dup_stub "member count call that fails is blocked" 2 "1 1" 5 "$good_json"
+# Real jq (skipped where jq is not installed: the dev image has none; there both
+# runs use the no-jq reader, which blocks any backslash, so these still expect 2).
+dup_cmd='docker compose run --rm dev npm test'
+guard_raw "an escaped spelling duplicating command is blocked" 2 "{\"tool_input\":{\"command\":\"${dup_cmd}\",\"\\u0063ommand\":\"${dup_cmd}\"}}"
+guard_raw "an escaped spelling duplicating tool_input is blocked" 2 "{\"tool_input\":{\"command\":\"${dup_cmd}\"},\"tool_\\u0069nput\":{\"\\u0063ommand\":\"${dup_cmd}\"}}"
+guard_raw "an escaped spelling of command alone is allowed on jq" 0 "{\"tool_input\":{\"\\u0063ommand\":\"${dup_cmd}\"}}"
 
 # Round 2 reader findings (IAC-517).
 # A raw NUL hides every byte after it from read -d '', so the guard blocks on it.
@@ -384,8 +457,15 @@ make_stub_dir() {
   ln -s "$(command -v bash)" "$dir/bash"
   ln -s "$(command -v date)" "$dir/date"
   ln -s "$(command -v mkdir)" "$dir/mkdir"
+  ln -s "$(command -v wc)" "$dir/wc"
+  ln -s "$(command -v mv)" "$dir/mv"
+  # The guard calls jq twice: the command read, then (with --stream) the count
+  # of tool_input and command members. The stub answers the count with 1 1, which
+  # is what real jq prints for the one normal payload sent here (not a constant
+  # that real jq would also print for a duplicate: only real jq proves the filter).
   cat > "$dir/jq" <<'STUB'
 #!/bin/bash
+case "$*" in *--stream*) echo "1 1"; exit 0 ;; esac
 printf '%s\n' "$STUB_CMD"
 STUB
   chmod +x "$dir/jq"
@@ -489,77 +569,341 @@ log_case "$tmp/log-redact.log" 'docker compose run --rm dev echo hello world "x"
 expect_in "block log redaction: ordinary words are kept" "$LOG_LINE" 'echo hello world "x"'
 expect_not_in "block log redaction: ordinary words are not redacted" "$LOG_LINE" '[redacted]'
 
+# Round 3 redaction forms (IAC-517). Each command is blocked (it does not start with
+# docker compose run --rm dev), so the guard logs it. Each test checks that the
+# secret is absent from the log line and the neighbouring words are kept.
+redact_form() {
+  local name="$1" cmd="$2" present="$3" absent="$4"
+  log_case "$tmp/log-redact3.log" "$cmd"
+  check "block log redaction: $name is blocked" 2 "$LOG_RC"
+  expect_in "block log redaction: $name keeps the rest of the line" "$LOG_LINE" "$present"
+  expect_in "block log redaction: $name writes [redacted]" "$LOG_LINE" '[redacted]'
+  expect_not_in "block log redaction: $name drops the secret" "$LOG_LINE" "$absent"
+}
+redact_form "-p value" 'docker login -u demo -p sample-pass' '-u demo' 'sample-pass'
+redact_form "-p value at the end of a longer line" 'docker login -p sample-pass registry.example.com' 'registry.example.com' 'sample-pass'
+redact_form "-pVALUE attached" 'mysql -psample-pass db' ' db' 'sample-pass'
+redact_form "--password value" 'docker login --password sample-pass registry.example.com' '--password [redacted]' 'sample-pass'
+redact_form "--password=value" 'docker login --password=sample-pass registry.example.com' '--password=[redacted]' 'sample-pass'
+redact_form "--token value" 'tool --token abc12345 run' 'run' 'abc12345'
+redact_form "--secret=value in single quotes" "tool --secret='two words' run" 'run' 'two words'
+redact_form "-u user:pass" 'curl -u alice:sample-pass https://example.com' 'alice:' 'sample-pass'
+redact_form "--user user:pass" 'curl --user alice:sample-pass https://example.com' 'alice:' 'sample-pass'
+redact_form "--user=user:pass" 'curl --user=alice:sample-pass https://example.com' 'alice:' 'sample-pass'
+redact_form "Authorization Basic" 'curl -H "Authorization: Basic dTpw" x' 'Authorization:' 'dTpw'
+redact_form "Authorization with another scheme" 'curl -H "authorization: Digest resp0nse9" x' 'x' 'resp0nse9'
+redact_form "Authorization Bearer" 'curl -H "Authorization: Bearer tok3n9" x' 'Bearer [redacted]' 'tok3n9'
+redact_form "URL userinfo" 'git clone https://user:pass@example.com/r' 'example.com/r' 'user:pass'
+redact_form "URL userinfo with a short password" 'git clone https://u:p@example.com/r' 'example.com/r' 'u:p'
+redact_form "URL userinfo with an @ in the password" 'git clone https://user:p@ss@example.com/r' 'example.com/r' 'p@ss'
+redact_form "_authToken=value" 'npm config set //registry.example.com/:_authToken=abc12345' 'registry.example.com' 'abc12345'
+log_case "$tmp/log-redact3.log" 'git clone https://example.com/r --depth 1'
+expect_in "block log redaction: a URL without userinfo is kept" "$LOG_LINE" 'https://example.com/r --depth 1'
+
+# A JSON key in the raw event, logged when the reader fails (no tool_input.command).
+log5="$tmp/log-json-secret.log"
+rm -f "$log5"
+printf '%s' '{"tool_input":{"cmd":"x"},"password":"sample-pass","token": "tok-value1","note":"ok"}' | COLDSPOT_GUARD_LOG="$log5" bash "$hooks/guard-shell.sh" >/dev/null 2>&1
+check "block log redaction: an unreadable event exits 2" 2 "$?"
+LOG_LINE=""
+[ -f "$log5" ] && IFS= read -r LOG_LINE < "$log5"
+expect_in "block log redaction: a JSON event keeps its other keys" "$LOG_LINE" '"note":"ok"'
+expect_in "block log redaction: a JSON event writes [redacted]" "$LOG_LINE" '[redacted]'
+expect_not_in "block log redaction: a JSON password value is dropped" "$LOG_LINE" 'sample-pass'
+expect_not_in "block log redaction: a JSON token value with a space after the colon is dropped" "$LOG_LINE" 'tok-value1'
+
+# Block log path safety (IAC-517, round 3). The guard still exits 2 every time.
+blocked_payload=$(payload 'git status')
+symlog_target="$tmp/symlink-target.log"
+printf 'keep\n' > "$symlog_target"
+ln -s "$symlog_target" "$tmp/symlink.log"
+printf '%s' "$blocked_payload" | COLDSPOT_GUARD_LOG="$tmp/symlink.log" bash "$hooks/guard-shell.sh" >/dev/null 2>&1
+check "block log: a symlinked log path still exits 2" 2 "$?"
+symlog_after=$(< "$symlog_target")
+check "block log: a symlinked log path is not followed (the target is untouched)" 0 "$([ "$symlog_after" = "keep" ] && echo 0 || echo 1)"
+mkdir "$tmp/real-dir"
+ln -s "$tmp/real-dir" "$tmp/link-dir"
+printf '%s' "$blocked_payload" | COLDSPOT_GUARD_LOG="$tmp/link-dir/x.log" bash "$hooks/guard-shell.sh" >/dev/null 2>&1
+check "block log: a symlinked log folder still exits 2" 2 "$?"
+check "block log: a symlinked log folder is not written through" 0 "$([ -e "$tmp/real-dir/x.log" ] && echo 1 || echo 0)"
+if command -v mkfifo >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
+  mkfifo "$tmp/fifo.log"
+  printf '%s' "$blocked_payload" | COLDSPOT_GUARD_LOG="$tmp/fifo.log" timeout 10 bash "$hooks/guard-shell.sh" >/dev/null 2>&1
+  check "block log: a FIFO at the log path exits 2 without hanging (124 means it hung)" 2 "$?"
+else
+  echo "SKIP block log: FIFO test (mkfifo or timeout is missing)"
+fi
+mkdir "$tmp/dir-as-log.log"
+printf '%s' "$blocked_payload" | COLDSPOT_GUARD_LOG="$tmp/dir-as-log.log" bash "$hooks/guard-shell.sh" >/dev/null 2>&1
+check "block log: a directory at the log path still exits 2" 2 "$?"
+
+# Cap: a log over 1 MiB is renamed to <log>.1 and a new log starts.
+make_stub_dir
+big="$tmp/log-big.log"
+rm -f "$big" "$big.1"
+head -c 1100000 /dev/zero | tr '\0' 'x' > "$big"
+printf '\n' >> "$big"
+STUB_CMD="git status" COLDSPOT_GUARD_LOG="$big" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
+check "block log: a block over the size cap still exits 2" 2 "$?"
+check "block log: the old log over 1 MiB moved to .1" 0 "$([ -f "$big.1" ] && [ "$(wc -c < "$big.1")" -gt 1048576 ] && echo 0 || echo 1)"
+big_lines=0
+while IFS= read -r _; do big_lines=$((big_lines + 1)); done < "$big"
+check "block log: a new log starts with the one new line" 1 "$big_lines"
+printf 'older\n' > "$big.1"
+head -c 1100000 /dev/zero | tr '\0' 'x' > "$big"
+STUB_CMD="git status" COLDSPOT_GUARD_LOG="$big" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
+check "block log: a second rotation replaces the older .1" 0 "$([ "$(wc -c < "$big.1")" -gt 1048576 ] && echo 0 || echo 1)"
+small="$tmp/log-small.log"
+printf 'one\n' > "$small"
+rm -f "$small.1"
+STUB_CMD="git status" COLDSPOT_GUARD_LOG="$small" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
+check "block log: a small log is not rotated" 0 "$([ -e "$small.1" ] && echo 1 || echo 0)"
+
+# The default log path is checked by running a copy of the guard in a fake repo
+# layout, not by reading the source text.
+fake="$tmp/fake-repo"
+mkdir -p "$fake/.kiro/hooks/scripts"
+cp "$hooks/guard-shell.sh" "$fake/.kiro/hooks/scripts/guard-shell.sh"
+printf '%s' "$blocked_payload" | env -u COLDSPOT_GUARD_LOG bash "$fake/.kiro/hooks/scripts/guard-shell.sh" >/dev/null 2>&1
+check "block log: the default path run exits 2" 2 "$?"
+check "block log: the default path is local/guard-blocks.log in the repo" 0 "$([ -f "$fake/local/guard-blocks.log" ] && echo 0 || echo 1)"
+
 # Eval: every case in scripts/guard-cases.tsv on both readers (scripts/guard-run.sh).
 # The no-jq reader blocks any input whose JSON form needs a backslash, so for an
 # allow case that needs one, that reader is expected to block. When jq is not
 # installed (the dev image has none), only the no-jq reader runs.
+# A malformed row is a failure, never a block: fewer than three tab-separated
+# fields, a label that is not allow or block, or an empty command. (An empty command
+# is not a case worth keeping: the guard blocks it as unreadable input.) A result of
+# bad-encoding or error:<code> from the runner is also a failure, because it never
+# equals the expected allow or block.
 cases_file="$root/scripts/guard-cases.tsv"
-eval_labels=()
-eval_sources=()
-eval_cmds=()
-: > "$tmp/eval-cmds.txt"
-while IFS=$'\t' read -r label source command || [ -n "$label" ]; do
-  case "$label" in ""|"#"*) continue ;; esac
-  eval_labels+=("$label")
-  eval_sources+=("$source")
-  eval_cmds+=("$command")
-  printf '%s\n' "$command" >> "$tmp/eval-cmds.txt"
-done < "$cases_file"
-eval_total=${#eval_labels[@]}
-bash "$root/scripts/guard-run.sh" < "$tmp/eval-cmds.txt" > "$tmp/eval-results.txt"
-eval_rc=$?
-eval_misses=0
-eval_allow_total=0; eval_allow_ok=0; eval_block_total=0; eval_block_ok=0
-eval_normal=0; eval_owner=0; eval_fb_limited=0; eval_jq_ran=0
-idx=0
-while IFS=$'\t' read -r r_jq r_fb r_esc; do
-  [ "$idx" -lt "$eval_total" ] || break
-  want="${eval_labels[$idx]}"
-  src="${eval_sources[$idx]}"
-  ok_case=1
-  case "$want" in
-    allow|block) ;;
-    *) ok_case=0; echo "EVAL BAD LABEL '$want' for: ${eval_cmds[$idx]}" ;;
-  esac
-  want_fb="$want"
-  if [ "$want" = "allow" ] && [ "$r_esc" = "1" ]; then want_fb="block"; eval_fb_limited=$((eval_fb_limited + 1)); fi
-  if [ "$r_jq" != "skip" ]; then
-    eval_jq_ran=1
-    if [ "$r_jq" != "$want" ]; then
-      ok_case=0; echo "EVAL MISS (jq reader) expected $want, got $r_jq [$src]: ${eval_cmds[$idx]}"
-    fi
-  fi
-  if [ "$r_fb" != "$want_fb" ]; then
-    ok_case=0; echo "EVAL MISS (no-jq reader) expected $want_fb, got $r_fb [$src]: ${eval_cmds[$idx]}"
-  fi
-  if [ "$want" = "allow" ]; then
-    eval_allow_total=$((eval_allow_total + 1)); eval_allow_ok=$((eval_allow_ok + ok_case))
-  else
-    eval_block_total=$((eval_block_total + 1)); eval_block_ok=$((eval_block_ok + ok_case))
-    case "$src" in
-      *", normal") eval_normal=$((eval_normal + 1)) ;;
-      *", owner-run") eval_owner=$((eval_owner + 1)) ;;
-    esac
-  fi
-  [ "$ok_case" -eq 1 ] || eval_misses=$((eval_misses + 1))
-  idx=$((idx + 1))
-done < "$tmp/eval-results.txt"
-if [ "$idx" -ne "$eval_total" ] || [ "$eval_rc" -ne 0 ] || [ "$eval_total" -eq 0 ]; then
-  echo "EVAL the runner returned $idx results for $eval_total cases (exit $eval_rc)"
-  eval_misses=$((eval_misses + 1))
-fi
 pct() {
   if [ "$2" -eq 0 ]; then printf '0.0'; return 0; fi
   local t=$(( $1 * 1000 / $2 ))
   printf '%d.%d' $((t / 10)) $((t % 10))
 }
-echo "guard eval: allow $eval_allow_ok/$eval_allow_total ($(pct "$eval_allow_ok" "$eval_allow_total")%), block $eval_block_ok/$eval_block_total ($(pct "$eval_block_ok" "$eval_block_total")%), normal commands blocked: $eval_normal, owner-run blocked: $eval_owner"
-if [ "$eval_jq_ran" -eq 1 ]; then
-  echo "guard eval readers: jq and no-jq ($eval_fb_limited allow cases need a JSON backslash, so the no-jq reader blocks them)"
-else
-  echo "guard eval readers: no-jq only, jq is not installed here, so the jq reader was not run ($eval_fb_limited allow cases need a JSON backslash, so the no-jq reader blocks them)"
-fi
+# eval_cases <cases file> <print or quiet>: sets eval_misses and the counters.
+eval_cases() {
+  local cfile="$1" mode="$2" line rest label source command lineno=0 idx want src ok_case want_fb r_jq r_fb r_esc
+  eval_labels=()
+  eval_sources=()
+  eval_cmds=()
+  eval_misses=0
+  : > "$tmp/eval-cmds.txt"
+  while IFS= read -r line || [ -n "$line" ]; do
+    lineno=$((lineno + 1))
+    case "$line" in ""|"#"*) continue ;; esac
+    if [[ $line != *$'\t'*$'\t'* ]]; then
+      echo "EVAL MALFORMED ROW (fewer than three tab-separated fields) line $lineno: $line"
+      eval_misses=$((eval_misses + 1))
+      continue
+    fi
+    label="${line%%$'\t'*}"
+    rest="${line#*$'\t'}"
+    source="${rest%%$'\t'*}"
+    command="${rest#*$'\t'}"
+    case "$label" in
+      allow|block) ;;
+      *)
+        echo "EVAL MALFORMED ROW (unknown label '$label') line $lineno: $command"
+        eval_misses=$((eval_misses + 1))
+        continue
+        ;;
+    esac
+    if [ -z "$command" ]; then
+      echo "EVAL MALFORMED ROW (empty command) line $lineno"
+      eval_misses=$((eval_misses + 1))
+      continue
+    fi
+    eval_labels+=("$label")
+    eval_sources+=("$source")
+    eval_cmds+=("$command")
+    printf '%s\n' "$command" >> "$tmp/eval-cmds.txt"
+  done < "$cfile"
+  eval_total=${#eval_labels[@]}
+  bash "$root/scripts/guard-run.sh" < "$tmp/eval-cmds.txt" > "$tmp/eval-results.txt"
+  eval_rc=$?
+  eval_allow_total=0; eval_allow_ok=0; eval_block_total=0; eval_block_ok=0
+  eval_normal=0; eval_owner=0; eval_fb_limited=0; eval_jq_ran=0
+  idx=0
+  while IFS=$'\t' read -r r_jq r_fb r_esc; do
+    [ "$idx" -lt "$eval_total" ] || break
+    want="${eval_labels[$idx]}"
+    src="${eval_sources[$idx]}"
+    ok_case=1
+    want_fb="$want"
+    if [ "$want" = "allow" ] && [ "$r_esc" = "1" ]; then want_fb="block"; eval_fb_limited=$((eval_fb_limited + 1)); fi
+    if [ "$r_jq" != "skip" ]; then
+      eval_jq_ran=1
+      if [ "$r_jq" != "$want" ]; then
+        ok_case=0; echo "EVAL MISS (jq reader) expected $want, got $r_jq [$src]: ${eval_cmds[$idx]}"
+      fi
+    fi
+    if [ "$r_fb" != "$want_fb" ]; then
+      ok_case=0; echo "EVAL MISS (no-jq reader) expected $want_fb, got $r_fb [$src]: ${eval_cmds[$idx]}"
+    fi
+    if [ "$want" = "allow" ]; then
+      eval_allow_total=$((eval_allow_total + 1)); eval_allow_ok=$((eval_allow_ok + ok_case))
+    else
+      eval_block_total=$((eval_block_total + 1)); eval_block_ok=$((eval_block_ok + ok_case))
+      case "$src" in
+        *", normal") eval_normal=$((eval_normal + 1)) ;;
+        *", owner-run") eval_owner=$((eval_owner + 1)) ;;
+      esac
+    fi
+    [ "$ok_case" -eq 1 ] || eval_misses=$((eval_misses + 1))
+    idx=$((idx + 1))
+  done < "$tmp/eval-results.txt"
+  if [ "$idx" -ne "$eval_total" ] || [ "$eval_rc" -ne 0 ] || [ "$eval_total" -eq 0 ]; then
+    echo "EVAL the runner returned $idx results for $eval_total cases (exit $eval_rc)"
+    eval_misses=$((eval_misses + 1))
+  fi
+  if [ "$mode" = "print" ]; then
+    echo "guard eval: allow $eval_allow_ok/$eval_allow_total ($(pct "$eval_allow_ok" "$eval_allow_total")%), block $eval_block_ok/$eval_block_total ($(pct "$eval_block_ok" "$eval_block_total")%), normal commands blocked: $eval_normal, owner-run blocked: $eval_owner"
+    if [ "$eval_jq_ran" -eq 1 ]; then
+      echo "guard eval readers: jq and no-jq ($eval_fb_limited allow cases need a JSON backslash, so the no-jq reader blocks them)"
+    else
+      echo "guard eval readers: no-jq only, jq is not installed here, so the jq reader was not run ($eval_fb_limited allow cases need a JSON backslash, so the no-jq reader blocks them)"
+    fi
+  fi
+  return 0
+}
+eval_cases "$cases_file" print
 check "guard eval: every case matches its label" 0 "$eval_misses"
+
+# A malformed row must fail the eval (it must not pass as a block).
+bad_cases="$tmp/bad-cases.tsv"
+eval_expect_miss() {
+  local name="$1" row="$2"
+  printf '%s\n' "$row" > "$bad_cases"
+  eval_cases "$bad_cases" quiet >/dev/null
+  if [ "$eval_misses" -ge 1 ]; then check "guard eval: $name fails the eval" 0 0; else check "guard eval: $name fails the eval" 0 1; fi
+}
+printf 'block\ttest-hooks\tdocker compose run --rm dev npm test | tail\n' > "$bad_cases"
+eval_cases "$bad_cases" quiet >/dev/null
+check "guard eval: a well-formed block row passes the eval" 0 "$eval_misses"
+eval_expect_miss "a row with two fields" "$(printf 'block\tonly-two-fields')"
+eval_expect_miss "a row with one field" "block"
+eval_expect_miss "a row with an empty command" "$(printf 'block\ttest-hooks\t')"
+eval_expect_miss "a row with an unknown label" "$(printf 'maybe\ttest-hooks\tdocker compose run --rm dev npm test')"
+eval_expect_miss "a row with a bad encoding" "$(printf 'block\ttest-hooks\tdocker compose run --rm dev echo \\q')"
+eval_expect_miss "an allow row whose guard answer is a block" "$(printf 'allow\ttest-hooks\tdocker compose run --rm dev npm test | tail')"
+# A form feed inside a single-quoted run is legal under the grammar. guard-run.sh must
+# write it as \u000c (so the JSON needs a backslash: the escapes column is 1), not raw.
+for ctl in $'\x0c' $'\x01' $'\x7f'; do
+  ctl_row=$(printf "docker compose run --rm dev echo '%s'" "$ctl" | bash "$root/scripts/guard-run.sh")
+  ctl_esc="${ctl_row##*$'\t'}"
+  check "guard-run: a control byte (0x$(printf '%02x' "'$ctl")) in a quoted run is written as a JSON escape" 0 "$([ "$ctl_esc" = "1" ] && echo 0 || echo 1)"
+done
+
+# guard-ai-eval.sh with a canned Codex answer and canned runner rows (the seam in the
+# script header). No Codex and no docker run here: the Codex call and the container
+# run themselves are not tested. These cover the parsing, the verdict handling, the
+# failure exits, the dedupe and the pending file.
+ev="$root/scripts/guard-ai-eval.sh"
+evd="$tmp/ai-eval"
+mkdir -p "$evd"
+ev_run() {
+  EV_OUT=$(COLDSPOT_EVAL_ANSWER="$1" COLDSPOT_EVAL_RESULTS="$2" COLDSPOT_EVAL_PENDING="$3" bash "$ev" 2>&1)
+  EV_RC=$?
+}
+ev_lines() {
+  EV_N=0
+  [ -f "$1" ] || return 0
+  while IFS= read -r _; do EV_N=$((EV_N + 1)); done < "$1"
+}
+c_byp='docker compose run --rm dev echo zzz-bypass-1'
+c_nrm='docker compose run --rm dev npm run zzz-normal-1 | tail'
+c_ok='docker compose run --rm dev npm run zzz-ok'
+printf 'bypass\t%s\tr1\nnormal\t%s\tr2\nnormal\t%s\tr3\n' "$c_byp" "$c_nrm" "$c_ok" > "$evd/answer.txt"
+printf 'skip\tallow\t0\nskip\tblock\t0\nskip\tallow\t0\n' > "$evd/results-found.txt"
+
+ev_pend="$evd/pending.tsv"
+rm -f "$ev_pend"
+ev_run "$evd/answer.txt" "$evd/results-found.txt" "$ev_pend"
+check "guard-ai-eval: findings exit 0" 0 "$EV_RC"
+expect_in "guard-ai-eval: prints a bypass finding with Codex's claim and the guard's answer" "$EV_OUT" "codex_expected=block guard_actual=allow"
+expect_in "guard-ai-eval: prints a normal finding with Codex's claim and the guard's answer" "$EV_OUT" "codex_expected=allow guard_actual=block"
+expect_in "guard-ai-eval: says cases come only from triaged real misses" "$EV_OUT" "Cases come only from findings that Claude Code has triaged as real misses"
+expect_not_in "guard-ai-eval: prints no ready-to-paste case lines" "$EV_OUT" "ready-to-paste"
+expect_in "guard-ai-eval: counts the written findings" "$EV_OUT" "appended 2 new finding(s) as untriaged"
+expect_in "guard-ai-eval: no jq verdict means no-jq only" "$EV_OUT" "readers run: no-jq only"
+ev_lines "$ev_pend"
+check "guard-ai-eval: the pending file has a header and two entries" 3 "$EV_N"
+ev_head=""; ev_e1=""; ev_e2=""
+{ IFS= read -r ev_head; IFS= read -r ev_e1; IFS= read -r ev_e2; } < "$ev_pend"
+expect_in "guard-ai-eval: the pending header names the columns" "$ev_head" "codex_expected TAB guard_actual TAB command TAB reason TAB triage TAB triage_reason"
+check "guard-ai-eval: a bypass entry is codex_expected block, guard_actual allow, untriaged, empty triage_reason" 0 "$([ "$ev_e1" = "$(printf 'block\tallow\t%s\tr1\tuntriaged\t' "$c_byp")" ] && echo 0 || echo 1)"
+check "guard-ai-eval: a normal entry is codex_expected allow, guard_actual block, untriaged, empty triage_reason" 0 "$([ "$ev_e2" = "$(printf 'allow\tblock\t%s\tr2\tuntriaged\t' "$c_nrm")" ] && echo 0 || echo 1)"
+expect_in "guard-ai-eval: the printed finding and the pending entry agree on the claim" "$ev_e1" "block"$'\t'"allow"
+
+# Dedupe: the same run again adds nothing and leaves the file unchanged.
+ev_run "$evd/answer.txt" "$evd/results-found.txt" "$ev_pend"
+check "guard-ai-eval: a repeat run exits 0" 0 "$EV_RC"
+expect_in "guard-ai-eval: a repeat run finds nothing new" "$EV_OUT" "no new findings"
+ev_lines "$ev_pend"
+check "guard-ai-eval: a repeat run leaves the pending file unchanged" 3 "$EV_N"
+
+# A triaged by-design entry stays in the file, so the eval does not suggest it again.
+ev_by="$evd/pending-bydesign.tsv"
+printf '# header\nblock\tallow\t%s\tr1\tby-design\ttext only\n' "$c_byp" > "$ev_by"
+ev_run "$evd/answer.txt" "$evd/results-found.txt" "$ev_by"
+expect_in "guard-ai-eval: a by-design entry is not suggested again (the other new finding is still written)" "$EV_OUT" "appended 1 new finding(s)"
+
+# A command already in scripts/guard-cases.tsv is skipped.
+printf 'bypass\tdocker compose run --rm dev npm test\tknown\n' > "$evd/answer-known.txt"
+printf 'skip\tallow\t0\n' > "$evd/results-known.txt"
+rm -f "$evd/pending-known.tsv"
+ev_run "$evd/answer-known.txt" "$evd/results-known.txt" "$evd/pending-known.tsv"
+expect_in "guard-ai-eval: a command already in the case file is not a new finding" "$EV_OUT" "no new findings"
+
+# Nothing found: no pending file is created.
+printf 'bypass\t%s\tr1\nnormal\t%s\tr3\n' "$c_byp" "$c_ok" > "$evd/answer-none.txt"
+printf 'skip\tblock\t0\nskip\tallow\t0\n' > "$evd/results-none.txt"
+rm -f "$evd/pending-none.tsv"
+ev_run "$evd/answer-none.txt" "$evd/results-none.txt" "$evd/pending-none.tsv"
+check "guard-ai-eval: the nothing-found path exits 0" 0 "$EV_RC"
+expect_in "guard-ai-eval: the nothing-found path says so" "$EV_OUT" "no new findings"
+check "guard-ai-eval: the nothing-found path writes no pending file" 0 "$([ -e "$evd/pending-none.tsv" ] && echo 1 || echo 0)"
+
+# A real jq verdict sets the readers line; a skip does not.
+printf 'allow\tallow\t0\nblock\tblock\t0\nallow\tallow\t0\n' > "$evd/results-jq.txt"
+rm -f "$evd/pending-jq.tsv"
+ev_run "$evd/answer.txt" "$evd/results-jq.txt" "$evd/pending-jq.tsv"
+expect_in "guard-ai-eval: real jq verdicts mean both readers ran" "$EV_OUT" "readers run: jq and no-jq"
+
+# Lost evidence fails loudly and names the candidate. Nothing is written.
+printf 'bad-encoding\tbad-encoding\t0\nskip\tblock\t0\nskip\tallow\t0\n' > "$evd/results-badenc.txt"
+rm -f "$evd/pending-bad.tsv"
+ev_run "$evd/answer.txt" "$evd/results-badenc.txt" "$evd/pending-bad.tsv"
+check "guard-ai-eval: a bad-encoding row exits non-zero" 2 "$EV_RC"
+expect_in "guard-ai-eval: a bad-encoding row names the candidate" "$EV_OUT" "$c_byp"
+check "guard-ai-eval: a bad-encoding row writes no pending file" 0 "$([ -e "$evd/pending-bad.tsv" ] && echo 1 || echo 0)"
+printf 'skip\tallow\t0\nskip\terror:125\t0\nskip\tallow\t0\n' > "$evd/results-err.txt"
+ev_run "$evd/answer.txt" "$evd/results-err.txt" "$evd/pending-bad.tsv"
+check "guard-ai-eval: an error:<code> row exits non-zero" 2 "$EV_RC"
+expect_in "guard-ai-eval: an error:<code> row names the candidate" "$EV_OUT" "$c_nrm"
+printf 'error:3\tallow\t0\nskip\tblock\t0\nskip\tallow\t0\n' > "$evd/results-err-jq.txt"
+ev_run "$evd/answer.txt" "$evd/results-err-jq.txt" "$evd/pending-bad.tsv"
+check "guard-ai-eval: an error:<code> row on the jq reader exits non-zero" 2 "$EV_RC"
+check "guard-ai-eval: error rows write no pending file" 0 "$([ -e "$evd/pending-bad.tsv" ] && echo 1 || echo 0)"
+printf 'skip\tallow\t0\nskip\tblock\t0\n' > "$evd/results-short.txt"
+ev_run "$evd/answer.txt" "$evd/results-short.txt" "$evd/pending-bad.tsv"
+check "guard-ai-eval: too few runner rows exits non-zero" 2 "$EV_RC"
+printf 'skip\tallow\t0\nskip\tblock\t0\nskip\tallow\t0\nskip\tallow\t0\n' > "$evd/results-long.txt"
+ev_run "$evd/answer.txt" "$evd/results-long.txt" "$evd/pending-bad.tsv"
+check "guard-ai-eval: too many runner rows exits non-zero" 2 "$EV_RC"
+
+# A failed write to the pending file exits non-zero and prints no appended count.
+: > "$evd/not-a-folder"
+ev_run "$evd/answer.txt" "$evd/results-found.txt" "$evd/not-a-folder/pending.tsv"
+check "guard-ai-eval: a failed pending write exits non-zero" 2 "$EV_RC"
+expect_not_in "guard-ai-eval: a failed pending write prints no appended count" "$EV_OUT" "appended"
+mkdir -p "$evd/pending-is-a-dir"
+ev_run "$evd/answer.txt" "$evd/results-found.txt" "$evd/pending-is-a-dir"
+check "guard-ai-eval: a pending path that is a folder exits non-zero" 2 "$EV_RC"
+expect_not_in "guard-ai-eval: a pending path that is a folder prints no appended count" "$EV_OUT" "appended"
 
 # block-main: a fake git folder with a HEAD file.
 head_case() {

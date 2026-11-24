@@ -2,7 +2,8 @@
 # Runs encoded commands through guard-shell.sh on both input readers.
 # Run it in the dev container: docker compose run --rm -T dev bash scripts/guard-run.sh < commands.txt
 # Input: one encoded command per line. Encoding: \n newline, \r carriage return,
-# \t tab, \\ backslash, \0 NUL. Everything else is literal.
+# \t tab, \\ backslash, \0 NUL. Everything else is literal. Any other control byte
+# (below 0x20, and 0x7f) in the input is written into the JSON as \u00XX.
 # Output, one line per input line: <jq reader> TAB <fallback reader> TAB <escapes>
 #   reader result: allow, block, error:<exit code>, bad-encoding, or skip (no jq installed)
 #   escapes: 1 when the command's JSON form needs a backslash, which the no-jq
@@ -30,7 +31,7 @@ export COLDSPOT_GUARD_LOG
 
 # to_json <encoded command>: sets JSON to the command as the text of a JSON string.
 to_json() {
-  local s="$1" i=0 len=${#1} ch nx out=""
+  local s="$1" i=0 len=${#1} ch nx code out=""
   while [ "$i" -lt "$len" ]; do
     ch="${s:$i:1}"
     case "$ch" in
@@ -47,6 +48,11 @@ to_json() {
         i=$((i + 1))
         ;;
       '"') out="${out}\\\"" ;;
+      [[:cntrl:]])
+        # Every other control byte (below 0x20, and 0x7f) is a \u00XX escape.
+        printf -v code '%04x' "'$ch"
+        out="${out}\\u${code}"
+        ;;
       *) out="${out}${ch}" ;;
     esac
     i=$((i + 1))
