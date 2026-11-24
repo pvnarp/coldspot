@@ -33,9 +33,13 @@ export function selectLookupVector(
 ): SortValue[] {
   switch (name.toUpperCase()) {
     case 'VLOOKUP':
+      return firstColumn(matrix);
     case 'MATCH':
     case 'XLOOKUP':
-      return firstColumn(matrix);
+      // A one-row array is read whole as a row. A one-column array, and an array with more than
+      // one row and more than one column, are read as the first column (a one-by-one array is
+      // its one cell either way).
+      return matrix.length === 1 ? firstRow(matrix) : firstColumn(matrix);
     case 'HLOOKUP':
       return firstRow(matrix);
     case 'LOOKUP':

@@ -52,10 +52,25 @@ describe('selectLookupVector (11.17)', () => {
 
   it('MATCH and XLOOKUP read the array, the first column when it has rows and columns', () => {
     for (const name of ['MATCH', 'XLOOKUP']) {
-      expect(selectLookupVector(name, [expr, expr], row)).toEqual([n(1)]);
+      expect(selectLookupVector(name, [expr, expr], row)).toEqual([n(1), n(2), n(3)]);
       expect(selectLookupVector(name, [expr, expr], column)).toEqual([n(1), n(2), n(3)]);
       expect(selectLookupVector(name, [expr, expr], square)).toEqual([n(1), n(3)]);
       expect(selectLookupVector(name, [expr, expr], wide)).toEqual([n(1), n(4)]);
+    }
+  });
+
+  it('regression found by Property 22: MATCH and XLOOKUP over a one-row array read the whole row', () => {
+    const text: SortValue = { t: 'text', v: '' };
+    for (const name of ['MATCH', 'XLOOKUP']) {
+      expect(selectLookupVector(name, [expr, expr], [[n(0), text]])).toEqual([n(0), text]);
+      expect(selectLookupVector(name, [expr, expr], [[n(5), n(6), n(7), n(8), n(9)]])).toEqual([
+        n(5),
+        n(6),
+        n(7),
+        n(8),
+        n(9),
+      ]);
+      expect(selectLookupVector(name, [expr, expr], [[n(4)]])).toEqual([n(4)]);
     }
   });
 

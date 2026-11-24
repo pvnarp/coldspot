@@ -121,7 +121,7 @@ Conventions that apply to every task:
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 7. Lookup classification and sort order (`src/engine/lookup`)
+- [x] 7. Lookup classification and sort order (`src/engine/lookup`)
   - [x] 7.1 Implement the sort order
     - Create `src/engine/lookup/order.ts` with `SortValue`, `compareValues`, `isSortedAscending`, `isSortedDescending` following the design: number before text before boolean, case-folded text (`toLowerCase()` code units), `false` before `true`, empty values skipped, `""` is text and not empty, any error value makes both false, at most one non-empty value is sorted both ways.
     - Create `src/testing/arbRange.ts`: matrices with sorted, unsorted, mixed-type, empty and error cells.
@@ -148,7 +148,7 @@ Conventions that apply to every task:
     - Unit tests for each function and for 1 by n, n by 1 and square matrices.
     - _Requirements: 11.17_
 
-  - [ ] 7.6 Write property test for the searched vector
+  - [x] 7.6 Write property test for the searched vector
     - **Property 22: The searched vector follows the function**
     - **Validates: Requirements 11.17**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate matrices of any shape and every lookup function.
