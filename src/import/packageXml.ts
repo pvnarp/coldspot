@@ -62,15 +62,43 @@ export function relationshipIdOf(attributes: ReadonlyMap<string, string>): strin
   return undefined;
 }
 
+const NAMED_ENTITIES: Readonly<Record<string, string>> = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' };
+
+// One pass: each reference is replaced once and its result is never read again, so `&#38;amp;` gives
+// the text `&amp;`. A reference to a code point that does not exist is left as written.
+function decodeReferences(text: string): string {
+  return text.replace(/&(?:(lt|gt|quot|apos|amp)|#([0-9]+)|#x([0-9a-fA-F]+));/g, (all, name?: string, dec?: string, hex?: string) => {
+    if (name !== undefined) return NAMED_ENTITIES[name] ?? all;
+    const code = dec !== undefined ? parseInt(dec, 10) : parseInt(hex ?? '', 16);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : all;
+  });
+}
+
 export function unescapeXml(text: string): string {
-  return text
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_all, code: string) => String.fromCodePoint(Number(code)))
-    .replace(/&#x([0-9a-fA-F]+);/g, (_all, code: string) => String.fromCodePoint(parseInt(code, 16)))
-    .replace(/&amp;/g, '&');
+  return decodeReferences(text);
+}
+
+// The text of a formula element as SheetJS 0.20.3 decodes it for a shared master, except that a
+// numeric reference above U+FFFF gives its code point. Text inside a CDATA section is kept as
+// written, without the delimiters. Text outside is decoded in one pass, and then each `_xHHHH_`
+// escape (22.4.2.4 bstr) becomes the UTF-16 unit it names, in one pass too, so `_x005F_x000D_` gives
+// the text `_x000D_`.
+export function unescapeFormulaXml(text: string): string {
+  let result = '';
+  let at = 0;
+  for (;;) {
+    const open = text.indexOf('<![CDATA[', at);
+    const close = open === -1 ? -1 : text.indexOf(']]>', open + 9);
+    if (open === -1 || close === -1) return result + decodeEscapes(text.slice(at));
+    result += decodeEscapes(text.slice(at, open)) + text.slice(open + 9, close);
+    at = close + 3;
+  }
+}
+
+function decodeEscapes(text: string): string {
+  return decodeReferences(text).replace(/_x([0-9a-fA-F]{4})_/g, (_all, code: string) =>
+    String.fromCharCode(parseInt(code, 16)),
+  );
 }
 
 // Resolves a relationship target against the folder of the part that owns the rels file.

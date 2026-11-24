@@ -1,5 +1,5 @@
 import { parseCellAddress } from '../model/address';
-import { locateWorksheets, readAttributes, unescapeXml, type ReadText } from './packageXml';
+import { locateWorksheets, readAttributes, unescapeFormulaXml, type ReadText } from './packageXml';
 import { shiftFormula } from './shiftFormula';
 import type { SheetJsWorkbook } from './toModel';
 
@@ -57,7 +57,7 @@ function readFollowers(xml: string): Follower[] | undefined {
     const known = masters.get(group);
     if (known === undefined) {
       const text = formula[2] ?? '';
-      if (text !== '' && attributes.has('ref')) masters.set(group, { address, text: unescapeXml(text) });
+      if (text !== '' && attributes.has('ref')) masters.set(group, { address, text: unescapeFormulaXml(text) });
       continue;
     }
     followers.push({ address, master: known.address, masterText: known.text });

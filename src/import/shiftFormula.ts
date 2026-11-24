@@ -55,9 +55,14 @@ function isSheetPart(token: FormulaToken | undefined): token is FormulaToken {
   return token !== undefined && (token.kind === 'name' || token.kind === 'sheetName' || token.kind === 'number');
 }
 
+function isBang(token: FormulaToken | undefined): boolean {
+  return token !== undefined && token.kind === 'operator' && token.text === '!';
+}
+
 // The indexes of the tokens that make up a sheet-qualified prefix: the sheet name before a `!`, and
 // for a 3D reference every sheet name of `first:last!`. These are sheet names, never cell references,
-// so `Q1:Q4!B5` keeps `Q1:Q4` and moves only `B5`.
+// so `Q1:Q4!B5` keeps `Q1:Q4` and moves only `B5`. A range whose second end names the sheet again
+// (`Data!A1:Data!B5`) has two prefixes of one name each, and both ends are cells.
 function sheetPrefixIndexes(tokens: readonly FormulaToken[]): Set<number> {
   const prefix = new Set<number>();
   tokens.forEach((token, index) => {
@@ -68,6 +73,8 @@ function sheetPrefixIndexes(tokens: readonly FormulaToken[]): Set<number> {
     for (;;) {
       const colon = tokens[at - 1];
       if (colon === undefined || colon.kind !== 'operator' || colon.text !== ':' || !isSheetPart(tokens[at - 2])) break;
+      // `Data!A1:Data!B5`: the part before the colon follows its own `!`, so it is a cell, not a sheet.
+      if (isBang(tokens[at - 3])) break;
       at -= 2;
       prefix.add(at);
     }
@@ -85,7 +92,6 @@ export function shiftFormula(formula: string, columnDelta: number, rowDelta: num
     const token = tokens[i];
     if (token === undefined || replaced.has(i) || prefix.has(i) || !isReferenceCandidate(token)) continue;
     const next = tokens[i + 1];
-    const afterColon = tokens[i + 2];
 
     const cell = token.kind === 'name' ? CELL.exec(token.text) : null;
     if (cell !== null) {
@@ -100,17 +106,22 @@ export function shiftFormula(formula: string, columnDelta: number, rowDelta: num
     }
 
     // Whole-column and whole-row ranges: two ends of one kind joined by a colon with nothing between.
-    if (next === undefined || next.kind !== 'operator' || next.text !== ':' || !isReferenceCandidate(afterColon)) continue;
+    // The right end may repeat the sheet (`Abc!A:Abc!B`), which is skipped to reach it.
+    if (next === undefined || next.kind !== 'operator' || next.text !== ':') continue;
+    let right = i + 2;
+    if (isSheetPart(tokens[right]) && isBang(tokens[right + 1])) right += 2;
+    const afterColon = tokens[right];
+    if (!isReferenceCandidate(afterColon)) continue;
     const rowLeft = ROW_ONLY.exec(token.text);
     const rowRight = ROW_ONLY.exec(afterColon.text);
     if (rowLeft !== null && rowRight !== null && Number(rowLeft[2]) <= MAX_ROW && Number(rowRight[2]) <= MAX_ROW) {
       replaced.set(i, movedRow(rowLeft[1] ?? '', rowLeft[2] ?? '', rowDelta));
-      replaced.set(i + 2, movedRow(rowRight[1] ?? '', rowRight[2] ?? '', rowDelta));
+      replaced.set(right, movedRow(rowRight[1] ?? '', rowRight[2] ?? '', rowDelta));
       continue;
     }
     const columnLeft = token.kind === 'name' ? COLUMN_ONLY.exec(token.text) : null;
     const columnRight = afterColon.kind === 'name' ? COLUMN_ONLY.exec(afterColon.text) : null;
-    const after = tokens[i + 3];
+    const after = tokens[right + 1];
     if (
       columnLeft !== null &&
       columnRight !== null &&
@@ -119,7 +130,7 @@ export function shiftFormula(formula: string, columnDelta: number, rowDelta: num
       !followsAsFunctionOrQualifier(after)
     ) {
       replaced.set(i, movedColumn(columnLeft[1] ?? '', columnLeft[2] ?? '', columnDelta));
-      replaced.set(i + 2, movedColumn(columnRight[1] ?? '', columnRight[2] ?? '', columnDelta));
+      replaced.set(right, movedColumn(columnRight[1] ?? '', columnRight[2] ?? '', columnDelta));
     }
   }
 

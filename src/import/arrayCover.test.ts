@@ -33,7 +33,7 @@ describe('coverIndex', () => {
     expect(coverIndex([])(1, 1)).toBe(false);
   });
 
-  it('Property: gives the same answer as a scan of every box, for queries in any order', () => {
+  it('Feature: workbook-import-formula-runner, array range index: gives the same answer as a scan of every box, for queries in any order', () => {
     fc.assert(
       fc.property(
         fc.array(arbBox, { maxLength: 12 }),
@@ -46,7 +46,7 @@ describe('coverIndex', () => {
     );
   });
 
-  it('Property: gives the same answer as a scan of every box, for queries in row order', () => {
+  it('Feature: workbook-import-formula-runner, array range index: gives the same answer as a scan of every box, for queries in row order', () => {
     fc.assert(
       fc.property(
         fc.array(arbBox, { maxLength: 12 }),
