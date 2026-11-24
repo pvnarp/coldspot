@@ -3,6 +3,15 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-24: Finding wording for error values and circular references
+
+Owner's words: "Q3 Finding wording: Kiro drafts the message text for error-value and circular-reference findings in the spec. Pavan approves the wording in the PR before task 16.2."
+
+- Design Decision 5 gets the exact texts for the `errorValue` Finding (one template, `This cell shows CODE, which means EXPLANATION.`, with an explanation for each of the ten codes) and the `circularReference` Finding (one text for a cell that refers to itself, one for a cycle of two or more cells, cells listed in sheet order then row-major).
+- Requirements 10.7 and 10.8 pin the texts in EARS form. The design sentence that said every message text is in the Decision 5 table now points to both tables.
+- Task 16.2 names the builders in `src/model/findings.ts` and a unit test of each exact text. The wording is a draft until the owner approves it in the pull request, before task 16.2 starts.
+- Spec only: no code, no tests, no change to any task checkbox.
+
 ## 2026-11-24: block log records no command text
 
 Owner's words: "stop patching redaction. Have Kiro change the block log to record only the command's
