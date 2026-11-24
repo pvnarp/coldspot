@@ -10,6 +10,8 @@ const encoder = new TextEncoder();
 export interface PackagePart {
   readonly name: string;
   readonly text: string;
+  // Raw bytes written instead of the UTF-8 encoding of `text` (for a UTF-16 part).
+  readonly bytes?: Uint8Array;
 }
 
 export const WORKBOOK_PARTS: readonly PackagePart[] = [
@@ -19,7 +21,10 @@ export const WORKBOOK_PARTS: readonly PackagePart[] = [
 
 // A zip written by SheetJS CFB.write.
 export function buildZip(parts: readonly PackagePart[]): Uint8Array {
-  return writeContainer(parts.map((part) => ({ path: part.name, bytes: encoder.encode(part.text) })), 'zip');
+  return writeContainer(
+    parts.map((part) => ({ path: part.name, bytes: part.bytes ?? encoder.encode(part.text) })),
+    'zip',
+  );
 }
 
 // An OLE container written by SheetJS CFB.write, with one stream per name.
@@ -55,6 +60,13 @@ export interface RawZipEntry {
   readonly descriptorBytes?: number;
   // Extra field bytes written after the name in the local header and the central directory.
   readonly extraField?: Uint8Array;
+  // Extra field bytes for one header only. Each overrides `extraField` for its header.
+  readonly localExtraField?: Uint8Array;
+  readonly centralExtraField?: Uint8Array;
+  // CRC-32 written in the local header only (used when there is no data descriptor).
+  readonly localCrc32?: number;
+  // CRC-32 written in the data descriptor only.
+  readonly descriptorCrc32?: number;
 }
 
 function put16(target: number[], value: number): void {
@@ -82,7 +94,8 @@ export function buildRawZip(entries: readonly RawZipEntry[], comment: Uint8Array
     const deflated = entry.method === 'deflated';
     const payload = deflated ? deflatedBlock(entry.data) : entry.data;
     const usedFlag = entry.descriptor === undefined ? 0 : 8;
-    const extra = entry.extraField ?? new Uint8Array(0);
+    const localExtra = entry.localExtraField ?? entry.extraField ?? new Uint8Array(0);
+    const centralExtra = entry.centralExtraField ?? entry.extraField ?? new Uint8Array(0);
     const crc = entry.crc32 ?? crc32(entry.data);
     const uncompressed = entry.declaredBytes ?? entry.data.length;
     const compressed = entry.declaredCompressedBytes ?? payload.length;
@@ -94,15 +107,15 @@ export function buildRawZip(entries: readonly RawZipEntry[], comment: Uint8Array
     put16(body, usedFlag);
     put16(body, deflated ? 8 : 0);
     put32(body, 0);
-    put32(body, usedFlag === 0 ? crc : 0);
+    put32(body, usedFlag === 0 ? (entry.localCrc32 ?? crc) : 0);
     put32(body, localCompressed);
     put32(body, localUncompressed);
     put16(body, name.length);
-    put16(body, extra.length);
-    body.push(...name, ...extra, ...payload);
+    put16(body, localExtra.length);
+    body.push(...name, ...localExtra, ...payload);
     if (entry.descriptor !== undefined) {
       if (entry.descriptor === 'signed') put32(body, 0x08074b50);
-      put32(body, crc);
+      put32(body, entry.descriptorCrc32 ?? crc);
       put32(body, payload.length);
       put32(body, entry.descriptorBytes ?? uncompressed);
     }
@@ -117,13 +130,13 @@ export function buildRawZip(entries: readonly RawZipEntry[], comment: Uint8Array
     put32(directory, compressed);
     put32(directory, uncompressed);
     put16(directory, name.length);
-    put16(directory, extra.length);
+    put16(directory, centralExtra.length);
     put16(directory, 0);
     put16(directory, 0);
     put16(directory, 0);
     put32(directory, 0);
     put32(directory, offset);
-    directory.push(...name, ...extra);
+    directory.push(...name, ...centralExtra);
   }
   const end: number[] = [];
   put32(end, 0x06054b50);
@@ -144,6 +157,10 @@ export function buildRawPackage(
   overrides: Readonly<Record<string, Partial<Omit<RawZipEntry, 'name' | 'data'>>>> = {},
 ): Uint8Array {
   return buildRawZip(
-    parts.map((part) => ({ name: part.name, data: encoder.encode(part.text), ...(overrides[part.name] ?? {}) })),
+    parts.map((part) => ({
+      name: part.name,
+      data: part.bytes ?? encoder.encode(part.text),
+      ...(overrides[part.name] ?? {}),
+    })),
   );
 }

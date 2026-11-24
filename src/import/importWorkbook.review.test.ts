@@ -179,6 +179,10 @@ describe('PR #26 review round 1, blocking 5: an entry whose content does not mat
     bytes[at + 4] = '1'.charCodeAt(0);
     const parsed = readWorkbook(bytes);
     expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    // PR #26 review round 2, nit 11: old form asserted only parsed.ok; new form also asserts the read value.
+    const sheet = parsed.workbook.Sheets['Data'] as Record<string, { v?: unknown }>;
+    expect(sheet['A1']?.v).toBe(12001);
   });
 
   it('a stored entry with one changed byte gives unreadable', () => {

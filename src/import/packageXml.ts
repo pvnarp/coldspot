@@ -2,7 +2,35 @@
 // namespace prefix (`sheet`, `x:sheet`), because a file may bind the main namespace to a prefix.
 // This is a text reader, not an XML parser: it covers the shapes the importer needs.
 
+import type { SheetJsWorkbook } from './toModel';
+
 export type ReadText = (entryName: string) => string | undefined;
+
+export interface LocatedSheet {
+  readonly name: string;
+  readonly sheet: Readonly<Record<string, unknown>>;
+  // The worksheet part of this sheet that the package holds.
+  readonly part: string;
+}
+
+// The sheets of a SheetJS workbook that have a worksheet part in the package, in workbook order. The
+// part comes from the workbook relationships, or is `xl/worksheets/sheetN.xml` when they name none.
+// The part list and the part-by-name map are built once.
+export function locateWorksheets(
+  workbook: SheetJsWorkbook,
+  names: readonly string[],
+  readText: ReadText,
+): LocatedSheet[] {
+  const present = new Set(names);
+  const partOf = new Map(sheetParts(readText).map((entry) => [entry.name, entry.part]));
+  const found: LocatedSheet[] = [];
+  workbook.SheetNames.forEach((name, index) => {
+    const sheet = workbook.Sheets[name];
+    const part = partOf.get(name) ?? `xl/worksheets/sheet${String(index + 1)}.xml`;
+    if (sheet !== undefined && present.has(part)) found.push({ name, sheet, part });
+  });
+  return found;
+}
 
 // Attribute text of a tag: quote-aware, so a `>` inside a value does not end it.
 const ATTRIBUTE_TEXT = '((?:[^>"\']|"[^"]*"|\'[^\']*\')*?)';

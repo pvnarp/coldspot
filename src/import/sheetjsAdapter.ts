@@ -89,6 +89,14 @@ const ROOT_PREFIX = 'Root Entry/';
 const PSEUDO_ENTRY = '\u0001Sh33tJ5';
 const NO_CONTENT: ArrayLike<number> = [];
 
+// Text of a part by its byte-order mark: UTF-16 LE (FF FE), UTF-16 BE (FE FF), otherwise UTF-8 (a
+// UTF-8 mark is dropped by the decoder). Limit: a UTF-16 part with no mark is read as UTF-8.
+function decodeText(bytes: Uint8Array): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
+  return new TextDecoder().decode(bytes);
+}
+
 // Lists the entries of a zip or OLE container with CFB.read: `Root Entry/` prefix removed, the
 // pseudo entry and folders left out. Returns undefined when the container cannot be read.
 export function readContainerEntries(bytes: Uint8Array): ContainerEntries | undefined {
@@ -107,7 +115,7 @@ export function readContainerEntries(bytes: Uint8Array): ContainerEntries | unde
       readText: (entryName: string): string | undefined => {
         const list = contents.get(entryName);
         const content = list?.[list.length - 1];
-        return content === undefined ? undefined : new TextDecoder().decode(Uint8Array.from(content));
+        return content === undefined ? undefined : decodeText(Uint8Array.from(content));
       },
       contentsOf: (entryName: string): readonly ArrayLike<number>[] => contents.get(entryName) ?? [],
     };

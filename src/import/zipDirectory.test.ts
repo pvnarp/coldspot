@@ -181,8 +181,27 @@ describe('PR #26 review round 1, blocking 6: local headers agree with the centra
     }
   });
 
-  it('gives unreadable for a stored data descriptor entry, whose local size SheetJS would read as zero', () => {
-    expect(readZipDirectory(entry({ method: 'stored', descriptor: 'signed' }))).toEqual(UNREADABLE);
+  it('accepts a stored data descriptor entry whose local sizes are zero and whose descriptor agrees (ExcelJS streaming writer, store: true)', () => {
+    // Round 1 test name: "gives unreadable for a stored data descriptor entry, whose local size SheetJS
+    // would read as zero". Old expectation: UNREADABLE. New expectation: ok. Why: round 2 blocking 3,
+    // the entry is valid and the importer hands SheetJS a copy with the local sizes filled in.
+    for (const descriptor of ['signed', 'unsigned'] as const) {
+      expect(readZipDirectory(entry({ method: 'stored', descriptor })).ok).toBe(true);
+    }
+  });
+
+  it('gives unreadable for a stored data descriptor entry whose descriptor disagrees with the central directory', () => {
+    for (const descriptor of ['signed', 'unsigned'] as const) {
+      expect(
+        readZipDirectory(entry({ method: 'stored', descriptor, descriptorBytes: content.length + 1 })),
+      ).toEqual(UNREADABLE);
+    }
+  });
+
+  it('gives unreadable for a stored data descriptor entry whose central sizes differ from each other', () => {
+    expect(readZipDirectory(entry({ method: 'stored', descriptor: 'signed', declaredCompressedBytes: 3 }))).toEqual(
+      UNREADABLE,
+    );
   });
 
   it('gives unreadable when an entry claims more data than lies before the central directory', () => {
@@ -192,6 +211,16 @@ describe('PR #26 review round 1, blocking 6: local headers agree with the centra
   it('gives unreadable for a zip64 extra field in either header', () => {
     const zip64 = Uint8Array.from([1, 0, 16, 0, ...new Array<number>(16).fill(0)]);
     expect(readZipDirectory(entry({ extraField: zip64 }))).toEqual(UNREADABLE);
+  });
+
+  it('PR #26 review round 2, nit 10: a zip64 extra field in the local header only is unreadable', () => {
+    const zip64 = Uint8Array.from([1, 0, 16, 0, ...new Array<number>(16).fill(0)]);
+    expect(readZipDirectory(entry({ localExtraField: zip64 }))).toEqual(UNREADABLE);
+  });
+
+  it('PR #26 review round 2, nit 10: a zip64 extra field in the central directory only is unreadable', () => {
+    const zip64 = Uint8Array.from([1, 0, 16, 0, ...new Array<number>(16).fill(0)]);
+    expect(readZipDirectory(entry({ centralExtraField: zip64 }))).toEqual(UNREADABLE);
   });
 
   it('accepts an extra field that is not zip64', () => {
@@ -225,5 +254,30 @@ describe('PR #26 review round 1, should fix 13: the end record scan keeps going 
     const at = valid.length - 3 - 4 - 22;
     damaged[at + 16] = 0xee;
     expect(readZipDirectory(damaged)).toEqual(UNREADABLE);
+  });
+});
+
+describe('PR #26 review round 2, blocking 4: the CRC fields of the local header and the descriptor match the directory', () => {
+  const content = bytes('<workbook/>');
+  const entry = (extra: Partial<RawZipEntry>): Uint8Array =>
+    buildRawZip([{ name: '[Content_Types].xml', data: bytes('<Types/>') }, { name: 'xl/workbook.xml', data: content, ...extra }]);
+
+  it('gives unreadable when the local header CRC differs from the central one (no descriptor)', () => {
+    for (const method of ['stored', 'deflated'] as const) {
+      expect(readZipDirectory(entry({ method, localCrc32: 0x12345678 }))).toEqual(UNREADABLE);
+    }
+  });
+
+  it('gives unreadable when the descriptor CRC differs from the central one', () => {
+    for (const method of ['stored', 'deflated'] as const) {
+      for (const descriptor of ['signed', 'unsigned'] as const) {
+        expect(readZipDirectory(entry({ method, descriptor, descriptorCrc32: 0x12345678 }))).toEqual(UNREADABLE);
+      }
+    }
+  });
+
+  it('control: matching CRC fields are accepted', () => {
+    expect(readZipDirectory(entry({ method: 'deflated' })).ok).toBe(true);
+    expect(readZipDirectory(entry({ method: 'deflated', descriptor: 'signed' })).ok).toBe(true);
   });
 });

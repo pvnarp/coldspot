@@ -1,5 +1,5 @@
 import { formatCellAddress, parseCellAddress } from '../model/address';
-import { readAttributes, sheetParts, type ReadText } from './packageXml';
+import { locateWorksheets, readAttributes, type ReadText } from './packageXml';
 import { CELL_ELEMENT, FORMULA_ELEMENT } from './sharedFormulas';
 import type { SheetJsWorkbook } from './toModel';
 
@@ -86,22 +86,14 @@ export function restoreDataTables(
   names: readonly string[],
   readText: ReadText,
 ): SheetJsWorkbook | undefined {
-  const partOf = new Map(sheetParts(readText).map((entry) => [entry.name, entry.part]));
   const sheets: Record<string, Readonly<Record<string, unknown>> | undefined> = { ...workbook.Sheets };
-  let placed = true;
-  workbook.SheetNames.forEach((sheetName, index) => {
-    const sheet = workbook.Sheets[sheetName];
-    const part = partOf.get(sheetName) ?? `xl/worksheets/sheet${String(index + 1)}.xml`;
-    if (sheet === undefined || !names.includes(part)) return;
-    const xml = readText(part);
-    if (xml === undefined || !xml.includes('dataTable')) return;
+  for (const located of locateWorksheets(workbook, names, readText)) {
+    const xml = readText(located.part);
+    if (xml === undefined || !xml.includes('dataTable')) continue;
     const tables = readTables(xml);
-    if (tables === undefined) {
-      placed = false;
-      return;
-    }
-    if (tables.length === 0) return;
-    const fixed: Record<string, unknown> = { ...sheet };
+    if (tables === undefined) return undefined;
+    if (tables.length === 0) continue;
+    const fixed: Record<string, unknown> = { ...located.sheet };
     for (const table of tables) {
       for (let row = table.row1; row <= table.row2; row += 1) {
         for (let column = table.column1; column <= table.column2; column += 1) {
@@ -112,8 +104,7 @@ export function restoreDataTables(
         }
       }
     }
-    sheets[sheetName] = fixed;
-  });
-  if (!placed) return undefined;
+    sheets[located.name] = fixed;
+  }
   return { ...workbook, Sheets: sheets };
 }

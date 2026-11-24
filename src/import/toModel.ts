@@ -8,6 +8,7 @@ import type {
   SheetVisibility,
   WorkbookModel,
 } from '../model/workbook';
+import { coverIndex } from './arrayCover';
 
 // Pure conversion from the object SheetJS returns to the WorkbookModel (design, "What toModel reads").
 // The types below describe only the parts of the SheetJS object that are read. This file does not
@@ -113,10 +114,6 @@ function parseBox(text: string): Box | undefined {
   };
 }
 
-function inside(box: Box, column: number, row: number): boolean {
-  return column >= box.column1 && column <= box.column2 && row >= box.row1 && row <= box.row2;
-}
-
 interface Located {
   readonly column: number;
   readonly row: number;
@@ -143,6 +140,9 @@ function sheetCells(sheet: Readonly<Record<string, unknown>>): CellModel[] {
   }
 
   const located: Located[] = [];
+  // Row order keeps the sweep of the array index linear.
+  found.sort((a, b) => a.row - b.row || a.column - b.column);
+  const inArray = coverIndex([...anchors.values()]);
   for (const entry of found) {
     const box = anchors.get(entry.key);
     if (box !== undefined) {
@@ -166,14 +166,7 @@ function sheetCells(sheet: Readonly<Record<string, unknown>>): CellModel[] {
       });
       continue;
     }
-    let inArray = false;
-    for (const other of anchors.values()) {
-      if (inside(other, entry.column, entry.row)) {
-        inArray = true;
-        break;
-      }
-    }
-    if (inArray) continue;
+    if (inArray(entry.column, entry.row)) continue;
     const value = constantOf(entry.cell);
     if (value !== undefined) {
       located.push({ column: entry.column, row: entry.row, cell: { address: entry.key, kind: 'constant', value } });

@@ -4,12 +4,13 @@ import { isNetworkDisabledError } from '../worker/lockdown';
 import type { WorkbookModel } from '../model/workbook';
 import { crc32 } from './crc32';
 import { restoreDataTables } from './dataTables';
+import { restoreFormulaText } from './formulaText';
 import { inspectPackage } from './inspectPackage';
 import { checkExtension, checkSize } from './precheck';
 import { restoreSharedFormulas } from './sharedFormulas';
 import { readContainerEntries, readWorkbook, type ContainerEntries } from './sheetjsAdapter';
 import { toModel } from './toModel';
-import { scanZipDirectory, type ZipEntryDetail } from './zipDirectory';
+import { scanZipDirectory, withLocalSizes, type ZipEntryDetail } from './zipDirectory';
 
 // Import steps 2 to 9 of the design. It has no timer. Any exception is `unreadable`, except a
 // NetworkDisabledError, which is rethrown so the worker host can answer with the fault code
@@ -72,16 +73,19 @@ function run(bytes: Uint8Array, fileName: string): ImportOutcome {
   const directory = scanZipDirectory(bytes);
   if (!directory.ok) return reject(directory.rejection);
 
-  // Step 6: the entries, read once with CFB.read, their checksums, and the package features.
-  const container = readContainerEntries(bytes);
+  // Step 6: the entries, read once with CFB.read, their checksums, and the package features. SheetJS
+  // reads from `readable`, the same bytes with the local sizes of streamed stored entries filled in.
+  const readable = withLocalSizes(bytes, directory.fixes);
+  const container = readContainerEntries(readable);
   if (container === undefined) return reject({ code: 'unreadable' });
   if (!entriesMatchTheirChecksums(directory.entries, container)) return reject({ code: 'unreadable' });
   const inspection = inspectPackage(container.names, container.readText);
 
   // Step 7: parse.
-  const parsed = readWorkbook(bytes);
+  const parsed = readWorkbook(readable);
   if (!parsed.ok) return reject({ code: parsed.code });
-  const workbook = restoreSharedFormulas(parsed.workbook, container.names, container.readText);
+  const text = restoreFormulaText(parsed.workbook, container.names, container.readText);
+  const workbook = restoreSharedFormulas(text, container.names, container.readText);
   if (workbook === undefined) return reject({ code: 'unreadable' });
   const withTables = restoreDataTables(workbook, container.names, container.readText);
   if (withTables === undefined) return reject({ code: 'unreadable' });

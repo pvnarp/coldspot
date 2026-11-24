@@ -22,12 +22,23 @@ export interface ZipEntryDetail extends ZipEntry {
 
 export type ZipRejection = Extract<ImportRejection, { code: 'unreadable' | 'not_workbook' }>;
 
+// A stored entry whose local header holds zero sizes and a zero CRC because a data descriptor carries
+// them (ExcelJS streaming writer with `zip: { store: true }`). SheetJS takes the length of a stored
+// entry from the local header, so it would read no data. The importer hands SheetJS a copy of the
+// bytes with these three fields written into the local header at `offset` (see withLocalSizes).
+export interface LocalSizeFix {
+  readonly offset: number;
+  readonly crc32: number;
+  readonly compressed: number;
+  readonly uncompressed: number;
+}
+
 export type ZipDirectoryResult =
   | { readonly ok: true; readonly entries: readonly ZipEntry[] }
   | { readonly ok: false; readonly rejection: ZipRejection };
 
 export type ZipScanResult =
-  | { readonly ok: true; readonly entries: readonly ZipEntryDetail[] }
+  | { readonly ok: true; readonly entries: readonly ZipEntryDetail[]; readonly fixes: readonly LocalSizeFix[] }
   | { readonly ok: false; readonly rejection: ZipRejection };
 
 const EOCD_SIGNATURE = 0x06054b50;
@@ -45,6 +56,7 @@ const MARKER_16 = 0xffff;
 const MARKER_32 = 0xffffffff;
 const FLAG_DATA_DESCRIPTOR = 8;
 const METHOD_DEFLATE = 8;
+const METHOD_STORED = 0;
 const ZIP64_EXTRA_ID = 0x0001;
 
 const UNREADABLE: ZipScanResult = { ok: false, rejection: { code: 'unreadable' } };
@@ -90,6 +102,7 @@ function scanAt(bytes: Uint8Array, view: DataView, end: number): ZipScanResult {
 
   const decoder = new TextDecoder('utf-8');
   const entries: ZipEntryDetail[] = [];
+  const fixes: LocalSizeFix[] = [];
   let at = directoryOffset;
   let total = 0;
   for (let index = 0; index < entryCount; index += 1) {
@@ -114,6 +127,7 @@ function scanAt(bytes: Uint8Array, view: DataView, end: number): ZipScanResult {
     if (view.getUint32(localOffset, true) !== LOCAL_SIGNATURE) return UNREADABLE;
     const localFlags = view.getUint16(localOffset + 6, true);
     const localMethod = view.getUint16(localOffset + 8, true);
+    const localCrc = view.getUint32(localOffset + 14, true);
     const localCompressed = view.getUint32(localOffset + 18, true);
     const localUncompressed = view.getUint32(localOffset + 22, true);
     const localNameBytes = view.getUint16(localOffset + 26, true);
@@ -125,11 +139,21 @@ function scanAt(bytes: Uint8Array, view: DataView, end: number): ZipScanResult {
 
     const sizesAgree = localCompressed === compressed && localUncompressed === uncompressed;
     const hasDescriptor = (localFlags & FLAG_DATA_DESCRIPTOR) !== 0;
-    // Local sizes of zero are valid only for a deflated entry that carries a data descriptor. A stored
-    // entry has no end marker, so SheetJS would read zero bytes of data from a zero local size.
+    // Local sizes of zero are valid for an entry that carries a data descriptor. A deflated entry ends
+    // at its own end marker. A stored entry has none, so SheetJS would read zero bytes from a zero
+    // local size: the entry is listed in `fixes`, and its sizes are written into a copy of the bytes.
     const zeroedForDescriptor =
-      hasDescriptor && localMethod === METHOD_DEFLATE && localCompressed === 0 && localUncompressed === 0;
+      hasDescriptor &&
+      (localMethod === METHOD_DEFLATE || localMethod === METHOD_STORED) &&
+      localCompressed === 0 &&
+      localUncompressed === 0;
     if (!sizesAgree && !zeroedForDescriptor) return UNREADABLE;
+    if (!sizesAgree && localMethod === METHOD_STORED) {
+      if (compressed !== uncompressed) return UNREADABLE;
+      fixes.push({ offset: localOffset, crc32: crc, compressed, uncompressed });
+    }
+    // Without a descriptor the local header holds the CRC, and it must be the central one.
+    if (!hasDescriptor && localCrc !== crc) return UNREADABLE;
 
     if (hasDescriptor) {
       // The descriptor follows the data, with or without its signature, as SheetJS reads it.
@@ -137,6 +161,7 @@ function scanAt(bytes: Uint8Array, view: DataView, end: number): ZipScanResult {
       if (descriptor + 4 > directoryOffset) return UNREADABLE;
       if (view.getUint32(descriptor, true) === DESCRIPTOR_SIGNATURE) descriptor += 4;
       if (descriptor + DESCRIPTOR_BYTES > directoryOffset) return UNREADABLE;
+      if (view.getUint32(descriptor, true) !== crc) return UNREADABLE;
       if (view.getUint32(descriptor + 4, true) !== compressed) return UNREADABLE;
       if (view.getUint32(descriptor + 8, true) !== uncompressed) return UNREADABLE;
     }
@@ -157,7 +182,22 @@ function scanAt(bytes: Uint8Array, view: DataView, end: number): ZipScanResult {
 
   const names = new Set(entries.map((entry) => entry.name));
   if (!names.has('[Content_Types].xml') || !names.has('xl/workbook.xml')) return NOT_WORKBOOK;
-  return { ok: true, entries };
+  return { ok: true, entries, fixes };
+}
+
+// The bytes SheetJS should read: a copy with the sizes and CRC of each fixed entry written into its
+// local header, or the same array when there is nothing to fix. The data of a stored entry is
+// contiguous after its header, so nothing else moves.
+export function withLocalSizes(bytes: Uint8Array, fixes: readonly LocalSizeFix[]): Uint8Array {
+  if (fixes.length === 0) return bytes;
+  const copy = Uint8Array.from(bytes);
+  const view = new DataView(copy.buffer, copy.byteOffset, copy.byteLength);
+  for (const fix of fixes) {
+    view.setUint32(fix.offset + 14, fix.crc32, true);
+    view.setUint32(fix.offset + 18, fix.compressed, true);
+    view.setUint32(fix.offset + 22, fix.uncompressed, true);
+  }
+  return copy;
 }
 
 // Finds the end record by scanning backward. A candidate that fails validation (a binary archive

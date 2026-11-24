@@ -39,22 +39,23 @@ function sheetNamesByPart(readText: ReadText): Map<string, string> {
   return result;
 }
 
-function pivotSheetName(
-  pivotPart: string,
+// The sheet name of each pivot part, found in one pass. The first worksheet rels file, in sorted entry
+// order, that names a pivot part decides its sheet. The map holds undefined when that sheet has no name.
+function pivotSheetNames(
   entryNames: readonly string[],
   readText: ReadText,
   sheetNames: Map<string, string>,
-): string | undefined {
+): Map<string, string | undefined> {
+  const result = new Map<string, string | undefined>();
   for (const entry of [...entryNames].sort()) {
     const match = SHEET_RELS.exec(entry);
     if (match === null) continue;
     const sheetPart = `xl/worksheets/${(match[1] ?? '')}`;
-    const targets = relationships(readText(entry), 'xl/worksheets');
-    for (const target of targets.values()) {
-      if (target === pivotPart) return sheetNames.get(sheetPart);
+    for (const target of relationships(readText(entry), 'xl/worksheets').values()) {
+      if (!result.has(target)) result.set(target, sheetNames.get(sheetPart));
     }
   }
-  return undefined;
+  return result;
 }
 
 function baseName(target: string): string | null {
@@ -105,9 +106,8 @@ export function inspectPackage(entryNames: readonly string[], readText: ReadText
   const pivots = entryNames.filter((name) => PIVOT_PART.test(name));
   if (pivots.length > 0) {
     const sheetNames = sheetNamesByPart(readText);
-    for (const pivot of pivots) {
-      notices.push(pivotTableFinding(pivotSheetName(pivot, entryNames, readText, sheetNames)));
-    }
+    const owners = pivotSheetNames(entryNames, readText, sheetNames);
+    for (const pivot of pivots) notices.push(pivotTableFinding(owners.get(pivot)));
   }
 
   const hasLinks = entryNames.some((name) => LINK_PART.test(name));

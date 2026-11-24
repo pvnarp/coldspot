@@ -8,8 +8,10 @@ import { formatColumn, MAX_COLUMN, MAX_ROW } from '../model/address';
 //
 // Covered: `A1`, `$A1`, `A$1`, `$A$1`, ranges of those, sheet-qualified references, whole-column
 // ranges (`A:B`) and whole-row ranges (`1:3`). A relative reference that moves past the edge of the
-// sheet wraps around, as in Excel. Limit: a defined name of one to three letters between two colons
-// (`ab:cd`) reads as a whole-column range.
+// sheet wraps around (Apache POI wraps when it decodes a shared formula). What Excel does with a
+// persisted shared group that crosses the sheet edge is unverified: Microsoft documents `#REF!` for
+// an out-of-bounds copy, and no Excel readback has been made. Limit: a defined name of one to three
+// letters between two colons (`ab:cd`) reads as a whole-column range.
 
 const CELL = /^(\$?)([A-Za-z]{1,3})(\$?)([1-9][0-9]{0,6})$/;
 const COLUMN_ONLY = /^(\$?)([A-Za-z]{1,3})$/;
@@ -49,14 +51,39 @@ function followsAsFunctionOrQualifier(next: FormulaToken | undefined): boolean {
   return next.kind === 'operator' && next.text === '!';
 }
 
+function isSheetPart(token: FormulaToken | undefined): token is FormulaToken {
+  return token !== undefined && (token.kind === 'name' || token.kind === 'sheetName' || token.kind === 'number');
+}
+
+// The indexes of the tokens that make up a sheet-qualified prefix: the sheet name before a `!`, and
+// for a 3D reference every sheet name of `first:last!`. These are sheet names, never cell references,
+// so `Q1:Q4!B5` keeps `Q1:Q4` and moves only `B5`.
+function sheetPrefixIndexes(tokens: readonly FormulaToken[]): Set<number> {
+  const prefix = new Set<number>();
+  tokens.forEach((token, index) => {
+    if (token.kind !== 'operator' || token.text !== '!') return;
+    let at = index - 1;
+    if (!isSheetPart(tokens[at])) return;
+    prefix.add(at);
+    for (;;) {
+      const colon = tokens[at - 1];
+      if (colon === undefined || colon.kind !== 'operator' || colon.text !== ':' || !isSheetPart(tokens[at - 2])) break;
+      at -= 2;
+      prefix.add(at);
+    }
+  });
+  return prefix;
+}
+
 export function shiftFormula(formula: string, columnDelta: number, rowDelta: number): string {
   if (columnDelta === 0 && rowDelta === 0) return formula;
   const tokens = tokenizeFormula(formula);
   const replaced = new Map<number, string>();
+  const prefix = sheetPrefixIndexes(tokens);
 
   for (let i = 0; i < tokens.length; i += 1) {
     const token = tokens[i];
-    if (token === undefined || replaced.has(i) || !isReferenceCandidate(token)) continue;
+    if (token === undefined || replaced.has(i) || prefix.has(i) || !isReferenceCandidate(token)) continue;
     const next = tokens[i + 1];
     const afterColon = tokens[i + 2];
 
