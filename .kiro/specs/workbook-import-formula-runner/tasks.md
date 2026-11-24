@@ -66,18 +66,18 @@ Conventions that apply to every task:
   - Run `typecheck`, `lint`, `test` and `build` in the container (`docker compose run --rm dev npm run <script>`) and `bash local-ci/gate.test.sh` on the Mac. Report the Playwright smoke test as not run if the image has not been rebuilt.
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 4. Install SheetJS from the CDN tarball with its integrity hash (design Decision 11)
-  - [ ] 4.1 Install the tarball in the dev container
+- [x] 4. Install SheetJS from the CDN tarball with its integrity hash (design Decision 11)
+  - [x] 4.1 Install the tarball in the dev container
     - Run `docker compose run --rm dev npm install --save-exact https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz` (exactly 0.20.3; if it cannot be installed, stop and ask the owner before using another build). `package.json` lists the tarball URL, which carries the exact version. Do not vendor the tarball. Commit `package-lock.json` so the pinned hash is the one npm verifies.
     - Read the `xlsx` entry in `package-lock.json` and the installed package's `package.json`. Compare the `integrity` with the design's cross-check value and confirm the license field (Apache-2.0 was seen on 0.20.3). Report both in the task result for the pull request. If the values differ, say so; the repo's own install is the pin.
     - The dependence on `cdn.sheetjs.com` for every install and gate run is an accepted risk (`docs/decisions.md`, 2026-11-21).
     - _Requirements: 15.1, 15.2_
 
-  - [ ] 4.2 Write the lockfile test
+  - [x] 4.2 Write the lockfile test
     - Create `src/config/lockfile.test.ts`. Assert the `xlsx` entry in `package-lock.json` has `version` of at least 0.20.2, a `resolved` URL on `https://cdn.sheetjs.com/`, and an `integrity` value starting with `sha512-`. Assert `package.json` lists `xlsx` by tarball URL.
     - _Requirements: 15.2_
 
-  - [ ] 4.3 Write and run the integrity-mismatch check
+  - [x] 4.3 Write and run the integrity-mismatch check
     - Create `scripts/check-lockfile-integrity.sh`, run as `docker compose run --rm dev sh scripts/check-lockfile-integrity.sh`. Inside the container it copies the project, without `node_modules`, to a throwaway directory under `/tmp` (the repo is not changed). Step 1: `npm ci` with the real lockfile must exit 0. Step 2: change the `integrity` value of the `xlsx` entry in the copy (a small `node -e` edit of the copied lockfile, inside the container) and run `npm ci` again. It must exit non-zero with an integrity error and install nothing. Step 3: restore the copy's lockfile and confirm `npm ci` passes again.
     - Print the three exit codes and the error line. The script is not part of the gate. If step 2 does not refuse, report that the pin gives no protection and that the gate needs another check, as the design says. Do not claim a result until the script has run, and record that it needs `cdn.sheetjs.com` reachable.
     - _Requirements: 15.1, 15.2_
