@@ -227,14 +227,14 @@ Conventions that apply to every task:
     - The per-worker entry tests (uncaught errors mapped to a fault, one console record) are in tasks 13.11, 18.2 and 20.12.
     - _Requirements: 5.6, 16.5, 16.8_
 
-- [ ] 12. Invented sample workbooks
-  - [ ] 12.1 Write the sample generator and generate the workbooks
+- [x] 12. Invented sample workbooks
+  - [x] 12.1 Write the sample generator and generate the workbooks
     - Create `scripts/make-samples.ts` (run in the container: `docker compose run --rm dev node scripts/make-samples.ts`, using Node's built-in type stripping; if that does not work in the pinned Node, use a pinned `tsx` and keep a one line reason for it), typed fixtures in `scripts/samples/fixtures.ts`, and the manifest `src/samples/manifest.ts` with `commission-basic` ("Commission plan") and `findings-tour` ("Findings tour").
     - Write `public/samples/commission-basic.xlsx` (a small invented commission sheet) and `public/samples/findings-tour.xlsx`. The tour exercises: an unsorted approximate `VLOOKUP`, `RANK` (unsupported), a `LOOKUP` over an unsorted range (mark and warning on one cell), a reference to another file, a circular pair, a division by zero, a workbook-defined name `TRUE`, `NOW()`, an array formula with its range cells, a `MATCH` with an empty-text third argument, a defined name whose definition uses `LOOKUP`, two defined names that use each other, and a `VLOOKUP` over a one-cell table. Write array formulas, external links, a macro part (`xl/vbaProject.bin`) and a pivot table part as raw package XML, because the SheetJS write API does not produce them reliably (that is not checked yet, so report what the generator actually produced).
     - Every workbook is invented test material. Set the file title property to "Invented test material". No real user's sheet and no data from the SEC filing case. The generator is not shipped and is not imported from `src/`.
     - _Requirements: 2.1, 2.2_
 
-  - [ ] 12.2 Write the manifest tests
+  - [x] 12.2 Write the manifest tests
     - Create `src/samples/manifest.test.ts`: at least one sample is listed (2.1), every entry has an id, label, description and file name, every file exists under `public/samples/`, every entry is labelled as invented test material in its description or label text used by the UI (2.2), and ids are unique.
     - _Requirements: 2.1, 2.2_
 
