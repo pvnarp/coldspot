@@ -272,7 +272,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 4.1, 4.2, 1.3**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate SheetJS-shaped workbooks (constants of every type, formulas with quotes, strings, sheet names, `_xlfn.` prefixes, trailing commas, spaces and line breaks, array anchors with range cells carrying only a cached value, hidden sheets). Assert the cell set equals the non-empty cells outside array ranges, constants keep type and value, formula text is unchanged, and no array range cell appears as a constant.
 
-  - [ ] 13.7 Write property test for the summary count
+  - [x] 13.7 Write property test for the summary count
     - **Property 6: Summary matches the model**
     - **Validates: Requirements 1.4**
     - Property-based test: Kiro runs property-based tests only in the IDE. Assert `summarize(model)` lists sheet names in model order with `formulaCellCount` equal to the formula cells of the sheet, and that for SheetJS-shaped input with array formulas of any range size the count after `toModel` equals the formula cells outside array ranges plus the anchors.
