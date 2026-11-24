@@ -10,10 +10,30 @@ type Constructable = new (...args: unknown[]) => unknown;
 
 let consoleSpies: MockInstance[];
 
+const CONSOLE_WRITERS = [
+  'error',
+  'log',
+  'warn',
+  'info',
+  'debug',
+  'trace',
+  'dir',
+  'dirxml',
+  'table',
+  'assert',
+  'group',
+  'groupCollapsed',
+  'groupEnd',
+  'count',
+  'countReset',
+  'time',
+  'timeLog',
+  'timeEnd',
+  'clear',
+] as const;
+
 beforeEach(() => {
-  consoleSpies = (['error', 'log', 'warn', 'info', 'debug', 'trace', 'dir'] as const).map((name) =>
-    vi.spyOn(console, name).mockImplementation(() => undefined),
-  );
+  consoleSpies = CONSOLE_WRITERS.map((name) => vi.spyOn(console, name).mockImplementation(() => undefined));
 });
 
 afterEach(() => {
@@ -55,12 +75,46 @@ describe('lockdown list', () => {
   it('replaces exactly the five names and nothing else on the scope', () => {
     const scope = makeScope();
     const before = { ...scope };
+    const keysBefore = Reflect.ownKeys(scope);
     installLockdown(scope);
     const changed = Object.keys(scope).filter((key) => scope[key] !== before[key]);
     expect(changed).toEqual(NAMES);
-    expect(Object.keys(scope).sort()).toEqual(Object.keys(before).sort());
+    // Reflect.ownKeys also sees non-enumerable keys and symbols, which Object.keys would miss.
+    expect(Reflect.ownKeys(scope).map(String).sort()).toEqual(keysBefore.map(String).sort());
     expect(scope['sendBeacon']).toBe(before['sendBeacon']);
     expect(scope['other']).toBe('kept');
+  });
+
+  // PR #24 review round 1, should fix 4: later code cannot replace the five functions.
+  it('installs the five names as non-writable, non-configurable properties', () => {
+    const scope = makeScope();
+    installLockdown(scope);
+    for (const name of NAMES) {
+      const descriptor = Object.getOwnPropertyDescriptor(scope, name);
+      expect(descriptor?.writable).toBe(false);
+      expect(descriptor?.configurable).toBe(false);
+      expect(typeof descriptor?.value).toBe('function');
+    }
+    for (const key of ['sendBeacon', 'other']) {
+      expect(Object.getOwnPropertyDescriptor(scope, key)?.writable).toBe(true);
+    }
+  });
+
+  it('an assignment after install throws a TypeError (strict mode) and leaves the throwing function', () => {
+    const scope = makeScope();
+    installLockdown(scope);
+    for (const name of NAMES) {
+      const installed = scope[name];
+      expect(() => {
+        scope[name] = () => 'replacement';
+      }).toThrow(TypeError);
+      expect(Reflect.set(scope, name, () => 'replacement')).toBe(false);
+      expect(() => Object.defineProperty(scope, name, { value: () => 'replacement' })).toThrow(TypeError);
+      expect(() => Reflect.deleteProperty(scope, name)).not.toThrow();
+      expect(Reflect.deleteProperty(scope, name)).toBe(false);
+      expect(scope[name]).toBe(installed);
+      expect(isNetworkDisabledError(capture(() => (scope[name] as Callable)(MARKER)))).toBe(true);
+    }
   });
 });
 
@@ -119,27 +173,32 @@ describe('isNetworkDisabledError', () => {
 });
 
 describe('import time', () => {
-  it('replaces the globals when the global scope is a worker scope', async () => {
-    const original = (): string => 'original';
-    vi.stubGlobal('WorkerGlobalScope', class {});
-    for (const name of NAMES) vi.stubGlobal(name, original);
-    vi.resetModules();
-    // The module is loaded again after resetModules, so use its own error check (a new class).
-    const fresh = await import('./lockdown');
-    for (const name of NAMES) {
-      const replaced: unknown = Reflect.get(globalThis, name);
-      expect(replaced).not.toBe(original);
-      const error = capture(() => (replaced as Callable)(MARKER));
-      expect(fresh.isNetworkDisabledError(error)).toBe(true);
-      expect((error as Error).message).toBe(`${name} is disabled in this worker.`);
-    }
-  });
-
+  // These two tests run in this order on purpose. The install makes the real globals of this test
+  // file non-configurable, so a later vi.stubGlobal (or the restore after it) of the same names
+  // would throw. The not-a-worker test therefore runs first. The worker test does not stub the five
+  // names: it records their values before the import and checks that the import replaced them.
   it('leaves the globals alone when the scope is not a worker scope', async () => {
     const original = (): string => 'original';
     for (const name of NAMES) vi.stubGlobal(name, original);
     vi.resetModules();
     await import('./lockdown');
     for (const name of NAMES) expect(Reflect.get(globalThis, name)).toBe(original);
+  });
+
+  it('replaces the globals when the global scope is a worker scope', async () => {
+    const before = NAMES.map((name): unknown => Reflect.get(globalThis, name));
+    vi.stubGlobal('WorkerGlobalScope', class {});
+    vi.resetModules();
+    // The module is loaded again after resetModules, so use its own error check (a new class).
+    const fresh = await import('./lockdown');
+    NAMES.forEach((name, index) => {
+      const replaced: unknown = Reflect.get(globalThis, name);
+      expect(replaced).not.toBe(before[index]);
+      const error = capture(() => (replaced as Callable)(MARKER));
+      expect(fresh.isNetworkDisabledError(error)).toBe(true);
+      expect((error as Error).message).toBe(`${name} is disabled in this worker.`);
+      expect(Object.getOwnPropertyDescriptor(globalThis, name)?.writable).toBe(false);
+      expect(Object.getOwnPropertyDescriptor(globalThis, name)?.configurable).toBe(false);
+    });
   });
 });

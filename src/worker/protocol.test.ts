@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isPlainData } from '../model/isPlainData';
+import type { ImportRejection } from '../model/rejections';
 import type { WorkbookModel } from '../model/workbook';
 import { FAULT_CATEGORIES, FAULT_CODES } from './protocol';
 import type { EngineRequest, EngineResponse, FaultCode, ImportRequest, ImportResponse } from './protocol';
@@ -74,7 +75,10 @@ describe('protocol messages', () => {
   });
 
   it('a run request with NaN, Infinity or an undefined sheet value is still clone safe', () => {
-    // The invalid values are tested through the rejection path of task 17.1, not isPlainData.
+    // The invalid values are tested through the rejection path of task 17.1, not isPlainData. This
+    // test only characterizes structuredClone on these values: the fixture is deliberately untyped
+    // (an undefined sheet is not an EngineRequest), and task 17.1 owns the assertion that they reach
+    // validation and get the specified rejection.
     const bad = {
       id: 5,
       type: 'run',
@@ -109,6 +113,73 @@ describe('protocol messages', () => {
     expect(Object.keys(response ?? {}).sort()).toEqual(['fault', 'id', 'type']);
     expect('outcome' in (response ?? {})).toBe(false);
     expect(Object.keys((response as { fault: object }).fault)).toEqual(['category', 'code']);
+  });
+
+  // PR #24 review round 1, should fix 5: type-level checks. If a fault response could carry these
+  // fields, the @ts-expect-error line would be unused and typecheck would fail.
+  it('a fault response cannot carry an outcome, results or a duration (type level)', () => {
+    const fault = { category: 'engine', code: 'restore_exception' } as const;
+    const withOutcome: EngineResponse = {
+      id: 1,
+      type: 'fault',
+      fault,
+      // @ts-expect-error a fault carries no outcome
+      outcome: { results: [], runDurationMs: 1 },
+    };
+    const withResults: EngineResponse = {
+      id: 1,
+      type: 'fault',
+      fault,
+      // @ts-expect-error a fault carries no Cell_Results
+      results: [],
+    };
+    const withDuration: EngineResponse = {
+      id: 1,
+      type: 'fault',
+      fault,
+      // @ts-expect-error a fault carries no Run_Duration
+      runDurationMs: 1,
+    };
+    const importWithOutcome: ImportResponse = {
+      id: 1,
+      type: 'fault',
+      fault,
+      // @ts-expect-error a fault carries no outcome
+      outcome: { results: [], runDurationMs: 1 },
+    };
+    expect([withOutcome, withResults, withDuration, importWithOutcome]).toHaveLength(4);
+  });
+
+  // PR #24 review round 1, blocking 2: ImportResponse has no timeout variant (task 11.1, Decision 10).
+  it('an import response cannot carry import_timeout, read_timeout or fetch_timeout (type level)', () => {
+    const importTimeout: ImportResponse = {
+      id: 1,
+      type: 'import_rejected',
+      // @ts-expect-error import_timeout is produced only by the ImportClient
+      rejection: { code: 'import_timeout', limitMs: 30000 },
+    };
+    const readTimeout: ImportResponse = {
+      id: 1,
+      type: 'import_rejected',
+      // @ts-expect-error read_timeout is produced only on the main thread
+      rejection: { code: 'read_timeout', step: 'reading the file', limitMs: 15000 },
+    };
+    const fetchTimeout: ImportResponse = {
+      id: 1,
+      type: 'import_rejected',
+      // @ts-expect-error fetch_timeout is produced only on the main thread
+      rejection: { code: 'fetch_timeout', step: 'fetching the sample', limitMs: 15000 },
+    };
+    expect([importTimeout, readTimeout, fetchTimeout]).toHaveLength(3);
+  });
+
+  it('the shared ImportRejection still has the three timeout codes (the client uses them)', () => {
+    const rejections: ImportRejection[] = [
+      { code: 'import_timeout', limitMs: 30000 },
+      { code: 'read_timeout', step: 'reading the file', limitMs: 15000 },
+      { code: 'fetch_timeout', step: 'fetching the sample', limitMs: 15000 },
+    ];
+    expect(rejections).toHaveLength(3);
   });
 
   it('lists exactly the fault codes and categories of the design', () => {

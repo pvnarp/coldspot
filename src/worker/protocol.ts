@@ -14,7 +14,7 @@ import type { WorkbookModel } from '../model/workbook';
 // protocol is the one place a worker host imports it from.
 export type { FaultCode };
 
-export const FAULT_CODES: readonly FaultCode[] = [
+export const FAULT_CODES: readonly FaultCode[] = Object.freeze([
   'load_exception',
   'run_exception',
   'restore_exception',
@@ -22,11 +22,15 @@ export const FAULT_CODES: readonly FaultCode[] = [
   'license',
   'unexpected_message',
   'network_disabled',
-];
+] as const satisfies readonly FaultCode[]);
 
 export type FaultCategory = 'engine' | 'import' | 'protocol';
 
-export const FAULT_CATEGORIES: readonly FaultCategory[] = ['engine', 'import', 'protocol'];
+export const FAULT_CATEGORIES: readonly FaultCategory[] = Object.freeze([
+  'engine',
+  'import',
+  'protocol',
+] as const satisfies readonly FaultCategory[]);
 
 // A fault response carries no Cell_Results and no Run_Duration.
 export interface Fault {
@@ -47,8 +51,16 @@ export type EngineResponse =
 
 export type ImportRequest = { id: number; type: 'import'; bytes: ArrayBuffer; fileName: string };
 
+// The rejections the Import_Worker can answer with. The three timeout codes are produced only on
+// the main thread (the ImportClient timer for import_timeout, boundedBytes for read_timeout and
+// fetch_timeout), so a worker answer cannot carry them. ImportRejection itself is unchanged.
+export type WorkerImportRejection = Exclude<
+  ImportRejection,
+  { code: 'import_timeout' | 'read_timeout' | 'fetch_timeout' }
+>;
+
 // No timeout variant: import_timeout is produced only by the ImportClient timer.
 export type ImportResponse =
   | { id: number; type: 'imported'; model: WorkbookModel; notices: Finding[] }
-  | { id: number; type: 'import_rejected'; rejection: ImportRejection }
+  | { id: number; type: 'import_rejected'; rejection: WorkerImportRejection }
   | { id: number; type: 'fault'; fault: Fault };
