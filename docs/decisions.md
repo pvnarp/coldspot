@@ -3,6 +3,22 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-24: Sheet allocation limit
+
+Owner's words, when asked how to count a sheet's array allocation in design "Load limits" when task 15.2's example (a lone `XFD1048576` cell fails `too_large`) did not match the design's counting rule. The option they chose read: "Kiro fixes task 15.2's example: the lone XFD1048576 cell loads (1 064 960 slots), and the too_large test uses a sheet over 2 000 000 (for example 123 rows reaching column XFD)."
+
+"Keep design rule"
+
+- The counting rule stays: rows up to the last used row plus the sum of used row lengths, limit 2 000 000. A lone cell at `XFD1048576` counts 1 064 960 slots and loads. Task 15.2 and design "Load limits" now say so, and the `too_large` test uses 123 rows that each reach `XFD` (2 015 355 slots). requirements.md is unchanged.
+
+## 2026-11-24: HyperFormula address mapping
+
+Owner's words, when told that a lone cell at `XFD1048576` ran HyperFormula out of memory under its default address mapping (one run, 4 GB), while `DenseSparseChooseBasedOnThreshold(0.8)` built it in 40 ms with 60 MB heap and `AlwaysSparse` in 38 ms with 60 MB (one run each). The option they chose read: "Design step 4 and task 15.1 set `chooseAddressMappingPolicy: new DenseSparseChooseBasedOnThreshold(0.8)` (dense for well-filled sheets, sparse for sparse ones), with a test that the lone cell loads. Keep the design's counting rule and your earlier choice; task 15.2's example becomes 'loads'."
+
+"Threshold policy"
+
+- The engine config sets the threshold policy, held as plain data in `config.ts` and built into the policy object by the adapter. A pin test builds the lone cell through the adapter. Speed on dense sheets under this policy is not measured; task 25.6 times one. requirements.md is unchanged.
+
 ## 2026-11-24: Read the zip entries on every import
 
 Owner's words, when asked how to reconcile task 13.8 and design step 6 (which said `CFB.read` runs only when a package feature exists) with the importer (which reads the entries on every zip; review round 2, blocking 5, pull request #26). The option they chose read: "Kiro edits design step 6 and task 13.8 to say the entries are always read, for CRC, shared formulas and data tables, and names the double inflate as a cost that task 25.6 measures. requirements.md unchanged."

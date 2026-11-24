@@ -6,11 +6,19 @@ export interface EngineConfig {
   licenseKey: 'gpl-v3';
   maxRows: 1048576;
   maxColumns: 16384;
+  // Plain data for the library's address mapping policy. The adapter builds the policy object.
+  // The default mapping ran out of memory on a lone cell at XFD1048576 (design, step 4).
+  addressMapping: { policy: 'threshold'; threshold: 0.8 };
   nullDate?: { year: 1904; month: 1; day: 1 };
 }
 
 export function buildEngineConfig(date1904: boolean): EngineConfig {
-  const base: EngineConfig = { licenseKey: 'gpl-v3', maxRows: 1048576, maxColumns: 16384 };
+  const base: EngineConfig = {
+    licenseKey: 'gpl-v3',
+    maxRows: 1048576,
+    maxColumns: 16384,
+    addressMapping: { policy: 'threshold', threshold: 0.8 },
+  };
   return date1904 ? { ...base, nullDate: { year: 1904, month: 1, day: 1 } } : base;
 }
 

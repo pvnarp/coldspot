@@ -304,13 +304,13 @@ Conventions that apply to every task:
 
 - [ ] 15. Engine foundation: HyperFormula wrapper, load plan and load (`src/engine`)
   - [x] 15.1 Implement the HyperFormula adapter, config and result mapping
-    - Create `src/engine/hyperformulaAdapter.ts` (the only `src/` file that imports `hyperformula`; build, add and read named expressions, `calculateFormula`, dependents and precedents, registered function names for `enGB`), `src/engine/config.ts` (`buildEngineConfig`: `licenseKey: 'gpl-v3'`, `maxRows` 1 048 576, `maxColumns` 16 384, `nullDate` 1904-01-01 when `date1904`) and `src/engine/cellResult.ts` (`ERROR_TYPE_TO_CODE` for `DIV_BY_ZERO`, `NAME`, `VALUE`, `NUM`, `NA`, `REF`, `CYCLE`, `SPILL`, `ERROR`; engine value to `CellResult`; a `#LIC!` value is an engine fault). The supported function set is the registered names minus `ALWAYS_UNSUPPORTED = ['LOOKUP']`.
-    - Unit tests: `buildEngineConfig` has `licenseKey: 'gpl-v3'` and the 1904 date system when set (`DATE(2020,1,1)` gives 42369 in 1904 and 43831 in 1900), the error code table, `LOOKUP` is not supported even if a fake registry lists it, `INDIRECT` is not supported.
+    - Create `src/engine/hyperformulaAdapter.ts` (the only `src/` file that imports `hyperformula`; build, add and read named expressions, `calculateFormula`, dependents and precedents, registered function names for `enGB`), `src/engine/config.ts` (`buildEngineConfig`: `licenseKey: 'gpl-v3'`, `maxRows` 1 048 576, `maxColumns` 16 384, `chooseAddressMappingPolicy` `DenseSparseChooseBasedOnThreshold(0.8)` held in `config.ts` as plain data `addressMapping: { policy: 'threshold', threshold: 0.8 }` that the adapter turns into the policy object, `nullDate` 1904-01-01 when `date1904`) and `src/engine/cellResult.ts` (`ERROR_TYPE_TO_CODE` for `DIV_BY_ZERO`, `NAME`, `VALUE`, `NUM`, `NA`, `REF`, `CYCLE`, `SPILL`, `ERROR`; engine value to `CellResult`; a `#LIC!` value is an engine fault). The supported function set is the registered names minus `ALWAYS_UNSUPPORTED = ['LOOKUP']`.
+    - Unit tests: `buildEngineConfig` has `licenseKey: 'gpl-v3'`, the threshold address mapping value and the 1904 date system when set (`DATE(2020,1,1)` gives 42369 in 1904 and 43831 in 1900); the adapter builds a `DenseSparseChooseBasedOnThreshold` of 0.8 (read through the adapter); a sheet holding only a number at `XFD1048576` builds through the adapter, reads the number back and takes under 30 000 ms (the default policy ran out of memory); the error code table, `LOOKUP` is not supported even if a fake registry lists it, `INDIRECT` is not supported.
     - _Requirements: 5.1, 5.4, 9.1, 10.1_
 
-  - [ ] 15.2 Implement `planLoad`
+  - [x] 15.2 Implement `planLoad`
     - Create `src/engine/planLoad.ts`: pure `planLoad(model)` returning loadable sheets and failed sheets with reason `too_large` (array allocation above 2 000 000 slots), `duplicate_name` (two sheets with the same `toLowerCase()` key) or `out_of_range` (an address outside the limits of 8.2).
-    - Unit tests: a lone cell at `XFD1048576` fails `too_large`, `S` and `s` and `É` and `é` fail `duplicate_name`, a normal workbook loads, a mixed workbook lists only the failing sheets.
+    - Unit tests: a lone cell at `XFD1048576` loads (1 064 960 slots), a sheet of 123 rows that each reach `XFD` (2 015 355 slots) fails `too_large`, a sheet at exactly 2 000 000 slots loads and one slot more fails, `S` and `s` and `É` and `é` fail `duplicate_name`, a normal workbook loads, a mixed workbook lists only the failing sheets.
     - _Requirements: 1.6, 8.2_
 
   - [ ] 15.3 Implement `loadWorkbook`
@@ -613,7 +613,7 @@ Conventions that apply to every task:
     - _Requirements: 2.3, 2.5, 3.15, 3.17, 5.2, 16.3_
 
   - [ ] 25.6 Check SheetJS inside the Vite worker bundle and on a large file
-    - Create `e2e/import-bundle.spec.ts`: import `findings-tour.xlsx` through the built Import_Worker and assert the model matches the Node result of task 13.10; then import a generated workbook near 10 MiB (built at test time, never stored in the repo) and assert it imports within the 30 second limit. The timing covers the two inflate passes (`CFB.read` of the entries, then the SheetJS parse) and the restore passes that read the worksheet entries. Print the measured time and memory. Do not state any threshold the run did not measure.
+    - Create `e2e/import-bundle.spec.ts`: import `findings-tour.xlsx` through the built Import_Worker and assert the model matches the Node result of task 13.10; then import a generated workbook near 10 MiB (built at test time, never stored in the repo) and assert it imports within the 30 second limit. The timing covers the two inflate passes (`CFB.read` of the entries, then the SheetJS parse) and the restore passes that read the worksheet entries. Print the measured time and memory. Do not state any threshold the run did not measure. Also time the engine build of a dense sheet near the 2 000 000 slot limit under the threshold address mapping policy (design step 4), because dense-sheet speed under that policy was not measured.
     - Do not report this as passing until it has run in the image of task 2. The ESM build of SheetJS in a Vite worker bundle and the 10 MiB cost were not checked when the design was written.
     - _Requirements: 3.3, 3.5, 3.10, 5.2_
 

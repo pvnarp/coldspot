@@ -1,4 +1,4 @@
-import { DetailedCellError, HyperFormula } from 'hyperformula';
+import { DenseSparseChooseBasedOnThreshold, DetailedCellError, HyperFormula } from 'hyperformula';
 import type { RawCellContent, SimpleCellAddress, SimpleCellRange } from 'hyperformula';
 import type { EngineConfig } from './config';
 
@@ -42,6 +42,9 @@ export interface EngineInstance {
   calculateFormula(formula: string, sheet: number): EngineValue;
   dependents(node: EngineNode): EngineNode[];
   precedents(node: EngineNode): EngineNode[];
+  // Which address mapping the built engine picks for a sheet that is `fill` full (0 to 1).
+  // 'unexpected' means the engine's policy is not the threshold policy.
+  addressMappingChoice(fill: number): 'dense' | 'sparse' | 'unexpected';
   destroy(): void;
 }
 
@@ -102,6 +105,11 @@ function wrap(hf: HyperFormula): EngineInstance {
     },
     dependents: (node) => hf.getCellDependents(toNode(node)).map(fromNode),
     precedents: (node) => hf.getCellPrecedents(toNode(node)).map(fromNode),
+    addressMappingChoice: (fill) => {
+      const policy = hf.getConfig().chooseAddressMappingPolicy;
+      if (!(policy instanceof DenseSparseChooseBasedOnThreshold)) return 'unexpected';
+      return policy.call(fill).name === 'DenseStrategy' ? 'dense' : 'sparse';
+    },
     destroy: () => {
       hf.destroy();
     },
@@ -113,9 +121,13 @@ export function buildEngine(
   config: EngineConfig,
   namedExpressions: readonly EngineNamedExpression[],
 ): EngineInstance {
+  const { addressMapping, ...libraryOptions } = config;
   const hf = HyperFormula.buildFromSheets(
     sheets,
-    { ...config },
+    {
+      ...libraryOptions,
+      chooseAddressMappingPolicy: new DenseSparseChooseBasedOnThreshold(addressMapping.threshold),
+    },
     namedExpressions.map((entry) => ({
       name: entry.name,
       expression: entry.expression,

@@ -11,11 +11,12 @@ function build(rows: EngineContent[][], date1904 = false): ReturnType<typeof bui
 const A1 = { sheet: 0, row: 0, col: 0 };
 
 describe('buildEngineConfig', () => {
-  it('uses the gpl-v3 license key and the design limits', () => {
+  it('uses the gpl-v3 license key, the design limits and the threshold address mapping', () => {
     expect(buildEngineConfig(false)).toEqual({
       licenseKey: 'gpl-v3',
       maxRows: 1048576,
       maxColumns: 16384,
+      addressMapping: { policy: 'threshold', threshold: 0.8 },
     });
   });
 
@@ -24,10 +25,32 @@ describe('buildEngineConfig', () => {
       licenseKey: 'gpl-v3',
       maxRows: 1048576,
       maxColumns: 16384,
+      addressMapping: { policy: 'threshold', threshold: 0.8 },
       nullDate: { year: 1904, month: 1, day: 1 },
     });
     expect('nullDate' in buildEngineConfig(false)).toBe(false);
   });
+
+  it('observed: the adapter builds a DenseSparseChooseBasedOnThreshold of 0.8', () => {
+    const engine = build([[1]]);
+    expect(engine.addressMappingChoice(0.79)).toBe('sparse');
+    expect(engine.addressMappingChoice(0.81)).toBe('dense');
+    engine.destroy();
+  });
+
+  it('observed: a lone number at XFD1048576 builds, reads back and takes under 30000 ms', () => {
+    const rows: EngineContent[][] = Array.from({ length: 1048576 }, () => []);
+    const last: EngineContent[] = new Array<EngineContent>(16384).fill(null);
+    last[16383] = 7;
+    rows[1048575] = last;
+    const started = performance.now();
+    const engine = build(rows);
+    const elapsed = performance.now() - started;
+    process.stdout.write(`lone XFD1048576 cell build: ${elapsed.toFixed(0)} ms\n`);
+    expect(engine.cellValue({ sheet: 0, row: 1048575, col: 16383 })).toBe(7);
+    expect(elapsed).toBeLessThan(30000);
+    engine.destroy();
+  }, 60000);
 
   it('observed: DATE(2020,1,1) is 42369 in the 1904 system and 43831 in the 1900 system', () => {
     const e1904 = build([['=DATE(2020,1,1)']], true);
