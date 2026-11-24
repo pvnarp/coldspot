@@ -1,0 +1,145 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MockInstance } from 'vitest';
+import { DISABLED_NETWORK_APIS, NetworkDisabledError, installLockdown, isNetworkDisabledError } from './lockdown';
+
+const MARKER = 'MARKER-cell-text-1234';
+const NAMES = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'importScripts'];
+
+type Callable = (...args: unknown[]) => unknown;
+type Constructable = new (...args: unknown[]) => unknown;
+
+let consoleSpies: MockInstance[];
+
+beforeEach(() => {
+  consoleSpies = (['error', 'log', 'warn', 'info', 'debug', 'trace', 'dir'] as const).map((name) =>
+    vi.spyOn(console, name).mockImplementation(() => undefined),
+  );
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.resetModules();
+});
+
+function makeScope(): Record<string, unknown> {
+  const scope: Record<string, unknown> = { sendBeacon: () => 'beacon', other: 'kept' };
+  for (const name of NAMES) scope[name] = () => `original ${name}`;
+  return scope;
+}
+
+function capture(run: () => unknown): unknown {
+  try {
+    run();
+  } catch (error) {
+    return error;
+  }
+  throw new Error('expected a throw');
+}
+
+// Marker text in every argument position, from none to four.
+const ARG_LISTS: unknown[][] = [
+  [],
+  [MARKER],
+  [undefined, MARKER],
+  [1, 2, MARKER],
+  [MARKER, MARKER, MARKER, MARKER],
+  [{ url: MARKER, toString: () => MARKER }],
+];
+
+describe('lockdown list', () => {
+  it('is exactly the five names', () => {
+    expect([...DISABLED_NETWORK_APIS]).toEqual(NAMES);
+  });
+
+  it('replaces exactly the five names and nothing else on the scope', () => {
+    const scope = makeScope();
+    const before = { ...scope };
+    installLockdown(scope);
+    const changed = Object.keys(scope).filter((key) => scope[key] !== before[key]);
+    expect(changed).toEqual(NAMES);
+    expect(Object.keys(scope).sort()).toEqual(Object.keys(before).sort());
+    expect(scope['sendBeacon']).toBe(before['sendBeacon']);
+    expect(scope['other']).toBe('kept');
+  });
+});
+
+describe('each replaced API', () => {
+  for (const name of NAMES) {
+    for (const args of ARG_LISTS) {
+      it(`${name} throws a NetworkDisabledError when called with ${args.length} arguments`, () => {
+        const scope = makeScope();
+        installLockdown(scope);
+        const error = capture(() => (scope[name] as Callable)(...args));
+        expect(error).toBeInstanceOf(NetworkDisabledError);
+        expect(isNetworkDisabledError(error)).toBe(true);
+        expect((error as Error).message).toBe(`${name} is disabled in this worker.`);
+        expect((error as Error).message).not.toContain(MARKER);
+        expect((error as Error).name).toBe('NetworkDisabledError');
+      });
+
+      it(`${name} throws the same error with new and ${args.length} arguments`, () => {
+        const scope = makeScope();
+        installLockdown(scope);
+        const error = capture(() => new (scope[name] as Constructable)(...args));
+        expect(error).toBeInstanceOf(NetworkDisabledError);
+        expect((error as Error).message).toBe(`${name} is disabled in this worker.`);
+        expect((error as Error).message).not.toContain(MARKER);
+      });
+    }
+
+    it(`${name} writes nothing to the console`, () => {
+      const scope = makeScope();
+      installLockdown(scope);
+      capture(() => (scope[name] as Callable)(MARKER));
+      capture(() => new (scope[name] as Constructable)(MARKER));
+      for (const spy of consoleSpies) expect(spy).not.toHaveBeenCalled();
+    });
+  }
+
+  it('does not run the original function', () => {
+    const scope = makeScope();
+    const original = vi.fn();
+    scope['fetch'] = original;
+    installLockdown(scope);
+    capture(() => (scope['fetch'] as Callable)(MARKER));
+    expect(original).not.toHaveBeenCalled();
+  });
+});
+
+describe('isNetworkDisabledError', () => {
+  it('is false for other errors, even with the same message, and for non-errors', () => {
+    expect(isNetworkDisabledError(new Error('fetch is disabled in this worker.'))).toBe(false);
+    expect(isNetworkDisabledError(new TypeError(MARKER))).toBe(false);
+    expect(isNetworkDisabledError({ name: 'NetworkDisabledError' })).toBe(false);
+    expect(isNetworkDisabledError(undefined)).toBe(false);
+    expect(isNetworkDisabledError(null)).toBe(false);
+    expect(isNetworkDisabledError('fetch')).toBe(false);
+  });
+});
+
+describe('import time', () => {
+  it('replaces the globals when the global scope is a worker scope', async () => {
+    const original = (): string => 'original';
+    vi.stubGlobal('WorkerGlobalScope', class {});
+    for (const name of NAMES) vi.stubGlobal(name, original);
+    vi.resetModules();
+    // The module is loaded again after resetModules, so use its own error check (a new class).
+    const fresh = await import('./lockdown');
+    for (const name of NAMES) {
+      const replaced: unknown = Reflect.get(globalThis, name);
+      expect(replaced).not.toBe(original);
+      const error = capture(() => (replaced as Callable)(MARKER));
+      expect(fresh.isNetworkDisabledError(error)).toBe(true);
+      expect((error as Error).message).toBe(`${name} is disabled in this worker.`);
+    }
+  });
+
+  it('leaves the globals alone when the scope is not a worker scope', async () => {
+    const original = (): string => 'original';
+    for (const name of NAMES) vi.stubGlobal(name, original);
+    vi.resetModules();
+    await import('./lockdown');
+    for (const name of NAMES) expect(Reflect.get(globalThis, name)).toBe(original);
+  });
+});
