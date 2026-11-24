@@ -186,7 +186,7 @@ Conventions that apply to every task:
     - Unit tests (the design's cases): `A1:A1`, `A1`, `$A$1`, `Sheet2!A1`, `$A$1:a1`, a name for one cell, `ChainA` to `ChainB` to one cell, a circular chain (not marked), `INDEX(A1:C3,1,1)`, `OFFSET(A1,0,0,1,1)`, `OFFSET(A1,0,0,3,1)` (still marked), range expressions `A1:INDEX(A1:A5,3)`, `INDEX(A:A,1):INDEX(A:A,5)`, `OFFSET(A1,0,0,3,1):A5`, `A1:OFFSET(A1,2,0)`, calls nested in `IF`, `N` and `+0`, a name defined as an `INDEX` or `OFFSET` call used as the table, inside it and at the end of a chain, a refused name whose stored text has an `OFFSET` call (not marked), `IF(TRUE,A1,A1)` (not marked), `A1:B1`, `A1:A3`, `A:A`, `Sheet1!$A$1:$B$2`, `7`, `Rate*2` (not marked), `INDEX(` only inside a string (not marked), and `MATCH` or `XLOOKUP` over one cell (never marked).
     - _Requirements: 9.12, 9.15, 9.10_
 
-  - [ ] 9.4 Write property test for the table shape
+  - [x] 9.4 Write property test for the table shape
     - **Property 34: A VLOOKUP or HLOOKUP table is marked exactly for the forms of 9.12**
     - **Validates: Requirements 9.12**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate tables in each form (one cell written four ways, `A1:A1`, names and chains, `INDEX` and `OFFSET` at any depth in any case, names whose definitions hold such calls, circular chains, refused names, strings that merely contain the call text) with any other arguments, and compare with a separately written reference. Assert `LOOKUP`, `MATCH` and `XLOOKUP` never get the reason and that an `INDEX` or `OFFSET` call outside a lookup table never gives it.
