@@ -122,7 +122,7 @@ Conventions that apply to every task:
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 7. Lookup classification and sort order (`src/engine/lookup`)
-  - [ ] 7.1 Implement the sort order
+  - [x] 7.1 Implement the sort order
     - Create `src/engine/lookup/order.ts` with `SortValue`, `compareValues`, `isSortedAscending`, `isSortedDescending` following the design: number before text before boolean, case-folded text (`toLowerCase()` code units), `false` before `true`, empty values skipped, `""` is text and not empty, any error value makes both false, at most one non-empty value is sorted both ways.
     - Create `src/testing/arbRange.ts`: matrices with sorted, unsorted, mixed-type, empty and error cells.
     - Unit tests for each rule, including `""` ranking and an error in the list.
