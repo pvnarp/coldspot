@@ -19,12 +19,16 @@ import type { SheetJsWorkbook } from './toModel';
 // Limits: a follower with no master before it in the document is left as SheetJS gave it. A shared
 // formula cell with no `r` attribute cannot be placed and gives undefined.
 
+// The body of a cell or formula element may hold CDATA, whose text can contain a closing tag
+// (`<![CDATA[SUBSTITUTE(A1,"</f>","")]]>`). A CDATA section is matched whole, and a lone `<![CDATA[`
+// that never closes is not matched, so the element does not match either.
+const BODY = '((?:<!\\[CDATA\\[[\\s\\S]*?\\]\\]>|(?!<!\\[CDATA\\[)[\\s\\S])*?)';
 export const CELL_ELEMENT = new RegExp(
-  '<(?:[A-Za-z_][\\w.-]*:)?c(?=[\\s>/])((?:[^>"\']|"[^"]*"|\'[^\']*\')*?)(?:/>|>([\\s\\S]*?)</(?:[A-Za-z_][\\w.-]*:)?c>)',
+  `<(?:[A-Za-z_][\\w.-]*:)?c(?=[\\s>/])((?:[^>"']|"[^"]*"|'[^']*')*?)(?:/>|>${BODY}</(?:[A-Za-z_][\\w.-]*:)?c>)`,
   'g',
 );
 export const FORMULA_ELEMENT = new RegExp(
-  '<(?:[A-Za-z_][\\w.-]*:)?f(?=[\\s>/])((?:[^>"\']|"[^"]*"|\'[^\']*\')*?)(?:/>|>([\\s\\S]*?)</(?:[A-Za-z_][\\w.-]*:)?f>)',
+  `<(?:[A-Za-z_][\\w.-]*:)?f(?=[\\s>/])((?:[^>"']|"[^"]*"|'[^']*')*?)(?:/>|>${BODY}</(?:[A-Za-z_][\\w.-]*:)?f>)`,
 );
 
 interface Follower {

@@ -9,13 +9,13 @@ import type { SheetJsWorkbook } from './toModel';
 // left as written (CR stays CR); toModel then turns each CRLF, lone CR or lone LF into one LF.
 //
 // Limits: only a cell that SheetJS already gave a formula is changed, and only when its text holds
-// `&#` or a CR, so every other formula keeps the text SheetJS returned. A shared master is decoded
+// `&#` or a CR or a CDATA section, so every other formula keeps the text SheetJS returned. A shared master is decoded
 // here too, and its followers are given text by the shared formula module. Data table cells are
 // left to their own module. The decoder is a text reader, not an XML parser. It decodes the way SheetJS does for a
 // shared master (references and `_xHHHH_` escapes, each in one pass) and keeps CDATA content as written.
 
 function needsDecoding(text: string): boolean {
-  return text.includes('&#') || text.includes('\r');
+  return text.includes('&#') || text.includes('\r') || text.includes('<![CDATA[');
 }
 
 // A workbook whose formulas with character references or CRs hold the text the XML spells.

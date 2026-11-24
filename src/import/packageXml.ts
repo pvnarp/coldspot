@@ -65,12 +65,12 @@ export function relationshipIdOf(attributes: ReadonlyMap<string, string>): strin
 const NAMED_ENTITIES: Readonly<Record<string, string>> = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' };
 
 // One pass: each reference is replaced once and its result is never read again, so `&#38;amp;` gives
-// the text `&amp;`. A reference to a code point that does not exist is left as written.
+// the text `&amp;`. A numeric reference to a code point above U+10FFFF makes String.fromCodePoint
+// throw a RangeError, which the importer maps to `unreadable` (requirement 3.3).
 function decodeReferences(text: string): string {
   return text.replace(/&(?:(lt|gt|quot|apos|amp)|#([0-9]+)|#x([0-9a-fA-F]+));/g, (all, name?: string, dec?: string, hex?: string) => {
     if (name !== undefined) return NAMED_ENTITIES[name] ?? all;
-    const code = dec !== undefined ? parseInt(dec, 10) : parseInt(hex ?? '', 16);
-    return code <= 0x10ffff ? String.fromCodePoint(code) : all;
+    return String.fromCodePoint(dec !== undefined ? parseInt(dec, 10) : parseInt(hex ?? '', 16));
   });
 }
 

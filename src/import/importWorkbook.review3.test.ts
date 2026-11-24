@@ -89,10 +89,10 @@ describe('PR #26 review round 3, blocking 1: a sheet-qualified range endpoint is
 describe('PR #26 review round 3, blocking 2: a master and its followers hold the same decoded text', () => {
   const ordinary = (text: string): Uint8Array => oneSheet(row(1, `<c r="A1"><v>1</v></c><c r="B1"><f>${text}</f><v>0</v></c>`));
 
-  it('pin: SheetJS 0.20.3 decodes an underscore escape in a master, and _x005F_ gives one underscore (the claim)', () => {
-    const sheet = sheetOf(ordinary('SUBSTITUTE(A1,"_x000D_","")'));
+  it('pin: SheetJS 0.20.3 decodes an underscore escape in a shared master, and _x005F_ gives one underscore (the claim)', () => {
+    const sheet = sheetOf(oneSheet(sharedGroup('SUBSTITUTE(A1,"_x000D_","")')));
     expect(sheet['B1']?.f).toBe('SUBSTITUTE(A1,"\r","")');
-    expect(sheetOf(ordinary('SUBSTITUTE(A1,"_x005F_x000D_","")'))['B1']?.f).toBe('SUBSTITUTE(A1,"_x000D_","")');
+    expect(sheetOf(oneSheet(sharedGroup('SUBSTITUTE(A1,"_x005F_x000D_","")')))['B1']?.f).toBe('SUBSTITUTE(A1,"_x000D_","")');
   });
 
   it('decodes an underscore escape the same way in a shared master and its follower', () => {
