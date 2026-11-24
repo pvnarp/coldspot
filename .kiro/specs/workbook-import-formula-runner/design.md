@@ -607,15 +607,22 @@ Steps 1 to 3 read no file content, so the service runs them on the `File` object
    - Macros: an entry `xl/vbaProject.bin` or any `xl/macrosheets/` entry.
    - Pivot tables: entries `xl/pivotTables/pivotTable*.xml`. The sheet name comes from `xl/worksheets/_rels/sheetN.xml.rels` and the workbook rels. If the mapping cannot be resolved, the notice says "a sheet" rather than guessing.
    - External links: entries `xl/externalLinks/externalLink*.xml`. The linked file's name comes from `xl/externalLinks/_rels/externalLinkN.xml.rels`, in the order of `<externalReference>` elements in `xl/workbook.xml`, so formula text `[1]Sheet1!A1` maps to the first.
-   - Reading those small XML parts needs the zip contents. The step calls SheetJS `CFB.read` only when at least one such feature exists. Without features it is skipped. `CFB.read` on a zip reports each path with a `Root Entry/` prefix and adds a pseudo entry named `\u0001Sh33tJ5` (observed on 0.18.5 and 0.20.3), so the adapter strips the prefix and ignores that entry before the pure `inspectPackage` sees the names.
-7. **Parse** (3.3, 3.4): `sheetjsAdapter.read(bytes)` with these options, in a `try`:
+   - Reading those small XML parts needs the zip contents, and so do four other uses. The step therefore calls SheetJS `CFB.read` on every zip, whether or not a feature exists. In the order `importWorkbook` runs them:
+     1. Local-size copy: `withLocalSizes(bytes, fixes)` copies the bytes and fills in the local-header sizes of stored entries that carry their sizes in a data descriptor (the fixes come from step 5). `CFB.read` and the step 7 parse both read this copy, called `readable`. If `CFB.read` cannot read it, the result is `unreadable`.
+     2. CRC check: SheetJS 0.20.3 does not compare entry checksums, so each file entry in the directory is checked against the content `CFB.read` returned for its name. A missing entry or a different CRC-32 gives `unreadable` (3.3).
+     3. Package features: `inspectPackage` runs on the entry names and the text reader, as above.
+     4. Shared formulas and data tables: step 7 reads the worksheet entries again, to restore formula followers and data tables.
+     5. Formula text decoding: step 7 also reads the worksheet entries to replace SheetJS's formula text with the XML-decoded text (4.2).
+   - `CFB.read` on a zip reports each path with a `Root Entry/` prefix and adds a pseudo entry named `\u0001Sh33tJ5` (observed on 0.18.5 and 0.20.3), so the adapter strips the prefix and ignores that entry before the pure `inspectPackage` sees the names.
+   - **Cost.** Because the entries are read on every zip, the archive is inflated twice: once by `CFB.read` here and once by SheetJS in step 7. The adapter also requests worksheet entries as text for the restore passes before checking whether a sheet holds a shared formula or data table. This cost is not measured. Task 25.6 measures the time of both inflate passes on a workbook near 10 MiB against the 30 second import limit (3.10, 5.2). No threshold is stated until that run.
+7. **Parse** (3.3, 3.4): `sheetjsAdapter.readWorkbook(readable)`, that is, SheetJS reading the same `readable` bytes a second time, with these options, in a `try`:
 
    ```ts
    { type: 'array', cellFormula: true, xlfn: true, sheetStubs: true, cellDates: false,
      cellNF: false, cellStyles: false, cellHTML: false, bookVBA: false, bookFiles: false }
    ```
 
-   Any exception becomes `unreadable`. A SheetJS message containing "password-protected" becomes `password_protected` (defensive; step 4 normally catches it).
+   Any exception becomes `unreadable`. A SheetJS message containing "password-protected" becomes `password_protected` (defensive; step 4 normally catches it). After the parse, three restore passes run in this order on the entries of step 6: formula text decoding, then shared formulas, then data tables. Any of them that cannot place a cell gives `unreadable`.
 8. **Model** (4.x): `toModel` (pure) builds the `WorkbookModel`. A workbook with no sheets, or only sheets with no non-empty cell, gives `empty` (3.6).
 9. **Return** the model and the Out_Of_Scope notices. The model is produced even when notices exist (12.5), and no notice is produced when no feature exists (12.6).
 
