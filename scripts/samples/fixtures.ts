@@ -11,9 +11,14 @@ export type CellFixture =
       kind: 'formula';
       ref: string;
       formula: string;
-      cached: CachedValue;
+      cached: CachedValue | null;
       /** Set on the first cell of an array formula: the range the array fills, such as "E2:E4". */
       arrayRef?: string;
+      /**
+       * A shared formula: the master carries the text and `ref`, a dependent has an empty
+       * `formula` and is written as only `t="shared"` and `si`.
+       */
+      shared?: { si: number; ref?: string };
     };
 
 export interface SheetFixture {
@@ -21,11 +26,15 @@ export interface SheetFixture {
   cells: CellFixture[];
   /** A pivot table is written as raw package XML on this sheet. */
   pivotTable?: boolean;
+  /** Sheet visibility. Absent means visible. */
+  state?: 'hidden' | 'veryHidden';
 }
 
 export interface DefinedNameFixture {
   name: string;
   refersTo: string;
+  /** Zero-based index of the sheet the name belongs to. Absent means workbook scope. */
+  localSheetId?: number;
 }
 
 export interface ExternalLinkFixture {
@@ -46,10 +55,24 @@ export interface WorkbookFixture {
 
 const text = (ref: string, value: string): CellFixture => ({ kind: 'text', ref, text: value });
 const num = (ref: string, value: number): CellFixture => ({ kind: 'number', ref, value });
-const formula = (ref: string, f: string, cached: CachedValue, arrayRef?: string): CellFixture =>
+const formula = (ref: string, f: string, cached: CachedValue | null, arrayRef?: string): CellFixture =>
   arrayRef === undefined
     ? { kind: 'formula', ref, formula: f, cached }
     : { kind: 'formula', ref, formula: f, cached, arrayRef };
+const sharedMaster = (ref: string, f: string, range: string, cached: CachedValue): CellFixture => ({
+  kind: 'formula',
+  ref,
+  formula: f,
+  cached,
+  shared: { si: 0, ref: range },
+});
+const sharedDependent = (ref: string, cached: CachedValue): CellFixture => ({
+  kind: 'formula',
+  ref,
+  formula: '',
+  cached,
+  shared: { si: 0 },
+});
 
 export const COMMISSION_BASIC: WorkbookFixture = {
   fileName: 'commission-basic.xlsx',
@@ -127,6 +150,8 @@ export const FINDINGS_TOUR: WorkbookFixture = {
     // Two defined names that use each other.
     { name: 'NameA', refersTo: 'NameB+1' },
     { name: 'NameB', refersTo: 'NameA+1' },
+    // A name that belongs to the first sheet (Tour) only.
+    { name: 'LocalRate', refersTo: 'Data!$B$2', localSheetId: 0 },
   ],
   sheets: [
     {
@@ -164,6 +189,18 @@ export const FINDINGS_TOUR: WorkbookFixture = {
         formula('B13', 'NameA', 0),
         text('A14', 'VLOOKUP over a table of one cell'),
         formula('B14', 'VLOOKUP(30,Data!A2:A2,1,FALSE)', 30),
+        text('A15', 'Formula with no cached value'),
+        formula('B15', 'SUM(Data!B2:B4)', null),
+        text('A16', 'Function stored with an _xlfn. prefix'),
+        formula('B16', '_xlfn.IFS(Data!A2>20,"high",TRUE,"low")', 'high'),
+        text('A17', 'Call with a trailing argument comma'),
+        formula('B17', 'MATCH(2,Data!A2:A4,)', { error: '#N/A' }),
+        text('A18', 'Sheet-local defined name'),
+        formula('B18', 'LocalRate*2', 200),
+        text('G1', 'Shared formula (G2:G4)'),
+        sharedMaster('G2', 'Data!A2*3', 'G2:G4', 90),
+        sharedDependent('G3', 30),
+        sharedDependent('G4', 60),
       ],
     },
     {
@@ -190,6 +227,16 @@ export const FINDINGS_TOUR: WorkbookFixture = {
         text('D5', 'Grand Total'),
         num('E5', 600),
       ],
+    },
+    {
+      name: 'Archive',
+      state: 'hidden',
+      cells: [text('A1', 'Old key'), num('A2', 1)],
+    },
+    {
+      name: 'Scratch',
+      state: 'veryHidden',
+      cells: [text('A1', 'Scratch key'), num('A2', 2)],
     },
   ],
 };

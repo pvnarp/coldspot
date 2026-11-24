@@ -63,9 +63,17 @@ function cellXml(cell: CellFixture): string {
     return `<c r="${cell.ref}" t="inlineStr"><is><t>${escapeXml(cell.text)}</t></is></c>`;
   }
   if (cell.kind === 'number') return `<c r="${cell.ref}"><v>${cell.value}</v></c>`;
+  const attrs =
+    cell.arrayRef !== undefined
+      ? ` t="array" ref="${cell.arrayRef}"`
+      : cell.shared === undefined
+        ? ''
+        : ` t="shared"${cell.shared.ref === undefined ? '' : ` ref="${cell.shared.ref}"`} si="${cell.shared.si}"`;
+  const isSharedDependent = cell.shared !== undefined && cell.shared.ref === undefined;
+  const fXml = isSharedDependent ? `<f${attrs}/>` : `<f${attrs}>${escapeXml(cell.formula)}</f>`;
+  if (cell.cached === null) return `<c r="${cell.ref}">${fXml}</c>`;
   const { type, v } = cachedXml(cell.cached);
-  const attrs = cell.arrayRef === undefined ? '' : ` t="array" ref="${cell.arrayRef}"`;
-  return `<c r="${cell.ref}"${type}><f${attrs}>${escapeXml(cell.formula)}</f><v>${v}</v></c>`;
+  return `<c r="${cell.ref}"${type}>${fXml}<v>${v}</v></c>`;
 }
 
 export function sheetXml(sheet: SheetFixture): string {
@@ -196,7 +204,10 @@ export function buildEntries(fixture: WorkbookFixture): ZipEntry[] {
   }
 
   const sheetsXml = fixture.sheets
-    .map((s, i) => `<sheet name="${escapeXml(s.name)}" sheetId="${i + 1}" r:id="${sheetIds[i]}"/>`)
+    .map((s, i) => {
+      const state = s.state === undefined ? '' : ` state="${s.state}"`;
+      return `<sheet name="${escapeXml(s.name)}" sheetId="${i + 1}"${state} r:id="${sheetIds[i]}"/>`;
+    })
     .join('');
   const externalXml =
     linkIds.length === 0
@@ -206,7 +217,10 @@ export function buildEntries(fixture: WorkbookFixture): ZipEntry[] {
     fixture.definedNames.length === 0
       ? ''
       : `<definedNames>${fixture.definedNames
-          .map((n) => `<definedName name="${escapeXml(n.name)}">${escapeXml(n.refersTo)}</definedName>`)
+          .map((n) => {
+            const local = n.localSheetId === undefined ? '' : ` localSheetId="${n.localSheetId}"`;
+            return `<definedName name="${escapeXml(n.name)}"${local}>${escapeXml(n.refersTo)}</definedName>`;
+          })
           .join('')}</definedNames>`;
   const pivotXml = hasPivot ? `<pivotCaches><pivotCache cacheId="1" r:id="${pivotCacheId}"/></pivotCaches>` : '';
   const workbook =

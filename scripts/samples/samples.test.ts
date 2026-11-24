@@ -3,14 +3,31 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { SAMPLE_WORKBOOKS } from '../../src/samples/manifest';
 import { WORKBOOKS } from './fixtures';
-import { TITLE, buildEntries, buildWorkbook } from './package';
+import type { WorkbookFixture } from './fixtures';
+import { TITLE, buildEntries, buildWorkbook, escapeXml } from './package';
 
 const samplesDir = fileURLToPath(new URL('../../public/samples/', import.meta.url));
 const decoder = new TextDecoder();
 
-function entryText(fileName: string, part: string): string {
+function fixtureFor(fileName: string): WorkbookFixture {
   const fixture = WORKBOOKS.find((w) => w.fileName === fileName);
   if (fixture === undefined) throw new Error(`No fixture for ${fileName}`);
+  return fixture;
+}
+
+function partNames(fileName: string): string[] {
+  return buildEntries(fixtureFor(fileName)).map((e) => e.name);
+}
+
+// The <f> element of one cell as written in the sheet XML: its text (XML-escaped) and its attributes.
+function formulaOf(sheetXml: string, ref: string): { attrs: string; text: string } {
+  const match = new RegExp(`<c r="${ref}"[^>]*>(?:<f([^>]*?)(?:/>|>([^<]*)</f>))`).exec(sheetXml);
+  if (match === null) throw new Error(`No formula in ${ref}`);
+  return { attrs: match[1] ?? '', text: match[2] ?? '' };
+}
+
+function entryText(fileName: string, part: string): string {
+  const fixture = fixtureFor(fileName);
   const entry = buildEntries(fixture).find((e) => e.name === part);
   if (entry === undefined) throw new Error(`No part ${part} in ${fileName}`);
   return decoder.decode(entry.data);
@@ -49,10 +66,7 @@ describe('sample workbooks', () => {
   });
 
   it('writes the raw parts the tour needs and none for the commission sheet', () => {
-    const names = (file: string): string[] => {
-      const fixture = WORKBOOKS.find((w) => w.fileName === file);
-      return fixture === undefined ? [] : buildEntries(fixture).map((e) => e.name);
-    };
+    const names = (file: string): string[] => partNames(file);
     const tour = names('findings-tour.xlsx');
     expect(tour).toContain('xl/vbaProject.bin');
     expect(tour).toContain('xl/externalLinks/externalLink1.xml');
@@ -66,5 +80,94 @@ describe('sample workbooks', () => {
     expect(sheet).toContain('<f t="array" ref="E2:E4">Data!A2:A4*2</f>');
     expect(sheet).toContain('<c r="E3"><v>20</v></c>');
     expect(sheet).toContain('<c r="E4"><v>40</v></c>');
+  });
+
+  it('PR #25 review round 1, should fix 4: links the workbook to the external link part and the link to its file', () => {
+    const rels = entryText('findings-tour.xlsx', 'xl/_rels/workbook.xml.rels');
+    expect(rels).toMatch(
+      /<Relationship Id="(rId\d+)" Type="[^"]*\/externalLink" Target="externalLinks\/externalLink1\.xml"\/>/,
+    );
+    const id = /Id="(rId\d+)" Type="[^"]*\/externalLink" /.exec(rels)?.[1];
+    expect(entryText('findings-tour.xlsx', 'xl/workbook.xml')).toContain(`<externalReference r:id="${id}"/>`);
+    const linkRels = entryText('findings-tour.xlsx', 'xl/externalLinks/_rels/externalLink1.xml.rels');
+    expect(linkRels).toContain('Target="invented-prices.xlsx" TargetMode="External"');
+    expect(linkRels).toContain('/externalLinkPath"');
+  });
+
+  it('PR #25 review round 1, should fix 4: writes every formula and defined name task 12.1 lists on the tour', () => {
+    const sheet = entryText('findings-tour.xlsx', 'xl/worksheets/sheet1.xml');
+    const expected: Record<string, string> = {
+      B2: 'VLOOKUP(15,Data!A2:B4,2,TRUE)',
+      B3: 'RANK(Data!A2,Data!A2:A4)',
+      B4: 'LOOKUP(15,Data!A2:A4,Data!B2:B4)',
+      B5: '[1]Prices!$B$2*2',
+      B6: 'B7+1',
+      B7: 'B6+1',
+      B8: '100/0',
+      B9: 'TRUE',
+      B10: 'NOW()',
+      B11: 'MATCH(20,Data!A2:A4,"")',
+      B12: 'LastKey+1',
+      B13: 'NameA',
+      B14: 'VLOOKUP(30,Data!A2:A2,1,FALSE)',
+    };
+    for (const [ref, text] of Object.entries(expected)) {
+      expect(formulaOf(sheet, ref).text, ref).toBe(escapeXml(text));
+    }
+    const workbook = entryText('findings-tour.xlsx', 'xl/workbook.xml');
+    expect(workbook).toContain('<definedName name="TRUE">Data!$A$2</definedName>');
+    expect(workbook).toContain('<definedName name="LastKey">LOOKUP(9.99E+307,Data!$A$2:$A$4)</definedName>');
+    expect(workbook).toContain('<definedName name="NameA">NameB+1</definedName>');
+    expect(workbook).toContain('<definedName name="NameB">NameA+1</definedName>');
+  });
+
+  it('PR #25 review round 1, should fix 4: writes the commission lookups', () => {
+    const sheet = entryText('commission-basic.xlsx', 'xl/worksheets/sheet1.xml');
+    expect(formulaOf(sheet, 'C2').text).toBe('VLOOKUP(B2,Rates!$A$2:$B$4,2,TRUE)');
+    expect(formulaOf(sheet, 'E4').text).toBe('MIN(D4,$F$2)');
+  });
+
+  it('PR #25 review round 1, blocking 2: writes a formula cell with no cached value', () => {
+    const sheet = entryText('findings-tour.xlsx', 'xl/worksheets/sheet1.xml');
+    expect(sheet).toContain('<c r="B15"><f>SUM(Data!B2:B4)</f></c>');
+  });
+
+  it('PR #25 review round 1, blocking 2: stores an _xlfn. prefix in the formula XML', () => {
+    const sheet = entryText('findings-tour.xlsx', 'xl/worksheets/sheet1.xml');
+    expect(formulaOf(sheet, 'B16').text).toMatch(/^_xlfn\.IFS\(/);
+  });
+
+  it('PR #25 review round 1, blocking 2: keeps a trailing argument comma', () => {
+    const sheet = entryText('findings-tour.xlsx', 'xl/worksheets/sheet1.xml');
+    expect(formulaOf(sheet, 'B17').text).toBe('MATCH(2,Data!A2:A4,)');
+  });
+
+  it('PR #25 review round 1, blocking 2: writes a shared formula master and dependents that carry only si', () => {
+    const sheet = entryText('findings-tour.xlsx', 'xl/worksheets/sheet1.xml');
+    const master = formulaOf(sheet, 'G2');
+    expect(master.attrs).toContain('t="shared"');
+    expect(master.attrs).toContain('ref="G2:G4"');
+    expect(master.attrs).toContain('si="0"');
+    expect(master.text).not.toBe('');
+    for (const ref of ['G3', 'G4']) {
+      const dependent = formulaOf(sheet, ref);
+      expect(dependent.attrs.trim()).toBe('t="shared" si="0"');
+      expect(dependent.text).toBe('');
+    }
+  });
+
+  it('PR #25 review round 1, blocking 2: writes a hidden sheet and a very hidden sheet', () => {
+    const workbook = entryText('findings-tour.xlsx', 'xl/workbook.xml');
+    expect(workbook).toMatch(/<sheet name="[^"]+" sheetId="\d+" state="hidden" r:id="rId\d+"\/>/);
+    expect(workbook).toMatch(/<sheet name="[^"]+" sheetId="\d+" state="veryHidden" r:id="rId\d+"\/>/);
+  });
+
+  it('PR #25 review round 1, blocking 2: writes a sheet-local defined name', () => {
+    const workbook = entryText('findings-tour.xlsx', 'xl/workbook.xml');
+    expect(workbook).toMatch(/<definedName name="[^"]+" localSheetId="0">[^<]+<\/definedName>/);
+  });
+
+  it('PR #25 review round 1, nit 5: throws when a fixture is missing', () => {
+    expect(() => partNames('no-such-sample.xlsx')).toThrow(/No fixture/);
   });
 });

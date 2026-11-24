@@ -4,11 +4,9 @@
 // This script is not part of the shipped app and nothing in src/ imports it.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-// Node needs the .ts extension at run time. The project tsconfig does not allow it, so the two
-// imports below carry a suppression instead of a config change.
-// @ts-expect-error TS5097: allowImportingTsExtensions is off
+// Node needs the .ts extension at run time, which tsconfig.json allows (allowImportingTsExtensions,
+// valid because noEmit is on).
 import { WORKBOOKS } from './samples/fixtures.ts';
-// @ts-expect-error TS5097: allowImportingTsExtensions is off
 import { buildWorkbook } from './samples/package.ts';
 
 const outputDir = fileURLToPath(new URL('../public/samples/', import.meta.url));

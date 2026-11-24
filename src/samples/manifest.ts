@@ -4,13 +4,13 @@ export const SAMPLE_WORKBOOKS = [
     id: 'commission-basic',
     label: 'Commission plan',
     fileName: 'commission-basic.xlsx',
-    description: 'A small invented commission sheet.',
+    description: 'Invented test material: a small commission sheet with a rate table.',
   },
   {
     id: 'findings-tour',
     label: 'Findings tour',
     fileName: 'findings-tour.xlsx',
-    description: 'An invented workbook that shows each kind of Finding.',
+    description: 'Invented test material: a workbook that shows each kind of Finding.',
   },
 ] as const;
 
