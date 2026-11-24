@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ITEM_REASON_ORDER,
   describeEngineFailure,
   describeImportRejection,
   describeRejection,
   describeSheetValue,
+  type FaultCode,
+  type ItemReasonCode,
   type RejectedItem,
 } from './rejections';
 
@@ -67,6 +70,16 @@ describe('describeImportRejection', () => {
     expect(text).toContain('.xlsm');
     expect(text).toContain('.csv');
   });
+  it('bad_extension with no extension reads "This file has no extension."', () => {
+    expect(
+      describeImportRejection({ code: 'bad_extension', received: 'no extension', accepted: ['.xlsx', '.xlsm'] }),
+    ).toBe('Only .xlsx and .xlsm files can be opened. This file has no extension.');
+  });
+  it('bad_extension with an extension reads "This file is .csv."', () => {
+    expect(describeImportRejection({ code: 'bad_extension', received: '.csv', accepted: ['.xlsx', '.xlsm'] })).toBe(
+      'Only .xlsx and .xlsm files can be opened. This file is .csv.',
+    );
+  });
   it('password_protected, empty and multiple_files state their reason (3.4, 3.6, 3.7; no full template)', () => {
     expect(describeImportRejection({ code: 'password_protected' }).toLowerCase()).toContain(
       'password-protected files are not supported',
@@ -128,6 +141,105 @@ describe('describeRejection (8.10)', () => {
   it('gives one line for no_workbook', () => {
     expect(describeRejection({ code: 'no_workbook' })).toEqual(['No workbook is loaded.']);
   });
+
+  function single(reasons: RejectedItem['reasons'], extra: Partial<RejectedItem> = {}): string[] {
+    const item: RejectedItem = {
+      list: 'inputs',
+      position: 2,
+      requestPosition: 2,
+      sheet: 'Sheet1',
+      address: 'B2',
+      reasons,
+      ...extra,
+    };
+    return describeRejection({ code: 'invalid_request', items: [item] });
+  }
+
+  describe('each reason text, as a full line', () => {
+    const cases: Array<[ItemReasonCode, string]> = [
+      ['unknown_sheet', 'Input 2, Sheet1, cell B2: unknown sheet.'],
+      ['invalid_address', 'Input 2, Sheet1, cell B2: invalid address.'],
+      ['formula_cell', 'Input 2, Sheet1, cell B2: formula cell.'],
+      ['invalid_value', 'Input 2, Sheet1, cell B2: invalid value.'],
+      ['duplicate_assignment', 'Input 2, Sheet1, cell B2: duplicate assignment.'],
+      ['empty_cell', 'Input 2, Sheet1, cell B2: empty cell.'],
+      ['non_finite_number', 'Input 2, Sheet1, cell B2: non-finite number.'],
+    ];
+    for (const [reason, line] of cases) {
+      it(reason, () => {
+        expect(single([reason])).toEqual([line]);
+      });
+    }
+    it('duplicate_assignment with the first position', () => {
+      expect(single(['duplicate_assignment'], { firstPosition: 1 })).toEqual([
+        'Input 2, Sheet1, cell B2: duplicate assignment (the first assignment for this cell is input 1).',
+      ]);
+    });
+    it('an output item reads "Output N"', () => {
+      expect(single(['empty_cell'], { list: 'outputs', position: 1 })).toEqual([
+        'Output 1, Sheet1, cell B2: empty cell.',
+      ]);
+    });
+  });
+
+  it('lists every reason of one item in the order of 8.1 to 8.9, in one line', () => {
+    expect(single([...ITEM_REASON_ORDER] as RejectedItem['reasons'], { firstPosition: 1 })).toEqual([
+      'Input 2, Sheet1, cell B2: unknown sheet, invalid address, formula cell, invalid value, ' +
+        'duplicate assignment (the first assignment for this cell is input 1), empty cell, non-finite number.',
+    ]);
+  });
+
+  it('ITEM_REASON_ORDER is the order of the design (8.1 to 8.9)', () => {
+    expect(ITEM_REASON_ORDER).toEqual([
+      'unknown_sheet',
+      'invalid_address',
+      'formula_cell',
+      'invalid_value',
+      'duplicate_assignment',
+      'empty_cell',
+      'non_finite_number',
+    ]);
+  });
+
+  describe('control characters in a rejected sheet name or address', () => {
+    it('an address "A1\\n" stays one line, and the item keeps its original fields', () => {
+      const item: RejectedItem = {
+        list: 'inputs',
+        position: 1,
+        requestPosition: 1,
+        sheet: 'Sheet1',
+        address: 'A1\n',
+        reasons: ['invalid_address'],
+      };
+      const lines = describeRejection({ code: 'invalid_request', items: [item] });
+      expect(lines).toEqual(['Input 1, Sheet1, cell A1\\n: invalid address.']);
+      expect(item.address).toBe('A1\n');
+    });
+    it('a carriage return and a tab in a sheet name are escaped', () => {
+      const lines = describeRejection({
+        code: 'invalid_request',
+        items: [
+          { list: 'outputs', position: 1, requestPosition: 2, sheet: 'My\r\nSheet\t1', address: 'A1', reasons: ['unknown_sheet'] },
+        ],
+      });
+      expect(lines).toEqual(['Output 1, My\\r\\nSheet\\t1, cell A1: unknown sheet.']);
+    });
+    it('other control characters and line separators are escaped, one line per item', () => {
+      const lines = describeRejection({
+        code: 'invalid_request',
+        items: [
+          { list: 'inputs', position: 1, requestPosition: 1, sheet: 'a\u0000b\u2028c\u0085d', address: 'A1\u007f', reasons: ['unknown_sheet', 'invalid_address'] },
+          { list: 'inputs', position: 2, requestPosition: 2, sheet: 'S', address: '\n\n', reasons: ['invalid_address'] },
+        ],
+      });
+      expect(lines).toEqual([
+        'Input 1, a\\u0000b\\u2028c\\u0085d, cell A1\\u007f: unknown sheet, invalid address.',
+        'Input 2, S, cell \\n\\n: invalid address.',
+      ]);
+      // eslint-disable-next-line no-control-regex
+      for (const line of lines) expect(line).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/);
+    });
+  });
 });
 
 describe('describeEngineFailure (13.1, 13.5, 13.6)', () => {
@@ -142,7 +254,40 @@ describe('describeEngineFailure (13.1, 13.5, 13.6)', () => {
       expect(text).toContain('engine stopped');
       expect(text).toContain('Open the file again.');
     }
-    expect(describeEngineFailure({ kind: 'fault', code: 'out_of_memory' })).toContain('out_of_memory');
+  });
+  it('each failure has its own wording', () => {
+    expect(describeEngineFailure({ kind: 'worker_error' })).toBe(
+      'The engine stopped because its worker raised an error. Open the file again.',
+    );
+    expect(describeEngineFailure({ kind: 'worker_terminated' })).toBe(
+      'The engine stopped because its worker ended unexpectedly. Open the file again.',
+    );
+    expect(describeEngineFailure({ kind: 'timeout', afterMs: 10000 })).toBe(
+      'The engine stopped because it did not answer within 10 seconds. Open the file again.',
+    );
+    expect(describeEngineFailure({ kind: 'fault', code: 'load_exception' })).toBe(
+      'The engine stopped because of an internal fault. Open the file again.',
+    );
+    expect(describeEngineFailure({ kind: 'unsupported_browser', missing: 'Web Workers' })).toBe(
+      'The engine could not start because this browser does not support Web Workers. Open the file again in a browser that supports Web Workers.',
+    );
+  });
+  it('gives every fault the same text, with no fault code (16.8)', () => {
+    const codes: FaultCode[] = [
+      'load_exception',
+      'run_exception',
+      'restore_exception',
+      'out_of_memory',
+      'license',
+      'unexpected_message',
+      'network_disabled',
+    ];
+    const texts = codes.map((code) => describeEngineFailure({ kind: 'fault', code }));
+    for (const [i, text] of texts.entries()) {
+      expect(text).toBe(texts[0]);
+      expect(text).not.toContain(codes[i] as string);
+      expect(text).not.toMatch(/[a-z]+_[a-z]+/);
+    }
   });
   it('names "Web Workers" for the unsupported browser', () => {
     expect(describeEngineFailure({ kind: 'unsupported_browser', missing: 'Web Workers' })).toContain('Web Workers');

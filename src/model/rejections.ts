@@ -80,6 +80,24 @@ const REASON_TEXT: Record<ItemReasonCode, string> = {
   non_finite_number: 'non-finite number',
 };
 
+// Display text only: a line break or another control character in a sheet name or address would
+// split the one line of an item, so each is written as an escape. The item keeps its fields as given.
+function escapeControls(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (char) => {
+    switch (char) {
+      case '\n':
+        return '\\n';
+      case '\r':
+        return '\\r';
+      case '\t':
+        return '\\t';
+      default:
+        return `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`;
+    }
+  });
+}
+
 function describeItem(item: RejectedItem): string {
   const list = item.list === 'inputs' ? 'Input' : 'Output';
   const reasons = item.reasons
@@ -89,7 +107,7 @@ function describeItem(item: RejectedItem): string {
         : REASON_TEXT[reason],
     )
     .join(', ');
-  return `${list} ${item.position}, ${item.sheet}, cell ${item.address}: ${reasons}.`;
+  return `${list} ${item.position}, ${escapeControls(item.sheet)}, cell ${escapeControls(item.address)}: ${reasons}.`;
 }
 
 // One line per entry. A rejection with no item entries has the one line of `no_workbook`.
@@ -104,8 +122,10 @@ function groupThousands(n: number): string {
 
 export function describeImportRejection(rejection: ImportRejection): string {
   switch (rejection.code) {
-    case 'bad_extension':
-      return `Only ${rejection.accepted.join(' and ')} files can be opened. This file is ${rejection.received}.`;
+    case 'bad_extension': {
+      const what = rejection.received === 'no extension' ? 'has no extension' : `is ${rejection.received}`;
+      return `Only ${rejection.accepted.join(' and ')} files can be opened. This file ${what}.`;
+    }
     case 'not_workbook':
       return 'The content is not a supported workbook.';
     case 'unreadable':
@@ -143,6 +163,7 @@ export function describeEngineFailure(failure: EngineFailure): string {
     case 'timeout':
       return 'The engine stopped because it did not answer within 10 seconds. Open the file again.';
     case 'fault':
-      return `The engine stopped because of a fault (${failure.code}). Open the file again.`;
+      // The same text for every fault (16.8). The code goes only to the console record.
+      return 'The engine stopped because of an internal fault. Open the file again.';
   }
 }

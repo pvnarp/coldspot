@@ -175,13 +175,13 @@ describe('compareReasons', () => {
     expect(names).toEqual(['Alpha', 'alpine', 'beta', 'CHARLIE']);
   });
 
-  it('12.4 file marks sort A to Z by file name ignoring case', () => {
+  it('12.4 file marks sort A to Z by file name ignoring case (Z.xlsx after a.xlsx)', () => {
     const marks: CannotTestReason[] = [
-      { type: 'externalFile', file: 'b.xlsx' },
-      { type: 'externalFile', file: 'A.xlsx' },
+      { type: 'externalFile', file: 'Z.xlsx' },
+      { type: 'externalFile', file: 'a.xlsx' },
     ];
     const files = marks.sort(compareReasons).map((r) => (r.type === 'externalFile' ? r.file : ''));
-    expect(files).toEqual(['A.xlsx', 'b.xlsx']);
+    expect(files).toEqual(['a.xlsx', 'Z.xlsx']);
   });
 
   it('names that differ only in case compare equal', () => {

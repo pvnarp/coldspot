@@ -88,4 +88,65 @@ describe('isPlainData', () => {
     const shared = { a: 1 };
     expect(isPlainData({ x: shared, y: shared })).toBe(true);
   });
+
+  describe('property descriptors', () => {
+    it('rejects an enumerable getter without calling it', () => {
+      let calls = 0;
+      const value = {};
+      Object.defineProperty(value, 'a', {
+        enumerable: true,
+        get: () => {
+          calls += 1;
+          return 1;
+        },
+      });
+      expect(isPlainData(value)).toBe(false);
+      expect(calls).toBe(0);
+    });
+
+    it('rejects a throwing getter and does not throw', () => {
+      const value = {};
+      Object.defineProperty(value, 'a', {
+        enumerable: true,
+        get: () => {
+          throw new Error('boom');
+        },
+      });
+      expect(isPlainData(value)).toBe(false);
+    });
+
+    it('rejects a non-enumerable getter', () => {
+      const value = {};
+      Object.defineProperty(value, 'a', { enumerable: false, get: () => 1 });
+      expect(isPlainData(value)).toBe(false);
+    });
+
+    it('rejects a non-enumerable own field whose value is undefined', () => {
+      const value = { a: 1 };
+      Object.defineProperty(value, 'hidden', { enumerable: false, value: undefined });
+      expect(isPlainData(value)).toBe(false);
+    });
+
+    it('rejects a non-enumerable own field with a plain value', () => {
+      const value = { a: 1 };
+      Object.defineProperty(value, 'hidden', { enumerable: false, value: 2 });
+      expect(isPlainData(value)).toBe(false);
+    });
+
+    it('rejects a getter and a hidden field inside an array item or as an array property', () => {
+      const item = {};
+      Object.defineProperty(item, 'a', { enumerable: true, get: () => 1 });
+      expect(isPlainData([item])).toBe(false);
+      const list: unknown[] = [1];
+      Object.defineProperty(list, 'extra', { enumerable: false, value: 1 });
+      expect(isPlainData(list)).toBe(false);
+      const getterList: unknown[] = [];
+      Object.defineProperty(getterList, '0', { enumerable: true, get: () => 1 });
+      expect(isPlainData(getterList)).toBe(false);
+    });
+
+    it('still accepts a plain array and a plain object with data properties', () => {
+      expect(isPlainData([1, [2], { a: 'x' }])).toBe(true);
+    });
+  });
 });

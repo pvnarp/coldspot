@@ -26,18 +26,28 @@ function check(value: unknown, ancestors: object[]): boolean {
   if (Array.isArray(value)) {
     if (Object.getPrototypeOf(value) !== Array.prototype) return false;
     if (Object.getOwnPropertySymbols(value).length > 0) return false;
+    // Own names are the indexes plus "length", and nothing else.
+    if (Object.getOwnPropertyNames(value).length !== value.length + 1) return false;
     for (let i = 0; i < value.length; i += 1) {
-      if (!Object.prototype.hasOwnProperty.call(value, i)) return false;
-      if (!check((value as unknown[])[i], next)) return false;
+      if (!checkProperty(value, String(i), next)) return false;
     }
-    return Object.keys(value).length === value.length;
+    return true;
   }
   if (!isPlainObject(value)) return false;
   if (Object.getOwnPropertySymbols(value).length > 0) return false;
-  for (const key of Object.keys(value)) {
-    if (!check((value as Record<string, unknown>)[key], next)) return false;
+  for (const key of Object.getOwnPropertyNames(value)) {
+    if (!checkProperty(value, key, next)) return false;
   }
   return true;
+}
+
+// A property passes only when it is an own, enumerable data property whose value is plain. The
+// descriptor is read without calling a getter, so an accessor is rejected and never run.
+function checkProperty(owner: object, key: string, ancestors: object[]): boolean {
+  const descriptor = Object.getOwnPropertyDescriptor(owner, key);
+  if (descriptor === undefined) return false;
+  if (!('value' in descriptor) || descriptor.enumerable !== true) return false;
+  return check(descriptor.value, ancestors);
 }
 
 export function isPlainData(value: unknown): boolean {

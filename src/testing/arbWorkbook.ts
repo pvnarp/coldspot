@@ -103,24 +103,43 @@ const arbCells = fc
   })
   .map((positions) => [...positions].sort((a, b) => a[0] - b[0] || a[1] - b[1]))
   .chain((positions) =>
-    fc.tuple(
-      ...positions.map(([row, column]) =>
-        fc.oneof(
-          arbConstant.map(
-            (value): CellModel => ({ address: `${columnLetters(column)}${row}`, kind: 'constant', value }),
+    fc
+      .tuple(
+        ...positions.map(([row, column]) =>
+          fc.oneof(
+            arbConstant.map(
+              (value): CellModel => ({ address: `${columnLetters(column)}${row}`, kind: 'constant', value }),
+            ),
+            fc.tuple(arbFormula, fc.boolean()).map(([formula, isArray]): CellModel => {
+              const address = `${columnLetters(column)}${row}`;
+              const cell: CellModel = { address, kind: 'formula', formula };
+              if (isArray) {
+                cell.arrayRange = `${address}:${columnLetters(column)}${row + 1}`;
+              }
+              return cell;
+            }),
           ),
-          fc.tuple(arbFormula, fc.boolean()).map(([formula, isArray]): CellModel => {
-            const address = `${columnLetters(column)}${row}`;
-            const cell: CellModel = { address, kind: 'formula', formula };
-            if (isArray) {
-              cell.arrayRange = `${address}:${columnLetters(column)}${row + 1}`;
-            }
-            return cell;
-          }),
         ),
-      ),
-    ),
+      )
+      .map(reserveArrayRanges),
   );
+
+// An array range covers the address below its anchor. The range is kept only when that address is
+// free: no other cell sits there and no earlier range covers it. Otherwise the cell stays a formula
+// with no array range. Every address a kept range covers is then reserved, so a generated cell is
+// never inside another cell's array range (the model keeps only the anchor of an array formula).
+export function reserveArrayRanges(cells: CellModel[]): CellModel[] {
+  const taken = new Set(cells.map((cell) => cell.address));
+  return cells.map((cell) => {
+    if (cell.kind !== 'formula' || cell.arrayRange === undefined) return cell;
+    const covered = cell.arrayRange.split(':')[1] ?? '';
+    if (taken.has(covered)) {
+      return { address: cell.address, kind: 'formula', formula: cell.formula };
+    }
+    taken.add(covered);
+    return cell;
+  });
+}
 
 function arbSheet(name: string): fc.Arbitrary<SheetModel> {
   return fc

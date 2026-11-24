@@ -63,6 +63,13 @@ describe('parseCellAddress rejects', () => {
     }
   });
 
+  it('a row of very many digits, without throwing', () => {
+    expect(parseCellAddress(`A1${'0'.repeat(5000)}`)).toEqual({ ok: false });
+    expect(parseCellAddress(`A${'9'.repeat(5000)}`)).toEqual({ ok: false });
+    expect(parseCellAddress('A10485760')).toEqual({ ok: false });
+    expect(parseCellAddress('A9999999')).toEqual({ ok: false });
+  });
+
   it('a value that is not a string, without throwing', () => {
     for (const value of NON_STRING_ADDRESS_VALUES) {
       expect(parseCellAddress(value)).toEqual({ ok: false });
@@ -106,8 +113,10 @@ describe('limits and formatters', () => {
 });
 
 describe('address properties', () => {
-  // Task 5.3 names no numbered design property, so these carry no property number.
-  it('Feature: workbook-import-formula-runner, address round trip: text to (column, row, canonical) and back', () => {
+  // Task 5.3 names no numbered design property, so these carry the tag "address grammar (8.2)"
+  // and no property number. They do not prove Property 14.
+  // Feature: workbook-import-formula-runner, address grammar (8.2): round trip from text to (column, row, canonical) and back
+  it('Feature: workbook-import-formula-runner, address grammar (8.2): round trip from text to (column, row, canonical) and back', () => {
     fc.assert(
       fc.property(arbValidAddress, (valid) => {
         const parsed = parseCellAddress(valid.text);
@@ -119,7 +128,8 @@ describe('address properties', () => {
     );
   });
 
-  it('Feature: workbook-import-formula-runner, address grammar: invalid text is rejected and nothing throws', () => {
+  // Feature: workbook-import-formula-runner, address grammar (8.2): invalid text is rejected and nothing throws
+  it('Feature: workbook-import-formula-runner, address grammar (8.2): invalid text is rejected and nothing throws', () => {
     fc.assert(
       fc.property(arbInvalidAddress, (value) => {
         expect(parseCellAddress(value)).toEqual({ ok: false });
@@ -128,7 +138,8 @@ describe('address properties', () => {
     );
   });
 
-  it('Feature: workbook-import-formula-runner, address grammar: the combined generator agrees with the parser', () => {
+  // Feature: workbook-import-formula-runner, address grammar (8.2): the combined generator agrees with the parser
+  it('Feature: workbook-import-formula-runner, address grammar (8.2): the combined generator agrees with the parser', () => {
     fc.assert(
       fc.property(arbAddress, ({ value, valid }) => {
         const parsed = parseCellAddress(value);
@@ -142,7 +153,8 @@ describe('address properties', () => {
     );
   });
 
-  it('Feature: workbook-import-formula-runner, address grammar: any string never throws and ok results are in range', () => {
+  // Feature: workbook-import-formula-runner, address grammar (8.2): any string never throws and ok results are in range
+  it('Feature: workbook-import-formula-runner, address grammar (8.2): any string never throws and ok results are in range', () => {
     fc.assert(
       fc.property(fc.string({ maxLength: 16 }), (text) => {
         const parsed = parseCellAddress(text);

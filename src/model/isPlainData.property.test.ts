@@ -84,6 +84,9 @@ describe('workbook model and negative zero', () => {
 });
 
 describe('Property 1: Workbook model is plain data and survives transfer', () => {
+  // Feature: workbook-import-formula-runner, Property 1: Workbook model is plain data and survives transfer
+  // One test for the one property. It makes two runs: the generated models as they are, and the
+  // same models with every zero number constant made -0 (arbWorkbookModel never makes -0).
   it('Feature: workbook-import-formula-runner, Property 1: Workbook model is plain data and survives transfer', () => {
     fc.assert(
       fc.property(arbWorkbookModel, (model) => {
@@ -94,9 +97,6 @@ describe('Property 1: Workbook model is plain data and survives transfer', () =>
       }),
       { numRuns: 200 },
     );
-  });
-
-  it('Feature: workbook-import-formula-runner, Property 1: Workbook model is plain data and survives transfer (zeros made -0)', () => {
     fc.assert(
       fc.property(arbWorkbookModel, (generated) => {
         const model = withNegativeZero(generated);

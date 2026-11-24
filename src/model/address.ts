@@ -7,7 +7,7 @@ export type ParsedAddress =
 
 // One cell in A1 form: optional "$" before the column and before the row, one to three ASCII
 // letters, and a row with no leading zero. The text is matched exactly and is never trimmed.
-const ADDRESS_PATTERN = /^\$?([A-Za-z]{1,3})\$?([1-9][0-9]*)$/;
+const ADDRESS_PATTERN = /^\$?([A-Za-z]{1,3})\$?([1-9][0-9]{0,6})$/;
 
 // Column letters (upper case) for a column number from 1 to MAX_COLUMN. A number outside that
 // range, or one that is not an integer, gives an empty string.
