@@ -153,7 +153,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 11.17**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate matrices of any shape and every lookup function.
 
-- [ ] 8. Formula tokenizer and call extraction (`src/engine/formula`)
+- [x] 8. Formula tokenizer and call extraction (`src/engine/formula`)
   - [x] 8.1 Implement the tokenizer and call extraction
     - Create `src/engine/formula/tokenize.ts` (lossless: concatenating token texts reproduces the input; string literals with `""`, quoted sheet names with `''`, bracketed text, error literals, numbers, names, operators, commas, semicolons, parentheses, braces, whitespace) and `src/engine/formula/calls.ts` (`findFunctionCalls` returning name upper-cased with `_xlfn.` and `_xlws.` removed and argument slots `empty` or `expression`, omitted arguments absent, nested calls included, commas inside nested parentheses, array constants, strings and quoted names not splitting; `hasIndexOrOffsetCall(tokens)` for a call to `INDEX` or `OFFSET` at any depth, ignoring text inside strings, quoted sheet names and brackets and a name `Index` with no opening parenthesis).
     - Create `src/testing/arbFormula.ts`: nested calls, strings, quoted sheet names, array constants, empty and omitted trailing and interior arguments, bare `TRUE` and `FALSE` in any case, supported and unsupported function names.
@@ -165,7 +165,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 4.2, 11.11**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate formulas from the grammar with known calls; assert the token texts reproduce the input and every generated call has the same name and slot list.
 
-  - [ ] 8.3 Implement formula normalization and external references
+  - [x] 8.3 Implement formula normalization and external references
     - Create `src/engine/formula/normalize.ts` (`toEngineFormula` strips `_xlfn.` and `_xlws.` from function names and leaves everything else, including string literals, unchanged; the facade passes `'=' + toEngineFormula(text)`) and `src/engine/formula/externalRefs.ts` (find `[n]Sheet!A1` style references and return the link indexes used, in order, once each).
     - Unit tests: `_xlfn.XLOOKUP(` becomes `XLOOKUP(`, text in strings is untouched, two references to the same link give one index, a reference to link 2 and link 1 gives both.
     - _Requirements: 4.2, 12.4_
