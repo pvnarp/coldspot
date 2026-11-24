@@ -3,6 +3,14 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-24: Typed #NULL! constants accepted for later (pull request #19)
+
+Owner's words, after review round 4:
+
+"Drop 10.9. Typed #NULL! constants are accepted for later: list them under "Accepted for later" in the PR body with the hyperformulaFacts test as the evidence, and give task 15.4 a one-line exception that a typed #NULL! loads as text. Keep the facts test."
+
+- Criterion 10.9 was removed from the requirements, with every passage that was added for it in the design and the tasks. The two entries below that mention 10.9 are superseded on that point. Task 15.4 has the one-line exception that a typed `#NULL!` constant loads as the text "#NULL!" (`src/engine/hyperformulaFacts.test.ts` is unchanged).
+
 ## 2026-11-24: Finding wording approved (pull request #19)
 
 Owner's words, first approval, given ahead of the third review round:
@@ -30,7 +38,7 @@ Owner's words: "Q3 Finding wording: Kiro drafts the message text for error-value
 - Design Decision 5 gets the exact texts for the `errorValue` Finding (one template, `This cell shows CODE, which means EXPLANATION.`, with an explanation for each of the ten codes, each worded to be true whatever the source of the code: a formula in the cell, a formula in a cell it depends on, or an error constant that the workbook holds) and the `circularReference` Finding (one text for a cell that refers to itself, one for a group of two or more cells, cells listed in tab order of the sheets, then by row and column number).
 - Requirements 10.7 and 10.8 pin the texts in EARS form. Criterion 10.1 and 10.3 say that a cell in a cycle is reported by the circular-reference Finding and by no error-value Finding, and that a cell that only depends on a cycle gets the code it shows, or no Finding when its value is not an error. A cell that holds an error as a constant gets no error-value Finding, and a formula that reads it gets one when its own value is an error (a `#NULL!` constant is the exception of 10.9: the engine holds it as text, so its readers are marked and get none). A cycle through a defined name is reported with workbook cells only. The wording checks (no spreadsheet program, no dash) apply to the fixed words, and workbook sheet names appear exactly as the workbook has them. The design sentence that said every message text is in the Decision 5 table now points to both tables.
 - Task 16.2 names the builders in `src/model/findings.ts` and the tests: each exact text, verbatim sheet names, tab order against the engine's sheet id, inherited errors, imported error constants, dependents of a cycle, a cycle through a defined name and one-cell and multi-loop cycles. The wording was a draft until the owner approved it in the pull request, which the entry above records.
-- Spec only: no code, no tests, no change to any task checkbox.
+- Spec only: no code, no tests, no change to any task checkbox. This describes the scope of the original wording change only; the reviewed commit later added nine characterization tests.
 
 ## 2026-11-24: block log records no command text
 
