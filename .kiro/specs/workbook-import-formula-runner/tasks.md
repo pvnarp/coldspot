@@ -302,7 +302,7 @@ Conventions that apply to every task:
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE. State which SheetJS behaviors were actually observed in task 13.10.
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 15. Engine foundation: HyperFormula wrapper, load plan and load (`src/engine`)
+- [x] 15. Engine foundation: HyperFormula wrapper, load plan and load (`src/engine`)
   - [x] 15.1 Implement the HyperFormula adapter, config and result mapping
     - Create `src/engine/hyperformulaAdapter.ts` (the only `src/` file that imports `hyperformula`; build, add and read named expressions, `calculateFormula`, dependents and precedents, registered function names for `enGB`), `src/engine/config.ts` (`buildEngineConfig`: `licenseKey: 'gpl-v3'`, `maxRows` 1 048 576, `maxColumns` 16 384, `chooseAddressMappingPolicy` `DenseSparseChooseBasedOnThreshold(0.8)` held in `config.ts` as plain data `addressMapping: { policy: 'threshold', threshold: 0.8 }` that the adapter turns into the policy object, `nullDate` 1904-01-01 when `date1904`) and `src/engine/cellResult.ts` (`ERROR_TYPE_TO_CODE` for `DIV_BY_ZERO`, `NAME`, `VALUE`, `NUM`, `NA`, `REF`, `CYCLE`, `SPILL`, `ERROR`; engine value to `CellResult`; a `#LIC!` value is an engine fault). The supported function set is the registered names minus `ALWAYS_UNSUPPORTED = ['LOOKUP']`.
     - Unit tests: `buildEngineConfig` has `licenseKey: 'gpl-v3'`, the threshold address mapping value and the 1904 date system when set (`DATE(2020,1,1)` gives 42369 in 1904 and 43831 in 1900); the adapter builds a `DenseSparseChooseBasedOnThreshold` of 0.8 (read through the adapter); a sheet holding only a number at `XFD1048576` builds through the adapter, reads the number back and takes under 30 000 ms (the default policy ran out of memory); the error code table, `LOOKUP` is not supported even if a fake registry lists it, `INDIRECT` is not supported.
@@ -329,7 +329,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 6.1, 6.2**
     - Property-based test: Kiro runs property-based tests only in the IDE. Place bare `TRUE` or `FALSE` in any case as an operand and as a function argument, including the fourth argument of `VLOOKUP` and the third of `MATCH`; assert the value is not `#NAME?` and equals the same formula written with `TRUE()` or `FALSE()`.
 
-  - [ ] 15.6 Write property test for workbook-defined TRUE and FALSE
+  - [x] 15.6 Write property test for workbook-defined TRUE and FALSE
     - **Property 8: Workbook names TRUE and FALSE do not change results**
     - **Validates: Requirements 6.3**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate workbooks that define `TRUE` or `FALSE` in any letter case, scope and value, with cells that depend on the name directly and through other cells (deterministic formulas only: no `RAND` or other volatile function, because a volatile dependent can differ between two loads with the override working correctly); assert loading completes, the value of every dependent cell equals the value in the same workbook without those definitions (so no value computed from the workbook's definition remains once loading completes), and exactly one `nameConflict` Finding exists per definition.
