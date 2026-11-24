@@ -1,0 +1,47 @@
+// Lookup vector selection (requirement 11.17). Pure, no DOM or React.
+import type { LookupArg } from './classify';
+import type { SortValue } from './order';
+
+function firstColumn(matrix: ReadonlyArray<ReadonlyArray<SortValue>>): SortValue[] {
+  const column: SortValue[] = [];
+  for (const row of matrix) {
+    const cell = row[0];
+    if (cell !== undefined) column.push(cell);
+  }
+  return column;
+}
+
+function firstRow(matrix: ReadonlyArray<ReadonlyArray<SortValue>>): SortValue[] {
+  return [...(matrix[0] ?? [])];
+}
+
+function width(matrix: ReadonlyArray<ReadonlyArray<SortValue>>): number {
+  return matrix[0]?.length ?? 0;
+}
+
+// Returns the values that the sort check reads, in order. `matrix` holds the values of the range
+// argument that carries the searched data: the table for VLOOKUP and HLOOKUP, the lookup_vector
+// for the 3-argument LOOKUP, the array for the 2-argument LOOKUP, the lookup_array for MATCH and
+// XLOOKUP. `args` is used only to tell the two forms of LOOKUP apart by argument count.
+// Reading where the design is silent: a name that is not a lookup function gives an empty list,
+// and a lookup_vector that is not one row or one column is read as its first row when it has a
+// single row, otherwise as its first column.
+export function selectLookupVector(
+  name: string,
+  args: ReadonlyArray<LookupArg>,
+  matrix: ReadonlyArray<ReadonlyArray<SortValue>>,
+): SortValue[] {
+  switch (name.toUpperCase()) {
+    case 'VLOOKUP':
+    case 'MATCH':
+    case 'XLOOKUP':
+      return firstColumn(matrix);
+    case 'HLOOKUP':
+      return firstRow(matrix);
+    case 'LOOKUP':
+      if (args.length >= 3) return matrix.length === 1 ? firstRow(matrix) : firstColumn(matrix);
+      return width(matrix) > matrix.length ? firstRow(matrix) : firstColumn(matrix);
+    default:
+      return [];
+  }
+}

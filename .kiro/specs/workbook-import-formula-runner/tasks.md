@@ -143,7 +143,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 11.2, 11.3, 11.4, 11.6, 11.10, 11.11, 11.12, 11.13**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate every function with any combination of slots (omitted, empty, number, boolean, text, error, reference-to-empty) and compare with a separately written reference table.
 
-  - [ ] 7.5 Implement lookup vector selection
+  - [x] 7.5 Implement lookup vector selection
     - Create `src/engine/lookup/vector.ts`: `selectLookupVector(name, args, matrix)` per 11.17: first column for `VLOOKUP`, first row for `HLOOKUP`, the lookup vector for the 3-argument `LOOKUP`, the first row of a wide array (otherwise first column) for the 2-argument `LOOKUP`, and the lookup array for `MATCH` and `XLOOKUP` (first column when the array has several rows and columns).
     - Unit tests for each function and for 1 by n, n by 1 and square matrices.
     - _Requirements: 11.17_
