@@ -1,79 +1,188 @@
 #!/bin/bash
-# Pre Tool Use on shell. Allows only container commands on the host shell.
+# Pre Tool Use on shell. Allows only one narrow command form on the host shell.
 # Works with macOS bash 3.2 and newer (bash 3.2 features only). It uses jq when
 # present and a bash-only fallback otherwise to read the command. Exit 2 blocks
-# the command. Where the guard cannot parse a command with confidence, it blocks.
+# the command. Where the guard cannot vouch for a command, it blocks.
 #
-# The rule: a command passes only when every segment starts with exactly
-# "docker compose run --rm dev " followed by a command. Segments are made by
-# splitting on these characters outside quotes and comments: ; and & and |,
-# newline and carriage return. So &&, || and |& split too, and a pipe into a
-# host command is blocked. A carriage return is not whitespace to bash, so it
-# is a separator here and the text after it must start with the container form.
-# Everything else is blocked, read-only host commands included (cat, echo, ls,
-# git, cd, true, scripts, loops). Also blocked:
-# - any redirect the host shell would perform, outside quotes, except
-#   >/dev/null, 2>/dev/null, &>/dev/null, </dev/null and descriptor copies
-#   such as 2>&1, each followed by a space, tab, newline, ; & | or the end
-#   (never a carriage return);
-# - $( and backticks outside single quotes and $'...' quotes (they are expanded
-#   inside double quotes too), and <( and >( outside all quotes;
-# - a ${...} expansion that contains @ (prompt expansion), and also one that
-#   contains a quote, backslash, $, backtick, parenthesis, brace or !, or that
-#   has no closing brace, because the guard cannot check those with confidence;
-# - a leading VAR=value assignment or wrapper (env, sudo, nohup, time,
-#   command, exec) before the docker command, because it no longer matches;
-# - a command that ends inside an open single, double or $'...' quote.
-# Quote handling follows bash: in single quotes everything is text; in $'...'
-# a backslash escapes the next character and nothing is expanded; in double
-# quotes only $( ${ and backticks are expanded. Redirect and <( >( characters
-# inside quotes are text for the container command.
-# Comments follow bash: outside quotes, # starts a comment only at the start of
-# a word (start of the command or after a space, tab, newline, ; & | or an
-# open parenthesis, never after a carriage return or inside a word such as
-# a#b). The comment runs to the next newline, which still ends the segment.
-# A backslash-newline pair outside single quotes and $'...' is removed before
-# any other check, as bash does, so the joined text is what gets checked.
-# When the hook input cannot be read as one JSON object holding a string at
-# tool_input.command, the command is blocked. Plain text input is not accepted.
+# The narrow form (IAC-517). A command passes only when it is exactly
+#   docker compose run --rm dev
+# followed by one or more words, separated by single or repeated spaces. Each
+# word is built only from:
+#   - plain characters: A-Z a-z 0-9 _ - . / : = , + @ %
+#   - single-quoted runs '...' whose content has no ' (and, like the whole
+#     command, no newline, carriage return or NUL). Inside them anything else
+#     is text for the container: # \ " $ | > ; and so on. A word may join plain
+#     and quoted runs, for example --grep='a b'.
+# Everything else is blocked: any other character outside single quotes (# \ "
+# $ backtick ; & | < > ( ) { } [ ] * ? ~ ! ^ and tab), a newline or carriage
+# return anywhere, an unclosed quote, nothing after dev, and anything before
+# docker. Leading and trailing spaces are trimmed. Because no character that
+# bash or zsh treats as syntax can appear outside single quotes, the host shell
+# runs exactly one docker command with these words, in bash 3.2 and in zsh.
+# Anything complex goes inside sh -c '...', which runs in the container.
+#
+# Removed with the old scanner, because the narrow form makes it unreachable:
+# the comment handling, the ANSI-C $'...' quote handling, the backslash-newline
+# joining, the redirect allowlist (/dev/null and 2>&1), the $( ` <( >( checks,
+# the ${...} checks, the segment splitting on ; & | and the leading VAR=value
+# and wrapper checks. Every one of those characters is now blocked outright.
+#
+# Hook input readers (both fail closed):
+# - jq: the whole input is read as a stream (jq -s) and must be exactly one
+#   top-level JSON object with a string at .tool_input.command. jq's exit status
+#   is checked, and a command that holds a NUL is refused.
+# - No jq: a small JSON reader in bash. It accepts one object, rejects any
+#   backslash in the input (the narrow form never needs one), rejects trailing
+#   commas and anything it cannot parse, and takes the command only when the
+#   command key is a direct member of the tool_input object.
+# - Both block when the input holds a NUL byte, including trailing bytes after
+#   it, and when the text "command" or "tool_input" appears more than once.
+#
+# Block log (learning loop): every block appends one line to a git-ignored log:
+# UTC time, the reason, the command with newline, carriage return and tab shown
+# as \n, \r, \t. Default local/guard-blocks.log; COLDSPOT_GUARD_LOG overrides it.
+# Secrets are redacted first (see redact). Logging never changes the result:
+# if the write fails the guard still exits 2, and allowed commands are not logged.
+# Rule: every new bypass or false block becomes a case in scripts/guard-cases.tsv
+# before its fix. scripts/test-hooks.sh runs that file on every gate.
 #
 # Limits:
 # - This is a text check, not a shell parser. Aliases and functions are not
 #   looked into.
-# - Anything inside the container is not checked.
-# - Any argument after "dev" goes to the container, and an agent that edits
-#   compose.yaml could add a host mount.
+# - Anything inside the container is not checked, including everything inside
+#   sh -c '...'. Any argument after "dev" goes to the container, and an agent
+#   that edits compose.yaml could add a host mount.
 # - It is a Kiro hook, so another tool is not covered.
 # - It applies to every agent and chat in this workspace, so the reviewer
 #   sub-agent and IDE sessions cannot run host git commands either. They read
 #   files with the file tools. This is kept on purpose (docs/decisions.md,
 #   2026-11-23).
-# - A payload that has the "command" or "tool_input" key text more than once
-#   is blocked, because jq and the fallback reader could pick different ones.
-# - The fallback reader checks the shape (balanced braces, the command key at
-#   the top of tool_input) but is not a full JSON validator. jq is stricter.
+# - Normal commands with a pipe, a redirect, ; or && or double quotes are
+#   blocked. Kiro puts them inside sh -c '...' (see .kiro/steering/tech.md).
+# - The fallback reader blocks a command whose JSON form needs a backslash (a
+#   double quote or backslash inside single quotes), because it does not decode
+#   escapes. jq decodes them, so jq allows those commands.
+# - The fallback reader is not a full JSON validator beyond the shape it needs.
 # - Pre Task Execution hooks warn but do not block.
 
-fail_unreadable() {
-  echo "guard-shell: could not read the shell command from the hook input, so it was blocked" >&2
-  exit 2
-}
-
-block() {
-  echo "guard-shell: $1 Host shell commands are blocked. Run it as docker compose run --rm dev <command>" >&2
-  exit 2
-}
+export LC_ALL=C
 
 nl=$'\n'
 tab=$'\t'
 cr=$'\r'
+e_n='\n'
+e_r='\r'
+e_t='\t'
 
-# Read the event JSON from stdin, waiting at most 2 seconds.
+case "$0" in
+  */*) GUARD_DIR="${0%/*}" ;;
+  *) GUARD_DIR="." ;;
+esac
+
+# What the block log records as the command. Set once the input is known.
+BLOCKED_TEXT=""
+RED=""
+
+# redact <text>: sets RED to the text with secrets replaced by [redacted]:
+# everything after "Bearer ", the value after = or : in a word whose name holds
+# TOKEN, KEY, SECRET, PASSWORD or AUTH (any case), and any run of 32 or more
+# characters from A-Za-z0-9+/=_-.
+redact() {
+  local s="$1" out="" m pre rest sp v re vre bre
+  bre='^[Bb][Ee][Aa][Rr][Ee][Rr] '
+  re='[[:alnum:]_.-]*([Tt][Oo][Kk][Ee][Nn]|[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Aa][Uu][Tt][Hh])[[:alnum:]_.-]*[=:]'
+  while [[ $s =~ $re ]]; do
+    m="${BASH_REMATCH[0]}"
+    pre="${s%%"$m"*}"
+    rest="${s#*"$m"}"
+    out="${out}${pre}${m}"
+    case "$m" in
+      *:)
+        sp="${rest%%[! ]*}"
+        out="${out}${sp}"
+        rest="${rest#"$sp"}"
+        ;;
+    esac
+    # A Bearer value is redacted by the Bearer rule below, which keeps the word.
+    if [[ $rest =~ $bre ]]; then
+      s="$rest"
+      continue
+    fi
+    case "$rest" in
+      "'"*) vre="^'[^']*'?" ;;
+      '"'*) vre='^"[^"]*"?' ;;
+      *) vre='^[^[:space:]]*' ;;
+    esac
+    v=""
+    if [[ $rest =~ $vre ]]; then v="${BASH_REMATCH[0]}"; fi
+    rest="${rest:${#v}}"
+    out="${out}[redacted]"
+    s="$rest"
+  done
+  s="${out}${s}"
+  re='[Bb][Ee][Aa][Rr][Ee][Rr] '
+  if [[ $s =~ $re ]]; then
+    m="${BASH_REMATCH[0]}"
+    pre="${s%%"$m"*}"
+    s="${pre}${m}[redacted]"
+  fi
+  out=""
+  re='[[:alnum:]+/=_-]{32,}'
+  while [[ $s =~ $re ]]; do
+    m="${BASH_REMATCH[0]}"
+    pre="${s%%"$m"*}"
+    out="${out}${pre}[redacted]"
+    s="${s#*"$m"}"
+  done
+  RED="${out}${s}"
+}
+
+# log_block <reason> <text>: appends one line to the block log. It never fails
+# the guard: every error is dropped and the caller still exits 2.
+log_block() {
+  (
+    local reason="$1" text="$2" path ts dir
+    path="${COLDSPOT_GUARD_LOG:-}"
+    [ -n "$path" ] || path="$GUARD_DIR/../../../local/guard-blocks.log"
+    ts=$(date -u '+%Y-%m-%dT%H:%M:%SZ') || ts="unknown-time"
+    redact "$text"
+    text="$RED"
+    text=${text//"$nl"/"$e_n"}
+    text=${text//"$cr"/"$e_r"}
+    text=${text//"$tab"/"$e_t"}
+    dir="${path%/*}"
+    if [ "$dir" != "$path" ] && [ ! -d "$dir" ]; then mkdir -p "$dir"; fi
+    printf '%s\t%s\t%s\n' "$ts" "$reason" "$text" >> "$path"
+  ) 2>/dev/null
+  return 0
+}
+
+block() {
+  echo "guard-shell: only docker compose run --rm dev <plain words> runs. No pipes, redirects, ;, &&, double quotes or \$. Put anything complex inside sh -c '...'. ($1)" >&2
+  log_block "$1" "$BLOCKED_TEXT"
+  exit 2
+}
+
+fail_unreadable() {
+  local why="${1:-the hook input is not one JSON object with a string at tool_input.command}"
+  echo "guard-shell: could not read the shell command from the hook input, so it was blocked. Only docker compose run --rm dev <plain words> runs. ($why)" >&2
+  log_block "unreadable input: $why" "$BLOCKED_TEXT"
+  exit 2
+}
+
+# Read the event JSON from stdin, waiting at most 2 seconds. read -d '' stops at
+# the first NUL: status 0 means a NUL was found (so bytes after it were not
+# read), 1 means end of input with no NUL, above 1 means a timeout or error.
 input=""
-IFS= read -r -t 2 -d '' input || true
-trimmed="${input#"${input%%[![:space:]]*}"}"
-trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
-[ -n "$trimmed" ] || fail_unreadable
+IFS= read -r -t 2 -d '' input
+read_rc=$?
+BLOCKED_TEXT="$input"
+[ "$read_rc" -ne 0 ] || fail_unreadable "NUL byte in the hook input"
+[ "$read_rc" -le 1 ] || fail_unreadable "timed out reading the hook input"
+case "$input" in
+  *[![:space:]]*) ;;
+  *) fail_unreadable "empty hook input" ;;
+esac
 
 # count_key <text> <key text>: sets COUNT to the number of times the key text appears.
 count_key() {
@@ -87,323 +196,187 @@ count_key() {
   done
 }
 
-# json_depth <text>: sets JD to the brace and bracket depth at the end of the
-# text, or -1 when the text ends inside a string or closes more than it opens.
-json_depth() {
-  local s="$1" i=0 len=${#1} ch d=0 ins=0
-  while [ "$i" -lt "$len" ]; do
-    ch="${s:$i:1}"
-    if [ "$ins" -eq 1 ]; then
-      case "$ch" in
-        "\\") i=$((i + 1)) ;;
-        '"') ins=0 ;;
-      esac
+# Fallback JSON reader (no jq). Globals: T text, P position, STR last string.
+# It accepts one object whose strings hold no backslash (checked before it runs).
+jp_ws() {
+  while :; do
+    case "${T:$P:1}" in
+      " "|"$tab"|"$nl"|"$cr") P=$((P + 1)) ;;
+      *) break ;;
+    esac
+  done
+}
+
+# jp_string: reads a "..." string at P into STR. No escapes exist (no backslash
+# in the input), and a raw control character is not valid JSON, so both fail.
+jp_string() {
+  local rest
+  [ "${T:$P:1}" = '"' ] || fail_unreadable "the JSON reader expected a string"
+  rest="${T:$((P + 1))}"
+  case "$rest" in
+    *'"'*) ;;
+    *) fail_unreadable "a JSON string is not closed" ;;
+  esac
+  STR="${rest%%\"*}"
+  case "$STR" in
+    *[[:cntrl:]]*) fail_unreadable "a JSON string holds a control character" ;;
+  esac
+  P=$((P + ${#STR} + 2))
+}
+
+# jp_value <depth>: skips one JSON value of any kind.
+jp_value() {
+  local rest re
+  [ "$1" -le 16 ] || fail_unreadable "the JSON is nested too deeply"
+  jp_ws
+  case "${T:$P:1}" in
+    '"') jp_string ;;
+    "{") jp_object "$1" 0 ;;
+    "[") jp_array "$1" ;;
+    *)
+      re='^(true|false|null|-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?)'
+      rest="${T:$P}"
+      [[ $rest =~ $re ]] || fail_unreadable "the JSON reader found an unreadable value"
+      P=$((P + ${#BASH_REMATCH[0]}))
+      ;;
+  esac
+}
+
+jp_array() {
+  P=$((P + 1))
+  jp_ws
+  if [ "${T:$P:1}" = "]" ]; then P=$((P + 1)); return 0; fi
+  while :; do
+    jp_value $(($1 + 1))
+    jp_ws
+    case "${T:$P:1}" in
+      ",") P=$((P + 1)) ;;
+      "]") P=$((P + 1)); return 0 ;;
+      *) fail_unreadable "the JSON reader found a bad array" ;;
+    esac
+  done
+}
+
+# jp_object <depth> <mode>: mode 1 is the top-level object (looks for
+# tool_input), mode 2 is the tool_input object (looks for command), 0 is any
+# other object. A trailing comma fails because a key must follow every comma.
+jp_object() {
+  local mode="$2" key
+  P=$((P + 1))
+  jp_ws
+  if [ "${T:$P:1}" = "}" ]; then P=$((P + 1)); return 0; fi
+  while :; do
+    jp_ws
+    jp_string
+    key="$STR"
+    jp_ws
+    [ "${T:$P:1}" = ":" ] || fail_unreadable "the JSON reader expected a colon"
+    P=$((P + 1))
+    jp_ws
+    if [ "$mode" = 1 ] && [ "$key" = "tool_input" ]; then
+      [ "$TI_SEEN" = 0 ] || fail_unreadable "tool_input appears twice"
+      TI_SEEN=1
+      [ "${T:$P:1}" = "{" ] || fail_unreadable "tool_input is not an object"
+      jp_object $(($1 + 1)) 2
+    elif [ "$mode" = 2 ] && [ "$key" = "command" ]; then
+      [ "$CMD_SEEN" = 0 ] || fail_unreadable "command appears twice"
+      CMD_SEEN=1
+      jp_string
+      cmd="$STR"
     else
-      case "$ch" in
-        '"') ins=1 ;;
-        "{"|"[") d=$((d + 1)) ;;
-        "}"|"]")
-          d=$((d - 1))
-          if [ "$d" -lt 0 ]; then JD=-1; return 0; fi
-          ;;
-      esac
+      jp_value $(($1 + 1))
     fi
-    i=$((i + 1))
+    jp_ws
+    case "${T:$P:1}" in
+      ",") P=$((P + 1)) ;;
+      "}") P=$((P + 1)); return 0 ;;
+      *) fail_unreadable "the JSON reader found a bad object" ;;
+    esac
   done
-  if [ "$ins" -eq 1 ]; then JD=-1; else JD=$d; fi
 }
 
-# Fallback reader for the command string, used when jq is missing. It sets cmd.
-# It accepts only one complete object that holds "tool_input":{ ... "command":"..." ... }
-# with the command key directly inside tool_input. Anything else is unreadable.
 parse_fallback() {
-  local t="$1" pre rest mid c sen bs dq nlc tab2 cr2 re lastc
+  T="$1"
+  P=0
+  STR=""
+  TI_SEEN=0
+  CMD_SEEN=0
   cmd=""
-  case "$t" in "{"*"}") ;; *) fail_unreadable ;; esac
-  json_depth "$t"
-  [ "$JD" -eq 0 ] || fail_unreadable
-  case "$t" in *'"tool_input"'*) ;; *) fail_unreadable ;; esac
-  pre="${t%%\"tool_input\"*}"
-  json_depth "$pre"
-  [ "$JD" -eq 1 ] || fail_unreadable
-  pre="${pre%"${pre##*[![:space:]]}"}"
-  case "${pre: -1}" in "{"|",") ;; *) fail_unreadable ;; esac
-  rest="${t#*\"tool_input\"}"
-  re='^[[:space:]]*:[[:space:]]*[{]'
-  if [[ $rest =~ $re ]]; then rest="${rest:${#BASH_REMATCH[0]}}"; else fail_unreadable; fi
-  case "$rest" in *'"command"'*) ;; *) fail_unreadable ;; esac
-  mid="{${rest%%\"command\"*}"
-  json_depth "$mid"
-  [ "$JD" -eq 1 ] || fail_unreadable
-  mid="${mid%"${mid##*[![:space:]]}"}"
-  lastc="${mid: -1}"
-  case "$lastc" in "{"|",") ;; *) fail_unreadable ;; esac
-  rest="${rest#*\"command\"}"
-  re='^[[:space:]]*:[[:space:]]*"'
-  if [[ $rest =~ $re ]]; then rest="${rest:${#BASH_REMATCH[0]}}"; else fail_unreadable; fi
-  re='^(([^"\\]|\\.)*)"'
-  if [[ $rest =~ $re ]]; then
-    c="${BASH_REMATCH[1]}"
-    rest="${rest:${#BASH_REMATCH[0]}}"
-  else
-    fail_unreadable
-  fi
-  re='^[[:space:]]*[,}]'
-  [[ $rest =~ $re ]] || fail_unreadable
-  sen=$'\001'; bs='\'; dq='"'; nlc=$'\n'; tab2=$'\t'; cr2=$'\r'
-  # Turn \\ into a placeholder first and back last, so \\n stays a backslash and n.
-  c=${c//"$bs$bs"/"$sen"}
-  c=${c//"$bs$dq"/"$dq"}
-  c=${c//"${bs}n"/"$nlc"}
-  c=${c//"${bs}t"/"$tab2"}
-  c=${c//"${bs}r"/"$cr2"}
-  c=${c//"${bs}/"/"/"}
-  # Any backslash left is an escape the guard does not decode (\u, \b, \f).
-  case "$c" in *"$bs"*) fail_unreadable ;; esac
-  c=${c//"$sen"/"$bs"}
-  cmd="$c"
+  case "$T" in
+    *'\'*) fail_unreadable "a backslash in the hook input (the no-jq reader does not decode escapes)" ;;
+  esac
+  jp_ws
+  [ "${T:$P:1}" = "{" ] || fail_unreadable "the hook input is not a JSON object"
+  jp_object 1 1
+  jp_ws
+  [ "$P" -eq "${#T}" ] || fail_unreadable "text after the JSON object"
+  [ "$CMD_SEEN" = 1 ] || fail_unreadable "no string at tool_input.command"
 }
 
-# trim only spaces and tabs, the blanks bash itself skips between words.
-trim() {
-  local s="$1" ws=$' \t'
-  s="${s#"${s%%[!$ws]*}"}"
-  s="${s%"${s##*[!$ws]}"}"
-  printf '%s' "$s"
-}
-
-# An allowed redirect is followed by a space, tab, newline, ; & | or the end.
-# A carriage return is not in this list. Between > and /dev/null only a space
-# or tab is allowed.
-allow_end='([ '$'\t'$'\n'';&|]|$)'
-allow_null_re='^((&>|[<>])['$' \t'']*/dev/null)'"$allow_end"
-allow_copy_re='^([<>]&[0-9]+)'"$allow_end"
-
-# Remove backslash-newline pairs the way bash does: outside single quotes and
-# $'...' quotes, and also inside double quotes and comments. Sets JOINED.
-join_lines() {
-  local text="$1" i=0 len=${#1} ch nx q="" out="" last
-  while [ "$i" -lt "$len" ]; do
-    ch="${text:$i:1}"
-    nx="${text:$((i + 1)):1}"
-    case "$q" in
-      "'")
-        out="$out$ch"
-        [ "$ch" = "'" ] && q=""
-        ;;
-      "A")
-        out="$out$ch"
-        if [ "$ch" = "\\" ]; then
-          out="$out$nx"; i=$((i + 1))
-        elif [ "$ch" = "'" ]; then
-          q=""
-        fi
-        ;;
-      '"')
-        if [ "$ch" = "\\" ]; then
-          if [ "$nx" = "$nl" ]; then
-            i=$((i + 1))
-          else
-            out="$out$ch$nx"; i=$((i + 1))
-          fi
-        else
-          out="$out$ch"
-          [ "$ch" = '"' ] && q=""
-        fi
-        ;;
-      "#")
-        if [ "$ch" = "\\" ] && [ "$nx" = "$nl" ]; then
-          i=$((i + 1))
-        else
-          out="$out$ch"
-          [ "$ch" = "$nl" ] && q=""
-        fi
+# check_command <command>: exit 2 unless it is the narrow form.
+check_command() {
+  local c="$1" t pre="docker compose run --rm dev" rest s plain="" q="'" quotes before
+  case "$c" in
+    *"$nl"*|*"$cr"*) block "a newline or carriage return in the command" ;;
+  esac
+  t="${c#"${c%%[! ]*}"}"
+  t="${t%"${t##*[! ]}"}"
+  case "$t" in
+    "$pre "*) ;;
+    "$pre") block "nothing after dev" ;;
+    *) block "the command does not start with docker compose run --rm dev" ;;
+  esac
+  rest="${t#"$pre"}"
+  rest="${rest#"${rest%%[! ]*}"}"
+  [ -n "$rest" ] || block "nothing after dev"
+  # Every quote outside a quoted run opens one, and a quoted run holds no quote,
+  # so an odd number of quotes means one is not closed.
+  quotes="${rest//[!$q]/}"
+  [ $(( ${#quotes} % 2 )) -eq 0 ] || block "a single quote is not closed"
+  # Replace each quoted run by the plain letter q, so it counts as a word part.
+  s="$rest"
+  while :; do
+    case "$s" in
+      *"$q"*)
+        before="${s%%$q*}"
+        plain="${plain}${before}q"
+        s="${s#*$q}"
+        s="${s#*$q}"
         ;;
       *)
-        case "$ch" in
-          "'") q="'"; out="$out$ch" ;;
-          '"') q='"'; out="$out$ch" ;;
-          "\\")
-            if [ "$nx" = "$nl" ]; then
-              i=$((i + 1))
-            else
-              out="$out$ch$nx"; i=$((i + 1))
-            fi
-            ;;
-          '$')
-            if [ "$nx" = "'" ]; then
-              q="A"; out="$out$ch$nx"; i=$((i + 1))
-            else
-              out="$out$ch"
-            fi
-            ;;
-          "#")
-            last="${out: -1}"
-            case "$last" in
-              ""|" "|"$tab"|"$nl"|";"|"&"|"|"|"(") q="#" ;;
-            esac
-            out="$out$ch"
-            ;;
-          *) out="$out$ch" ;;
-        esac
+        plain="${plain}${s}"
+        break
         ;;
     esac
-    i=$((i + 1))
   done
-  JOINED="$out"
-}
-
-# brace_check <text> <index of the $>: blocks a ${...} expansion the guard
-# cannot vouch for. Prompt expansion (${x@P}) can run a command held in a variable.
-brace_check() {
-  local t="$1" i="$2" body rb='}' bc
-  body="${t:$((i + 2))}"
-  case "$body" in
-    *"$rb"*) body="${body%%"$rb"*}" ;;
-    *) block "a \${ expansion has no closing brace, so it cannot be checked." ;;
+  plain="${plain// /}"
+  case "$plain" in
+    *[![:alnum:]_./:=,+@%-]*) block "a character outside plain words and single quotes (such as # \\ \" \$ ; & | < > ( ) { } [ ] * ? ~ ! ^ or a tab)" ;;
   esac
-  for bc in '@' "'" '"' '\' '$' '`' '(' ')' '{' '!'; do
-    case "$body" in
-      *"$bc"*) block "a \${...} expansion containing $bc can run code in the host shell." ;;
-    esac
-  done
-}
-
-# Walk the joined command once. Track quote and comment state like bash, block
-# substitutions and every redirect except the allowed ones, and split on
-# ; & | newline and carriage return outside quotes and comments. The segments,
-# with allowed redirects and comments removed and quotes kept, go in SEGS.
-# States: "" none, ' single, A $'...', " double, # comment.
-scan() {
-  local text="$1" i=0 len=${#1} ch nx np prev="" q="" cur="" rest n d
-  SEGS=()
-  while [ "$i" -lt "$len" ]; do
-    ch="${text:$i:1}"
-    nx="${text:$((i + 1)):1}"
-    np="$ch"
-    case "$q" in
-      "'")
-        cur="$cur$ch"
-        [ "$ch" = "'" ] && q=""
-        ;;
-      "A")
-        cur="$cur$ch"
-        if [ "$ch" = "\\" ]; then
-          cur="$cur$nx"; i=$((i + 1))
-        elif [ "$ch" = "'" ]; then
-          q=""
-        fi
-        ;;
-      '"')
-        case "$ch" in
-          "\\") cur="$cur$ch$nx"; i=$((i + 1)) ;;
-          '`') block "a backtick substitution is expanded by the host shell." ;;
-          '$')
-            [ "$nx" = "(" ] && block "a \$( substitution is expanded by the host shell."
-            [ "$nx" = "{" ] && brace_check "$text" "$i"
-            cur="$cur$ch"
-            ;;
-          '"') q=""; cur="$cur$ch" ;;
-          *) cur="$cur$ch" ;;
-        esac
-        ;;
-      "#")
-        if [ "$ch" = "$nl" ]; then
-          SEGS+=("$cur"); cur=""; q=""
-        fi
-        ;;
-      *)
-        case "$ch" in
-          "'") q="'"; cur="$cur$ch" ;;
-          '"') q='"'; cur="$cur$ch" ;;
-          "\\") cur="$cur$ch$nx"; i=$((i + 1)); np="$nx" ;;
-          '`') block "a backtick substitution is expanded by the host shell." ;;
-          '$')
-            if [ "$nx" = "'" ]; then
-              q="A"; cur="$cur$ch$nx"; i=$((i + 1)); np="'"
-            else
-              [ "$nx" = "(" ] && block "a \$( substitution is expanded by the host shell."
-              [ "$nx" = "{" ] && brace_check "$text" "$i"
-              cur="$cur$ch"
-            fi
-            ;;
-          "#")
-            case "$prev" in
-              ""|" "|"$tab"|"$nl"|";"|"&"|"|"|"(") q="#" ;;
-              *) cur="$cur$ch" ;;
-            esac
-            ;;
-          "<"|">"|"&")
-            if [ "$nx" = "(" ]; then
-              block "a $ch( process substitution is expanded by the host shell."
-            fi
-            if [ "$ch" = "&" ] && [ "$nx" != ">" ]; then
-              SEGS+=("$cur"); cur=""     # a plain separator
-            else
-              rest="${text:$i}"
-              n=0
-              if [[ $rest =~ $allow_null_re ]]; then
-                n=${#BASH_REMATCH[1]}
-              elif [ "$ch" != "&" ] && [[ $rest =~ $allow_copy_re ]]; then
-                n=${#BASH_REMATCH[1]}
-              fi
-              [ "$n" -gt 0 ] || block "a host redirect is blocked, only /dev/null and descriptor copies such as 2>&1 are allowed."
-              # Drop file descriptor digits that sit right before the operator.
-              d="$cur"
-              while :; do
-                case "${d: -1}" in [0-9]) d="${d%?}" ;; *) break ;; esac
-              done
-              case "${d: -1}" in
-                ""|" "|"$tab"|";"|"&"|"|") cur="$d" ;;
-              esac
-              i=$((i + n - 1))
-              np=" "
-            fi
-            ;;
-          ";"|"|"|"$nl"|"$cr") SEGS+=("$cur"); cur="" ;;
-          *) cur="$cur$ch" ;;
-        esac
-        ;;
-    esac
-    prev="$np"
-    i=$((i + 1))
-  done
-  case "$q" in
-    ""|"#") ;;
-    *) block "a quote is still open at the end of the command, so it cannot be checked." ;;
-  esac
-  SEGS+=("$cur")
 }
 
 # Read the command from the event JSON. Both readers fail closed.
 count_key "$input" '"command"'
-[ "$COUNT" -le 1 ] || fail_unreadable
+[ "$COUNT" -le 1 ] || fail_unreadable '"command" appears more than once'
 count_key "$input" '"tool_input"'
-[ "$COUNT" -le 1 ] || fail_unreadable
+[ "$COUNT" -le 1 ] || fail_unreadable '"tool_input" appears more than once'
 
 cmd=""
 if command -v jq >/dev/null 2>&1; then
-  cmd=$(printf '%s' "$input" | jq -er '.tool_input.command | select(type == "string")' 2>/dev/null) || fail_unreadable
+  # The shell appends the jq status after the output, so a trailing newline in
+  # the command survives and the status is checked. jq -r adds one newline.
+  jq_filter='if (length == 1) and ((.[0] | type) == "object") and ((.[0].tool_input | type) == "object") and ((.[0].tool_input.command | type) == "string") and ((.[0].tool_input.command | contains("\u0000")) | not) then .[0].tool_input.command else error("unreadable") end'
+  jq_out=$(printf '%s' "$input" | jq -s -r "$jq_filter" 2>/dev/null; printf 'X%s' "$?")
+  jq_rc="${jq_out##*X}"
+  jq_out="${jq_out%X*}"
+  [ "$jq_rc" = "0" ] || fail_unreadable "jq could not read one JSON object with a string at tool_input.command"
+  cmd="${jq_out%$'\n'}"
 else
-  parse_fallback "$trimmed"
+  parse_fallback "$input"
 fi
-[ -n "$cmd" ] || fail_unreadable
+[ -n "$cmd" ] || fail_unreadable "empty command"
 
-prefix="docker compose run --rm dev "
-JOINED=""
-join_lines "$cmd"
-scan "$JOINED"
-segs=("${SEGS[@]}")
-count=0
-for seg in "${segs[@]}"; do
-  seg=$(trim "$seg")
-  [ -n "$seg" ] || continue
-  count=$((count + 1))
-  case "$seg" in
-    "$prefix"?*) ;;
-    *) block "'${seg%%[[:space:]]*}' does not start with the container form." ;;
-  esac
-done
-[ "$count" -gt 0 ] || fail_unreadable
+BLOCKED_TEXT="$cmd"
+check_command "$cmd"
 
 exit 0

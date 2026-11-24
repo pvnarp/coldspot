@@ -3,6 +3,25 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-23: narrow host shell form, block log and guard eval
+
+Owner's words: "switch the guard to the narrow form and add a learning loop with a simple eval,
+without hurting the Kiro flows judges will see". The guard stays deterministic: no AI inside the hook.
+
+- `guard-shell.sh` passes only `docker compose run --rm dev` followed by plain words (`A-Za-z0-9_-./:=,+@%`)
+  and single-quoted runs. Pipes, redirects, `;`, `&&`, double quotes, `$`, comments, backslashes,
+  newlines and the rest are blocked, and the old scanner (comments, `$'...'`, backslash-newline,
+  redirect allowlist, `${...}` checks) is gone. Kiro puts anything complex inside `sh -c '...'`
+  (`.kiro/steering/tech.md`, "How Kiro runs commands").
+- Readers: jq reads one top-level object and checks its exit status; the no-jq reader blocks any
+  backslash, trailing commas and a `command` key outside `tool_input`; both block a NUL byte.
+- Learning loop: every block is appended to the git-ignored `local/guard-blocks.log` with secrets
+  redacted. Every new bypass or false block becomes a case in `scripts/guard-cases.tsv` before its
+  fix, and `scripts/test-hooks.sh` (so the gate) runs every case. `scripts/guard-ai-eval.sh` is the
+  owner's on-demand Codex eval.
+- Limits: a text check, not a shell parser; anything inside the container (and inside `sh -c '...'`)
+  is not checked; another tool is not covered.
+
 ## 2026-11-23: the host shell guard stays strict for every agent
 
 Owner's words: "keep the guard strict: the reviewer agent and IDE chats stay blocked from host commands"
