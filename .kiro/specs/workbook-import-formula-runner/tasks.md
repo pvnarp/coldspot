@@ -250,7 +250,7 @@ Conventions that apply to every task:
     - Unit tests: truncated directory, damaged central directory, a declared total above the limit, a Word-like zip, a valid package.
     - _Requirements: 3.2, 3.3_
 
-  - [ ] 13.3 Implement package inspection for out-of-scope features
+  - [x] 13.3 Implement package inspection for out-of-scope features
     - Create `src/import/inspectPackage.ts`: pure `inspectPackage(entryNames, readText)` returning a macros notice for `xl/vbaProject.bin` or any `xl/macrosheets/` entry, one pivot notice per `xl/pivotTables/pivotTable*.xml` naming its sheet (from the sheet rels and workbook rels, "a sheet" when it cannot be resolved), one link notice when `xl/externalLinks/externalLink*.xml` exists, and no notice otherwise. Also return the `ExternalLinkModel` list (file base name from the link rels, in the order of `<externalReference>` elements). The adapter strips the `Root Entry/` prefix and the `\u0001Sh33tJ5` pseudo entry before this function sees names.
     - Unit tests: each feature alone and together, a pivot table whose sheet cannot be mapped, no features gives no notice, a link target `Budget.xlsx` gives the file name.
     - _Requirements: 12.1, 12.2, 12.3, 12.5, 12.6_
