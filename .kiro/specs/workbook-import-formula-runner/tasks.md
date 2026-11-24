@@ -255,7 +255,7 @@ Conventions that apply to every task:
     - Unit tests: each feature alone and together, a pivot table whose sheet cannot be mapped, no features gives no notice, a link target `Budget.xlsx` gives the file name.
     - _Requirements: 12.1, 12.2, 12.3, 12.5, 12.6_
 
-  - [ ] 13.4 Write property test for out-of-scope notices
+  - [x] 13.4 Write property test for out-of-scope notices
     - **Property 24: Out-of-scope notices match the package contents**
     - **Validates: Requirements 12.1, 12.2, 12.3, 12.5, 12.6**
     - Property-based test: Kiro runs property-based tests only in the IDE. Create `src/testing/arbPackage.ts` with entry names and rels text with and without macros, pivot tables and external links; assert notices match the contents and a model is still produced when notices exist.
