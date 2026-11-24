@@ -73,7 +73,7 @@ Conventions that apply to every task:
     - The dependence on `cdn.sheetjs.com` for every install and gate run is an accepted risk (`docs/decisions.md`, 2026-11-21).
     - _Requirements: 15.1, 15.2_
 
-  - [ ] 4.2 Write the lockfile test
+  - [x] 4.2 Write the lockfile test
     - Create `src/config/lockfile.test.ts`. Assert the `xlsx` entry in `package-lock.json` has `version` of at least 0.20.2, a `resolved` URL on `https://cdn.sheetjs.com/`, and an `integrity` value starting with `sha512-`. Assert `package.json` lists `xlsx` by tarball URL.
     - _Requirements: 15.2_
 
