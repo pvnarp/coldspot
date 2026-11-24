@@ -9,7 +9,7 @@ Conventions that apply to every task:
 - Every node, npm and test command runs as `docker compose run --rm dev <command>`. Nothing runs or is installed on the Mac. Dependencies are pinned to exact versions.
 - Tests are required. Never edit or delete a test to make it pass. If a test looks wrong, stop and say why.
 - Property-based tests use fast-check with at least 100 runs and carry the tag `Feature: workbook-import-formula-runner, Property N: <title>`. Kiro runs property-based tests only in the IDE. The same suites also run in the container with `docker compose run --rm dev npm test`, which is what the gate uses.
-- Browser tests (Playwright with Chromium) cannot run until task 2 builds the dev image. They are written in task 25 and must not be reported as passing until they have actually run in that image. The gate does not run them.
+- Browser tests (Playwright with Chromium) cannot run until task 2 builds the dev image. They are written in task 25 and must not be reported as passing until they have actually run in that image. The gate's app check runs the whole e2e suite (`npm run test:e2e`) after the unit tests.
 - No task says a thing ran, passed or was verified unless it did. Record limits next to results.
 - No em dashes or en dashes anywhere, including code, test names and messages.
 - Do not use Kiro's "Run all" tasks. Run one task at a time.
@@ -44,21 +44,21 @@ Conventions that apply to every task:
     - Limit to state in the test header: the stub proves the gate's control flow, not that the container commands work. The real run is `bash local-ci/gate.sh quick` on the committed head.
     - _Requirements: 15.4, 15.5, 15.6_
 
-- [ ] 2. Add Playwright and Chromium to the dev image (design Decision 13)
-  - [ ] 2.1 Extend the `dev` image in `compose.yaml`
+- [x] 2. Add Playwright and Chromium to the dev image (design Decision 13)
+  - [x] 2.1 Extend the `dev` image in `compose.yaml`
     - Keep the single `dev` service, the `node:26.13.1-bookworm-slim` base on arm64, the non-root `node` user, the `node_modules` volume and the 127.0.0.1 port binding.
     - In `dockerfile_inline`, take one `PLAYWRIGHT_VERSION` build argument from `build.args`, switch to root, set `PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`, run `npx -y playwright@${PLAYWRIGHT_VERSION} install --with-deps chromium` (try `--only-shell` first and fall back to the full install if a test needs the new headless mode), `chmod -R a+rX /ms-playwright`, then `USER node`. Browsers live in the image, not a volume.
     - Add `init: true` and `ipc: host` to the service. No `--no-sandbox`, no root at run time.
     - Build with `docker compose build dev`. The build needs network. If image size or build time becomes a problem, move the steps to a second `e2e` service (the design's fallback) and record that in `docs/decisions.md` only if the owner agrees.
     - _Requirements: 15.1_
 
-  - [ ] 2.2 Add `@playwright/test` and a smoke test
+  - [x] 2.2 Add `@playwright/test` and a smoke test
     - Install `@playwright/test` at the same exact version as the image build argument (1.64.1 is the version the design ran, so confirm it still matches). Add the `test:e2e` script and `playwright.config.ts` (Chromium project, `testDir: 'e2e'`, no sandbox flags).
     - Create `e2e/smoke.spec.ts`: launch Chromium as the `node` user, load a trivial page, assert it renders. This is the check that the image works.
     - Do not claim the smoke test passed until `docker compose run --rm dev npm run test:e2e` has run in the rebuilt image.
     - _Requirements: 15.1, 15.2_
 
-  - [ ] 2.3 Write the Playwright version match test
+  - [x] 2.3 Write the Playwright version match test
     - Create `src/config/playwrightVersion.test.ts`. Read `package.json` and `compose.yaml` (both are mounted at `/app`) and fail when the `@playwright/test` version differs from the `PLAYWRIGHT_VERSION` build argument, or when either is a range.
     - _Requirements: 15.2_
 

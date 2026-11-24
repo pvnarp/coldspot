@@ -204,7 +204,8 @@ check_kiro() {
 }
 
 # The app checks. While the repo holds no package.json or src/ the check
-# passes. Otherwise it runs npm ci, typecheck, lint, tests and build inside the dev
+# passes. Otherwise it runs npm ci, typecheck, lint, tests, the Playwright smoke
+# test (test:e2e) and build inside the dev
 # container on the git archive snapshot, under a fresh Compose project name,
 # so the node_modules volume is new and every run installs from the lockfile.
 # The project's containers, volumes and built image are removed afterwards.
@@ -241,6 +242,7 @@ check_app() {
     echo "gate-step: typecheck"; npm run typecheck
     echo "gate-step: lint"; npm run lint
     echo "gate-step: test"; NO_COLOR=1 npm test
+    echo "gate-step: test:e2e"; npm run test:e2e
     echo "gate-step: build"; npm run build
   ' 2>&1)
   rc=$?
@@ -261,7 +263,7 @@ check_app() {
   esc=$(printf '\033')
   summary=$(printf '%s\n' "$out" | sed "s/${esc}\[[0-9;]*[A-Za-z]//g" | grep -E '^ *Tests +[0-9]' | tail -n 1 | sed 's/^ *//')
   # The step exit codes decide pass or fail. The summary line is evidence only.
-  echo "npm ci, typecheck, lint, test and build passed. vitest: ${summary:-vitest summary not found}"
+  echo "npm ci, typecheck, lint, test, test:e2e and build passed. vitest: ${summary:-vitest summary not found}"
   return 0
 }
 

@@ -3,6 +3,22 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-23: Chromium runs without its sandbox in the dev container
+
+Owner's words: "accept --no-sandbox inside the container"
+
+Playwright 1.64.1 adds `--no-sandbox` to Chromium unless `chromiumSandbox` is `true`, and a launch
+with `chromiumSandbox: true` in the dev image fails with "Chromium sandboxing failed!". The
+container is the isolation boundary, and it mounts the repo read and write, so a renderer exploit
+would reach the repo. Tests therefore load only local pages and never visit an untrusted site.
+
+## 2026-11-23: the gate runs the full e2e suite
+
+Owner's words: "keep the full e2e suite in the gate"
+
+The gate's app check runs `npm run test:e2e` after the unit tests, so every browser test added
+later decides the gate. The gate therefore needs the dev image with Chromium.
+
 ## 2026-11-23: TypeScript 7 for typecheck, TypeScript 6 API for the linter
 
 Owner's words: "TypeScript 7.0.2 runs typecheck. typescript-eslint 8.74.0 supports only
