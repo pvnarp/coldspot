@@ -85,7 +85,12 @@ export function registeredFunctionNames(): string[] {
 function toValue(raw: unknown): EngineValue {
   if (raw instanceof DetailedCellError) return { errorType: raw.type };
   if (raw === null || raw === undefined) return null;
-  if (typeof raw === 'number' || typeof raw === 'string' || typeof raw === 'boolean') return raw;
+  if (typeof raw === 'number') {
+    // HyperFormula 3.5.0 reads some finite stored numbers back as NaN or infinity (below about
+    // 1e-290, and 1.8e308). A non-finite number is not plain data, so it is the NUM error.
+    return Number.isFinite(raw) ? raw : { errorType: 'NUM' };
+  }
+  if (typeof raw === 'string' || typeof raw === 'boolean') return raw;
   // Anything else is not a value the callers read.
   return { errorType: 'SPILL' };
 }

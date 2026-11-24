@@ -387,6 +387,31 @@ describe('loadWorkbook: defined names', () => {
   });
 });
 
+describe('PR #28 review round 1, blocking 5: a name definition gets the same _xlfn. rule as a cell formula', () => {
+  it('uses a name defined as _xlfn.XLOOKUP(...) and gives the same value as the call in a cell', () => {
+    const loaded = loadWorkbook(
+      model(
+        [
+          sheet('S', [
+            num('A1', 1),
+            num('A2', 2),
+            num('B1', 10),
+            num('B2', 20),
+            f('C1', 'Pick'),
+            f('C2', '_xlfn.XLOOKUP(2,A1:A2,B1:B2)'),
+          ]),
+        ],
+        [{ name: 'Pick', scope: null, reference: '_xlfn.XLOOKUP(2,S!$A$1:$A$2,S!$B$1:$B$2)' }],
+      ),
+    );
+    expect(loaded.names[0]?.usable).toBe(true);
+    expect(loaded.engine.namedExpressionFormula('Pick')).toBe('=XLOOKUP(2,S!$A$1:$A$2,S!$B$1:$B$2)');
+    expect(value(loaded, 'S', 1, 2)).toBe(20);
+    expect(value(loaded, 'S', 0, 2)).toBe(20);
+    loaded.engine.destroy();
+  });
+});
+
 describe('loadWorkbook: formulas', () => {
   it('strips _xlfn. from function names before loading', () => {
     const loaded = loadWorkbook(

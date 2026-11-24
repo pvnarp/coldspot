@@ -3,19 +3,51 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-24: Non-finite engine numbers
+
+Owner's words, when asked what a non-finite engine value should become, after HyperFormula 3.5.0 read a finite stored number below about 1e-290 in magnitude (for example 1E-300) back as NaN and about 1.8e308 as Infinity, and no requirement said what the user sees (pull request #28, review round 1, blocking 3). The label they chose:
+
+"Engine #NUM! error (Recommended)"
+
+The option text:
+
+"Map a NaN or infinite engine value to the error result `#NUM!` (Excel's own code for numbers it cannot represent). Users see an error value on that cell like any other, and the plain-data check holds. Spec edit in design (result mapping) and task 15.1; requirements.md unchanged. Cost: 1E-300 shows #NUM! even though Excel would show the number."
+
+- A number that is NaN, Infinity or -Infinity becomes the error result `#NUM!` in the adapter and in `toCellResult`, each element of a `calculateFormula` matrix included. Design "Finding" notes and tasks 15.1 and 15.4 say so. requirements.md is unchanged.
+
+## 2026-11-24: Defined name formula prefixes
+
+Owner's words, when asked which rule applies to a defined name's definition, since design load step 2 passed it to HyperFormula as `'=' + Ref` (raw) while cell formulas get `toEngineFormula`, which strips the `_xlfn.` prefix, and the code applied it to names too (pull request #28, review round 1, blocking 5). The label they chose:
+
+"Normalize like cells (Recommended)"
+
+The option text:
+
+"Keep Kiro's behavior and change design step 2 to say definitions get the same `toEngineFormula` as cell formulas, with a named-formula test. Consistent: the same function behaves the same in a cell and in a name. Spec edit in design only."
+
+- A name definition is passed as `'=' + toEngineFormula(Ref)`, the same as a cell formula. Design load step 2 says so, and a named-formula test checks that a name defined as `_xlfn.XLOOKUP(...)` gives the same value as the call in a cell. The code did not change for this decision.
+
 ## 2026-11-24: Sheet allocation limit
 
-Owner's words, when asked how to count a sheet's array allocation in design "Load limits" when task 15.2's example (a lone `XFD1048576` cell fails `too_large`) did not match the design's counting rule. The option they chose read: "Kiro fixes task 15.2's example: the lone XFD1048576 cell loads (1 064 960 slots), and the too_large test uses a sheet over 2 000 000 (for example 123 rows reaching column XFD)."
+Owner's words, when asked how to count a sheet's array allocation in design "Load limits" when task 15.2's example (a lone `XFD1048576` cell fails `too_large`) did not match the design's counting rule. The label they chose:
 
-"Keep design rule"
+"Keep design rule (Recommended)"
+
+The option text:
+
+"Kiro fixes task 15.2's example: the lone XFD1048576 cell loads (1 064 960 slots), and the too_large test uses a sheet over 2 000 000 (for example 123 rows reaching column XFD). Also corrects the design sentence that implies the lone cell fails, and pins in a test that loading it works in the container. Cost: a sparse far-corner sheet costs about a million row arrays in HyperFormula; time and memory unmeasured until that test runs."
 
 - The counting rule stays: rows up to the last used row plus the sum of used row lengths, limit 2 000 000. A lone cell at `XFD1048576` counts 1 064 960 slots and loads. Task 15.2 and design "Load limits" now say so, and the `too_large` test uses 123 rows that each reach `XFD` (2 015 355 slots). requirements.md is unchanged.
 
 ## 2026-11-24: HyperFormula address mapping
 
-Owner's words, when told that a lone cell at `XFD1048576` ran HyperFormula out of memory under its default address mapping (one run, 4 GB), while `DenseSparseChooseBasedOnThreshold(0.8)` built it in 40 ms with 60 MB heap and `AlwaysSparse` in 38 ms with 60 MB (one run each). The option they chose read: "Design step 4 and task 15.1 set `chooseAddressMappingPolicy: new DenseSparseChooseBasedOnThreshold(0.8)` (dense for well-filled sheets, sparse for sparse ones), with a test that the lone cell loads. Keep the design's counting rule and your earlier choice; task 15.2's example becomes 'loads'."
+Owner's words, when told that a lone cell at `XFD1048576` ran HyperFormula out of memory under its default address mapping (one run, 4 GB), while `DenseSparseChooseBasedOnThreshold(0.8)` built it in 40 ms with 60 MB heap and `AlwaysSparse` in 38 ms with 60 MB (one run each). The label they chose:
 
-"Threshold policy"
+"Threshold policy (Recommended)"
+
+The option text:
+
+"Design step 4 and task 15.1 set `chooseAddressMappingPolicy: new DenseSparseChooseBasedOnThreshold(0.8)` (dense for well-filled sheets, sparse for sparse ones), with a test that the lone cell loads. Keep the design's counting rule and your earlier choice; task 15.2's example becomes 'loads'. Cost: two spec edits, and a dense-sheet speed check left for task 25.6."
 
 - The engine config sets the threshold policy, held as plain data in `config.ts` and built into the policy object by the adapter. A pin test builds the lone cell through the adapter. Speed on dense sheets under this policy is not measured; task 25.6 times one. requirements.md is unchanged.
 

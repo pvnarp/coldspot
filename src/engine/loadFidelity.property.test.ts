@@ -91,7 +91,8 @@ const arbCase: fc.Arbitrary<{ model: WorkbookModel; extras: (SheetExtras | null)
     })),
 );
 
-const seenOutsideBand = { count: 0 };
+// Counts how often each outcome of the value rule was reached; the property asserts both are above 0.
+const numberOutcomes = { readWithinTolerance: 0, readAsNumError: 0 };
 
 function engineAt(
   loaded: LoadedWorkbook,
@@ -104,6 +105,24 @@ function engineAt(
   return { sheet, row: parsed.row - 1, col: parsed.column - 1 };
 }
 
+// Rule for a generated finite number (Property 5, task 15.4): the read value is the number within a
+// relative tolerance of 1e-9 (exact equality for 0, no absolute tolerance), or, where HyperFormula
+// 3.5.0 reads it as NaN or infinity, the error NUM (the adapter converts those, blocking 3). The
+// engine reads NaN below about 1e-290 and infinity near 1.8e308 (loadObservations.test.ts), so the
+// error is accepted only outside 1e-289 to 1e300 in magnitude.
+function expectNumberRead(actual: unknown, expected: number): void {
+  const magnitude = Math.abs(expected);
+  if (typeof actual === 'number') {
+    if (expected === 0) expect(actual).toBe(0);
+    else expect(Math.abs(actual - expected)).toBeLessThanOrEqual(1e-9 * magnitude);
+    numberOutcomes.readWithinTolerance += 1;
+    return;
+  }
+  expect(actual).toEqual({ errorType: 'NUM' });
+  expect(magnitude < 1e-289 || magnitude > 1e300).toBe(true);
+  numberOutcomes.readAsNumError += 1;
+}
+
 function expectConstantReadBack(
   loaded: LoadedWorkbook,
   sheetName: string,
@@ -113,16 +132,8 @@ function expectConstantReadBack(
   const at = engineAt(loaded, sheetName, cell.address);
   const actual = loaded.engine.cellValue(at);
   if (typeof expected === 'number') {
-    // cellValue rounds high precision numbers (hyperformulaFacts.test.ts), so compare with a tolerance
-    // and compare the stored content exactly. Outside 1e-100 to 1e100 cellValue is not faithful
-    // (loadObservations.test.ts), so only the stored content is checked there.
-    const magnitude = Math.abs(expected);
-    if (magnitude === 0 || (magnitude >= 1e-100 && magnitude <= 1e100)) {
-      expect(typeof actual).toBe('number');
-      expect(Math.abs((actual as number) - expected)).toBeLessThanOrEqual(1e-9 + 1e-9 * magnitude);
-    } else {
-      seenOutsideBand.count += 1;
-    }
+    expectNumberRead(actual, expected);
+    // The stored content is exact for every number.
     expect(loaded.engine.cellSerialized(at)).toBe(expected);
   } else {
     expect(actual).toEqual(expected);
@@ -246,6 +257,7 @@ describe('load fidelity', () => {
       expect({ name, reached: count > 0 }).toEqual({ name, reached: true });
     }
 
-    expect(seenOutsideBand.count > 0).toBe(true);
+    expect(numberOutcomes.readWithinTolerance > 0).toBe(true);
+    expect(numberOutcomes.readAsNumError > 0).toBe(true);
   });
 });

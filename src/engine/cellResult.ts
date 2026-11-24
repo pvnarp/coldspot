@@ -36,5 +36,8 @@ export function toCellResult(value: EngineValue): CellResult {
     // An error type outside the table is shown as the generic parse-failure code.
     return { kind: 'error', code: code ?? '#ERROR!' };
   }
+  // A number that is not finite is the error #NUM!. The adapter already converts these, so this
+  // covers an EngineValue built by hand.
+  if (typeof value === 'number' && !Number.isFinite(value)) return { kind: 'error', code: '#NUM!' };
   return { kind: 'value', value };
 }
