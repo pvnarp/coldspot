@@ -25,7 +25,7 @@ export interface FormulaToken {
 
 const WHITESPACE = /\s+/y;
 const NUMBER = /(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/y;
-const NAME = /[\p{L}_\\$][\p{L}\p{N}_.\\$]*/uy;
+const NAME = /[\p{L}_\\$][\p{L}\p{M}\p{N}_.\\$]*/uy;
 const ERROR_LITERAL =
   /#(?:N\/A|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|NULL!|SPILL!|CALC!|GETTING_DATA)/iy;
 const TWO_CHAR_OPERATORS: ReadonlySet<string> = new Set(['<=', '>=', '<>']);
@@ -53,12 +53,17 @@ function quotedEnd(text: string, index: number, quote: string): number {
   return text.length;
 }
 
-// End offset of a bracketed run that starts on `[`. Brackets may nest (`[Table1[Col]]`).
+// End offset of a bracketed run that starts on `[`. Brackets may nest (`[Table1[Col]]`). Inside,
+// an apostrophe escapes the next `[`, `]`, `#` or `'` (`[[Age '[0,18)]]`), so that character is
+// not a bracket.
 function bracketEnd(text: string, index: number): number {
   let depth = 0;
   for (let i = index; i < text.length; i += 1) {
     const ch = text[i];
-    if (ch === '[') depth += 1;
+    if (ch === "'" && i > index) {
+      const next = text[i + 1];
+      if (next === '[' || next === ']' || next === '#' || next === "'") i += 1;
+    } else if (ch === '[') depth += 1;
     else if (ch === ']') {
       depth -= 1;
       if (depth === 0) return i + 1;

@@ -31,10 +31,25 @@ export function findExternalLinkIndexes(text: string): number[] {
     if (t.kind === 'sheetName' && isBang(tokens[i + 1])) {
       add(linkIndex(QUOTED_INDEX.exec(t.text)));
     } else if (t.kind === 'bracket') {
-      const next = tokens[i + 1];
-      const after = tokens[i + 2];
-      const sheetThenBang = next !== undefined && next.kind === 'name' && isBang(after);
-      if (sheetThenBang || isBang(next)) add(linkIndex(BRACKET_INDEX.exec(t.text)));
+      // `Table1[1]` is a table reference, not a link: a link bracket does not follow a name.
+      const prev = tokens[i - 1];
+      if (prev !== undefined && prev.kind === 'name' && prev.end === t.start) continue;
+      if (!BRACKET_INDEX.test(t.text)) continue;
+      // The sheet part is nothing (`[n]!Name`), or one sheet, or a 3D range of two sheets.
+      // Sheet names may start with a digit, so a number token counts as part of the name.
+      let j = i + 1;
+      const isSheetPart = (k: number): boolean => {
+        const s = tokens[k];
+        return s !== undefined && (s.kind === 'name' || s.kind === 'number');
+      };
+      if (isSheetPart(j)) {
+        j += 1;
+        const colon = tokens[j];
+        if (colon !== undefined && colon.kind === 'operator' && colon.text === ':' && isSheetPart(j + 1)) {
+          j += 2;
+        }
+      }
+      if (isBang(tokens[j])) add(linkIndex(BRACKET_INDEX.exec(t.text)));
     }
   }
   return found;

@@ -91,14 +91,22 @@ export function findFunctionCalls(tokens: readonly FormulaToken[]): FormulaCall[
   return calls;
 }
 
-// True for a call to INDEX or OFFSET at any depth. Text inside strings, quoted sheet names and
-// brackets is never a call (those are single tokens), and a name `Index` with no opening
-// parenthesis right after it is not a call.
+// True for a call to INDEX or OFFSET at any depth (design, table shape check, step 2): a name
+// token `INDEX` or `OFFSET` (upper-cased, `_xlfn.` removed) whose next token that is not
+// whitespace is an opening parenthesis. This is looser than `findFunctionCalls`, which needs the
+// parenthesis right after the name, because the shape check must also see `INDEX (A1:B5,1,0)`.
+// Text inside strings, quoted sheet names and brackets is never a call (those are single
+// tokens), and a name `Index` with no opening parenthesis after it is not a call.
 export function hasIndexOrOffsetCall(tokens: readonly FormulaToken[]): boolean {
   for (let i = 0; i < tokens.length; i += 1) {
-    if (!isCallAt(tokens, i)) continue;
-    const name = normalizeFunctionName((tokens[i] as FormulaToken).text);
-    if (name === 'INDEX' || name === 'OFFSET') return true;
+    const t = tokens[i] as FormulaToken;
+    if (t.kind !== 'name') continue;
+    const name = t.text.replace(/^(?:_xlfn\.)+/i, '').toUpperCase();
+    if (name !== 'INDEX' && name !== 'OFFSET') continue;
+    let j = i + 1;
+    while (tokens[j]?.kind === 'whitespace') j += 1;
+    const next = tokens[j];
+    if (next !== undefined && next.kind === 'paren' && next.text === '(') return true;
   }
   return false;
 }

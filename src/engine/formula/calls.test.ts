@@ -70,6 +70,8 @@ describe('findFunctionCalls', () => {
     expect(calls('MATCH(25,A1:A5,D1)')[0]?.args[2]).toEqual({ kind: 'expression', text: 'D1' });
     expect(calls('VLOOKUP(25,A1:B5,2)')[0]?.args).toHaveLength(3);
     expect(calls('VLOOKUP(25,A1:B5,2,)')[0]?.args[3]).toEqual({ kind: 'empty' });
+    expect(calls('VLOOKUP(25,A1:B5,2,D1)')[0]?.args[3]).toEqual({ kind: 'expression', text: 'D1' });
+    expect(calls('VLOOKUP(25,A1:B5,2,D1)')[0]?.args).toHaveLength(4);
     expect(calls('XLOOKUP(25,A1:A5,B1:B5,"nf",-1)')[0]?.args).toHaveLength(5);
     expect(calls('XLOOKUP(25,A1:A5,B1:B5,"nf",-1,)')[0]?.args[5]).toEqual({ kind: 'empty' });
     expect(calls('XLOOKUP(25,A1:A5,B1:B5,"nf",,)')[0]?.args.slice(4)).toEqual([
@@ -84,6 +86,33 @@ describe('findFunctionCalls', () => {
     expect(calls('[SUM(1)]')).toEqual([]);
     expect(calls('Index+1')).toEqual([]);
     expect(calls('Index (1)')).toEqual([]);
+  });
+
+  it('keeps an escaped bracket in a structured reference from swallowing the next argument', () => {
+    const found = calls("MATCH(A2,Bands[[Age '[0,18)]],0)");
+    expect(found).toHaveLength(1);
+    expect(found[0]?.args).toEqual([
+      { kind: 'expression', text: 'A2' },
+      { kind: 'expression', text: "Bands[[Age '[0,18)]]" },
+      { kind: 'expression', text: '0' },
+    ]);
+    expect(calls("MATCH(A2,T[[a ']b]],0)")[0]?.args[2]).toEqual({ kind: 'expression', text: '0' });
+    expect(calls("MATCH(A2,T[[a '#b]],0)")[0]?.args[2]).toEqual({ kind: 'expression', text: '0' });
+    expect(calls("MATCH(A2,T[[a ''b]],0)")[0]?.args[2]).toEqual({ kind: 'expression', text: '0' });
+  });
+
+  it('keeps a combining mark inside a function name', () => {
+    expect(calls('Cre\u0301ditNet(A1)')[0]?.name).toBe('Cre\u0301ditNet'.toUpperCase());
+    expect(calls('Cre\u0301ditNet(A1)')[0]?.name).toBe('CRE\u0301DITNET');
+    expect(calls('Cr\u00e9ditNet(A1)')[0]?.name).toBe('CR\u00c9DITNET');
+  });
+
+  it('reads a call only when the name is directly followed by a parenthesis', () => {
+    // findFunctionCalls keeps the adjacency rule of the stored-formula grammar for a call.
+    expect(calls('INDEX (A1:B5,1,0)')).toEqual([]);
+    expect(calls('INDEX(A1:B5,1,0)')).toHaveLength(1);
+    // hasIndexOrOffsetCall follows design step 2 of the table shape check: next non-whitespace token.
+    expect(hasIO('INDEX (A1:B5,1,0)')).toBe(true);
   });
 
   it('ends an unclosed call at the end of the text', () => {
@@ -105,6 +134,15 @@ describe('hasIndexOrOffsetCall', () => {
     expect(hasIO('INDEX(A1:C3,1,1)')).toBe(true);
     expect(hasIO('offset(A1,0,0)')).toBe(true);
     expect(hasIO('_xlfn.Index(A1:C3,1)')).toBe(true);
+  });
+
+  it('finds a call with whitespace between the name and the opening parenthesis', () => {
+    expect(hasIO('INDEX (A1:B5,1,0)')).toBe(true);
+    expect(hasIO('1+offset \t (A1,1)')).toBe(true);
+    expect(hasIO('_xlfn.INDEX (A1:B5,1)')).toBe(true);
+    expect(hasIO('INDEX (')).toBe(true);
+    expect(hasIO('INDEX +(1)')).toBe(false);
+    expect(hasIO('INDEX ')).toBe(false);
   });
 
   it('finds a call at any depth', () => {

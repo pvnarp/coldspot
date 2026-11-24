@@ -34,8 +34,8 @@ describe('tokenizer and argument slots (property)', () => {
       { numRuns: 300 },
     );
 
-    // Arbitrary text, including non-ASCII, lone surrogates and unclosed quotes: still lossless
-    // and never throws.
+    // Arbitrary text, including non-ASCII and unclosed quotes: still lossless and never throws.
+    // fast-check's binary unit never makes a lone surrogate, so those are listed here.
     fc.assert(
       fc.property(fc.string({ unit: 'binary', maxLength: 60 }), (text) => {
         expect(
@@ -46,5 +46,29 @@ describe('tokenizer and argument slots (property)', () => {
       }),
       { numRuns: 200 },
     );
+    for (const text of [
+      '\uD800',
+      '\uDC00',
+      '\uDC00\uD800',
+      '"a\uD800b"',
+      '"a\uDC00"',
+      "'a\uD800b'!A1",
+      'na\uD800me(1)',
+      'na\uDC00me(1,2)',
+      '\uD800(1)',
+      '[a\uD800b]',
+      'SUM(1,\uD800,2)',
+    ]) {
+      const tokens = tokenizeFormula(text);
+      expect(tokens.map((t) => t.text).join('')).toBe(text);
+      expect(tokens.length).toBeGreaterThan(0);
+      let offset = 0;
+      for (const t of tokens) {
+        expect(t.start).toBe(offset);
+        offset = t.end;
+      }
+      expect(offset).toBe(text.length);
+      expect(() => findFunctionCalls(tokens)).not.toThrow();
+    }
   });
 });

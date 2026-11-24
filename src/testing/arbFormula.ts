@@ -53,12 +53,38 @@ const arbArrayConstant: fc.Arbitrary<Piece> = fc
   )
   .map((rows) => ({ text: `{${rows.map((r) => r.join(',')).join(';')}}`, calls: [] }));
 
+const arbBoolean: fc.Arbitrary<Piece> = fc
+  .tuple(fc.constantFrom('TRUE', 'FALSE'), fc.array(fc.boolean(), { minLength: 5, maxLength: 5 }))
+  .map(([word, flips]) => ({
+    text: [...word].map((c, i) => (flips[i] === true ? c.toLowerCase() : c)).join(''),
+    calls: [] as ExpectedCall[],
+  }));
+
+// Text that is not a call: a name before a space and `(` is not a call, and a structured
+// reference keeps its commas and escaped brackets (`'[`, `']`, `'#`, `''`) inside one token.
+const arbNonCall: fc.Arbitrary<Piece> = fc
+  .constantFrom(
+    'INDEX (A1:B5,1,0)',
+    'offset (A1,1)',
+    '_xlfn.Index (A1:A3,2)',
+    "Bands[[Age '[0,18)]]",
+    "Bands[[Age '],'#x]]",
+    "Bands[[It''s]]",
+    "Table1[[#Headers],[Col '[1]]",
+    'Table1[Col]',
+    '[2]Jan:Dec!B4',
+    '[1]2025!B4',
+    "'[2]Jan:Dec'!B4",
+    "'[3]2025 Plan'!A1",
+  )
+  .map((text) => ({ text, calls: [] as ExpectedCall[] }));
+
 const arbLeaf: fc.Arbitrary<Piece> = fc.oneof(
   fc.integer({ min: -50, max: 500 }).map((n) => ({ text: String(n), calls: [] as ExpectedCall[] })),
   fc.constantFrom('A1', '$A$1', 'B2:C9', 'Rate', 'Sheet2!A1', '[1]Sheet1!A1', '#REF!', '1.5E+3')
     .map((text) => ({ text, calls: [] as ExpectedCall[] })),
-  fc.constantFrom('TRUE', 'FALSE', 'true', 'false', 'True', 'fAlSe')
-    .map((text) => ({ text, calls: [] as ExpectedCall[] })),
+  arbBoolean,
+  arbNonCall,
   arbStringLiteral,
   arbQuotedSheetRef,
   arbArrayConstant,
@@ -69,7 +95,7 @@ const arbName: fc.Arbitrary<{ written: string; name: string }> = fc
     fc.constantFrom('', '', '_xlfn.', '_xlws.', '_XLFN.'),
     fc.constantFrom(
       'SUM', 'MATCH', 'VLOOKUP', 'HLOOKUP', 'XLOOKUP', 'LOOKUP', 'IF', 'IFERROR', 'INDEX',
-      'OFFSET', 'NOW', 'FOOBAR', 'RANDBETWEEN',
+      'OFFSET', 'NOW', 'FOOBAR', 'RANDBETWEEN', 'Cre\u0301ditNet', 'CR\u00c9DITNET',
     ),
     fc.constantFrom<'upper' | 'lower' | 'mixed'>('upper', 'lower', 'mixed'),
   )
@@ -80,7 +106,7 @@ const arbName: fc.Arbitrary<{ written: string; name: string }> = fc
         : style === 'lower'
           ? base.toLowerCase()
           : base.replace(/./g, (c, i: number) => (i % 2 === 0 ? c.toLowerCase() : c));
-    return { written: `${prefix}${body}`, name: base };
+    return { written: `${prefix}${body}`, name: base.toUpperCase() };
   });
 
 const arbPad: fc.Arbitrary<string> = fc.constantFrom('', '', ' ', '  ', '\u00a0');
@@ -97,7 +123,7 @@ function arbCall(depth: number): fc.Arbitrary<Piece> {
         .map(([piece, before, after]): ArgNode => ({ kind: 'expr', piece, before, after })),
     },
   );
-  return fc.tuple(arbName, fc.array(arbArg, { maxLength: 5 }), arbPad).map(([n, args0, pad]) => {
+  return fc.tuple(arbName, fc.array(arbArg, { maxLength: 6 }), arbPad).map(([n, args0, pad]) => {
     // One written-empty slot cannot be told from `F()`, which has zero slots.
     const args: ArgNode[] = args0.length === 1 && args0[0]?.kind === 'empty' ? [] : args0;
     const slots: ArgSlot[] = args.map((a) =>
