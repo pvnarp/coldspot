@@ -160,7 +160,7 @@ Conventions that apply to every task:
     - Unit tests: `MATCH(x,r,)` has an `empty` third slot and `MATCH(x,r)` has two slots; `F()` has zero slots; the Decision 3 formulas; `INDEX(` inside a string is not a call.
     - _Requirements: 4.2, 11.11, 9.12_
 
-  - [ ] 8.2 Write property test for the tokenizer and argument slots
+  - [x] 8.2 Write property test for the tokenizer and argument slots
     - **Property 3: Tokenizer is lossless and argument slots are correct**
     - **Validates: Requirements 4.2, 11.11**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate formulas from the grammar with known calls; assert the token texts reproduce the input and every generated call has the same name and slot list.
