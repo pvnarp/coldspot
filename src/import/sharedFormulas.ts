@@ -14,11 +14,11 @@ import type { SheetJsWorkbook } from './toModel';
 // Limits: only the cells SheetJS gave a formula are changed, so a follower SheetJS did not expand
 // stays as it was. A shared formula cell with no `r` attribute cannot be placed and gives undefined.
 
-const CELL_ELEMENT = new RegExp(
+export const CELL_ELEMENT = new RegExp(
   '<(?:[A-Za-z_][\\w.-]*:)?c(?=[\\s>/])((?:[^>"\']|"[^"]*"|\'[^\']*\')*?)(?:/>|>([\\s\\S]*?)</(?:[A-Za-z_][\\w.-]*:)?c>)',
   'g',
 );
-const FORMULA_ELEMENT = new RegExp(
+export const FORMULA_ELEMENT = new RegExp(
   '<(?:[A-Za-z_][\\w.-]*:)?f(?=[\\s>/])((?:[^>"\']|"[^"]*"|\'[^\']*\')*?)(?:/>|>([\\s\\S]*?)</(?:[A-Za-z_][\\w.-]*:)?f>)',
 );
 

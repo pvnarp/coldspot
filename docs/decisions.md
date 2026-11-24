@@ -3,6 +3,14 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-24: Excel data tables
+
+Owner's words, when asked how the importer should model data-table cells (review round 1, blocking 3, pull request #26). The option they chose read: "Give each data-table cell the formula text Excel shows, `TABLE(rowInput,colInput)`. HyperFormula does not support TABLE, so the existing rules mark it Cannot_Test as an unsupported function, and its dependents get the upstream mark."
+
+"Load as TABLE() formula"
+
+- Every cell of an Excel What-If data table range loads as a formula cell with that text, never as a constant, so a scenario run cannot take a computed table for inputs. design.md carries the text mapping. requirements.md is unchanged.
+
 ## 2026-11-24: Import request file buffer is the one exception to the plain-data check
 
 Owner's words:

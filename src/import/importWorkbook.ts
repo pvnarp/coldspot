@@ -3,6 +3,7 @@ import type { WorkerImportRejection } from '../worker/protocol';
 import { isNetworkDisabledError } from '../worker/lockdown';
 import type { WorkbookModel } from '../model/workbook';
 import { crc32 } from './crc32';
+import { restoreDataTables } from './dataTables';
 import { inspectPackage } from './inspectPackage';
 import { checkExtension, checkSize } from './precheck';
 import { restoreSharedFormulas } from './sharedFormulas';
@@ -82,9 +83,11 @@ function run(bytes: Uint8Array, fileName: string): ImportOutcome {
   if (!parsed.ok) return reject({ code: parsed.code });
   const workbook = restoreSharedFormulas(parsed.workbook, container.names, container.readText);
   if (workbook === undefined) return reject({ code: 'unreadable' });
+  const withTables = restoreDataTables(workbook, container.names, container.readText);
+  if (withTables === undefined) return reject({ code: 'unreadable' });
 
   // Step 8: model, then the empty check.
-  const model = toModel(workbook, fileName);
+  const model = toModel(withTables, fileName);
   if (!hasNonEmptyCell(model)) return reject({ code: 'empty' });
 
   // Step 9: the model and the notices.

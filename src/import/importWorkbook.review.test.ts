@@ -3,7 +3,9 @@ import type { MockInstance } from 'vitest';
 import { externalLinkFinding, pivotTableFinding } from '../model/findings';
 import { buildOle, buildRawPackage, buildZip, type PackagePart } from '../testing/packageBuilder';
 import { relationshipsXml, worksheetXml, xlsxParts, type BookSheet } from '../testing/xlsxParts';
+import { summarize } from '../model/summary';
 import { crc32 } from './crc32';
+import { restoreDataTables } from './dataTables';
 import { importWorkbook, type ImportOutcome } from './importWorkbook';
 import { readContainerEntries, readWorkbook } from './sheetjsAdapter';
 
@@ -371,6 +373,126 @@ describe('PR #26 review round 1, blocking 4: prefixed XML elements, through impo
     const outcome = importWorkbook(buildZip(parts), 'book.xlsx');
     expect(outcome.ok).toBe(true);
     if (outcome.ok) expect(outcome.notices).toEqual([pivotTableFinding('Data')]);
+  });
+});
+
+describe('PR #26 review round 1, blocking 3: an Excel data table is loaded as TABLE() formula cells', () => {
+  const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+
+  function table(address: string, attributes: string, cached: number, tag = 'f'): string {
+    const xmlns = tag === 'f' ? '' : ` xmlns:${tag.split(':')[0] ?? ''}="${main}"`;
+    return `<c r="${address}"><${tag}${xmlns} t="dataTable" ${attributes}/><v>${String(cached)}</v></c>`;
+  }
+
+  // Row 5 holds the first cell of each table, rows 6 and 7 the rest of each range. Every cell of a
+  // range carries a cached number, as Excel writes it.
+  function sheetRows(): string {
+    return (
+      row(1, cell('A1', 5)) +
+      row(2, cell('A2', 7)) +
+      row(
+        5,
+        table('B5', 'ref="B5:B7" dt2D="0" dtr="0" r1="A1"', 2) +
+          table('D5', 'ref="D5:F5" dt2D="0" dtr="1" r1="A2"', 3) +
+          cell('E5', 4) +
+          cell('F5', 5) +
+          table('H5', 'ref="H5:I6" dt2D="1" dtr="1" r1="A2" r2="A1"', 6) +
+          cell('I5', 7) +
+          table('K5', 'ref="K5:K6" dtr="0" r1="A1" del1="1"', 8) +
+          table('M5', 'ref="M5:M6" dt2D="1" dtr="1" r1="A2" r2="A1" del2="1"', 9) +
+          table('O5', 'ref="O5:O6" dt2D="1" dtr="1" r1="A1" r2="A2" del1="1"', 10) +
+          table('Q5', 'ref="Q5:R5" dtr="1" r1="A1" del1="1"', 11) +
+          cell('R5', 12) +
+          table('T5', 'ref="T5:T6" dtr="0" r1="A1"', 13, 'x:f'),
+      ) +
+      row(
+        6,
+        cell('B6', 20) + cell('H6', 21) + cell('I6', 22) + cell('K6', 23) + cell('M6', 24) + cell('O6', 25) + cell('T6', 26),
+      ) +
+      row(7, cell('B7', 30))
+    );
+  }
+
+  const EXPECTED: Record<string, string> = {
+    B5: 'TABLE(,A1)',
+    B6: 'TABLE(,A1)',
+    B7: 'TABLE(,A1)',
+    D5: 'TABLE(A2,)',
+    E5: 'TABLE(A2,)',
+    F5: 'TABLE(A2,)',
+    H5: 'TABLE(A2,A1)',
+    I5: 'TABLE(A2,A1)',
+    H6: 'TABLE(A2,A1)',
+    I6: 'TABLE(A2,A1)',
+    K5: 'TABLE(,#REF!)',
+    K6: 'TABLE(,#REF!)',
+    M5: 'TABLE(A2,#REF!)',
+    M6: 'TABLE(A2,#REF!)',
+    O5: 'TABLE(#REF!,A2)',
+    O6: 'TABLE(#REF!,A2)',
+    Q5: 'TABLE(#REF!,)',
+    R5: 'TABLE(#REF!,)',
+    T5: 'TABLE(,A1)',
+    T6: 'TABLE(,A1)',
+  };
+
+  it('gives every cell of every range the formula text Excel shows, and loads no constant for it', () => {
+    const outcome = importWorkbook(oneSheet(sheetRows()), 'book.xlsx');
+    expect(formulasOf(outcome)).toEqual(EXPECTED);
+    if (!outcome.ok) return;
+    const cells = outcome.model.sheets[0]?.cells ?? [];
+    expect(cells.filter((item) => item.kind === 'constant').map((item) => item.address)).toEqual(['A1', 'A2']);
+    for (const item of cells) expect(item).not.toHaveProperty('arrayRange');
+  });
+
+  it('keeps the model in the shape Property 2 checks: formula cells sorted by row then column, no cached value', () => {
+    const outcome = importWorkbook(oneSheet(sheetRows()), 'book.xlsx');
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    const expected = Object.entries(EXPECTED).map(([address, formula]) => ({ address, kind: 'formula', formula }));
+    const found = (outcome.model.sheets[0]?.cells ?? []).filter((item) => item.kind === 'formula');
+    const order = (address: string): [number, number] => {
+      const parsed = /^([A-Z]+)(\d+)$/.exec(address);
+      return [Number(parsed?.[2]), (parsed?.[1] ?? '').charCodeAt(0)];
+    };
+    expected.sort((a, b) => order(a.address)[0] - order(b.address)[0] || order(a.address)[1] - order(b.address)[1]);
+    expect(found).toStrictEqual(expected);
+  });
+
+  it('counts every data table cell as a formula cell in the summary', () => {
+    const outcome = importWorkbook(oneSheet(sheetRows()), 'book.xlsx');
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(summarize(outcome.model).sheets).toEqual([
+      { name: 'Data', visibility: 'visible', formulaCellCount: Object.keys(EXPECTED).length },
+    ]);
+  });
+
+  it('reads the attributes from a worksheet whose elements all carry a prefix', () => {
+    const sheet = {
+      Sheets: { Data: { B5: { t: 'n', v: 2 }, B6: { t: 'n', v: 3 } } },
+      SheetNames: ['Data'],
+    };
+    const xml =
+      `<x:worksheet xmlns:x="${main}"><x:sheetData><x:row r="5"><x:c r="B5"><x:f t="dataTable" ref="B5:B6" dtr="1" r1="A1"></x:f><x:v>2</x:v></x:c></x:row></x:sheetData></x:worksheet>`;
+    const names = ['xl/worksheets/sheet1.xml'];
+    const restored = restoreDataTables(sheet, names, (name) => (name === names[0] ? xml : undefined));
+    expect(restored?.Sheets['Data']).toEqual({
+      B5: { t: 'n', v: 2, f: 'TABLE(A1,)' },
+      B6: { t: 'n', v: 3, f: 'TABLE(A1,)' },
+    });
+  });
+
+  it('gives unreadable for a data table that names no input, or covers a range past the sheet limits', () => {
+    const noInput = row(5, table('B5', 'ref="B5:B6" dtr="0"', 1) + cell('B6', 2));
+    expect(importWorkbook(oneSheet(noInput), 'book.xlsx')).toEqual(UNREADABLE);
+    const tooBig = row(5, table('B5', 'ref="B5:XFD1048576" dtr="0" r1="A1"', 1));
+    expect(importWorkbook(oneSheet(tooBig), 'book.xlsx')).toEqual(UNREADABLE);
+  });
+
+  it('leaves a workbook with no data table as it was', () => {
+    const rows = row(1, cell('A1', 5) + formulaCell('B1', 'A1*2'));
+    expect(formulasOf(importWorkbook(oneSheet(rows), 'book.xlsx'))).toEqual({ B1: 'A1*2' });
   });
 });
 
