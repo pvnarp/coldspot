@@ -13,7 +13,9 @@
 # Limit: the stub proves the gate's control flow (which commands it calls, how
 # it reads their exit codes, what it records), not that the container commands
 # work. The real run is bash local-ci/gate.sh quick on the committed head.
-# Written for macOS bash 3.2. It has not been run since the third review fixes.
+# Written for macOS bash 3.2.
+# The marker failure (case 6b) is forced by a mktemp wrapper that leaves a
+# dangling symlink where the gate's marker file would go.
 set -u
 
 owner_name='Pavan Aripakula'
@@ -32,6 +34,7 @@ failed=0
 stub_no_summary=0
 stub_down_rc=0
 stub_down_fails=""
+stub_marker_fail=0
 
 pass() { passed=$((passed + 1)); echo "PASS $1"; }
 fail() { failed=$((failed + 1)); echo "FAIL $1: $2"; }
@@ -134,15 +137,28 @@ make_repo() {
 # run_gate <case dir> <with docker: yes|no>: runs the gate in <case>/repo and
 # sets gate_rc, record (the JSON file) and log (the stub's call log).
 run_gate() {
-  local dir="$1" bin="$1/bin"
-  mkdir -p "$bin" "$dir/records"
+  local dir="$1" bin="$1/bin" real_mktemp real_ln
+  mkdir -p "$bin" "$dir/records" "$dir/tmp"
   cp "$tools"/* "$bin/"
   [ "$2" = "yes" ] && cp "$stub" "$bin/docker"
+  if [ "$stub_marker_fail" = "1" ]; then
+    # The wrapper makes the gate's marker path a dangling symlink, so creating
+    # the marker file fails while the path still does not exist.
+    real_mktemp=$(command -v mktemp)
+    real_ln=$(command -v ln)
+    cat > "$bin/mktemp" <<WRAP
+#!/bin/sh
+out=\$('$real_mktemp' "\$@") || exit \$?
+case " \$* " in *" -d "*) '$real_ln' -s /nonexistent-coldspot/marker "\$out.project" ;; esac
+printf '%s\n' "\$out"
+WRAP
+    chmod +x "$bin/mktemp"
+  fi
   log="$dir/docker.log"
   npm_log="$dir/npm.log"
   : > "$log"
   : > "$npm_log"
-  (cd "$dir/repo" && unset NO_COLOR && PATH="$bin" STUB_DOCKER_LOG="$log" STUB_NPM_LOG="$npm_log" STUB_GATE_OUT="$dir/gate.out" STUB_APP_RC="$stub_app_rc" STUB_COMPOSE_VERSION_RC="$stub_compose_rc" STUB_NO_SUMMARY="$stub_no_summary" STUB_DOWN_RC="$stub_down_rc" STUB_DOWN_FAILS="$stub_down_fails" COLDSPOT_GATE_RECORDS="$dir/records" \
+  (cd "$dir/repo" && unset NO_COLOR && PATH="$bin" TMPDIR="$dir/tmp" STUB_DOCKER_LOG="$log" STUB_NPM_LOG="$npm_log" STUB_GATE_OUT="$dir/gate.out" STUB_APP_RC="$stub_app_rc" STUB_COMPOSE_VERSION_RC="$stub_compose_rc" STUB_NO_SUMMARY="$stub_no_summary" STUB_DOWN_RC="$stub_down_rc" STUB_DOWN_FAILS="$stub_down_fails" COLDSPOT_GATE_RECORDS="$dir/records" \
     "$BASH" local-ci/gate.sh quick > "$dir/gate.out" 2>&1)
   gate_rc=$?
   record=$(ls "$dir/records"/*.json 2>/dev/null | head -n 1)
@@ -206,6 +222,47 @@ expect_down_count() {
   [ "$n" = "$2" ] && pass "$1: $2 docker down calls" || fail "$1" "$n docker down calls, expected $2"
 }
 
+# expect_down_target <case name>: every docker down call must carry the same
+# -p and --project-directory values as the app run call, so a teardown that
+# drops or changes either one (and would remove a different project) fails.
+expect_down_target() {
+  local want got line n=0 bad=0
+  want=$(grep -F -- " run --rm -T dev sh -c" "$log" | head -n 1 | sed -n 's/^compose -p \([^ ]*\) --project-directory \([^ ]*\) .*/\1 \2/p')
+  if [ -z "$want" ]; then
+    fail "$1" "no app run call with -p and --project-directory in the stub log"
+    return
+  fi
+  while IFS= read -r line; do
+    n=$((n + 1))
+    got=$(printf '%s\n' "$line" | sed -n 's/^compose -p \([^ ]*\) --project-directory \([^ ]*\) .*/\1 \2/p')
+    [ "$got" = "$want" ] || bad=$((bad + 1))
+  done < <(grep -F -- " down " "$log")
+  if [ "$n" -eq 0 ]; then
+    fail "$1" "no docker down call to compare with the app run call"
+  elif [ "$bad" -eq 0 ]; then
+    pass "$1: all $n down calls use the app run call's -p and --project-directory"
+  else
+    fail "$1" "$bad of $n down calls differ from the app run call's '$want'"
+  fi
+}
+
+# expect_cleanup_error <case name> <yes|no>: whether the record has cleanupError.
+expect_cleanup_error() {
+  if jq -e 'has("cleanupError")' "$record" >/dev/null; then
+    [ "$2" = "yes" ] && pass "$1: the record has cleanupError" || fail "$1" "the record has a cleanupError"
+  else
+    [ "$2" = "no" ] && pass "$1: the record has no cleanupError" || fail "$1" "the record has no cleanupError"
+  fi
+}
+
+# expect_no_leftovers <case name> <case dir>: the gate's TMPDIR, <case dir>/tmp,
+# holds no snapshot folder and no .project marker after the run.
+expect_no_leftovers() {
+  local left
+  left=$(ls -A "$2/tmp" 2>/dev/null | tr '\n' ' ')
+  [ -z "$left" ] && pass "$1: no snapshot or marker left behind" || fail "$1" "left in the gate's temp folder: $left"
+}
+
 npm_all=$'npm ci NO_COLOR=unset\nnpm run typecheck NO_COLOR=unset\nnpm run lint NO_COLOR=unset\nnpm test NO_COLOR=1\nnpm run build NO_COLOR=unset'
 npm_to_lint=$'npm ci NO_COLOR=unset\nnpm run typecheck NO_COLOR=unset\nnpm run lint NO_COLOR=unset'
 
@@ -225,6 +282,8 @@ expect_log "package.json, passing stub" "-p coldspot-gate-" yes
 expect_log "package.json, passing stub" "run --rm -T dev sh -c" yes
 expect_npm "package.json, passing stub" "$npm_all"
 expect_log "package.json, passing stub" "down -v" yes
+expect_down_target "package.json, passing stub"
+expect_no_leftovers "package.json, passing stub" "$c"
 snap_dir=$(grep -F -- " run --rm -T dev sh -c" "$log" | grep -F -- "--project-directory" | head -n 1 | sed 's/.*--project-directory \([^ ]*\).*/\1/')
 case "${snap_dir##*/}" in
   coldspot-gate.*) pass "package.json, passing stub: the app run used the gate's coldspot-gate. snapshot" ;;
@@ -260,6 +319,35 @@ expect "src/ alone, passing stub" 0 0 "Tests  3 passed (3)"
 expect_log "src/ alone, passing stub" "run --rm -T dev sh -c" yes
 expect_npm "src/ alone, passing stub" "$npm_all"
 
+# Case 6a: the only app file is src/café.ts. git ls-files quotes a non-ASCII
+# path ("src/caf\303\251.ts") unless it is NUL-separated, so the gate must not
+# read the quoted listing. core.quotePath is set in the fixture so the
+# precondition holds whatever the user's global git config says.
+c="$work/src-nonascii"
+make_repo "$c/repo" "src/café.ts"
+git -C "$c/repo" config core.quotePath true
+case "$(git -C "$c/repo" ls-files)" in
+  *'"src/caf'*) pass "src/café.ts alone: plain git ls-files quotes the path" ;;
+  *) fail "src/café.ts alone" "the fixture precondition failed: plain git ls-files did not quote the path" ;;
+esac
+stub_app_rc=0; stub_compose_rc=0; run_gate "$c" yes
+expect "src/café.ts alone, passing stub" 0 0 "Tests  3 passed (3)"
+expect_log "src/café.ts alone, passing stub" "run --rm -T dev sh -c" yes
+expect_npm "src/café.ts alone, passing stub" "$npm_all"
+
+# Case 6b: the project marker cannot be created. The app check fails before
+# Compose starts, with the reason as evidence, and docker is never asked to run
+# or to remove a project.
+c="$work/marker-fails"
+make_repo "$c/repo" package.json
+stub_app_rc=0; stub_compose_rc=0; stub_marker_fail=1; run_gate "$c" yes
+stub_marker_fail=0
+expect "marker cannot be created" 1 1 "cannot create the project marker"
+expect_log "marker cannot be created" "run --rm -T dev sh -c" no
+expect_log "marker cannot be created" "-p coldspot-gate-" no
+expect_down_count "marker cannot be created" 0
+expect_no_leftovers "marker cannot be created" "$c"
+
 # Case 7: every step exits 0 but vitest prints no summary line. The run still
 # passes, and the evidence says the summary was not found.
 c="$work/no-summary"
@@ -276,6 +364,9 @@ make_repo "$c/repo" package.json
 stub_app_rc=0; stub_compose_rc=0; stub_down_rc=1; run_gate "$c" yes
 expect "cleanup fails after a pass" 1 1 "cleanup failed"
 expect_down_count "cleanup fails after a pass" 3
+expect_down_target "cleanup fails after a pass"
+expect_cleanup_error "cleanup fails after a pass" yes
+expect_no_leftovers "cleanup fails after a pass" "$c"
 stub_down_rc=0
 
 # Case 8b: the first teardown fails and the retry succeeds. The app check still
@@ -287,11 +378,9 @@ make_repo "$c/repo" package.json
 stub_app_rc=0; stub_compose_rc=0; stub_down_fails=1; run_gate "$c" yes
 expect "teardown fails once, retry succeeds" 1 1 "cleanup failed"
 expect_down_count "teardown fails once, retry succeeds" 2
-if jq -e 'has("cleanupError") | not' "$record" >/dev/null; then
-  pass "teardown fails once, retry succeeds: no cleanupError in the record"
-else
-  fail "teardown fails once, retry succeeds" "the record has a cleanupError"
-fi
+expect_down_target "teardown fails once, retry succeeds"
+expect_cleanup_error "teardown fails once, retry succeeds" no
+expect_no_leftovers "teardown fails once, retry succeeds" "$c"
 stub_down_fails=""
 
 # Case 8c: only package.json.bak is committed. It is not the root package.json,
@@ -343,6 +432,7 @@ if [ -e "$started" ]; then
   [ "$record_count" = "1" ] && pass "interrupted: exactly one record" || fail "interrupted" "$record_count records, expected 1"
   expect_log "interrupted" "down-during-interrupt" yes
   expect_down_count "interrupted" 2
+  expect_down_target "interrupted"
 else
   kill "$gate_pid" 2>/dev/null # status-ok: the run never started, so there is nothing to clean up
   wait "$gate_pid" 2>/dev/null

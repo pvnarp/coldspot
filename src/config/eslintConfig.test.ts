@@ -77,6 +77,78 @@ describe('dynamic imports of the restricted packages', () => {
   });
 });
 
+describe('dynamic imports with a wrapped specifier', () => {
+  const wrapped = (name: string): readonly string[] => [
+    `void import('${name}' as const);`,
+    `void import('${name}' satisfies string);`,
+    `void import('${name}'!);`,
+    `void import('${name}' as const satisfies string);`,
+    `void import(\`${name}\` as const);`,
+    `void import(\`${name}\` satisfies string);`,
+    `void import(\`${name}/sub/index.js\` as const);`,
+  ];
+
+  it.each([...wrapped('hyperformula'), ...wrapped('xlsx')])('are blocked outside the adapters: %s', async (code) => {
+    expect(await rulesFor(code, OTHER)).toContain('no-restricted-syntax');
+  });
+
+  it('are blocked in the other package adapter', async () => {
+    for (const code of wrapped('xlsx')) {
+      expect(await rulesFor(code, HYPERFORMULA_ADAPTER)).toContain('no-restricted-syntax');
+    }
+    for (const code of wrapped('hyperformula')) {
+      expect(await rulesFor(code, SHEETJS_ADAPTER)).toContain('no-restricted-syntax');
+    }
+  });
+
+  it('are allowed in the package own adapter', async () => {
+    for (const code of wrapped('hyperformula')) {
+      expect(await rulesFor(code, HYPERFORMULA_ADAPTER)).not.toContain('no-restricted-syntax');
+    }
+    for (const code of wrapped('xlsx')) {
+      expect(await rulesFor(code, SHEETJS_ADAPTER)).not.toContain('no-restricted-syntax');
+    }
+  });
+
+  it('leave other wrapped dynamic imports alone', async () => {
+    expect(await rulesFor("void import('./other' as const);", OTHER)).not.toContain('no-restricted-syntax');
+    expect(await rulesFor("void import('xlsx-extra' as const);", OTHER)).not.toContain('no-restricted-syntax');
+  });
+});
+
+describe('other module file extensions', () => {
+  const MTS = 'src/other/example.mts';
+  const CTS = 'src/other/example.cts';
+  const JS = 'src/other/example.js';
+  const MJS = 'src/other/example.mjs';
+  const CJS = 'src/other/example.cjs';
+  const JSX = 'src/other/example.jsx';
+
+  it.each([MTS, CTS])('block static imports in %s', async (filePath) => {
+    expect(await rulesFor("import 'hyperformula';", filePath)).toContain('no-restricted-imports');
+    expect(await rulesFor("import 'xlsx/xlsx.mjs';", filePath)).toContain('no-restricted-imports');
+  });
+
+  it.each([MTS, CTS])('block dynamic imports, wrapped ones included, in %s', async (filePath) => {
+    expect(await rulesFor("void import('hyperformula');", filePath)).toContain('no-restricted-syntax');
+    expect(await rulesFor("void import('xlsx' as const);", filePath)).toContain('no-restricted-syntax');
+    expect(await rulesFor('void import(`xlsx` satisfies string);', filePath)).toContain('no-restricted-syntax');
+  });
+
+  it.each([MTS, CTS])('block network globals and properties in %s', async (filePath) => {
+    expect(await rulesFor('fetch;', filePath)).toContain('no-restricted-globals');
+    expect(await rulesFor('window.WebSocket;', filePath)).toContain('no-restricted-properties');
+    expect(await rulesFor('navigator.sendBeacon;', filePath)).toContain('no-restricted-properties');
+  });
+
+  it.each([JS, MJS, CJS, JSX])('block imports and network APIs in %s', async (filePath) => {
+    expect(await rulesFor("import 'hyperformula';", filePath)).toContain('no-restricted-imports');
+    expect(await rulesFor("void import('xlsx');", filePath)).toContain('no-restricted-syntax');
+    expect(await rulesFor('fetch;', filePath)).toContain('no-restricted-globals');
+    expect(await rulesFor('self.fetch;', filePath)).toContain('no-restricted-properties');
+  });
+});
+
 describe('static imports of the restricted packages', () => {
   it('are blocked outside the adapters, subpaths included', async () => {
     expect(await rulesFor("import 'hyperformula';", OTHER)).toContain('no-restricted-imports');

@@ -30,15 +30,22 @@ if [ -n "$(git status --porcelain --untracked-files=all)" ]; then
   exit 2
 fi
 
+# From here the run is accepted: it must end in exactly one record, so the
+# state the handlers and the cleanup read is set first, then the handlers are
+# installed, and only then are the records folder and the snapshot made.
 records="${COLDSPOT_GATE_RECORDS:-$HOME/.cache/coldspot-gate/records}"
-mkdir -p "$records" || { echo "gate: cannot create $records" >&2; exit 2; }
-
-snap=$(mktemp -d "${TMPDIR:-/tmp}/coldspot-gate.XXXXXX") || { echo "gate: cannot make a temp folder" >&2; exit 2; }
+results='[]'
+status=0
+startMs=$(( $(date +%s) * 1000 ))
+snapok=1
+snap=""
+cleanup_error=""
 
 # The app check runs in a command substitution, so the project name is set here
-# and a marker file tells the cleanup that a Compose project was started.
+# and a marker file ($snap.project, set once the snapshot folder exists) tells
+# the cleanup that a Compose project was started.
 project="coldspot-gate-$$-$(date +%s)"
-marker="$snap.project"
+marker=""
 
 # remove_project: removes the app check's containers, volumes and built image.
 # It makes one attempt. The marker stays until docker compose down succeeds, so
@@ -57,29 +64,26 @@ remove_project() {
   return 0
 }
 
-cleanup_error=""
-
 # cleanup: removes the Compose project, retrying once when the first teardown
 # fails, and only then deletes the snapshot (down needs it as the project
-# directory). It runs once: after the snapshot is gone it does nothing.
+# directory). The marker file is removed at the end either way. It runs once:
+# after the snapshot is gone it does nothing. The normal path calls it before
+# the record is written, so cleanup_error is final when the record is made.
 cleanup() {
   local msg
-  [ -d "$snap" ] || return 0
+  [ -n "$snap" ] && [ -d "$snap" ] || return 0
   msg=$(remove_project) || {
     msg=$(remove_project) || { cleanup_error="$msg"; echo "gate: $msg" >&2; }
   }
   rm -rf "$snap"
+  [ -z "$marker" ] || rm -f "$marker"
 }
-
-results='[]'
-status=0
-startMs=$(( $(date +%s) * 1000 ))
-snapok=1
 
 # write_record <exit code> <interrupted: true|false>: writes the one JSON record
 # of this run and sets record_path. Returns 1 when it cannot write.
 write_record() {
   local endMs stamp
+  mkdir -p "$records" || return 1
   endMs=$(( $(date +%s) * 1000 ))
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
   record_path="$records/$stamp-${commit:0:8}-quick-$$.json"
@@ -105,12 +109,16 @@ interrupted() {
   fi
   exit "$1"
 }
-# The handlers are installed before the snapshot is made, so a signal during
-# git archive still ends in one record. They are disarmed just before the
-# normal record is written.
+# The handlers are installed before the records folder and the snapshot are
+# made, so a signal at any point of an accepted run still ends in one record.
+# They are disarmed just before the final cleanup and the normal record.
 trap cleanup EXIT
 trap 'interrupted 130' INT
 trap 'interrupted 143' TERM
+
+mkdir -p "$records" || { echo "gate: cannot create $records" >&2; exit 2; }
+snap=$(mktemp -d "${TMPDIR:-/tmp}/coldspot-gate.XXXXXX") || { snap=""; echo "gate: cannot make a temp folder" >&2; exit 2; }
+marker="$snap.project"
 
 git archive HEAD | tar -x -C "$snap" || snapok=0
 
@@ -204,7 +212,9 @@ check_kiro() {
 # never ran.
 check_app() {
   local code out rc step summary esc down_note down_failed=0
-  code=$(git ls-files | grep -E '^(package\.json$|src/)')
+  # NUL-separated output is never quoted, so a path such as src/café.ts is seen
+  # as it is (plain git ls-files quotes non-ASCII paths and hides the src/ prefix).
+  code=$(git ls-files -z | tr '\0' '\n' | grep -E '^(package\.json$|src/)')
   if [ -z "$code" ]; then
     echo "no app code yet"
     return 0
@@ -218,7 +228,12 @@ check_app() {
     echo "docker compose not available, so the app checks did not run"
     return 1
   fi
-  : > "$marker"
+  # Without the marker no teardown would ever run, so Compose is not started
+  # when it cannot be created.
+  if ! : > "$marker" 2>/dev/null; then
+    echo "cannot create the project marker $marker, so the app checks did not run and no Compose project was started"
+    return 1
+  fi
   # Each step prints a marker first, so a failure names the step that broke.
   out=$(docker compose -p "$project" --project-directory "$snap" run --rm -T dev sh -c '
     set -e
@@ -271,8 +286,10 @@ for c in dashes:check_dashes secrets:check_secrets commits:check_commits kiro:ch
 done
 
 # Disarm the signal handlers: the run is over, and a late signal must not write
-# a second record.
+# a second record. Finish the cleanup, retry included, before the record is
+# written, so the record shows cleanupError when the retry also failed.
 trap '' INT TERM
+cleanup
 write_record "$status" false || { echo "gate: could not write the record" >&2; exit 2; }
 echo "gate quick: exit $status, record $record_path"
 exit "$status"

@@ -34,21 +34,32 @@ const restrictProperties = (allowed = []) => [
 
 // Dynamic import('hyperformula') and import('xlsx'), subpaths included, which
 // no-restricted-imports does not see. Both the string form and a template
-// literal with no expressions, import(`xlsx`), are matched. The regex uses \x2f
-// for the slash because an esquery regex cannot contain a literal slash.
+// literal with no expressions, import(`xlsx`), are matched, also when the
+// specifier is wrapped in `as`, `satisfies` or a non-null `!`, up to three
+// levels deep, such as import('xlsx' as const). In the AST the wrapped
+// specifier sits under source.expression. The regex uses \x2f for the slash
+// because an esquery regex cannot contain a literal slash.
+const WRAPPER_DEPTHS = [0, 1, 2, 3];
+
 const restrictDynamicImports = (allowed = []) =>
   ['hyperformula', 'xlsx']
     .filter((name) => !allowed.includes(name))
-    .flatMap((name) => [
-      {
-        selector: `ImportExpression[source.value=/^${name}(\\x2f.*)?$/]`,
-        message: `Import ${name} only from its adapter file.`,
-      },
-      {
-        selector: `ImportExpression[source.type="TemplateLiteral"][source.expressions.length=0][source.quasis.0.value.cooked=/^${name}(\\x2f.*)?$/]`,
-        message: `Import ${name} only from its adapter file.`,
-      },
-    ]);
+    .flatMap((name) =>
+      WRAPPER_DEPTHS.flatMap((depth) => {
+        const specifier = ['source', ...Array(depth).fill('expression')].join('.');
+        const pattern = `/^${name}(\\x2f.*)?$/`;
+        return [
+          {
+            selector: `ImportExpression[${specifier}.value=${pattern}]`,
+            message: `Import ${name} only from its adapter file.`,
+          },
+          {
+            selector: `ImportExpression[${specifier}.type="TemplateLiteral"][${specifier}.expressions.length=0][${specifier}.quasis.0.value.cooked=${pattern}]`,
+            message: `Import ${name} only from its adapter file.`,
+          },
+        ];
+      }),
+    );
 
 // Only the named adapter may import its package. Subpath imports are blocked
 // everywhere else too, for both packages.
@@ -72,7 +83,7 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ['**/*.{ts,tsx}'],
+    files: ['**/*.{ts,tsx,mts,cts}', 'src/**/*.{js,jsx,mjs,cjs}'],
     languageOptions: {
       globals: { ...globals.browser, ...globals.worker },
     },
