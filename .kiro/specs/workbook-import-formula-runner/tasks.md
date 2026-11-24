@@ -94,7 +94,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 4.3, 4.4**
     - Property-based test: Kiro runs property-based tests only in the IDE. Use `arbWorkbookModel`; assert `isPlainData(model)` and `structuredClone(model)` deep-equals the model.
 
-  - [ ] 5.3 Implement the address parser
+  - [x] 5.3 Implement the address parser
     - Create `src/model/address.ts`: `parseCellAddress(text: unknown)` with the grammar of the design ("Address grammar (8.2)"): one cell in A1 form, optional `$` before column and row, ASCII letters in either case, columns `A` to `XFD`, rows 1 to 1 048 576 with no leading zero, exact text with no trimming. Returns `{ ok: true, column, row, canonical }` or `{ ok: false }` and never throws. Also export the limits and a formatter from `(column, row)` to canonical text.
     - Create `src/testing/arbAddress.ts`: valid addresses from the grammar and near misses (any column case, each dollar placement, `A01`, `A001`, `A0`, `A00`, row 1 048 576 and 1 048 577, `XFD` and `XFE`, four-letter columns, `A1:B2`, `R1C1`, `R[1]C[1]`, `1:1`, `A:A`, a sheet prefix, spaces, non-ASCII, empty text, non-string values).
     - Unit tests: accepted `A1`, `a1`, `$a$1`, `$A1`, `A$1`, `XFD1048576`, `RC1` (column RC, row 1); rejected `A01`, `A0`, `A00`, `A1048577`, `XFE1`, `AAAA1`, `A1:B2`, `R1C1`, `R[1]C[1]`, `1:1`, `A:A`, `Sheet1!A1`, an address with a space, empty text and a non-string; canonical form joins `a1`, `$A$1`, `$a1` and `A$1`; round trip from `(column, row, dollar placement, case)` to text and back.

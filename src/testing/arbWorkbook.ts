@@ -1,4 +1,5 @@
 import fc from 'fast-check';
+import { formatColumn } from '../model/address';
 import type {
   CellModel,
   DefinedNameModel,
@@ -22,16 +23,7 @@ const ERROR_LITERALS: ErrorLiteral[] = [
 
 const VISIBILITIES: SheetVisibility[] = ['visible', 'hidden', 'veryHidden'];
 
-function columnLetters(column: number): string {
-  let rest = column;
-  let letters = '';
-  while (rest > 0) {
-    const index = (rest - 1) % 26;
-    letters = String.fromCharCode(65 + index) + letters;
-    rest = Math.floor((rest - 1) / 26);
-  }
-  return letters;
-}
+const columnLetters = formatColumn;
 
 const adversarialText = fc.constantFrom(
   '',
