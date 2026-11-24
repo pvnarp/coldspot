@@ -162,6 +162,81 @@ describe('static imports of the restricted packages', () => {
   });
 });
 
+describe('type-only imports of the restricted packages', () => {
+  it.each([
+    "export type Engine = import('hyperformula').HyperFormula;",
+    "export type Engine = import('hyperformula/es/index.js').HyperFormula;",
+    "export type Book = import('xlsx').WorkBook;",
+    "export type Book = import('xlsx/xlsx.mjs').WorkBook;",
+    "import type { HyperFormula } from 'hyperformula';\nexport type E = HyperFormula;",
+    "import type { WorkBook } from 'xlsx';\nexport type B = WorkBook;",
+    "import type { WorkBook } from 'xlsx/xlsx.mjs';\nexport type B = WorkBook;",
+  ])('are blocked outside the adapters: %s', async (code) => {
+    const rules = await rulesFor(code, OTHER);
+    expect(rules.some((rule) => rule === 'no-restricted-syntax' || rule === 'no-restricted-imports')).toBe(true);
+  });
+
+  it('are blocked in the other package adapter', async () => {
+    expect(await rulesFor("export type B = import('xlsx').WorkBook;", HYPERFORMULA_ADAPTER)).toContain(
+      'no-restricted-syntax',
+    );
+    expect(await rulesFor("export type E = import('hyperformula').HyperFormula;", SHEETJS_ADAPTER)).toContain(
+      'no-restricted-syntax',
+    );
+    expect(await rulesFor("import type { WorkBook } from 'xlsx';\nexport type B = WorkBook;", HYPERFORMULA_ADAPTER)).toContain(
+      'no-restricted-imports',
+    );
+    expect(
+      await rulesFor("import type { HyperFormula } from 'hyperformula';\nexport type E = HyperFormula;", SHEETJS_ADAPTER),
+    ).toContain('no-restricted-imports');
+  });
+
+  it('are allowed in the package own adapter', async () => {
+    const hf = await rulesFor("export type E = import('hyperformula').HyperFormula;", HYPERFORMULA_ADAPTER);
+    expect(hf).not.toContain('no-restricted-syntax');
+    const xl = await rulesFor("export type B = import('xlsx/xlsx.mjs').WorkBook;", SHEETJS_ADAPTER);
+    expect(xl).not.toContain('no-restricted-syntax');
+    expect(
+      await rulesFor("import type { HyperFormula } from 'hyperformula';\nexport type E = HyperFormula;", HYPERFORMULA_ADAPTER),
+    ).not.toContain('no-restricted-imports');
+    expect(await rulesFor("import type { WorkBook } from 'xlsx';\nexport type B = WorkBook;", SHEETJS_ADAPTER)).not.toContain(
+      'no-restricted-imports',
+    );
+  });
+
+  it('leave other type imports alone', async () => {
+    expect(await rulesFor("export type T = import('./other').T;", OTHER)).not.toContain('no-restricted-syntax');
+    expect(await rulesFor("export type T = import('xlsx-extra').T;", OTHER)).not.toContain('no-restricted-syntax');
+  });
+});
+
+describe('console calls through a global object', () => {
+  const SAFE_LOG = 'src/log/safeLog.ts';
+
+  it.each([
+    'export function f(e: unknown): void { window.console.error(e); }',
+    'export function f(x: unknown): void { globalThis.console.log(x); }',
+    'export function f(x: unknown): void { self.console.warn(x); }',
+    'export function f(x: unknown): void { console.log(x); }',
+  ])('are blocked in an ordinary source file: %s', async (code) => {
+    const rules = await rulesFor(code, OTHER);
+    expect(rules.some((rule) => rule === 'no-restricted-properties' || rule === 'no-console')).toBe(true);
+  });
+
+  it('are allowed in src/log/safeLog.ts', async () => {
+    expect(
+      await rulesFor('export function f(e: unknown): void { window.console.error(e); }', SAFE_LOG),
+    ).toEqual([]);
+    expect(
+      await rulesFor('export function f(x: unknown): void { globalThis.console.log(x); }', SAFE_LOG),
+    ).toEqual([]);
+  });
+
+  it('still block network APIs in src/log/safeLog.ts', async () => {
+    expect(await rulesFor('window.WebSocket;', SAFE_LOG)).toContain('no-restricted-properties');
+  });
+});
+
 describe('network APIs reached through a global object', () => {
   it.each([
     'window.WebSocket;',

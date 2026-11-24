@@ -14,16 +14,22 @@ const restrictGlobals = (allowed = []) =>
 
 // Property access that would reach the same APIs through a global object,
 // such as window.WebSocket or globalThis.fetch.
-const restrictProperties = (allowed = []) => [
-  ...['globalThis', 'self', 'window'].flatMap((object) =>
-    networkGlobals
+// Console calls through a global object, such as window.console.error(e), are
+// blocked too, because no-console sees only the bare console variable. Only
+// src/log/safeLog.ts may write to the console.
+const restrictProperties = (allowed = [], { console: blockConsole = true } = {}) => [
+  ...['globalThis', 'self', 'window'].flatMap((object) => [
+    ...networkGlobals
       .filter((property) => !allowed.includes(property))
       .map((property) => ({
         object,
         property,
         message: `${property} is disabled. Only the allowed modules may use it.`,
       })),
-  ),
+    ...(blockConsole
+      ? [{ object, property: 'console', message: 'Write to the console only from src/log/safeLog.ts.' }]
+      : []),
+  ]),
   // Any x.sendBeacon, so navigator, window.navigator, globalThis.navigator and
   // self.navigator are all caught.
   {
@@ -49,6 +55,16 @@ const restrictDynamicImports = (allowed = []) =>
         const specifier = ['source', ...Array(depth).fill('expression')].join('.');
         const pattern = `/^${name}(\\x2f.*)?$/`;
         return [
+          // Type-only form: export type E = import('hyperformula').HyperFormula.
+          // Only the unwrapped string literal exists in a type position.
+          ...(depth === 0
+            ? [
+                {
+                  selector: `TSImportType[source.value=${pattern}]`,
+                  message: `Import ${name} only from its adapter file.`,
+                },
+              ]
+            : []),
           {
             selector: `ImportExpression[${specifier}.value=${pattern}]`,
             message: `Import ${name} only from its adapter file.`,
@@ -119,7 +135,10 @@ export default tseslint.config(
   // Exceptions: the only places allowed to touch the restricted APIs.
   {
     files: ['src/log/safeLog.ts'],
-    rules: { 'no-console': 'off' },
+    rules: {
+      'no-console': 'off',
+      'no-restricted-properties': ['error', ...restrictProperties([], { console: false })],
+    },
   },
   {
     files: ['src/net/fetchSample.ts'],
