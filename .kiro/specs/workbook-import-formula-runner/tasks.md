@@ -260,7 +260,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 12.1, 12.2, 12.3, 12.5, 12.6**
     - Property-based test: Kiro runs property-based tests only in the IDE. Create `src/testing/arbPackage.ts` with entry names and rels text with and without macros, pivot tables and external links; assert notices match the contents and a model is still produced when notices exist.
 
-  - [ ] 13.5 Implement the SheetJS adapter and `toModel`
+  - [x] 13.5 Implement the SheetJS adapter and `toModel`
     - Create `src/import/sheetjsAdapter.ts` (the only `src/` file that imports `xlsx`; `read(bytes)` with the options `type: 'array'`, `cellFormula: true`, `xlfn: true`, `sheetStubs: true`, `cellDates: false`, `cellNF: false`, `cellStyles: false`, `cellHTML: false`, `bookVBA: false`; a `CFB.read` helper for entry names and small XML parts; a message containing "password-protected" maps to `password_protected`) and `src/import/toModel.ts` (pure SheetJS-shaped object to `WorkbookModel`).
     - `toModel` reads sheet order and hidden state, `date1904`, defined names (skipping `_xlnm.` and `_xlfn.` names, keeping local scope from the `Sheet` index), constants (type `e` becomes an error constant from the display text), formulas with the text unchanged (line breaks already one `\n`), array formula anchors with `arrayRange`, and never loads a cell inside an anchor range as a constant. Cached values of formula cells are ignored, empty styled cells are skipped, cells are sorted row then column.
     - Create a SheetJS-shaped object builder in `src/testing/` so `toModel` is tested without zip bytes.
