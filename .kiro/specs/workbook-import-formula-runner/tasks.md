@@ -215,13 +215,13 @@ Conventions that apply to every task:
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 11. Worker protocol, safe logging and network lockdown
-  - [ ] 11.1 Define the protocol and the safe logger
+- [x] 11. Worker protocol, safe logging and network lockdown
+  - [x] 11.1 Define the protocol and the safe logger
     - Create `src/worker/protocol.ts` (`EngineRequest`, `EngineResponse`, `Fault`, `FaultCode` with every code of the design (`load_exception`, `run_exception`, `restore_exception`, `out_of_memory`, `license`, `unexpected_message`, `network_disabled`), `ImportRequest`, `ImportResponse` with no timeout variant; all members structured-clone safe) and `src/log/safeLog.ts` (`logFault({ category, code })`, the only console writer; it writes one record made only of the category and code). `restore_exception` is the code of a failed restore after a Scenario_Run (7.9); a `fault` response carries no Cell_Results and no Run_Duration.
     - Unit tests: `safeLog` writes exactly one object with only `category` and `code` and never any message text, even when handed an object with extra fields, including for `{ category: 'engine', code: 'restore_exception' }`; every valid protocol message passes `isPlainData` (a `run` request carrying an invalid input such as `NaN`, `Infinity` or an explicit `undefined` sheet value is still structured-clone safe and is tested through the rejection path of task 17.1, not through `isPlainData`), except that `ImportRequest.bytes` (the import request's file buffer, an `ArrayBuffer` posted as a transfer) is the one named exception: for an `ImportRequest`, the message with its `bytes` field left out passes `isPlainData` and `bytes` is an `ArrayBuffer`, and a message holding any other `ArrayBuffer` or typed array still fails `isPlainData` (`isPlainData` itself is not widened); a `fault` response to a `run` request has no `outcome` field.
     - _Requirements: 7.9, 16.4, 16.5_
 
-  - [ ] 11.2 Implement the worker lockdown
+  - [x] 11.2 Implement the worker lockdown
     - Create `src/worker/lockdown.ts`: at import time, in the global scope of the worker that imports it, replace `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` and `importScripts` with a function or constructor that throws a `NetworkDisabledError` whose message is a fixed text naming only the disabled API. No handler, logger, alert or block of its own. Export `isNetworkDisabledError` so a worker host can map it to the fault code `network_disabled` without reading the message.
     - Unit tests with a fake worker global scope that carries the five names: each throws when called (with `new` for the constructors), the message holds no marker string even when marker text is passed as the arguments, nothing is written to the console, and the list is exactly the five names (`sendBeacon` is not in it).
     - The per-worker entry tests (uncaught errors mapped to a fault, one console record) are in tasks 13.11, 18.2 and 20.12.
