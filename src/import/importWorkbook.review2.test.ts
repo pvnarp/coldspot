@@ -136,10 +136,20 @@ describe('PR #26 review round 2, blocking 3: a stored entry with a data descript
     return buildRawPackage(parts, overrides);
   }
 
-  it('pin: SheetJS 0.20.3 does not read the data of such an entry from its zero local size (the claim)', () => {
-    const parsed = readWorkbook(streamed('signed'));
-    const a1 = parsed.ok ? (parsed.workbook.Sheets['Data'] as Record<string, { v?: unknown }> | undefined)?.['A1']?.v : undefined;
-    expect(a1).toBeUndefined();
+  it('pin: readWorkbook gives unreadable for such an entry, where the same stored package without a descriptor reads A1 (observed; a thrown error and a dropped sheet are not told apart)', () => {
+    // Observed: the claim "SheetJS reads the sheet and only the cell data is missing" is false.
+    // The adapter returns unreadable. The descriptor variants differ from the control in the descriptor
+    // flag, the local CRC and the local sizes (zero), not only the sizes, so this pin does not say which one matters.
+    const parts = xlsxParts([{ name: 'Data', xml: worksheetXml(row(1, cell('A1', 7))) }]);
+    const overrides: Record<string, { method: 'stored' }> = {};
+    for (const part of parts) overrides[part.name] = { method: 'stored' };
+    const control = readWorkbook(buildRawPackage(parts, overrides));
+    expect(control.ok).toBe(true);
+    if (!control.ok) return;
+    const controlSheet = control.workbook.Sheets['Data'] as Record<string, { v?: unknown }> | undefined;
+    expect(controlSheet?.['A1']?.v).toBe(7);
+    expect(readWorkbook(streamed('signed'))).toEqual({ ok: false, code: 'unreadable' });
+    expect(readWorkbook(streamed('unsigned'))).toEqual({ ok: false, code: 'unreadable' });
   });
 
   it('imports the package, signed or unsigned descriptor, with the constant read', () => {
@@ -183,9 +193,12 @@ describe('PR #26 review round 2, blocking 4: a damaged CRC field is unreadable t
 describe('PR #26 review round 2, should fix 5: formula text decoding', () => {
   const EMOJI = '\u{1F600}';
 
-  it('pin: SheetJS 0.20.3 decodes a numeric reference above U+FFFF wrongly (the claim)', () => {
+  it('pin: SheetJS 0.20.3 keeps the formula but decodes a numeric reference above U+FFFF to U+F600 (the claim)', () => {
     const rows = row(1, `<c r="A1"><f>IF(B1="&#x1F600;",1,0)</f><v>0</v></c>`);
-    expect(sheetOf(oneSheet(rows))['A1']?.f).not.toBe(`IF(B1="${EMOJI}",1,0)`);
+    const formula = sheetOf(oneSheet(rows))['A1']?.f;
+    expect(formula).toBeDefined();
+    expect(formula).toBe('IF(B1="\uF600",1,0)');
+    expect(formula).not.toBe(`IF(B1="${EMOJI}",1,0)`);
   });
 
   it('pin: SheetJS 0.20.3 turns CR CR LF into fewer line breaks than the text holds (the claim)', () => {

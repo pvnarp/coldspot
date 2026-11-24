@@ -144,6 +144,33 @@ describe('importHost', () => {
   });
 });
 
+describe('PR #27 review round 1, blocking: task 13.11 fault replies through the port', () => {
+  it('a library error carrying marker text posts exactly one load_exception fault with the request id and no marker', () => {
+    const { port, sent } = fakePort();
+    attachImportHost(port);
+    mocked.mockImplementationOnce(() => {
+      throw new Error(`parse failed at ${MARKER}`);
+    });
+    port.onmessage?.({ data: { id: 21, type: 'import', bytes: new ArrayBuffer(1), fileName: 'a.xlsx' } });
+    expect(sent).toStrictEqual([{ id: 21, type: 'fault', fault: { category: 'import', code: 'load_exception' } }]);
+    expect(JSON.stringify(sent)).not.toContain(MARKER);
+  });
+
+  it.each(DISABLED_NETWORK_APIS)('a call to %s during an import posts exactly one network_disabled fault', (api) => {
+    const { port, sent } = fakePort();
+    attachImportHost(port);
+    const scope: Record<string, unknown> = {};
+    installLockdown(scope);
+    mocked.mockImplementationOnce(() => {
+      (scope[api] as (...args: unknown[]) => unknown)(MARKER);
+      throw new Error('unreachable');
+    });
+    port.onmessage?.({ data: { id: 22, type: 'import', bytes: new ArrayBuffer(1), fileName: 'a.xlsx' } });
+    expect(sent).toStrictEqual([{ id: 22, type: 'fault', fault: { category: 'import', code: 'network_disabled' } }]);
+    expect(JSON.stringify(sent)).not.toContain(MARKER);
+  });
+});
+
 describe('PR #26 review round 1: importHost', () => {
   it('blocking 7: a disabled network call inside SheetJS read maps to network_disabled through the real importer', () => {
     const scope: Record<string, unknown> = {};
