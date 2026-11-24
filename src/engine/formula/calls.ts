@@ -14,6 +14,9 @@ export interface FormulaCall {
 
 const FUTURE_PREFIX = /^(?:_xlfn\.|_xlws\.)+/i;
 const FUNCTION_NAME_START = /^[\p{L}_\\]/u;
+// An absolute cell address such as `$A$1` or `$A1`, which the grammar allows before `(` as a
+// cell-function call, the same as `A1(2)`.
+const ABSOLUTE_ADDRESS = /^\$?\p{L}+\$?\d+$/u;
 
 export function normalizeFunctionName(raw: string): string {
   return raw.replace(FUTURE_PREFIX, '').toUpperCase();
@@ -28,7 +31,7 @@ function isCallAt(tokens: readonly FormulaToken[], index: number): boolean {
     t.kind === 'name' &&
     open.kind === 'paren' &&
     open.text === '(' &&
-    FUNCTION_NAME_START.test(t.text) &&
+    (FUNCTION_NAME_START.test(t.text) || ABSOLUTE_ADDRESS.test(t.text)) &&
     normalizeFunctionName(t.text) !== ''
   );
 }
@@ -92,7 +95,7 @@ export function findFunctionCalls(tokens: readonly FormulaToken[]): FormulaCall[
 }
 
 // True for a call to INDEX or OFFSET at any depth (design, table shape check, step 2): a name
-// token `INDEX` or `OFFSET` (upper-cased, `_xlfn.` removed) whose next token that is not
+// token `INDEX` or `OFFSET` (upper-cased, `_xlfn.` and `_xlws.` removed) whose next token that is not
 // whitespace is an opening parenthesis. This is looser than `findFunctionCalls`, which needs the
 // parenthesis right after the name, because the shape check must also see `INDEX (A1:B5,1,0)`.
 // Text inside strings, quoted sheet names and brackets is never a call (those are single
@@ -101,7 +104,7 @@ export function hasIndexOrOffsetCall(tokens: readonly FormulaToken[]): boolean {
   for (let i = 0; i < tokens.length; i += 1) {
     const t = tokens[i] as FormulaToken;
     if (t.kind !== 'name') continue;
-    const name = t.text.replace(/^(?:_xlfn\.)+/i, '').toUpperCase();
+    const name = normalizeFunctionName(t.text);
     if (name !== 'INDEX' && name !== 'OFFSET') continue;
     let j = i + 1;
     while (tokens[j]?.kind === 'whitespace') j += 1;

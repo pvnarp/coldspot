@@ -23,7 +23,7 @@ interface Piece {
 // a combining mark and an emoji (two UTF-16 units).
 const TEXT_CHARS: readonly string[] = [
   'a', 'Z', '0', ' ', ',', ';', '(', ')', '{', '}', '[', ']', '!', '"', "'", ':', '#',
-  'INDEX(', 'e\u0301', '\u00e9', '\u65e5\u672c', '\ud83d\ude00', '\u00df',
+  'INDEX(', '?', 'e\u0301', '\u00e9', '\u65e5\u672c', '\ud83d\ude00', '\u00df',
 ];
 
 const arbText: fc.Arbitrary<string> = fc
@@ -40,16 +40,19 @@ const arbQuotedSheetRef: fc.Arbitrary<Piece> = fc
   .map(([name, ref]) => ({ text: `'${name.replace(/'/g, "''")}'!${ref}`, calls: [] }));
 
 const arbArrayConstant: fc.Arbitrary<Piece> = fc
-  .array(
+  .integer({ min: 1, max: 3 })
+  .chain((width) =>
     fc.array(
-      fc.oneof(
-        fc.integer({ min: -9, max: 99 }).map(String),
-        arbStringLiteral.map((p) => p.text),
-        fc.constantFrom('TRUE', '#N/A'),
+      fc.array(
+        fc.oneof(
+          fc.integer({ min: -9, max: 99 }).map(String),
+          arbStringLiteral.map((p) => p.text),
+          fc.constantFrom('TRUE', '#N/A'),
+        ),
+        { minLength: width, maxLength: width },
       ),
       { minLength: 1, maxLength: 3 },
     ),
-    { minLength: 1, maxLength: 3 },
   )
   .map((rows) => ({ text: `{${rows.map((r) => r.join(',')).join(';')}}`, calls: [] }));
 
@@ -76,6 +79,8 @@ const arbNonCall: fc.Arbitrary<Piece> = fc
     '[1]2025!B4',
     "'[2]Jan:Dec'!B4",
     "'[3]2025 Plan'!A1",
+    '[2]2025Q1!B4',
+    "'[2]Jan Plan':'Dec Plan'!B4",
   )
   .map((text) => ({ text, calls: [] as ExpectedCall[] }));
 
@@ -95,7 +100,7 @@ const arbName: fc.Arbitrary<{ written: string; name: string }> = fc
     fc.constantFrom('', '', '_xlfn.', '_xlws.', '_XLFN.'),
     fc.constantFrom(
       'SUM', 'MATCH', 'VLOOKUP', 'HLOOKUP', 'XLOOKUP', 'LOOKUP', 'IF', 'IFERROR', 'INDEX',
-      'OFFSET', 'NOW', 'FOOBAR', 'RANDBETWEEN', 'Cre\u0301ditNet', 'CR\u00c9DITNET',
+      'OFFSET', 'NOW', 'FOOBAR', 'IsEligible?', 'RANDBETWEEN', 'Cre\u0301ditNet', 'CR\u00c9DITNET',
     ),
     fc.constantFrom<'upper' | 'lower' | 'mixed'>('upper', 'lower', 'mixed'),
   )

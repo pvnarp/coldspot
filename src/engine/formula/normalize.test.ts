@@ -57,6 +57,22 @@ describe('findExternalLinkIndexes', () => {
     expect(findExternalLinkIndexes("SUM('[2]Jan:Dec'!B4)+'[3]2025 Plan'!A1")).toEqual([2, 3]);
   });
 
+  it('reads an unquoted sheet name with digits, letters, underscores and dots in any order', () => {
+    expect(findExternalLinkIndexes('[2]2025Q1!B4+[1]Data!B4')).toEqual([2, 1]);
+    expect(findExternalLinkIndexes('[3]Q1_2025.v2!A1')).toEqual([3]);
+    expect(findExternalLinkIndexes('SUM([4]2024Q1:2025Q4!B4)')).toEqual([4]);
+    expect(findExternalLinkIndexes('[5]1.5x!A1')).toEqual([5]);
+  });
+
+  it('reads a 3D range whose sheet names are quoted separately', () => {
+    expect(findExternalLinkIndexes("SUM('[2]Jan Plan':'Dec Plan'!B4)")).toEqual([2]);
+    // Mixed quoting is not written by Excel, but it is read the same way: the index sits in the
+    // first part, the second part is a quoted name or an unquoted name, and `!` ends the sheet part.
+    expect(findExternalLinkIndexes("'[2]Jan':Dec!B4")).toEqual([2]);
+    expect(findExternalLinkIndexes("'[2]Jan':'It''s Dec'!B4+[1]Data!B4")).toEqual([2, 1]);
+    expect(findExternalLinkIndexes("'[2]Jan Plan':'Dec Plan'+1")).toEqual([]);
+  });
+
   it('does not read a table reference or an array constant as a link', () => {
     expect(findExternalLinkIndexes('Table1[1]!A1')).toEqual([]);
     expect(findExternalLinkIndexes('SUM(Table1[1]:Jan!B4)')).toEqual([]);

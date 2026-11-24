@@ -25,6 +25,15 @@ describe('tokenizeFormula', () => {
     ]);
   });
 
+  it('keeps a question mark inside a name after its first character, and nowhere else', () => {
+    expect(kinds('IsEligible?(A2)')).toEqual(['name:IsEligible?', 'paren:(', 'name:A2', 'paren:)']);
+    expect(kinds('?')).toEqual(['operator:?']);
+    expect(kinds('?A')).toEqual(['operator:?', 'name:A']);
+    expect(kinds('1?')).toEqual(['number:1', 'operator:?']);
+    expect(kinds('#NAME?+A?')).toEqual(['error:#NAME?', 'operator:+', 'name:A?']);
+    expect(joined(tokenizeFormula('Is?Ok?(1)?'))).toBe('Is?Ok?(1)?');
+  });
+
   it('reads a string literal with a doubled quote as one token', () => {
     expect(kinds('"a""b,(c"')).toEqual(['string:"a""b,(c"']);
   });

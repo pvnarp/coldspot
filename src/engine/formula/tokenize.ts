@@ -25,7 +25,7 @@ export interface FormulaToken {
 
 const WHITESPACE = /\s+/y;
 const NUMBER = /(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/y;
-const NAME = /[\p{L}_\\$][\p{L}\p{M}\p{N}_.\\$]*/uy;
+const NAME = /[\p{L}_\\$][\p{L}\p{M}\p{N}_.\\$?]*/uy;
 const ERROR_LITERAL =
   /#(?:N\/A|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|NULL!|SPILL!|CALC!|GETTING_DATA)/iy;
 const TWO_CHAR_OPERATORS: ReadonlySet<string> = new Set(['<=', '>=', '<>']);

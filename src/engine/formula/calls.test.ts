@@ -98,7 +98,39 @@ describe('findFunctionCalls', () => {
     ]);
     expect(calls("MATCH(A2,T[[a ']b]],0)")[0]?.args[2]).toEqual({ kind: 'expression', text: '0' });
     expect(calls("MATCH(A2,T[[a '#b]],0)")[0]?.args[2]).toEqual({ kind: 'expression', text: '0' });
-    expect(calls("MATCH(A2,T[[a ''b]],0)")[0]?.args[2]).toEqual({ kind: 'expression', text: '0' });
+  });
+
+  it('reads a doubled apostrophe before a closing bracket as an escaped apostrophe', () => {
+    // Without the escape handling the second apostrophe would escape the `]` and swallow `,0)`.
+    const found = calls("MATCH(A2,T[Owners''],0)");
+    expect(found).toHaveLength(1);
+    expect(found[0]?.args).toEqual([
+      { kind: 'expression', text: 'A2' },
+      { kind: 'expression', text: "T[Owners'']" },
+      { kind: 'expression', text: '0' },
+    ]);
+  });
+
+  it('reads a question mark after the first character of a function name', () => {
+    const found = calls('IF(IsEligible?(A2),1,0)');
+    expect(found.map((c) => c.name)).toEqual(['IF', 'ISELIGIBLE?']);
+    expect(found[0]?.args).toHaveLength(3);
+    expect(found[1]?.args).toEqual([{ kind: 'expression', text: 'A2' }]);
+    expect(calls('Is?Ok?(1,2)')[0]?.args).toHaveLength(2);
+    // A lone question mark is not a name, so it is not a call.
+    expect(calls('?(1)')).toEqual([]);
+    expect(calls('1+?(A1)')).toEqual([]);
+  });
+
+  it('reads an absolute address written before a parenthesis the same as a relative one', () => {
+    expect(calls('A1(2)').map((c) => c.name)).toEqual(['A1']);
+    expect(calls('$A$1(2)').map((c) => c.name)).toEqual(['$A$1']);
+    expect(calls('$A1(2)').map((c) => c.name)).toEqual(['$A1']);
+    expect(calls('A$1(2)').map((c) => c.name)).toEqual(['A$1']);
+    expect(calls('$A$1(2)')[0]?.args).toEqual([{ kind: 'expression', text: '2' }]);
+    // A dollar sign alone, or before something that is not an address, is still not a call.
+    expect(calls('$(2)')).toEqual([]);
+    expect(calls('$1(2)')).toEqual([]);
   });
 
   it('keeps a combining mark inside a function name', () => {
@@ -134,6 +166,8 @@ describe('hasIndexOrOffsetCall', () => {
     expect(hasIO('INDEX(A1:C3,1,1)')).toBe(true);
     expect(hasIO('offset(A1,0,0)')).toBe(true);
     expect(hasIO('_xlfn.Index(A1:C3,1)')).toBe(true);
+    expect(hasIO('_xlws.INDEX(A1,1)')).toBe(true);
+    expect(hasIO('_xlfn._xlws.offset (A1,1)')).toBe(true);
   });
 
   it('finds a call with whitespace between the name and the opening parenthesis', () => {
