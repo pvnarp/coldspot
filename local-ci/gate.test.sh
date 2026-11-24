@@ -32,6 +32,7 @@ trap 'rm -rf "$work"' EXIT
 passed=0
 failed=0
 stub_no_summary=0
+stub_e2e_rc=0
 stub_down_rc=0
 stub_down_fails=""
 stub_marker_fail=0
@@ -99,6 +100,10 @@ if [ "$*" = "run lint" ] && [ "${STUB_APP_RC:-0}" -ne 0 ]; then
   echo "stub lint failure"
   exit "$STUB_APP_RC"
 fi
+if [ "$*" = "run test:e2e" ] && [ "${STUB_E2E_RC:-0}" -ne 0 ]; then
+  echo "stub e2e failure"
+  exit "$STUB_E2E_RC"
+fi
 exit 0
 NPM
     chmod +x "$fakebin/npm"
@@ -158,7 +163,7 @@ WRAP
   npm_log="$dir/npm.log"
   : > "$log"
   : > "$npm_log"
-  (cd "$dir/repo" && unset NO_COLOR && PATH="$bin" TMPDIR="$dir/tmp" STUB_DOCKER_LOG="$log" STUB_NPM_LOG="$npm_log" STUB_GATE_OUT="$dir/gate.out" STUB_APP_RC="$stub_app_rc" STUB_COMPOSE_VERSION_RC="$stub_compose_rc" STUB_NO_SUMMARY="$stub_no_summary" STUB_DOWN_RC="$stub_down_rc" STUB_DOWN_FAILS="$stub_down_fails" COLDSPOT_GATE_RECORDS="$dir/records" \
+  (cd "$dir/repo" && unset NO_COLOR && PATH="$bin" TMPDIR="$dir/tmp" STUB_DOCKER_LOG="$log" STUB_NPM_LOG="$npm_log" STUB_GATE_OUT="$dir/gate.out" STUB_APP_RC="$stub_app_rc" STUB_E2E_RC="$stub_e2e_rc" STUB_COMPOSE_VERSION_RC="$stub_compose_rc" STUB_NO_SUMMARY="$stub_no_summary" STUB_DOWN_RC="$stub_down_rc" STUB_DOWN_FAILS="$stub_down_fails" COLDSPOT_GATE_RECORDS="$dir/records" \
     "$BASH" local-ci/gate.sh quick > "$dir/gate.out" 2>&1)
   gate_rc=$?
   record=$(ls "$dir/records"/*.json 2>/dev/null | head -n 1)
@@ -263,8 +268,9 @@ expect_no_leftovers() {
   [ -z "$left" ] && pass "$1: no snapshot or marker left behind" || fail "$1" "left in the gate's temp folder: $left"
 }
 
-npm_all=$'npm ci NO_COLOR=unset\nnpm run typecheck NO_COLOR=unset\nnpm run lint NO_COLOR=unset\nnpm test NO_COLOR=1\nnpm run build NO_COLOR=unset'
+npm_all=$'npm ci NO_COLOR=unset\nnpm run typecheck NO_COLOR=unset\nnpm run lint NO_COLOR=unset\nnpm test NO_COLOR=1\nnpm run test:e2e NO_COLOR=unset\nnpm run build NO_COLOR=unset'
 npm_to_lint=$'npm ci NO_COLOR=unset\nnpm run typecheck NO_COLOR=unset\nnpm run lint NO_COLOR=unset'
+npm_to_e2e=$'npm ci NO_COLOR=unset\nnpm run typecheck NO_COLOR=unset\nnpm run lint NO_COLOR=unset\nnpm test NO_COLOR=1\nnpm run test:e2e NO_COLOR=unset'
 
 # Case 1: no app code. The app check passes without calling the container.
 c="$work/no-app"
@@ -297,6 +303,16 @@ stub_app_rc=1; stub_compose_rc=0; run_gate "$c" yes
 expect "package.json, failing stub" 1 1 "step 'lint'"
 expect_npm "package.json, failing stub" "$npm_to_lint"
 expect_log "package.json, failing stub" "down -v" yes
+
+# Case 3b: package.json committed, the app run fails at test:e2e. The build step
+# must not run, and the evidence names the step.
+c="$work/pkg-e2e-fail"
+make_repo "$c/repo" package.json
+stub_app_rc=0; stub_e2e_rc=1; stub_compose_rc=0; run_gate "$c" yes
+stub_e2e_rc=0
+expect "package.json, failing e2e" 1 1 "step 'test:e2e'"
+expect_npm "package.json, failing e2e" "$npm_to_e2e"
+expect_log "package.json, failing e2e" "down -v" yes
 
 # Case 4: package.json committed, docker is not on PATH.
 c="$work/no-docker"
