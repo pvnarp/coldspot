@@ -157,13 +157,13 @@ export function describeEngineFailure(failure: EngineFailure): string {
     case 'unsupported_browser':
       return 'The engine could not start because this browser does not support Web Workers. Open the file again in a browser that supports Web Workers.';
     case 'worker_error':
-      return 'The engine stopped because its worker raised an error. Open the file again.';
+    case 'fault':
+      // One text for every fault and for a top-level worker error (design, lockdown tests; 16.8). It
+      // names the failure and no API, call or code. The code goes only to the console record.
+      return 'The engine stopped because of an internal fault. Open the file again.';
     case 'worker_terminated':
       return 'The engine stopped because its worker ended unexpectedly. Open the file again.';
     case 'timeout':
       return 'The engine stopped because it did not answer within 10 seconds. Open the file again.';
-    case 'fault':
-      // The same text for every fault (16.8). The code goes only to the console record.
-      return 'The engine stopped because of an internal fault. Open the file again.';
   }
 }

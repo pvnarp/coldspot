@@ -15,7 +15,12 @@ function strictDeepEqual(a: unknown, b: unknown): boolean {
   if (Array.isArray(a) !== Array.isArray(b)) return false;
   if (Array.isArray(a) && Array.isArray(b)) {
     if (a.length !== b.length) return false;
-    return a.every((item, i) => strictDeepEqual(item, b[i]));
+    // Compare own index keys too, so a hole in one array is not equal to an element in the other.
+    const leftIndexes = Object.keys(a);
+    const rightIndexes = Object.keys(b);
+    if (leftIndexes.length !== rightIndexes.length) return false;
+    if (!leftIndexes.every((key, i) => key === rightIndexes[i])) return false;
+    return leftIndexes.every((key) => strictDeepEqual(a[Number(key)], b[Number(key)]));
   }
   const left = a as Record<string, unknown>;
   const right = b as Record<string, unknown>;
@@ -65,6 +70,14 @@ describe('strictDeepEqual (test helper)', () => {
     expect(strictDeepEqual({ a: 1 }, { a: 1, b: 2 })).toBe(false);
     expect(strictDeepEqual([1], [1, 2])).toBe(false);
     expect(strictDeepEqual({ a: 1 }, { b: 1 })).toBe(false);
+  });
+  it('tells a hole from an element, in either direction', () => {
+    // eslint-disable-next-line no-sparse-arrays
+    const holey = [, 2] as unknown[];
+    expect(strictDeepEqual(holey, [undefined, 2])).toBe(false);
+    expect(strictDeepEqual([undefined, 2], holey)).toBe(false);
+    expect(strictDeepEqual(holey, [1, 2])).toBe(false);
+    expect(strictDeepEqual(holey, holey)).toBe(true);
   });
 });
 

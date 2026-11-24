@@ -89,10 +89,42 @@ describe('describeImportRejection', () => {
       'one workbook can be opened at a time',
     );
   });
-  it('names no em or en dash in any text', () => {
+  it('names no em or en dash in any text the module builds', () => {
     const texts = [
+      describeImportRejection({ code: 'bad_extension', received: '.csv', accepted: ['.xlsx', '.xlsm'] }),
+      describeImportRejection({ code: 'bad_extension', received: 'no extension', accepted: ['.xlsx', '.xlsm'] }),
+      describeImportRejection({ code: 'not_workbook' }),
+      describeImportRejection({ code: 'unreadable' }),
+      describeImportRejection({ code: 'password_protected' }),
+      describeImportRejection({ code: 'too_large', bytes: 13107200, limitBytes: 10485760 }),
+      describeImportRejection({ code: 'empty' }),
+      describeImportRejection({ code: 'multiple_files', count: 2 }),
       describeImportRejection({ code: 'import_timeout', limitMs: 30000 }),
+      describeImportRejection({ code: 'read_timeout', step: 'reading the file', limitMs: 15000 }),
+      describeImportRejection({ code: 'fetch_timeout', step: 'fetching the sample', limitMs: 15000 }),
+      describeImportRejection({ code: 'fetch_failed', step: 'fetching the sample' }),
+      describeEngineFailure({ kind: 'worker_error' }),
+      describeEngineFailure({ kind: 'worker_terminated' }),
       describeEngineFailure({ kind: 'timeout', afterMs: 10000 }),
+      describeEngineFailure({ kind: 'fault', code: 'load_exception' }),
+      describeEngineFailure({ kind: 'unsupported_browser', missing: 'Web Workers' }),
+      ...describeRejection({ code: 'no_workbook' }),
+      ...describeRejection({
+        code: 'invalid_request',
+        items: [
+          {
+            list: 'inputs',
+            position: 1,
+            requestPosition: 1,
+            sheet: 'Sheet1',
+            address: 'A1',
+            reasons: [...ITEM_REASON_ORDER] as RejectedItem['reasons'],
+            firstPosition: 1,
+          },
+        ],
+      }),
+      describeSheetValue(3, 1),
+      describeSheetValue(null, 1),
     ];
     for (const t of texts) expect(t).not.toMatch(/[\u2013\u2014]/);
   });
@@ -156,18 +188,22 @@ describe('describeRejection (8.10)', () => {
   }
 
   describe('each reason text, as a full line', () => {
-    const cases: Array<[ItemReasonCode, string]> = [
-      ['unknown_sheet', 'Input 2, Sheet1, cell B2: unknown sheet.'],
-      ['invalid_address', 'Input 2, Sheet1, cell B2: invalid address.'],
-      ['formula_cell', 'Input 2, Sheet1, cell B2: formula cell.'],
-      ['invalid_value', 'Input 2, Sheet1, cell B2: invalid value.'],
-      ['duplicate_assignment', 'Input 2, Sheet1, cell B2: duplicate assignment.'],
-      ['empty_cell', 'Input 2, Sheet1, cell B2: empty cell.'],
-      ['non_finite_number', 'Input 2, Sheet1, cell B2: non-finite number.'],
+    const cases: Array<[ItemReasonCode, string, Partial<RejectedItem>]> = [
+      ['unknown_sheet', 'Input 2, Sheet1, cell B2: unknown sheet.', {}],
+      ['invalid_address', 'Input 2, Sheet1, cell B2: invalid address.', {}],
+      ['formula_cell', 'Input 2, Sheet1, cell B2: formula cell.', {}],
+      ['invalid_value', 'Input 2, Sheet1, cell B2: invalid value.', {}],
+      [
+        'duplicate_assignment',
+        'Input 2, Sheet1, cell B2: duplicate assignment (the first assignment for this cell is input 1).',
+        { firstPosition: 1 },
+      ],
+      ['empty_cell', 'Input 2, Sheet1, cell B2: empty cell.', {}],
+      ['non_finite_number', 'Input 2, Sheet1, cell B2: non-finite number.', {}],
     ];
-    for (const [reason, line] of cases) {
+    for (const [reason, line, extra] of cases) {
       it(reason, () => {
-        expect(single([reason])).toEqual([line]);
+        expect(single([reason], extra)).toEqual([line]);
       });
     }
     it('duplicate_assignment with the first position', () => {
@@ -176,16 +212,16 @@ describe('describeRejection (8.10)', () => {
       ]);
     });
     it('an output item reads "Output N"', () => {
-      expect(single(['empty_cell'], { list: 'outputs', position: 1 })).toEqual([
-        'Output 1, Sheet1, cell B2: empty cell.',
+      expect(single(['unknown_sheet'], { list: 'outputs', position: 1 })).toEqual([
+        'Output 1, Sheet1, cell B2: unknown sheet.',
       ]);
     });
   });
 
   it('lists every reason of one item in the order of 8.1 to 8.9, in one line', () => {
-    expect(single([...ITEM_REASON_ORDER] as RejectedItem['reasons'], { firstPosition: 1 })).toEqual([
-      'Input 2, Sheet1, cell B2: unknown sheet, invalid address, formula cell, invalid value, ' +
-        'duplicate assignment (the first assignment for this cell is input 1), empty cell, non-finite number.',
+    // A repeated input on a formula cell that carries NaN: 8.7 excludes invalid_address from a duplicate.
+    expect(single(['formula_cell', 'duplicate_assignment', 'non_finite_number'], { firstPosition: 1 })).toEqual([
+      'Input 2, Sheet1, cell B2: formula cell, duplicate assignment (the first assignment for this cell is input 1), non-finite number.',
     ]);
   });
 
@@ -257,7 +293,7 @@ describe('describeEngineFailure (13.1, 13.5, 13.6)', () => {
   });
   it('each failure has its own wording', () => {
     expect(describeEngineFailure({ kind: 'worker_error' })).toBe(
-      'The engine stopped because its worker raised an error. Open the file again.',
+      'The engine stopped because of an internal fault. Open the file again.',
     );
     expect(describeEngineFailure({ kind: 'worker_terminated' })).toBe(
       'The engine stopped because its worker ended unexpectedly. Open the file again.',
@@ -288,6 +324,15 @@ describe('describeEngineFailure (13.1, 13.5, 13.6)', () => {
       expect(text).not.toContain(codes[i] as string);
       expect(text).not.toMatch(/[a-z]+_[a-z]+/);
     }
+  });
+  it('gives a top-level worker error the same text as every fault (design, lockdown tests; 13.1)', () => {
+    const fault = describeEngineFailure({ kind: 'fault', code: 'network_disabled' });
+    const text = describeEngineFailure({ kind: 'worker_error' });
+    expect(text).toBe(fault);
+    expect(text).toContain('engine stopped');
+    expect(text).toContain('internal fault');
+    expect(text).toContain('Open the file again.');
+    expect(text).not.toMatch(/fetch|XMLHttpRequest|WebSocket|EventSource|importScripts|network|disabled|_/i);
   });
   it('names "Web Workers" for the unsupported browser', () => {
     expect(describeEngineFailure({ kind: 'unsupported_browser', missing: 'Web Workers' })).toContain('Web Workers');

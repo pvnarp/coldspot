@@ -165,7 +165,12 @@ export const MACROS_MESSAGE = 'This file has macros. Coldspot does not run macro
 export const EXTERNAL_LINK_MESSAGE =
   'This file links to other files. Coldspot does not follow links to other files.';
 
-export function pivotTableMessage(sheet: string): string {
+// `sheet` is absent when the pivot table's sheet cannot be resolved (task 13.3). The notice then
+// says "A sheet in this file" with no quotes, and the finding carries no `sheet` field.
+export function pivotTableMessage(sheet?: string): string {
+  if (sheet === undefined) {
+    return 'A sheet in this file has a pivot table. Coldspot does not test pivot tables.';
+  }
   return `Sheet "${sheet}" has a pivot table. Coldspot does not test pivot tables.`;
 }
 
@@ -173,8 +178,10 @@ export function macrosFinding(): Finding {
   return { kind: 'outOfScope', feature: 'macros', message: MACROS_MESSAGE };
 }
 
-export function pivotTableFinding(sheet: string): Finding {
-  return { kind: 'outOfScope', feature: 'pivotTable', sheet, message: pivotTableMessage(sheet) };
+export function pivotTableFinding(sheet?: string): Finding {
+  const message = pivotTableMessage(sheet);
+  if (sheet === undefined) return { kind: 'outOfScope', feature: 'pivotTable', message };
+  return { kind: 'outOfScope', feature: 'pivotTable', sheet, message };
 }
 
 export function externalLinkFinding(): Finding {

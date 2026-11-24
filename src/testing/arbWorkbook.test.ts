@@ -1,3 +1,5 @@
+// The property tests in this file are supplementary checks: the design assigns them no property
+// number, so they carry the tag "generator (5.1)" and no "Property N".
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { formatColumn, parseCellAddress } from '../model/address';
@@ -48,20 +50,43 @@ describe('reserveArrayRanges', () => {
 
   it('keeps an array range whose covered address is free', () => {
     const cells = [array('A1', 'A1:A2'), constant('B1')];
-    expect(reserveArrayRanges(cells)).toEqual(cells);
+    const result = reserveArrayRanges(cells);
+    expect(result).toEqual(cells);
+    expect(result[0]).toMatchObject({ address: 'A1', arrayRange: 'A1:A2' });
+  });
+
+  it('drops a longer range when a middle address holds another cell', () => {
+    const result = reserveArrayRanges([array('A1', 'A1:A3'), constant('A2')]);
+    expect(result[0]).toEqual({ address: 'A1', kind: 'formula', formula: 'SUM(A1:A3)' });
+    expect(result[1]).toEqual(constant('A2'));
+  });
+
+  it('drops a rectangular range when any covered address holds another cell', () => {
+    const result = reserveArrayRanges([array('A1', 'A1:B2'), constant('B1')]);
+    expect(result[0]).toEqual({ address: 'A1', kind: 'formula', formula: 'SUM(A1:A3)' });
+  });
+
+  it('reserves every address a kept rectangular range covers against a later range', () => {
+    const result = reserveArrayRanges([array('A2', 'A2:B3'), array('B1', 'B1:B2')]);
+    expect(result[0]).toMatchObject({ address: 'A2', arrayRange: 'A2:B3' });
+    expect(result[1]).toEqual({ address: 'B1', kind: 'formula', formula: 'SUM(A1:A3)' });
   });
 });
 
 describe('arbWorkbookModel array ranges', () => {
+  // Supplementary check: the design assigns the generator no property number (tag "generator (5.1)").
   // Feature: workbook-import-formula-runner, generator (5.1): no generated cell lies inside another cell's array range except the anchor
   it('Feature: workbook-import-formula-runner, generator (5.1): no generated cell lies inside another cell array range except the anchor', () => {
+    let runsWithArrayRange = 0;
     fc.assert(
       fc.property(arbWorkbookModel, (model) => {
+        let hasArrayRange = false;
         for (const sheet of model.sheets) {
           const addresses = new Set(sheet.cells.map((cell) => cell.address));
           expect(addresses.size).toBe(sheet.cells.length);
           const covered = new Set<string>();
           for (const cell of sheet.cells) {
+            if (cell.kind === 'formula' && cell.arrayRange !== undefined) hasArrayRange = true;
             for (const address of coveredAddresses(cell)) {
               expect(addresses.has(address)).toBe(false);
               expect(covered.has(address)).toBe(false);
@@ -69,8 +94,11 @@ describe('arbWorkbookModel array ranges', () => {
             }
           }
         }
+        if (hasArrayRange) runsWithArrayRange += 1;
       }),
       { numRuns: 300 },
     );
+    // The check above means nothing if no run holds an array range.
+    expect(runsWithArrayRange).toBeGreaterThan(0);
   });
 });

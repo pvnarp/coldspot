@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { formatColumn } from '../model/address';
+import { formatCellAddress, formatColumn, parseCellAddress } from '../model/address';
 import type {
   CellModel,
   DefinedNameModel,
@@ -124,21 +124,37 @@ const arbCells = fc
       .map(reserveArrayRanges),
   );
 
-// An array range covers the address below its anchor. The range is kept only when that address is
-// free: no other cell sits there and no earlier range covers it. Otherwise the cell stays a formula
-// with no array range. Every address a kept range covers is then reserved, so a generated cell is
-// never inside another cell's array range (the model keeps only the anchor of an array formula).
+// An array range covers every address of its rectangle. The range is kept only when no covered
+// address other than the anchor holds a cell or is covered by an earlier kept range. Otherwise the
+// cell stays a formula with no array range. Every address a kept range covers is then reserved, so
+// a generated cell is never inside another cell's array range (the model keeps only the anchor of
+// an array formula).
 export function reserveArrayRanges(cells: CellModel[]): CellModel[] {
   const taken = new Set(cells.map((cell) => cell.address));
   return cells.map((cell) => {
     if (cell.kind !== 'formula' || cell.arrayRange === undefined) return cell;
-    const covered = cell.arrayRange.split(':')[1] ?? '';
-    if (taken.has(covered)) {
+    const covered = coveredByRange(cell.arrayRange).filter((address) => address !== cell.address);
+    if (covered.some((address) => taken.has(address))) {
       return { address: cell.address, kind: 'formula', formula: cell.formula };
     }
-    taken.add(covered);
+    for (const address of covered) taken.add(address);
     return cell;
   });
+}
+
+// Every address of the rectangle "FROM:TO", in canonical form. A malformed range covers nothing.
+function coveredByRange(range: string): string[] {
+  const [from, to] = range.split(':');
+  const a = parseCellAddress(from);
+  const b = parseCellAddress(to);
+  if (!a.ok || !b.ok) return [];
+  const out: string[] = [];
+  for (let row = Math.min(a.row, b.row); row <= Math.max(a.row, b.row); row += 1) {
+    for (let column = Math.min(a.column, b.column); column <= Math.max(a.column, b.column); column += 1) {
+      out.push(formatCellAddress(column, row));
+    }
+  }
+  return out;
 }
 
 function arbSheet(name: string): fc.Arbitrary<SheetModel> {

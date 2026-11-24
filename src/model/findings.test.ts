@@ -223,6 +223,21 @@ describe('out-of-scope texts (12.1 to 12.3)', () => {
     expect(finding.message).toBe('Sheet "Sales" has a pivot table. Coldspot does not test pivot tables.');
     expect(finding).toMatchObject({ feature: 'pivotTable', sheet: 'Sales' });
   });
+  it('a pivot table on a sheet that cannot be resolved omits the sheet and quotes no name (13.3)', () => {
+    const finding = pivotTableFinding();
+    expect(finding).toEqual({
+      kind: 'outOfScope',
+      feature: 'pivotTable',
+      message: 'A sheet in this file has a pivot table. Coldspot does not test pivot tables.',
+    });
+    expect('sheet' in finding).toBe(false);
+    expect(finding.message).not.toContain('"');
+  });
+  it('a sheet really named "a sheet" is still quoted as a name', () => {
+    const finding = pivotTableFinding('a sheet');
+    expect(finding.message).toBe('Sheet "a sheet" has a pivot table. Coldspot does not test pivot tables.');
+    expect(finding).toMatchObject({ sheet: 'a sheet' });
+  });
   it('"This file links to other files. Coldspot does not follow links to other files."', () => {
     expect(externalLinkFinding().message).toBe(
       'This file links to other files. Coldspot does not follow links to other files.',

@@ -1,3 +1,5 @@
+// Supplementary checks: the property tests in this file test the address grammar (8.2). The design
+// assigns them no property number, so they carry the tag "address grammar (8.2)" and no "Property N".
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {

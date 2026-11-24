@@ -1,7 +1,9 @@
 // True only for data that is safe to clone and compare: plain objects, arrays,
 // strings, finite numbers, booleans and null. False for undefined (also as a key
 // value), classes, Map, Set, functions, symbols, bigint, NaN, infinities, sparse
-// arrays, symbol keys and cycles.
+// arrays, symbol keys and cycles. A final structuredClone rejects a Proxy, which every other check
+// here sees as its target. Limit: that clone runs once at the top, so a very large value is copied
+// once per call.
 
 function isPlainObject(value: object): boolean {
   const proto: unknown = Object.getPrototypeOf(value);
@@ -51,5 +53,13 @@ function checkProperty(owner: object, key: string, ancestors: object[]): boolean
 }
 
 export function isPlainData(value: unknown): boolean {
-  return check(value, []);
+  if (!check(value, [])) return false;
+  // A transparent Proxy looks like its target to every check above. structuredClone throws on a
+  // Proxy (a DataCloneError), so a value that cannot be cloned is not plain data.
+  try {
+    structuredClone(value);
+  } catch {
+    return false;
+  }
+  return true;
 }

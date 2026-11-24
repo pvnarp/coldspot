@@ -150,3 +150,11 @@ describe('isPlainData', () => {
     });
   });
 });
+
+describe('isPlainData and proxies', () => {
+  it('rejects a transparent Proxy of a plain object, at the top and nested', () => {
+    expect(isPlainData(new Proxy({ a: 1 }, {}))).toBe(false);
+    expect(isPlainData({ inner: new Proxy({ a: 1 }, {}) })).toBe(false);
+    expect(isPlainData([new Proxy([1], {})])).toBe(false);
+  });
+});
