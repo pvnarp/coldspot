@@ -117,7 +117,7 @@ Conventions that apply to every task:
     - Unit tests: hidden sheets listed, an array formula counted once, the partial-load text names every failed sheet.
     - _Requirements: 1.4, 1.6, 14.6_
 
-- [ ] 6. Checkpoint - Model helpers
+- [x] 6. Checkpoint - Model helpers
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 
