@@ -3,6 +3,23 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-24: #GETTING_DATA not added to the error-code type (accepted for later)
+
+Owner's words, first answer:
+
+"Q2 #GETTING_DATA: add it to the error-code type in design.md so it can be reported. Do this before group 15."
+
+Context, not the owner's words: Kiro then found that HyperFormula 3.5.0 has no #GETTING_DATA error, so a typed #GETTING_DATA loads as text and no Finding or Cell_Result can carry it as an error code. Three options were put to the owner. Option B read: "Treat it like #NULL!. Don't add it to ErrorCode, extend the 15.4 exception to cover it, and record it under "Accepted for later". This is the smallest change and matches your round 4 #NULL! decision, but it reverses your Q2 answer."
+
+Owner's words, choosing option B:
+
+"sure B"
+
+- `ErrorCode`, the 10.7 table and its counts are unchanged.
+- Task 15.4 has one exception line for a typed `#NULL!`. It now covers a typed `#GETTING_DATA` too: both load into the engine as their text, so the read-back assertion expects text for those two codes. The `#NULL!` clause in task 15.3 names `#GETTING_DATA` as well.
+- The design sentence near the 10.7 table, "Any code in `ErrorLiteral` can also come from an error value that the workbook holds as a constant (10.1)", now excepts `#NULL!` and `#GETTING_DATA`, which the engine loads as text.
+- A typed `#GETTING_DATA`, like a typed `#NULL!`, is accepted for later.
+
 ## 2026-11-24: Typed #NULL! constants accepted for later (pull request #19)
 
 Owner's words, after review round 4:
