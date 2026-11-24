@@ -239,7 +239,7 @@ Conventions that apply to every task:
     - _Requirements: 2.1, 2.2_
 
 - [ ] 13. Importer and Import_Worker (`src/import`)
-  - [ ] 13.1 Implement import constraints and pre-checks
+  - [x] 13.1 Implement import constraints and pre-checks
     - Create `src/import/constraints.ts` (`MAX_FILE_BYTES` 10 485 760, `IMPORT_TIMEOUT_MS` 30 000, `BYTES_TIMEOUT_MS` 15 000, `MAX_UNCOMPRESSED_BYTES` 200 MiB, accepted extensions) and `src/import/precheck.ts` (`checkDrop(files)` giving `multiple_files`, `checkExtension(name)` giving `bad_extension` with the received type or "no extension", `checkSize(bytes)` giving `too_large` with the actual size). These run on the `File` object before any bytes are read, and `importWorkbook` repeats extension and size on the bytes it receives.
     - Unit tests: names in any case, 10 485 760 bytes accepted and 10 485 761 rejected with the exact message text, a drop of two files, a drop of one.
     - _Requirements: 3.1, 3.5, 3.7_
