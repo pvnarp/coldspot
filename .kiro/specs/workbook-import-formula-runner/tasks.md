@@ -170,43 +170,43 @@ Conventions that apply to every task:
     - Unit tests: `_xlfn.XLOOKUP(` becomes `XLOOKUP(`, text in strings is untouched, two references to the same link give one index, a reference to link 2 and link 1 gives both.
     - _Requirements: 4.2, 12.4_
 
-- [ ] 9. Name walk, table shape, propagation and cannot-test reasons (`src/engine`)
-  - [ ] 9.1 Implement the name walk
+- [x] 9. Name walk, table shape, propagation and cannot-test reasons (`src/engine`)
+  - [x] 9.1 Implement the name walk
     - Create `src/engine/formula/names.ts` with `NameDefinition`, `NameUse`, `NameExpansion`, `namesUsedBy`, `resolveName` (sheet scope first, then workbook scope; a workbook-scope definition resolves at workbook scope only; names compare by `toLowerCase()`) and `expandNames`. The walk keeps an `onPath` set and a `finished` set. A refused (not `usable`) name ends its branch, is never looked up on the path and is never circular: used directly it sets `ownUnusable`, reached through a definition it goes in `unusable`. A loaded name already on the path sets `circular`. A name reached again by another path is skipped. The walk continues through every definition not yet visited. It collects unsupported functions, `RAND`, `RANDBETWEEN`, `NOW`, `TODAY`, refused names and `indexOrOffset` from each definition visited once.
     - Unit tests (the design's name cases): a name defined as `NOW()`; a name that uses it; two names that use each other; a name that uses itself; a name that only leads into a cycle (`N` uses `A`, `A` and `B` use each other); a diamond ending at `NOW()` (volatile through a name, not circular); a diamond whose shared name is also reached through a cycle; a refused name that is also written in a cycle (direct use gives `ownUnusable` and not `circular`, use through a definition lists it in `unusable` and sets no `circular`); a loaded name on a cycle (circular and not unusable, with every other mark of the walk kept); a name defined as `LOOKUP(...)`, also inside `IFERROR`; a name that uses a refused name; a workbook-scope definition that uses a sheet-scoped name (not seen); a sheet-scoped name used on another sheet (not a use); a name inside a string, a quoted sheet name or brackets (not a use); `OFFSET` not reported as volatile.
     - _Requirements: 9.10, 9.11, 9.13, 9.14, 9.15, 9.16, 9.17_
 
-  - [ ] 9.2 Write property test for the name walk
+  - [x] 9.2 Write property test for the name walk
     - **Property 33: Name expansion equals reachability and ends on cycles**
     - **Validates: Requirements 9.11, 9.13, 9.14, 9.15, 9.16, 9.17**
     - Property-based test: Kiro runs property-based tests only in the IDE. Create `src/testing/referenceNameWalk.ts`, a graph search written separately from `expandNames`, and compare every field of every expansion (unsupported, volatile, unusable, `indexOrOffset`, `circular`, `ownUnusable`) on generated name sets (workbook and sheet scope, formula, reference and value definitions, chains, shared names, self reference, names leading into a cycle, refused names, refused names inside cycles). Assert termination, that a diamond is not circular, that a name leading into a cycle is, and that the result does not depend on the order in which a definition lists names.
 
-  - [ ] 9.3 Implement the table shape reader
+  - [x] 9.3 Implement the table shape reader
     - Create `src/engine/formula/tableShape.ts`: `tableShape(slotText, formulaSheet, defs)` returning `oneCell`, `containsIndexOrOffset` or `other` by the six steps in the design. Scan the whole token stream for `INDEX` or `OFFSET` calls first (`hasIndexOrOffsetCall`), then names used anywhere in the argument through `expandNames` (ignoring circular chains and not following refused names), then the one-cell reference or range (any sheet qualifier, dollar signs removed, equal corners), then a name or chain of names ending in one cell reference. Add the helper that decides the `oneCellLookup` reason for a `VLOOKUP` or `HLOOKUP` call from its second slot.
     - Unit tests (the design's cases): `A1:A1`, `A1`, `$A$1`, `Sheet2!A1`, `$A$1:a1`, a name for one cell, `ChainA` to `ChainB` to one cell, a circular chain (not marked), `INDEX(A1:C3,1,1)`, `OFFSET(A1,0,0,1,1)`, `OFFSET(A1,0,0,3,1)` (still marked), range expressions `A1:INDEX(A1:A5,3)`, `INDEX(A:A,1):INDEX(A:A,5)`, `OFFSET(A1,0,0,3,1):A5`, `A1:OFFSET(A1,2,0)`, calls nested in `IF`, `N` and `+0`, a name defined as an `INDEX` or `OFFSET` call used as the table, inside it and at the end of a chain, a refused name whose stored text has an `OFFSET` call (not marked), `IF(TRUE,A1,A1)` (not marked), `A1:B1`, `A1:A3`, `A:A`, `Sheet1!$A$1:$B$2`, `7`, `Rate*2` (not marked), `INDEX(` only inside a string (not marked), and `MATCH` or `XLOOKUP` over one cell (never marked).
     - _Requirements: 9.12, 9.15, 9.10_
 
-  - [ ] 9.4 Write property test for the table shape
+  - [x] 9.4 Write property test for the table shape
     - **Property 34: A VLOOKUP or HLOOKUP table is marked exactly for the forms of 9.12**
     - **Validates: Requirements 9.12**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate tables in each form (one cell written four ways, `A1:A1`, names and chains, `INDEX` and `OFFSET` at any depth in any case, names whose definitions hold such calls, circular chains, refused names, strings that merely contain the call text) with any other arguments, and compare with a separately written reference. Assert `LOOKUP`, `MATCH` and `XLOOKUP` never get the reason and that an `INDEX` or `OFFSET` call outside a lookup table never gives it.
 
-  - [ ] 9.5 Implement cycle groups and mark propagation
+  - [x] 9.5 Implement cycle groups and mark propagation
     - Create `src/engine/graph/cycles.ts` (`findCycles(nodes, edges)` returning strongly connected groups of more than one node and single nodes with a self edge, Tarjan) and `src/engine/graph/propagate.ts` (`propagateMarks(roots, dependentsOf)` breadth first from every marked cell in sheet then row-major order, attributing each dependent to the nearest marked cell, including dependents that already have their own reason).
     - Unit tests: a two-cell cycle, a self reference, two separate cycles, a cell that only depends on a cycle (not in a group), a chain of dependents, a range or name in the middle of a path, and a marked cell that depends on another marked cell.
     - _Requirements: 9.3, 10.3_
 
-  - [ ] 9.6 Write property test for propagation
+  - [x] 9.6 Write property test for propagation
     - **Property 17: Propagation equals reachability**
     - **Validates: Requirements 9.3**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate dependency structures with cells, ranges and names and any set of root cells; assert the cells with an `upstream` reason equal the cells reachable through at least one edge from a root, and each named upstream is a marked cell the dependent depends on, directly or through a range or name.
 
-  - [ ] 9.7 Implement own cannot-test reasons
+  - [x] 9.7 Implement own cannot-test reasons
     - Create `src/engine/formula/ownReasons.ts`: a pure `collectOwnReasons(formula, context)` that returns the reasons for a formula cell, sorted with `compareReasons`, using injected `isSupported`, name definitions, link names and an `evaluateArg` callback for lookup arguments. It produces `unparsable`, `arrayFormula`, `unsupportedFunction` (every unsupported name once, A to Z, `LOOKUP` always unsupported through `ALWAYS_UNSUPPORTED`, `INDIRECT` unsupported and never volatile), `unsupportedViaName`, `externalFile` (one per distinct file, "another file" when unknown), `unusableName`, `circularName`, `unusableViaName`, `volatile` (direct, any case, any depth, including inside `IFERROR`; `OFFSET` never), `volatileViaName`, `matchEmptyText`, `oneCellLookup`. The `upstream` reason is added later by propagation. Strip `_xlfn.` and `_xlws.` and ignore function names inside strings and quoted sheet names.
     - Unit tests (the design's example list): `NOW()` and `RAND()` together in one mark, an array formula and its range cells, an unparsable formula such as a structured table reference, an unusable name, `MATCH(x,r,"")`, a `MATCH` with an omitted, empty, empty-cell, `0`, `FALSE` and `""` third argument, `IFERROR(LOOKUP(...),0)`, a cell with several reasons listed in the order of 9.2, names sorted A to Z ignoring case, `VLOOKUP` over `A1:INDEX(A1:A5,3)` carrying both the `unparsable` and `oneCellLookup` reasons with `unparsable` first.
     - _Requirements: 9.1, 9.2, 9.6, 9.7, 9.8, 9.9, 9.10, 9.11, 9.12, 9.13, 9.14, 9.15, 11.18, 12.4_
 
-  - [ ] 9.8 Write property test for message text
+  - [x] 9.8 Write property test for message text
     - **Property 16: Cannot-test messages are exactly the required text**
     - **Validates: Requirements 9.2, 9.6, 9.9, 9.10, 9.11, 9.12, 9.13, 9.14, 9.15, 11.18, 12.4**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate formulas with one to four distinct unsupported or volatile functions in any case, defined names, and linked files; assert each message starts and ends as the template says, lists each name once A to Z with the `A`, `A and B`, `A, B and C` form, uses `gives` for one volatile function and `give` for two or more, and that the fixed-text messages equal their templates.
