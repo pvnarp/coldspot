@@ -67,7 +67,7 @@ Conventions that apply to every task:
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 4. Install SheetJS from the CDN tarball with its integrity hash (design Decision 11)
-  - [ ] 4.1 Install the tarball in the dev container
+  - [x] 4.1 Install the tarball in the dev container
     - Run `docker compose run --rm dev npm install --save-exact https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz` (exactly 0.20.3; if it cannot be installed, stop and ask the owner before using another build). `package.json` lists the tarball URL, which carries the exact version. Do not vendor the tarball. Commit `package-lock.json` so the pinned hash is the one npm verifies.
     - Read the `xlsx` entry in `package-lock.json` and the installed package's `package.json`. Compare the `integrity` with the design's cross-check value and confirm the license field (Apache-2.0 was seen on 0.20.3). Report both in the task result for the pull request. If the values differ, say so; the repo's own install is the pin.
     - The dependence on `cdn.sheetjs.com` for every install and gate run is an accepted risk (`docs/decisions.md`, 2026-11-21).
