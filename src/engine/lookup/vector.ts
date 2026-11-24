@@ -22,7 +22,9 @@ function width(matrix: ReadonlyArray<ReadonlyArray<SortValue>>): number {
 // Returns the values that the sort check reads, in order. `matrix` holds the values of the range
 // argument that carries the searched data: the table for VLOOKUP and HLOOKUP, the lookup_vector
 // for the 3-argument LOOKUP, the array for the 2-argument LOOKUP, the lookup_array for MATCH and
-// XLOOKUP. `args` is used only to tell the two forms of LOOKUP apart by argument count.
+// XLOOKUP.
+// `args` is used only to tell the two forms of LOOKUP apart: the third slot present and not
+// 'omitted' is the vector form.
 // Reading where the design is silent: a name that is not a lookup function gives an empty list,
 // and a lookup_vector that is not one row or one column is read as its first row when it has a
 // single row, otherwise as its first column.
@@ -42,9 +44,14 @@ export function selectLookupVector(
       return matrix.length === 1 ? firstRow(matrix) : firstColumn(matrix);
     case 'HLOOKUP':
       return firstRow(matrix);
-    case 'LOOKUP':
-      if (args.length >= 3) return matrix.length === 1 ? firstRow(matrix) : firstColumn(matrix);
+    case 'LOOKUP': {
+      // The vector form needs a third argument that is present and not 'omitted'. A written
+      // empty third argument is a present slot of type empty, so it is the vector form too.
+      const third = args[2];
+      const vectorForm = third !== undefined && third !== 'omitted';
+      if (vectorForm) return matrix.length === 1 ? firstRow(matrix) : firstColumn(matrix);
       return width(matrix) > matrix.length ? firstRow(matrix) : firstColumn(matrix);
+    }
     default:
       return [];
   }

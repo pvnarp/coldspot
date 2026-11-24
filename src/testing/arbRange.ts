@@ -5,8 +5,16 @@ const arbNumber: fc.Arbitrary<SortValue> = fc
   .oneof(fc.integer({ min: -1000, max: 1000 }), fc.double({ noNaN: true, noDefaultInfinity: true }))
   .map((v): SortValue => ({ t: 'number', v }));
 
+// Letters outside ASCII, in case pairs, so that case folding is exercised beyond A to Z.
+export const NON_ASCII_TEXTS: readonly string[] = ['é', 'É', 'ä', 'Ä', 'äb', 'ÄB', 'ß', 'Ö', 'ö'];
+
 const arbText: fc.Arbitrary<SortValue> = fc
-  .oneof(fc.string({ maxLength: 4 }), fc.constantFrom('', 'a', 'A', 'b', 'B', 'ab', 'Ab', 'Z', 'z'))
+  .oneof(
+    fc.string({ maxLength: 4 }),
+    fc.constantFrom('', 'a', 'A', 'b', 'B', 'ab', 'Ab', 'Z', 'z'),
+    fc.constantFrom(...NON_ASCII_TEXTS),
+    fc.string({ unit: fc.constantFrom('a', 'A', 'é', 'É', 'ä', 'Ä'), maxLength: 4 }),
+  )
   .map((v): SortValue => ({ t: 'text', v }));
 
 const arbBoolean: fc.Arbitrary<SortValue> = fc.boolean().map((v): SortValue => ({ t: 'boolean', v }));
@@ -40,7 +48,7 @@ export const arbListWithError: fc.Arbitrary<SortValue[]> = fc
 export const arbSortedAscendingList: fc.Arbitrary<SortValue[]> = fc
   .tuple(
     fc.array(fc.integer({ min: -1000, max: 1000 }), { maxLength: 5 }),
-    fc.array(fc.constantFrom('', 'a', 'A', 'b', 'B', 'ab', 'Z'), { maxLength: 5 }),
+    fc.array(fc.constantFrom('', 'a', 'A', 'b', 'B', 'ab', 'Z', 'é', 'É', 'ä', 'Ä'), { maxLength: 5 }),
     fc.array(fc.boolean(), { maxLength: 4 }),
     fc.array(fc.nat({ max: 20 }), { maxLength: 6 }),
   )

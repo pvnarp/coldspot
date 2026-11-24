@@ -15,8 +15,9 @@ export interface LookupClass {
 
 export type LookupArg = ArgValue | 'omitted';
 
-const EXACT: LookupClass = { approximate: false, requiredOrder: 'none' };
-const ASCENDING: LookupClass = { approximate: true, requiredOrder: 'ascending' };
+// Each call returns a fresh object, so a caller that changes a result cannot change another.
+const exact = (): LookupClass => ({ approximate: false, requiredOrder: 'none' });
+const ascending = (): LookupClass => ({ approximate: true, requiredOrder: 'ascending' });
 
 function argAt(args: ReadonlyArray<LookupArg>, index: number): LookupArg {
   return args[index] ?? 'omitted';
@@ -33,19 +34,19 @@ function isExactSwitch(arg: ArgValue): boolean {
 
 function classifyVlookup(args: ReadonlyArray<LookupArg>): LookupClass {
   const fourth = argAt(args, 3);
-  if (fourth === 'omitted') return ASCENDING;
-  return isExactSwitch(fourth) ? EXACT : ASCENDING;
+  if (fourth === 'omitted') return ascending();
+  return isExactSwitch(fourth) ? exact() : ascending();
 }
 
 function classifyMatch(args: ReadonlyArray<LookupArg>): LookupClass {
   const third = argAt(args, 2);
-  if (third === 'omitted') return ASCENDING;
-  if (isExactSwitch(third)) return EXACT;
+  if (third === 'omitted') return ascending();
+  if (isExactSwitch(third)) return exact();
   if (third.type === 'number' && third.value < 0) {
     return { approximate: true, requiredOrder: 'descending' };
   }
   // A number above 0, TRUE (counted as 1), a text value (including "") or an error value.
-  return ASCENDING;
+  return ascending();
 }
 
 function numberOf(arg: LookupArg): number | undefined {
@@ -58,10 +59,10 @@ function numberOf(arg: LookupArg): number | undefined {
 function classifyXlookup(args: ReadonlyArray<LookupArg>): LookupClass {
   const matchMode = numberOf(argAt(args, 4));
   const searchMode = numberOf(argAt(args, 5));
-  if (searchMode === 2) return ASCENDING;
+  if (searchMode === 2) return ascending();
   if (searchMode === -2) return { approximate: true, requiredOrder: 'descending' };
   if (matchMode === 1 || matchMode === -1) return { approximate: true, requiredOrder: 'none' };
-  return EXACT;
+  return exact();
 }
 
 export function classifyLookup(name: string, args: ReadonlyArray<LookupArg>): LookupClass {
@@ -72,11 +73,11 @@ export function classifyLookup(name: string, args: ReadonlyArray<LookupArg>): Lo
     case 'MATCH':
       return classifyMatch(args);
     case 'LOOKUP':
-      return ASCENDING;
+      return ascending();
     case 'XLOOKUP':
       return classifyXlookup(args);
     default:
-      return EXACT;
+      return exact();
   }
 }
 

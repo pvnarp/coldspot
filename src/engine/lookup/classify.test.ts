@@ -117,5 +117,34 @@ describe('hasEmptyTextMatchType', () => {
     expect(hasEmptyTextMatchType('MATCH', [key, rng, bool(false)])).toBe(false);
     expect(hasEmptyTextMatchType('MATCH', [key, rng, text('a')])).toBe(false);
     expect(hasEmptyTextMatchType('VLOOKUP', [key, rng, num(2), text('')])).toBe(false);
+    // The function-name guard: a call that is not MATCH with "" in its third slot.
+    expect(hasEmptyTextMatchType('VLOOKUP', [key, rng, text('')])).toBe(false);
+    expect(hasEmptyTextMatchType('XLOOKUP', [key, rng, text('')])).toBe(false);
+    expect(hasEmptyTextMatchType('SUM', [key, rng, text('')])).toBe(false);
+  });
+});
+
+describe('classifyLookup results are independent', () => {
+  it('changing one result does not change a later one', () => {
+    const cases: Array<[string, LookupArg[]]> = [
+      ['SUM', [num(1)]],
+      ['VLOOKUP', [key, rng, num(2), empty]],
+      ['MATCH', [key, rng]],
+      ['LOOKUP', [key, rng]],
+      ['VLOOKUP', [key, rng, num(2)]],
+      ['XLOOKUP', [key, rng, rng]],
+    ];
+    for (const [name, args] of cases) {
+      const before = classifyLookup(name, args);
+      const copy = { ...before };
+      const first = classifyLookup(name, args);
+      first.approximate = !first.approximate;
+      first.requiredOrder = first.requiredOrder === 'none' ? 'descending' : 'none';
+      expect(classifyLookup(name, args)).toEqual(copy);
+      expect(classifyLookup(name, args)).not.toBe(first);
+    }
+    // Two results of the same kind are two objects.
+    expect(classifyLookup('LOOKUP', [])).not.toBe(classifyLookup('LOOKUP', []));
+    expect(classifyLookup('SUM', [])).not.toBe(classifyLookup('SUM', []));
   });
 });

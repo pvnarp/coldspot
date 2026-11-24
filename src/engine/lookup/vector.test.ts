@@ -79,6 +79,28 @@ describe('selectLookupVector (11.17)', () => {
     expect(selectLookupVector('SUM', [expr], column)).toEqual([]);
   });
 
+  it('an explicit omitted third slot is the 2-argument LOOKUP, as an absent slot is', () => {
+    const matrix = [
+      [n(20), n(10), n(30)],
+      [n(40), n(50), n(60)],
+    ];
+    const key = { type: 'number', value: 25 } as const;
+    const firstRow = [n(20), n(10), n(30)];
+    expect(selectLookupVector('LOOKUP', [key, expr], matrix)).toEqual(firstRow);
+    expect(selectLookupVector('LOOKUP', [key, expr, 'omitted'], matrix)).toEqual(firstRow);
+  });
+
+  it('a written empty third slot is a present third argument: the vector form', () => {
+    // The design records a written empty argument as a present slot of type empty (Decision 3).
+    // LOOKUP(25,A1:C2,) therefore takes the vector form: a two-row vector reads as its first column.
+    const matrix = [
+      [n(20), n(10), n(30)],
+      [n(40), n(50), n(60)],
+    ];
+    const key = { type: 'number', value: 25 } as const;
+    expect(selectLookupVector('LOOKUP', [key, expr, { type: 'empty' }], matrix)).toEqual([n(20), n(40)]);
+  });
+
   it('an empty matrix gives an empty vector', () => {
     expect(selectLookupVector('VLOOKUP', [expr], [])).toEqual([]);
     expect(selectLookupVector('HLOOKUP', [expr], [])).toEqual([]);

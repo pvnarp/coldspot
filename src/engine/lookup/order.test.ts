@@ -30,6 +30,15 @@ describe('compareValues', () => {
     expect(compareValues(s('abc'), s('ABC'))).toBe(0);
     expect(compareValues(s('A'), s('b'))).toBe(-1);
   });
+  it('compares letters outside ASCII without regard to case', () => {
+    expect(compareValues(s('é'), s('É'))).toBe(0);
+    expect(compareValues(s('Ä'), s('ä'))).toBe(0);
+    expect(compareValues(s('äb'), s('ÄB'))).toBe(0);
+    expect(compareValues(s('É'), s('ä'))).toBe(1);
+    expect(compareValues(s('Ä'), s('é'))).toBe(-1);
+    expect(isSortedAscending([s('é'), s('É'), s('ä')])).toBe(false);
+    expect(isSortedAscending([s('ä'), s('Ä'), s('É')])).toBe(true);
+  });
   it('compares by lower-cased code units', () => {
     expect(compareValues(s('a'), s('ab'))).toBe(-1);
     expect(compareValues(s('Z'), s('a'))).toBe(1);
@@ -95,25 +104,40 @@ describe('isSortedAscending and isSortedDescending', () => {
 });
 
 // Supplementary generator checks: the design assigns them no property number (Property 21 is
-// task 7.2), so they carry the tag "generator (7.1)". Run through Vitest in the container.
+// task 7.2), so they carry a tag with no Property number, as the address checks of group 5 do.
+// Run through Vitest in the container.
+// Feature: workbook-import-formula-runner, supplementary generator checks for arbRange (task 7.1), no Property number
 describe('arbRange generators (7.1)', () => {
-  it('Feature: workbook-import-formula-runner, generator (7.1): sorted lists are ascending', () => {
+  it('Feature: workbook-import-formula-runner, supplementary (no Property number): sorted lists are ascending', () => {
     fc.assert(
       fc.property(arbSortedAscendingList, (list) => isSortedAscending(list)),
       { numRuns: 100 },
     );
   });
-  it('Feature: workbook-import-formula-runner, generator (7.1): lists with an error are never sorted', () => {
+  it('Feature: workbook-import-formula-runner, supplementary (no Property number): lists with an error are never sorted', () => {
     fc.assert(
       fc.property(arbListWithError, (list) => !isSortedAscending(list) && !isSortedDescending(list)),
       { numRuns: 100 },
     );
   });
-  it('Feature: workbook-import-formula-runner, generator (7.1): mixed lists and matrices have no gaps', () => {
+  it('Feature: workbook-import-formula-runner, supplementary (no Property number): mixed lists and matrices have no gaps', () => {
+    const dense = (cells: ReadonlyArray<SortValue>): boolean => {
+      for (let i = 0; i < cells.length; i += 1) {
+        if (!(i in cells) || cells[i] === undefined) return false;
+      }
+      return true;
+    };
     fc.assert(
       fc.property(arbMixedList, arbRangeMatrix, (list, matrix) => {
         const widths = new Set(matrix.map((row) => row.length));
-        return list.every((v) => v.t !== 'error') && matrix.length > 0 && widths.size === 1;
+        return (
+          list.every((v) => v.t !== 'error') &&
+          dense(list) &&
+          matrix.length > 0 &&
+          widths.size === 1 &&
+          dense(matrix as unknown as SortValue[]) &&
+          matrix.every((row) => dense(row))
+        );
       }),
       { numRuns: 100 },
     );

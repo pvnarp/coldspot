@@ -53,11 +53,11 @@ const arbAnyList: fc.Arbitrary<SortValue[]> = fc.oneof(
   arbRangeMatrix.map((matrix) => matrix.flat()),
 );
 
-const TAG = 'Feature: workbook-import-formula-runner, Property 21: Sort checks follow the definition';
-
 describe('Property 21: Sort checks follow the definition', () => {
   // Feature: workbook-import-formula-runner, Property 21: Sort checks follow the definition
-  it(`${TAG} (ascending and descending match a separate reference over adjacent pairs)`, () => {
+  // One test for the one property. Five checks, each its own fc.assert.
+  it('Feature: workbook-import-formula-runner, Property 21: Sort checks follow the definition', () => {
+    // Ascending and descending match a separate reference over adjacent pairs.
     fc.assert(
       fc.property(arbAnyList, (values) => {
         expect(isSortedAscending(values)).toBe(referenceSorted(values, true));
@@ -65,22 +65,26 @@ describe('Property 21: Sort checks follow the definition', () => {
       }),
       { numRuns: 300 },
     );
-  });
 
-  it(`${TAG} (reversing an ascending list gives a descending one)`, () => {
+    // Reversing an ascending list gives a descending one. When the first and last non-empty
+    // values differ, the reversed list is not ascending and the original is not descending.
     fc.assert(
       fc.property(arbSortedAscendingList, (values) => {
         expect(isSortedAscending(values)).toBe(true);
         const reversed = [...values].reverse();
         expect(isSortedDescending(reversed)).toBe(true);
-        // And the reverse direction: a descending list reversed is ascending.
-        expect(isSortedAscending([...reversed].reverse())).toBe(true);
+        const plain = values.filter((v): v is Plain => v.t !== 'empty' && v.t !== 'error');
+        const first = plain[0];
+        const last = plain[plain.length - 1];
+        if (first !== undefined && last !== undefined && strictlyBefore(first, last)) {
+          expect(isSortedAscending(reversed)).toBe(false);
+          expect(isSortedDescending(values)).toBe(false);
+        }
       }),
       { numRuns: 200 },
     );
-  });
 
-  it(`${TAG} (an error value makes both checks false)`, () => {
+    // An error value makes both checks false.
     fc.assert(
       fc.property(arbListWithError, (values) => {
         expect(isSortedAscending(values)).toBe(false);
@@ -88,9 +92,8 @@ describe('Property 21: Sort checks follow the definition', () => {
       }),
       { numRuns: 100 },
     );
-  });
 
-  it(`${TAG} (a list with at most one non-empty value is sorted both ways)`, () => {
+    // A list with at most one non-empty value is sorted both ways.
     fc.assert(
       fc.property(arbMixedList, (values) => {
         const nonEmpty = values.filter((v) => v.t !== 'empty');
@@ -99,6 +102,20 @@ describe('Property 21: Sort checks follow the definition', () => {
         expect(isSortedDescending(values)).toBe(true);
       }),
       { numRuns: 100 },
+    );
+
+    // Text that differs only in letter case, ASCII or not, is equal for the sort checks, so
+    // swapping the case of any text in a sorted list keeps it sorted.
+    fc.assert(
+      fc.property(arbSortedAscendingList, fc.array(fc.boolean(), { maxLength: 12 }), (values, flips) => {
+        const swapped = values.map((v, i): SortValue =>
+          v.t === 'text' && flips[i] === true
+            ? { t: 'text', v: v.v === v.v.toUpperCase() ? v.v.toLowerCase() : v.v.toUpperCase() }
+            : v,
+        );
+        expect(isSortedAscending(swapped)).toBe(true);
+      }),
+      { numRuns: 200 },
     );
   });
 });
