@@ -138,7 +138,7 @@ Conventions that apply to every task:
     - Unit tests: every row of the truth table, the Decision 3 parity table rows as classification cases, an XLOOKUP empty `search_mode` giving no sort requirement, the empty-text helper for omitted, empty, empty-cell, `0`, `FALSE` and `""`.
     - _Requirements: 11.2, 11.3, 11.4, 11.6, 11.10, 11.11, 11.12, 11.13, 11.18_
 
-  - [ ] 7.4 Write property test for lookup classification
+  - [x] 7.4 Write property test for lookup classification
     - **Property 20: Lookup classification follows the truth table**
     - **Validates: Requirements 11.2, 11.3, 11.4, 11.6, 11.10, 11.11, 11.12, 11.13**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate every function with any combination of slots (omitted, empty, number, boolean, text, error, reference-to-empty) and compare with a separately written reference table.
