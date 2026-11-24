@@ -154,7 +154,7 @@ Conventions that apply to every task:
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate matrices of any shape and every lookup function.
 
 - [ ] 8. Formula tokenizer and call extraction (`src/engine/formula`)
-  - [ ] 8.1 Implement the tokenizer and call extraction
+  - [x] 8.1 Implement the tokenizer and call extraction
     - Create `src/engine/formula/tokenize.ts` (lossless: concatenating token texts reproduces the input; string literals with `""`, quoted sheet names with `''`, bracketed text, error literals, numbers, names, operators, commas, semicolons, parentheses, braces, whitespace) and `src/engine/formula/calls.ts` (`findFunctionCalls` returning name upper-cased with `_xlfn.` and `_xlws.` removed and argument slots `empty` or `expression`, omitted arguments absent, nested calls included, commas inside nested parentheses, array constants, strings and quoted names not splitting; `hasIndexOrOffsetCall(tokens)` for a call to `INDEX` or `OFFSET` at any depth, ignoring text inside strings, quoted sheet names and brackets and a name `Index` with no opening parenthesis).
     - Create `src/testing/arbFormula.ts`: nested calls, strings, quoted sheet names, array constants, empty and omitted trailing and interior arguments, bare `TRUE` and `FALSE` in any case, supported and unsupported function names.
     - Unit tests: `MATCH(x,r,)` has an `empty` third slot and `MATCH(x,r)` has two slots; `F()` has zero slots; the Decision 3 formulas; `INDEX(` inside a string is not a call.
