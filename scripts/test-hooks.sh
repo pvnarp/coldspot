@@ -538,10 +538,13 @@ printf '%s' "$(payload 'docker compose run --rm dev npm test')" | COLDSPOT_GUARD
 check "block log: a log write that would fail does not block an allowed command" 0 "$?"
 
 # The default log path is local/guard-blocks.log, which .gitignore already covers.
+# TEXT ONLY: this checks that the guard source (its header comment included) names
+# local/guard-blocks.log. It does not prove where the log lands; the behavior test
+# is "default path behavior" below.
 guard_text=$(< "$hooks/guard-shell.sh")
 case "$guard_text" in
-  *'local/guard-blocks.log'*) check "block log: default path is local/guard-blocks.log" 0 0 ;;
-  *) check "block log: default path is local/guard-blocks.log" 0 1 ;;
+  *'local/guard-blocks.log'*) check "block log: header text only names local/guard-blocks.log (text check, not behavior)" 0 0 ;;
+  *) check "block log: header text only names local/guard-blocks.log (text check, not behavior)" 0 1 ;;
 esac
 
 # Redaction. Each case logs one blocked command (the double quote blocks it) and
@@ -667,6 +670,34 @@ cp "$hooks/guard-shell.sh" "$fake/.kiro/hooks/scripts/guard-shell.sh"
 printf '%s' "$blocked_payload" | env -u COLDSPOT_GUARD_LOG bash "$fake/.kiro/hooks/scripts/guard-shell.sh" >/dev/null 2>&1
 check "block log: the default path run exits 2" 2 "$?"
 check "block log: the default path is local/guard-blocks.log in the repo" 0 "$([ -f "$fake/local/guard-blocks.log" ] && echo 0 || echo 1)"
+
+# Default path behavior (round 3, item 3): the same copy run with HOME and the
+# working directory pointed at other empty folders, so a log path built from either
+# would land there. The log must land only in the copy's local/guard-blocks.log.
+# This overlaps the test above; it adds the "nowhere else" check.
+rm -rf "$fake/local"
+mkdir -p "$tmp/other-home" "$tmp/other-cwd"
+(cd "$tmp/other-cwd" && printf '%s' "$blocked_payload" | env -u COLDSPOT_GUARD_LOG HOME="$tmp/other-home" bash "$fake/.kiro/hooks/scripts/guard-shell.sh" >/dev/null 2>&1)
+check "block log: default path behavior: the run exits 2" 2 "$?"
+check "block log: default path behavior: the line lands in the repo copy's local/guard-blocks.log" 0 "$([ -s "$fake/local/guard-blocks.log" ] && echo 0 || echo 1)"
+other_files=$(find "$tmp/other-home" "$tmp/other-cwd" -type f 2>/dev/null)
+check "block log: default path behavior: nothing is written under HOME or the working directory" 0 "$([ -z "$other_files" ] && echo 0 || echo 1)"
+
+# Timeout reason (round 3, item 2). Stdin stays open with no data, so the guard's
+# 2 second read times out. Expect exit 2 and the timeout reason, not "empty hook input".
+# Run on the container's bash (5.x). On macOS bash 3.2 a timed-out read returns 1
+# with an empty variable; that path (the $SECONDS check) is checked only by the
+# reviewer on the Mac, not here.
+timeout_err="$tmp/timeout-err.txt"
+sleep 4 | bash "$hooks/guard-shell.sh" >/dev/null 2>"$timeout_err"
+check "guard-shell: stdin held open with no data exits 2" 2 "$?"
+timeout_msg=$(< "$timeout_err")
+expect_in "guard-shell: a stdin timeout names the timeout reason" "$timeout_msg" "timed out reading the hook input"
+expect_not_in "guard-shell: a stdin timeout is not reported as empty input" "$timeout_msg" "empty hook input"
+printf '' | bash "$hooks/guard-shell.sh" >/dev/null 2>"$timeout_err"
+check "guard-shell: closed empty stdin exits 2" 2 "$?"
+timeout_msg=$(< "$timeout_err")
+expect_in "guard-shell: closed empty stdin is reported as empty input" "$timeout_msg" "empty hook input"
 
 # Eval: every case in scripts/guard-cases.tsv on both readers (scripts/guard-run.sh).
 # The no-jq reader blocks any input whose JSON form needs a backslash, so for an

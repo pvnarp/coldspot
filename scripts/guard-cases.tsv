@@ -339,3 +339,11 @@ block	codex round 3	\tdocker compose run --rm dev npm test
 allow	codex round 3	docker compose run --rm dev npm test   
 # The steering example keeps the test exit code with pipefail.
 allow	tech.md, codex round 3	docker compose run --rm dev bash -c 'set -o pipefail; npm test 2>&1 | tail -n 30'
+# zsh replaces a word that starts with an unquoted = by a command path.
+block	codex round 3	docker compose run --rm dev echo =sh
+block	codex round 3	docker compose run --rm dev echo a =sh
+block	codex round 3	docker compose run --rm dev =ls
+allow	codex round 3	docker compose run --rm dev echo '=sh'
+allow	codex round 3	docker compose run --rm dev echo '='sh
+allow	codex round 3	docker compose run --rm dev env A=b
+allow	codex round 3	docker compose run --rm dev npx vitest run --reporter=verbose

@@ -2,7 +2,7 @@
 
 Each `.kiro/hooks/*.json` file runs one script from `scripts/`.
 
-- `guard-host-shell.json` runs `guard-shell.sh` before every shell command. A command passes only as `docker compose run --rm dev <plain words>`: words of `A-Za-z0-9_-./:=,+@%` and single-quoted runs, no newline. Anything complex goes inside `sh -c '...'`. The guard is deterministic and has no AI in it.
+- `guard-host-shell.json` runs `guard-shell.sh` before every shell command. A command passes only as `docker compose run --rm dev <plain words>`: words of `A-Za-z0-9_-./:=,+@%` and single-quoted runs, no newline, and no word that starts with an unquoted `=` (zsh replaces it with a command path). Anything complex goes inside `sh -c '...'`. The guard is deterministic and has no AI in it.
 - `engine-tests-after-edits.json` runs `engine-tests.sh` after a write. It runs the engine tests in the container and passes when there are none.
 - `app-checks-after-task.json` runs `check-app.sh` after a spec task. It runs typecheck, lint and tests in the container.
 - `no-tasks-on-main.json` runs `block-main.sh` before a spec task. It warns when the branch is `main` or a detached head. It does not block.

@@ -13,6 +13,8 @@
 #     command, no newline, carriage return or NUL). Inside them anything else
 #     is text for the container: # \ " $ | > ; and so on. A word may join plain
 #     and quoted runs, for example --grep='a b'.
+# A word may not start with an unquoted = (zsh replaces =word with a command
+# path); '=sh' and A=b are fine.
 # Everything else is blocked: any other character outside single quotes (# \ "
 # $ backtick ; & | < > ( ) { } [ ] * ? ~ ! ^ and tab), a newline or carriage
 # return anywhere, an unclosed quote, nothing after dev, and anything before
@@ -252,12 +254,22 @@ fail_unreadable() {
 # Read the event JSON from stdin, waiting at most 2 seconds. read -d '' stops at
 # the first NUL: status 0 means a NUL was found (so bytes after it were not
 # read), 1 means end of input with no NUL, above 1 means a timeout or error.
+#
+# bash 3.2 (macOS) returns 1 on a timeout and leaves the variable empty, so a
+# status of 1 alone cannot tell a timeout from end of input. When the status is 1
+# and nothing was read, a wait of 2 or more seconds on $SECONDS (whole seconds,
+# so a 2 second timeout always shows a difference of 2 or more) means a timeout.
+# This only changes the reason given: empty input blocks either way.
 input=""
+read_start=$SECONDS
 IFS= read -r -t 2 -d '' input
 read_rc=$?
 BLOCKED_TEXT="$input"
 [ "$read_rc" -ne 0 ] || fail_unreadable "NUL byte in the hook input"
 [ "$read_rc" -le 1 ] || fail_unreadable "timed out reading the hook input"
+if [ -z "$input" ] && [ $((SECONDS - read_start)) -ge 2 ]; then
+  fail_unreadable "timed out reading the hook input"
+fi
 case "$input" in
   *[![:space:]]*) ;;
   *) fail_unreadable "empty hook input" ;;
@@ -427,6 +439,12 @@ check_command() {
         ;;
     esac
   done
+  # zsh replaces a word that starts with an unquoted = by a command path (the
+  # EQUALS option), so the host would not pass these exact words. A quoted run is
+  # now the letter q, so '=sh' and '='sh start with q and pass.
+  case "$plain" in
+    "="*|*" ="*) block "a word starts with = (zsh replaces =word with a command path)" ;;
+  esac
   plain="${plain// /}"
   case "$plain" in
     *[![:alnum:]_./:=,+@%-]*) block "a character outside plain words and single quotes (such as # \\ \" \$ ; & | < > ( ) { } [ ] * ? ~ ! ^ or a tab)" ;;
