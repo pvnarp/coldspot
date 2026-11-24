@@ -1,13 +1,18 @@
 import type { Finding } from '../model/findings';
 import type { WorkerImportRejection } from '../worker/protocol';
+import { isNetworkDisabledError } from '../worker/lockdown';
 import type { WorkbookModel } from '../model/workbook';
+import { crc32 } from './crc32';
 import { inspectPackage } from './inspectPackage';
 import { checkExtension, checkSize } from './precheck';
-import { readContainerEntries, readWorkbook } from './sheetjsAdapter';
+import { restoreSharedFormulas } from './sharedFormulas';
+import { readContainerEntries, readWorkbook, type ContainerEntries } from './sheetjsAdapter';
 import { toModel } from './toModel';
-import { readZipDirectory } from './zipDirectory';
+import { scanZipDirectory, type ZipEntryDetail } from './zipDirectory';
 
-// Import steps 2 to 9 of the design. It has no timer and never throws: any exception is `unreadable`.
+// Import steps 2 to 9 of the design. It has no timer. Any exception is `unreadable`, except a
+// NetworkDisabledError, which is rethrown so the worker host can answer with the fault code
+// network_disabled.
 
 export type ImportOutcome =
   | { readonly ok: true; readonly model: WorkbookModel; readonly notices: Finding[] }
@@ -29,6 +34,22 @@ function hasNonEmptyCell(model: WorkbookModel): boolean {
   return model.sheets.some((sheet) => sheet.cells.length > 0);
 }
 
+// SheetJS 0.20.3 does not compare the CRC-32 of an entry (the check is commented out in its source),
+// so each file entry that the directory lists is checked here against the content CFB.read returned.
+// An entry with no content under its name, or with a different checksum, fails the check.
+function entriesMatchTheirChecksums(entries: readonly ZipEntryDetail[], container: ContainerEntries): boolean {
+  const seen = new Map<string, number>();
+  for (const entry of entries) {
+    if (entry.rawName.endsWith('/')) continue;
+    const name = entry.rawName.replace(/^\//, '');
+    const occurrence = seen.get(name) ?? 0;
+    seen.set(name, occurrence + 1);
+    const content = container.contentsOf(name)[occurrence];
+    if (content === undefined || crc32(content) !== entry.crc32) return false;
+  }
+  return true;
+}
+
 function run(bytes: Uint8Array, fileName: string): ImportOutcome {
   // Steps 2 and 3, repeated here so a caller that skips the service is still checked.
   const badExtension = checkExtension(fileName);
@@ -36,55 +57,45 @@ function run(bytes: Uint8Array, fileName: string): ImportOutcome {
   const tooLarge = checkSize(bytes.length);
   if (tooLarge !== null && tooLarge.code === 'too_large') return reject(tooLarge);
 
-  // Step 4: signature.
+  // Step 4: signature. An OLE directory that CFB.read cannot read is unreadable; a readable one with
+  // the encryption streams is password protected, and any other readable one is not a workbook.
   if (startsWith(bytes, OLE_SIGNATURE)) {
-    const container = readContainerEntries(bytes);
-    if (container !== undefined && container.names.some((name) => ENCRYPTION_STREAMS.includes(name))) {
-      return reject({ code: 'password_protected' });
-    }
+    const ole = readContainerEntries(bytes);
+    if (ole === undefined) return reject({ code: 'unreadable' });
+    if (ole.names.some((name) => ENCRYPTION_STREAMS.includes(name))) return reject({ code: 'password_protected' });
     return reject({ code: 'not_workbook' });
   }
   if (!startsWith(bytes, ZIP_SIGNATURE)) return reject({ code: 'not_workbook' });
 
-  // Step 5: zip directory.
-  const directory = readZipDirectory(bytes);
+  // Step 5: zip directory, with the local headers checked against it before anything is inflated.
+  const directory = scanZipDirectory(bytes);
   if (!directory.ok) return reject(directory.rejection);
 
-  // Step 6: package features. CFB.read runs only when a feature entry exists.
-  const names = directory.entries.map((entry) => entry.name);
-  const hasFeature = names.some(
-    (name) =>
-      name === 'xl/vbaProject.bin' ||
-      name.startsWith('xl/macrosheets/') ||
-      /^xl\/pivotTables\/pivotTable[^/]*\.xml$/.test(name) ||
-      /^xl\/externalLinks\/externalLink[^/]*\.xml$/.test(name),
-  );
-  let notices: Finding[] = [];
-  let externalLinks: WorkbookModel['externalLinks'] = [];
-  if (hasFeature) {
-    const container = readContainerEntries(bytes);
-    if (container === undefined) return reject({ code: 'unreadable' });
-    const inspection = inspectPackage(container.names, container.readText);
-    notices = inspection.notices;
-    externalLinks = inspection.externalLinks;
-  }
+  // Step 6: the entries, read once with CFB.read, their checksums, and the package features.
+  const container = readContainerEntries(bytes);
+  if (container === undefined) return reject({ code: 'unreadable' });
+  if (!entriesMatchTheirChecksums(directory.entries, container)) return reject({ code: 'unreadable' });
+  const inspection = inspectPackage(container.names, container.readText);
 
   // Step 7: parse.
   const parsed = readWorkbook(bytes);
   if (!parsed.ok) return reject({ code: parsed.code });
+  const workbook = restoreSharedFormulas(parsed.workbook, container.names, container.readText);
+  if (workbook === undefined) return reject({ code: 'unreadable' });
 
   // Step 8: model, then the empty check.
-  const model = toModel(parsed.workbook, fileName);
+  const model = toModel(workbook, fileName);
   if (!hasNonEmptyCell(model)) return reject({ code: 'empty' });
 
   // Step 9: the model and the notices.
-  return { ok: true, model: { ...model, externalLinks }, notices };
+  return { ok: true, model: { ...model, externalLinks: inspection.externalLinks }, notices: inspection.notices };
 }
 
 export function importWorkbook(bytes: Uint8Array, fileName: string): ImportOutcome {
   try {
     return run(bytes, fileName);
-  } catch {
+  } catch (error) {
+    if (isNetworkDisabledError(error)) throw error;
     return reject({ code: 'unreadable' });
   }
 }

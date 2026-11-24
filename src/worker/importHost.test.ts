@@ -13,6 +13,18 @@ vi.mock('../import/importWorkbook', async (loadActual) => {
   return { importWorkbook: vi.fn(actual.importWorkbook) };
 });
 
+// SheetJS read with a hook a test can set. With no hook it calls the real read.
+const sheetjs = vi.hoisted(() => ({ read: undefined as (() => never) | undefined }));
+
+vi.mock('xlsx', async (loadActual) => {
+  const actual = (await loadActual()) as Record<string, unknown>;
+  return {
+    ...actual,
+    read: (...args: unknown[]): unknown =>
+      sheetjs.read !== undefined ? sheetjs.read() : (actual['read'] as (...a: unknown[]) => unknown)(...args),
+  };
+});
+
 const MARKER = 'MARKER-library-text-7781';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -55,6 +67,7 @@ const mocked = vi.mocked(importer.importWorkbook);
 
 afterEach(() => {
   vi.restoreAllMocks();
+  sheetjs.read = undefined;
 });
 
 describe('importHost', () => {
@@ -128,5 +141,41 @@ describe('importHost', () => {
     });
     handleImportRequest({ id: 1, type: 'import', bytes: new ArrayBuffer(1), fileName: 'a.xlsx' });
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe('PR #26 review round 1: importHost', () => {
+  it('blocking 7: a disabled network call inside SheetJS read maps to network_disabled through the real importer', () => {
+    const scope: Record<string, unknown> = {};
+    installLockdown(scope);
+    sheetjs.read = (): never => {
+      (scope['fetch'] as (...args: unknown[]) => unknown)(MARKER);
+      throw new Error('unreachable');
+    };
+    const bytes = toBuffer(buildZip(parts(WITH_CELLS)));
+    const response = handleImportRequest({ id: 11, type: 'import', bytes, fileName: 'book.xlsx' });
+    expect(response).toEqual({ id: 11, type: 'fault', fault: { category: 'import', code: 'network_disabled' } });
+    expect(JSON.stringify(response)).not.toContain(MARKER);
+  });
+
+  it('blocking 7: any other exception inside SheetJS read is an unreadable rejection, not a fault', () => {
+    sheetjs.read = (): never => {
+      throw new Error(MARKER);
+    };
+    const bytes = toBuffer(buildZip(parts(WITH_CELLS)));
+    const response = handleImportRequest({ id: 12, type: 'import', bytes, fileName: 'book.xlsx' });
+    expect(response).toEqual({ id: 12, type: 'import_rejected', rejection: { code: 'unreadable' } });
+  });
+
+  it('should fix 14: a request whose id is not finite gets the protocol fault with id 0', () => {
+    const { port, sent } = fakePort();
+    attachImportHost(port);
+    const bytes = toBuffer(buildZip(parts(WITH_CELLS)));
+    for (const id of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      port.onmessage?.({ data: { id, type: 'import', bytes, fileName: 'book.xlsx' } });
+    }
+    expect(sent).toEqual(
+      [0, 1, 2].map(() => ({ id: 0, type: 'fault', fault: { category: 'protocol', code: 'unexpected_message' } })),
+    );
   });
 });

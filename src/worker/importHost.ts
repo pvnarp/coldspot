@@ -26,6 +26,7 @@ function isImportRequest(data: unknown): data is ImportRequest {
   return (
     record['type'] === 'import' &&
     typeof record['id'] === 'number' &&
+    Number.isFinite(record['id']) &&
     typeof record['fileName'] === 'string' &&
     record['bytes'] instanceof ArrayBuffer
   );

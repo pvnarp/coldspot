@@ -1,4 +1,6 @@
 import fc from 'fast-check';
+import { buildZip } from './packageBuilder';
+import { MAIN_NS, REL_NS, worksheetXml } from './xlsxParts';
 
 // Generated package contents for the out-of-scope notices (Property 24). A PackageSpec says what
 // the package holds. buildPackage turns it into entry names and rels text, so a test can compare
@@ -80,7 +82,7 @@ export function buildPackage(spec: PackageSpec, order: (names: string[]) => stri
     .join('');
   parts.set(
     'xl/workbook.xml',
-    `<workbook xmlns:r="x"><sheets>${sheets}</sheets>` +
+    `<workbook xmlns="${MAIN_NS}" xmlns:r="${REL_NS}"><sheets>${sheets}</sheets>` +
       (spec.links.length > 0 ? `<externalReferences>${references}</externalReferences>` : '') +
       '</workbook>',
   );
@@ -88,13 +90,13 @@ export function buildPackage(spec: PackageSpec, order: (names: string[]) => stri
     spec.sheetNames
       .map((_name, i) => {
         const target = i % 2 === 0 ? `worksheets/sheet${i + 1}.xml` : `/${sheetPart(i)}`;
-        return `<Relationship Id="rId${i + 1}" Type="t" Target="${target}"/>`;
+        return `<Relationship Id="rId${i + 1}" Type="${REL_NS}/worksheet" Target="${target}"/>`;
       })
       .join('') +
     spec.links
       .map(
         (link) =>
-          `<Relationship Id="rIdL${link.part}" Type="t" Target="externalLinks/externalLink${link.part}.xml"/>`,
+          `<Relationship Id="rIdL${link.part}" Type="${REL_NS}/externalLink" Target="externalLinks/externalLink${link.part}.xml"/>`,
       )
       .join('');
   parts.set('xl/_rels/workbook.xml.rels', `<Relationships>${relationships}</Relationships>`);
@@ -137,6 +139,32 @@ export function buildPackage(spec: PackageSpec, order: (names: string[]) => stri
     );
   }
   return { entryNames: order(names), parts };
+}
+
+// The zip bytes of a built package, so that importWorkbook can read it: every entry gets content
+// (the zip writer drops empty entries), each worksheet holds one number in A1, and the content
+// types part names the workbook part. Entry content that the built package does not define is "x".
+export function packageBytes(spec: PackageSpec, built: BuiltPackage): Uint8Array {
+  const contentTypes =
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+    '<Default Extension="xml" ContentType="application/xml"/>' +
+    '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+    '</Types>';
+  const sheetText = worksheetXml('<row r="1"><c r="A1"><v>1</v></c></row>');
+  const sheetParts = new Set(spec.sheetNames.map((_name, i) => sheetPart(i)));
+  // buildPackage defines the workbook rels text but leaves it out of the entry names, so add it here.
+  const names = [...built.entryNames, ...[...built.parts.keys()].filter((name) => !built.entryNames.includes(name))];
+  return buildZip(
+    names.map((name) => ({
+      name,
+      text:
+        name === '[Content_Types].xml'
+          ? contentTypes
+          : sheetParts.has(name)
+            ? sheetText
+            : (built.parts.get(name) ?? 'x'),
+    })),
+  );
 }
 
 const NOISE_ENTRIES = [

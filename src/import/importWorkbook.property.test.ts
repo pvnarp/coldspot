@@ -90,37 +90,48 @@ describe('Property 25: Unreadable input is rejected, never thrown or half-read',
     expect(longCuts).toBeGreaterThan(0);
     expect(shortCuts + longCuts).toBe(200);
 
-    // Byte damage: never throws; the answer is a model or unreadable or not_workbook, nothing else.
-    // A fully damaged sheet can also leave no cell, so `empty` is allowed here and counted.
-    const tally = { imported: 0, unreadable: 0, not_workbook: 0, empty: 0 };
+    // Byte damage: never throws. An input that was a non-empty workbook gives a model, unreadable or
+    // not_workbook, per input, and never `empty` (that is for a workbook with no non-empty cell, above).
+    // A model after damage must be the model of the undamaged file: nothing is half-read or altered.
+    const tally = { imported: 0, unreadable: 0, not_workbook: 0 };
     fc.assert(
       fc.property(arbNonEmptyBook, arbByteDamage, (spec, damage) => {
-        const outcome = importWorkbook(applyDamage(buildBook(spec), damage), 'book.xlsx');
+        const bytes = buildBook(spec);
+        const reference = importWorkbook(bytes, 'book.xlsx');
+        const outcome = importWorkbook(applyDamage(bytes, damage), 'book.xlsx');
         if (outcome.ok) {
+          expect(reference.ok).toBe(true);
+          if (reference.ok) {
+            expect(outcome.model).toEqual(reference.model);
+            expect(outcome.notices).toEqual(reference.notices);
+          }
           tally.imported += 1;
         } else {
-          expect(['unreadable', 'not_workbook', 'empty']).toContain(outcome.rejection.code);
+          expect(['unreadable', 'not_workbook']).toContain(outcome.rejection.code);
           expect(Object.keys(outcome.rejection)).toEqual(['code']);
-          tally[outcome.rejection.code as 'unreadable' | 'not_workbook' | 'empty'] += 1;
+          tally[outcome.rejection.code as 'unreadable' | 'not_workbook'] += 1;
         }
       }),
       { numRuns: 300 },
     );
-    expect(tally.imported + tally.unreadable + tally.not_workbook + tally.empty).toBe(300);
+    expect(tally.imported + tally.unreadable + tally.not_workbook).toBe(300);
     expect(tally.unreadable + tally.not_workbook).toBeGreaterThan(0);
 
-    // Random bytes, text and OLE-prefixed bytes with no workbook parts: not_workbook, decided by signature.
+    // Random bytes, text and OLE-prefixed bytes with no workbook parts. Bytes with no zip or OLE
+    // signature are not_workbook, decided by the signature. An OLE signature whose directory cannot
+    // be read is unreadable, and one whose directory is readable (no encryption stream) is not_workbook.
     fc.assert(
       fc.property(fc.oneof(arbRandomBytes, arbTextBytes, arbOlePrefixedBytes), (bytes) => {
         const zip = startsWithBytes(bytes, ZIP_SIGNATURE);
+        const ole = startsWithBytes(bytes, OLE_SIGNATURE);
         const outcome = importWorkbook(bytes, 'book.xlsx');
-        if (zip) {
+        if (zip || ole) {
           expect([NOT_WORKBOOK, UNREADABLE]).toContainEqual(outcome);
         } else {
           expect(outcome).toEqual(NOT_WORKBOOK);
         }
         // Prefix-only OLE bytes hold no encryption stream, so they are never password_protected.
-        if (startsWithBytes(bytes, OLE_SIGNATURE)) expect(outcome).toEqual(NOT_WORKBOOK);
+        if (ole) expect(outcome.ok === false && outcome.rejection.code === 'password_protected').toBe(false);
       }),
       { numRuns: 200 },
     );

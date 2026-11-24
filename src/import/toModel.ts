@@ -58,6 +58,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
+// Requirement 4.2: each line break in formula text (CRLF, a lone CR or a lone LF) is one LF.
+// SheetJS 0.20.3 does this for CRLF in an ordinary formula only.
+function oneLineFeed(text: string): string {
+  return text.replace(/\r\n|\r/g, '\n');
+}
+
 function errorConstant(display: unknown, code: unknown): ConstantValue | undefined {
   if (typeof display === 'string') {
     const literal = ERROR_LITERALS.find((candidate) => candidate === display);
@@ -146,7 +152,7 @@ function sheetCells(sheet: Readonly<Record<string, unknown>>): CellModel[] {
         cell: {
           address: entry.key,
           kind: 'formula',
-          formula: entry.cell.f as string,
+          formula: oneLineFeed(entry.cell.f as string),
           arrayRange: (entry.cell.F as string).replace(/\$/g, ''),
         },
       });
@@ -156,7 +162,7 @@ function sheetCells(sheet: Readonly<Record<string, unknown>>): CellModel[] {
       located.push({
         column: entry.column,
         row: entry.row,
-        cell: { address: entry.key, kind: 'formula', formula: entry.cell.f },
+        cell: { address: entry.key, kind: 'formula', formula: oneLineFeed(entry.cell.f) },
       });
       continue;
     }

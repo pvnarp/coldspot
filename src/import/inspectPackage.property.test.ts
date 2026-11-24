@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vitest';
 import {
   arbPackageSpec,
   buildPackage,
+  packageBytes,
   pivotEntry,
   type BuiltPackage,
   type PackageSpec,
 } from '../testing/arbPackage';
+import { importWorkbook } from './importWorkbook';
 import { inspectPackage } from './inspectPackage';
 import type { Finding } from '../model/findings';
 
@@ -70,9 +72,8 @@ function expectedFor(spec: PackageSpec, built: BuiltPackage): Expected {
 
 describe('Property 24: Out-of-scope notices match the package contents', () => {
   // Feature: workbook-import-formula-runner, Property 24: Out-of-scope notices match the package contents
-  // Limit: importWorkbook does not exist yet (task 13.8). "A model is still produced" is checked as
-  // far as inspectPackage goes: it returns notices and the link list together and does not throw.
-  // The same claim for importWorkbook belongs to the tests of task 13.8.
+  // The same claim for importWorkbook is checked below: the generated packages are also built into
+  // zip bytes and imported, and a model comes back with the same notices and links.
   it('Feature: workbook-import-formula-runner, Property 24: Out-of-scope notices match the package contents', () => {
     const seen = {
       macrosNone: 0,
@@ -120,6 +121,27 @@ describe('Property 24: Out-of-scope notices match the package contents', () => {
     for (const [name, count] of Object.entries(seen)) {
       expect(count, `generator never reached ${name}`).toBeGreaterThan(0);
     }
+
+    // The same packages through importWorkbook: a model comes back whenever notices exist (and in fact
+    // for every generated package, which always holds a readable sheet), with the same notices and links.
+    let withNotices = 0;
+    fc.assert(
+      fc.property(arbPackageSpec, fc.integer({ min: 0, max: 0xffffffff }), (spec, seed) => {
+        const built = buildPackage(spec, (names) => shuffleBy(names, seed));
+        const expected = expectedFor(spec, built);
+        const outcome = importWorkbook(packageBytes(spec, built), 'book.xlsx');
+        if (expected.notices.length > 0) withNotices += 1;
+        expect(outcome.ok).toBe(true);
+        if (!outcome.ok) return;
+        expect(outcome.model.sheets.map((sheet) => sheet.name)).toEqual(spec.sheetNames);
+        expect(outcome.notices.map((notice) => notice.message).sort()).toEqual(
+          expected.notices.map((notice) => notice.message).sort(),
+        );
+        expect(outcome.model.externalLinks).toEqual(expected.links);
+      }),
+      { numRuns: 200 },
+    );
+    expect(withNotices).toBeGreaterThan(0);
 
     // A package with none of the three features gives no notice and no link, whatever else it holds.
     fc.assert(

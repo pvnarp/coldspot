@@ -75,7 +75,7 @@ const arbFormulaText: fc.Arbitrary<string> = fc
 
 const arbText: fc.Arbitrary<string> = fc.oneof(
   fc.string({ minLength: 1, maxLength: 12 }),
-  fc.constantFrom('=SUM(A1)', '"quoted"', "it's", 'line\nbreak', '  ', '#N/A', 'TRUE'),
+  fc.constantFrom('=SUM(A1)', '"quoted"', "it's", 'line\nbreak', '  ', '#N/A', 'TRUE', ''),
 );
 
 const arbFiniteNumber: fc.Arbitrary<number> = fc.double({ noNaN: true, noDefaultInfinity: true });

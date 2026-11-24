@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildOle, buildRawZip, buildZip, WORKBOOK_PARTS } from '../testing/packageBuilder';
+import { buildOle, buildRawZip, buildZip, WORKBOOK_PARTS, type RawZipEntry } from '../testing/packageBuilder';
 import { MAX_UNCOMPRESSED_BYTES } from './constraints';
 import { readZipDirectory } from './zipDirectory';
 
@@ -139,5 +139,91 @@ describe('readZipDirectory', () => {
 
   it('gives unreadable for an OLE container, which has no zip directory', () => {
     expect(readZipDirectory(buildOle(['Workbook']))).toEqual(UNREADABLE);
+  });
+});
+
+describe('PR #26 review round 1, blocking 6: local headers agree with the central directory', () => {
+  const content = bytes('<workbook/>');
+  const entry = (extra: Partial<RawZipEntry>): Uint8Array =>
+    buildRawZip([{ name: '[Content_Types].xml', data: bytes('<Types/>') }, { name: 'xl/workbook.xml', data: content, ...extra }]);
+
+  it('gives unreadable when a local uncompressed size differs from the central one', () => {
+    for (const method of ['stored', 'deflated'] as const) {
+      expect(readZipDirectory(entry({ method, localBytes: content.length + 1 }))).toEqual(UNREADABLE);
+    }
+  });
+
+  it('gives unreadable when a local compressed size differs from the central one', () => {
+    for (const method of ['stored', 'deflated'] as const) {
+      expect(readZipDirectory(entry({ method, localCompressedBytes: 3 }))).toEqual(UNREADABLE);
+    }
+  });
+
+  it('counts the sizes the inflater would use: a local size above the limit gives unreadable', () => {
+    expect(readZipDirectory(entry({ method: 'deflated', localBytes: MAX_UNCOMPRESSED_BYTES + 1 }))).toEqual(UNREADABLE);
+  });
+
+  it('accepts a data descriptor entry whose local sizes are zero and whose descriptor agrees', () => {
+    for (const descriptor of ['signed', 'unsigned'] as const) {
+      expect(readZipDirectory(entry({ method: 'deflated', descriptor })).ok).toBe(true);
+    }
+  });
+
+  it('gives unreadable for a data descriptor entry with local sizes that are not zero and not the central sizes', () => {
+    expect(readZipDirectory(entry({ method: 'deflated', descriptor: 'signed', localBytes: 77 }))).toEqual(UNREADABLE);
+  });
+
+  it('gives unreadable when the descriptor sizes disagree with the central directory', () => {
+    for (const descriptor of ['signed', 'unsigned'] as const) {
+      expect(
+        readZipDirectory(entry({ method: 'deflated', descriptor, descriptorBytes: content.length + 1 })),
+      ).toEqual(UNREADABLE);
+    }
+  });
+
+  it('gives unreadable for a stored data descriptor entry, whose local size SheetJS would read as zero', () => {
+    expect(readZipDirectory(entry({ method: 'stored', descriptor: 'signed' }))).toEqual(UNREADABLE);
+  });
+
+  it('gives unreadable when an entry claims more data than lies before the central directory', () => {
+    expect(readZipDirectory(entry({ declaredCompressedBytes: 0x00ffffff }))).toEqual(UNREADABLE);
+  });
+
+  it('gives unreadable for a zip64 extra field in either header', () => {
+    const zip64 = Uint8Array.from([1, 0, 16, 0, ...new Array<number>(16).fill(0)]);
+    expect(readZipDirectory(entry({ extraField: zip64 }))).toEqual(UNREADABLE);
+  });
+
+  it('accepts an extra field that is not zip64', () => {
+    const timestamp = Uint8Array.from([0x55, 0x54, 5, 0, 1, 0, 0, 0, 0]);
+    expect(readZipDirectory(entry({ extraField: timestamp })).ok).toBe(true);
+  });
+});
+
+describe('PR #26 review round 1, should fix 13: the end record scan keeps going past a false candidate', () => {
+  const entries = [
+    { name: '[Content_Types].xml', data: bytes('<Types/>') },
+    { name: 'xl/workbook.xml', data: bytes('<workbook/>') },
+  ];
+  const signature = [0x50, 0x4b, 0x05, 0x06];
+
+  it('reads the real end record when the archive comment holds the signature', () => {
+    for (const comment of [
+      Uint8Array.from([...signature, ...new Array<number>(18).fill(0)]),
+      Uint8Array.from([...signature, 1, 2, 3]),
+      Uint8Array.from([7, 7, ...signature, ...new Array<number>(18).fill(9), 7]),
+      Uint8Array.from([...signature, ...signature, ...signature]),
+    ]) {
+      const result = readZipDirectory(buildRawZip(entries, comment));
+      expect(result.ok).toBe(true);
+    }
+  });
+
+  it('still gives unreadable when no candidate is valid', () => {
+    const valid = buildRawZip(entries, Uint8Array.from([...signature, 1, 2, 3]));
+    const damaged = Uint8Array.from(valid);
+    const at = valid.length - 3 - 4 - 22;
+    damaged[at + 16] = 0xee;
+    expect(readZipDirectory(damaged)).toEqual(UNREADABLE);
   });
 });

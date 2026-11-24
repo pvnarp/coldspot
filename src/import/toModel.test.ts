@@ -55,6 +55,20 @@ describe('toModel', () => {
     ]);
   });
 
+  it('PR #26 review round 1, blocking 9: normalizes CRLF, a lone CR and a lone LF to one LF, array formulas too', () => {
+    expect(
+      one({
+        A1: { t: 's', f: 'IF(B1,\r\n1,\r2,\n3)' },
+        A2: { t: 'n', v: 1, f: 'SUM(B1,\r\n2)', F: 'A2:A3' },
+        A3: { t: 'n', v: 1, f: 'B1\r\r\nB2' },
+      }),
+    ).toEqual([
+      { address: 'A1', kind: 'formula', formula: 'IF(B1,\n1,\n2,\n3)' },
+      { address: 'A2', kind: 'formula', formula: 'SUM(B1,\n2)', arrayRange: 'A2:A3' },
+      { address: 'A3', kind: 'formula', formula: 'B1\n\nB2' },
+    ]);
+  });
+
   it('sorts cells by row then column', () => {
     expect(one({ B1: { t: 'n', v: 1 }, A2: { t: 'n', v: 2 }, A1: { t: 'n', v: 3 } }).map((cell) => cell.address)).toEqual(
       ['A1', 'B1', 'A2'],
