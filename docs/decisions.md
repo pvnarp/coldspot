@@ -3,6 +3,16 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-24: Import request file buffer is the one exception to the plain-data check
+
+Owner's words:
+
+"Q4 Task 11.1: change tasks.md so the import request's file buffer is the one named exception to the plain-data check. Do this before task 11.1."
+
+- Task 11.1 (tasks.md) now names `ImportRequest.bytes`, an `ArrayBuffer` posted to the Import_Worker as a transfer, as the one exception. Every other valid protocol message passes `isPlainData`; a `run` request carrying an invalid input (`NaN`, `Infinity`, an explicit `undefined` sheet value) is still structured-clone safe and is tested through the rejection path (task 17.1), not through `isPlainData`. For an `ImportRequest`, the message without `bytes` passes and `bytes` is an `ArrayBuffer`. A new unit-test clause checks that any other `ArrayBuffer` or typed array still fails.
+- design.md carries the same exception in one clause each: the boundary rules (structured-clone-safe types) and the note on `bytes` under the protocol types.
+- `isPlainData` is not widened, and no code changed. requirements.md is unchanged: 4.3 (the Workbook_Model is plain data) holds as before.
+
 ## 2026-11-24: #GETTING_DATA not added to the error-code type (accepted for later)
 
 Owner's words, first answer:
