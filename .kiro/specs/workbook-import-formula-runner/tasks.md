@@ -44,7 +44,7 @@ Conventions that apply to every task:
     - Limit to state in the test header: the stub proves the gate's control flow, not that the container commands work. The real run is `bash local-ci/gate.sh quick` on the committed head.
     - _Requirements: 15.4, 15.5, 15.6_
 
-- [ ] 2. Add Playwright and Chromium to the dev image (design Decision 13)
+- [x] 2. Add Playwright and Chromium to the dev image (design Decision 13)
   - [x] 2.1 Extend the `dev` image in `compose.yaml`
     - Keep the single `dev` service, the `node:26.13.1-bookworm-slim` base on arm64, the non-root `node` user, the `node_modules` volume and the 127.0.0.1 port binding.
     - In `dockerfile_inline`, take one `PLAYWRIGHT_VERSION` build argument from `build.args`, switch to root, set `PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`, run `npx -y playwright@${PLAYWRIGHT_VERSION} install --with-deps chromium` (try `--only-shell` first and fall back to the full install if a test needs the new headless mode), `chmod -R a+rX /ms-playwright`, then `USER node`. Browsers live in the image, not a volume.
@@ -58,7 +58,7 @@ Conventions that apply to every task:
     - Do not claim the smoke test passed until `docker compose run --rm dev npm run test:e2e` has run in the rebuilt image.
     - _Requirements: 15.1, 15.2_
 
-  - [ ] 2.3 Write the Playwright version match test
+  - [x] 2.3 Write the Playwright version match test
     - Create `src/config/playwrightVersion.test.ts`. Read `package.json` and `compose.yaml` (both are mounted at `/app`) and fail when the `@playwright/test` version differs from the `PLAYWRIGHT_VERSION` build argument, or when either is a range.
     - _Requirements: 15.2_
 
