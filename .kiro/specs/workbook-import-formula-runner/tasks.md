@@ -52,7 +52,7 @@ Conventions that apply to every task:
     - Build with `docker compose build dev`. The build needs network. If image size or build time becomes a problem, move the steps to a second `e2e` service (the design's fallback) and record that in `docs/decisions.md` only if the owner agrees.
     - _Requirements: 15.1_
 
-  - [ ] 2.2 Add `@playwright/test` and a smoke test
+  - [x] 2.2 Add `@playwright/test` and a smoke test
     - Install `@playwright/test` at the same exact version as the image build argument (1.64.1 is the version the design ran, so confirm it still matches). Add the `test:e2e` script and `playwright.config.ts` (Chromium project, `testDir: 'e2e'`, no sandbox flags).
     - Create `e2e/smoke.spec.ts`: launch Chromium as the `node` user, load a trivial page, assert it renders. This is the check that the image works.
     - Do not claim the smoke test passed until `docker compose run --rm dev npm run test:e2e` has run in the rebuilt image.
