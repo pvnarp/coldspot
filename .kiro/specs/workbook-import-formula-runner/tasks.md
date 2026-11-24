@@ -238,61 +238,61 @@ Conventions that apply to every task:
     - Create `src/samples/manifest.test.ts`: at least one sample is listed (2.1), every entry has an id, label, description and file name, every file exists under `public/samples/`, every entry is labelled as invented test material in its description or label text used by the UI (2.2), and ids are unique.
     - _Requirements: 2.1, 2.2_
 
-- [ ] 13. Importer and Import_Worker (`src/import`)
-  - [ ] 13.1 Implement import constraints and pre-checks
+- [x] 13. Importer and Import_Worker (`src/import`)
+  - [x] 13.1 Implement import constraints and pre-checks
     - Create `src/import/constraints.ts` (`MAX_FILE_BYTES` 10 485 760, `IMPORT_TIMEOUT_MS` 30 000, `BYTES_TIMEOUT_MS` 15 000, `MAX_UNCOMPRESSED_BYTES` 200 MiB, accepted extensions) and `src/import/precheck.ts` (`checkDrop(files)` giving `multiple_files`, `checkExtension(name)` giving `bad_extension` with the received type or "no extension", `checkSize(bytes)` giving `too_large` with the actual size). These run on the `File` object before any bytes are read, and `importWorkbook` repeats extension and size on the bytes it receives.
     - Unit tests: names in any case, 10 485 760 bytes accepted and 10 485 761 rejected with the exact message text, a drop of two files, a drop of one.
     - _Requirements: 3.1, 3.5, 3.7_
 
-  - [ ] 13.2 Implement the zip directory reader and the test package builder
+  - [x] 13.2 Implement the zip directory reader and the test package builder
     - Create `src/import/zipDirectory.ts`: `readZipDirectory(bytes)` reads the end-of-central-directory record and central directory and returns entry names and uncompressed sizes. A missing or inconsistent directory, a zip64 marker, or a total uncompressed size above `MAX_UNCOMPRESSED_BYTES` gives `unreadable` before anything is inflated. A zip without `[Content_Types].xml` and `xl/workbook.xml` gives `not_workbook`.
     - Create `src/testing/packageBuilder.ts`, a test helper that builds handcrafted zips and OLE containers with SheetJS `CFB.write`. It is a test helper, so the import graph test of task 22.4 excludes `src/testing/` and test files.
     - Unit tests: truncated directory, damaged central directory, a declared total above the limit, a Word-like zip, a valid package.
     - _Requirements: 3.2, 3.3_
 
-  - [ ] 13.3 Implement package inspection for out-of-scope features
+  - [x] 13.3 Implement package inspection for out-of-scope features
     - Create `src/import/inspectPackage.ts`: pure `inspectPackage(entryNames, readText)` returning a macros notice for `xl/vbaProject.bin` or any `xl/macrosheets/` entry, one pivot notice per `xl/pivotTables/pivotTable*.xml` naming its sheet (from the sheet rels and workbook rels, "a sheet" when it cannot be resolved), one link notice when `xl/externalLinks/externalLink*.xml` exists, and no notice otherwise. Also return the `ExternalLinkModel` list (file base name from the link rels, in the order of `<externalReference>` elements). The adapter strips the `Root Entry/` prefix and the `\u0001Sh33tJ5` pseudo entry before this function sees names.
     - Unit tests: each feature alone and together, a pivot table whose sheet cannot be mapped, no features gives no notice, a link target `Budget.xlsx` gives the file name.
     - _Requirements: 12.1, 12.2, 12.3, 12.5, 12.6_
 
-  - [ ] 13.4 Write property test for out-of-scope notices
+  - [x] 13.4 Write property test for out-of-scope notices
     - **Property 24: Out-of-scope notices match the package contents**
     - **Validates: Requirements 12.1, 12.2, 12.3, 12.5, 12.6**
     - Property-based test: Kiro runs property-based tests only in the IDE. Create `src/testing/arbPackage.ts` with entry names and rels text with and without macros, pivot tables and external links; assert notices match the contents and a model is still produced when notices exist.
 
-  - [ ] 13.5 Implement the SheetJS adapter and `toModel`
+  - [x] 13.5 Implement the SheetJS adapter and `toModel`
     - Create `src/import/sheetjsAdapter.ts` (the only `src/` file that imports `xlsx`; `read(bytes)` with the options `type: 'array'`, `cellFormula: true`, `xlfn: true`, `sheetStubs: true`, `cellDates: false`, `cellNF: false`, `cellStyles: false`, `cellHTML: false`, `bookVBA: false`; a `CFB.read` helper for entry names and small XML parts; a message containing "password-protected" maps to `password_protected`) and `src/import/toModel.ts` (pure SheetJS-shaped object to `WorkbookModel`).
     - `toModel` reads sheet order and hidden state, `date1904`, defined names (skipping `_xlnm.` and `_xlfn.` names, keeping local scope from the `Sheet` index), constants (type `e` becomes an error constant from the display text), formulas with the text unchanged (line breaks already one `\n`), array formula anchors with `arrayRange`, and never loads a cell inside an anchor range as a constant. Cached values of formula cells are ignored, empty styled cells are skipped, cells are sorted row then column.
     - Create a SheetJS-shaped object builder in `src/testing/` so `toModel` is tested without zip bytes.
-    - Unit tests: shared formula expansion, `_xlfn.` kept, a value-less formula cell kept, trailing commas kept, a hidden and a very hidden sheet, `date1904`, a sheet-local defined name, an array anchor whose range cell carries the same `F` and a cached value, a formula holding a line break.
+    - Unit tests: shared formula expansion, `_xlfn.` kept, a value-less formula cell kept, trailing commas kept, a hidden and a very hidden sheet, `date1904`, a sheet-local defined name, an array anchor whose range cell carries the same `F` and a cached value, a formula holding a line break, an Excel data table (every cell of the range a `TABLE(...)` formula cell, from the worksheet XML; design, "What `toModel` reads").
     - _Requirements: 4.1, 4.2, 1.3_
 
-  - [ ] 13.6 Write property test for import fidelity
+  - [x] 13.6 Write property test for import fidelity
     - **Property 2: Import preserves cells and formula text**
     - **Validates: Requirements 4.1, 4.2, 1.3**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate SheetJS-shaped workbooks (constants of every type, formulas with quotes, strings, sheet names, `_xlfn.` prefixes, trailing commas, spaces and line breaks, array anchors with range cells carrying only a cached value, hidden sheets). Assert the cell set equals the non-empty cells outside array ranges, constants keep type and value, formula text is unchanged, and no array range cell appears as a constant.
 
-  - [ ] 13.7 Write property test for the summary count
+  - [x] 13.7 Write property test for the summary count
     - **Property 6: Summary matches the model**
     - **Validates: Requirements 1.4**
     - Property-based test: Kiro runs property-based tests only in the IDE. Assert `summarize(model)` lists sheet names in model order with `formulaCellCount` equal to the formula cells of the sheet, and that for SheetJS-shaped input with array formulas of any range size the count after `toModel` equals the formula cells outside array ranges plus the anchors.
 
-  - [ ] 13.8 Implement `importWorkbook`
-    - Create `src/import/importWorkbook.ts` with the design's steps 2 to 9: extension, size, signature (`50 4B 03 04` zip, the OLE signature with `EncryptedPackage` or `EncryptionInfo` giving `password_protected`, other OLE and anything else `not_workbook`), zip directory, package features (read through `CFB.read` only when a feature exists), parse in a `try` (any exception is `unreadable`), `toModel`, and an `empty` rejection for no sheets or no non-empty cell. Return the model with the out-of-scope notices even when notices exist. It has no timer and never throws.
+  - [x] 13.8 Implement `importWorkbook`
+    - Create `src/import/importWorkbook.ts` with the design's steps 2 to 9: extension, size, signature (`50 4B 03 04` zip, the OLE signature with `EncryptedPackage` or `EncryptionInfo` giving `password_protected`, other OLE with a readable directory and anything else `not_workbook`, and an OLE directory that cannot be read `unreadable`), zip directory, the zip entries (always read through `CFB.read`, for the per-entry CRC check, the shared formula and data table repairs, the formula text decoding, the local-size copy of stored descriptor entries and the package features; SheetJS then inflates the archive a second time, a cost that task 25.6 measures), parse in a `try` (a SheetJS error that reports a password-protected file gives `password_protected`; every other parse exception is `unreadable`, except a `NetworkDisabledError`, which is rethrown), `toModel`, and an `empty` rejection for no sheets or no non-empty cell. Return the model with the out-of-scope notices even when notices exist. It has no timer. It never throws, with one exception: a `NetworkDisabledError`, wherever in the import it is raised, is rethrown, so the worker host (task 13.11) can answer with the fault code `network_disabled`. Every other exception is `unreadable`, and the `password_protected` result above is returned as it is.
     - Unit tests: a valid workbook; a handcrafted OLE with `EncryptedPackage` and `EncryptionInfo` gives `password_protected`; a legacy OLE file gives `not_workbook`; plain text, CSV and an empty buffer give `not_workbook`; a truncated zip gives `unreadable`; a Word-like zip gives `not_workbook`; a workbook with no cells gives `empty`; macros, a pivot table and an external link each produce their notice and a model; a workbook with no features produces no notice.
     - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 12.1, 12.2, 12.3, 12.5, 12.6_
 
-  - [ ] 13.9 Write property test for unreadable input
+  - [x] 13.9 Write property test for unreadable input
     - **Property 25: Unreadable input is rejected, never thrown or half-read**
     - **Validates: Requirements 3.1, 3.2, 3.3, 3.5, 3.6, 3.7**
     - Property-based test: Kiro runs property-based tests only in the IDE. Create `src/testing/arbBytes.ts` (valid generated workbook bytes plus truncation and byte-damage mutations, random bytes, text, zips without workbook parts, byte counts around 10 485 760 passed to the pure size check so no 10 MiB file is stored). Assert `importWorkbook` returns `imported` or a rejection with code `unreadable` or `not_workbook` and never throws, that a bad extension gives `bad_extension` naming the accepted types and received type, that the size rule and message are exact at and around the limit, that two or more files give `multiple_files`, and that a model with no non-empty cell gives `empty`.
 
-  - [ ] 13.10 Test the SheetJS 0.20.3 build against the sample workbooks
+  - [x] 13.10 Test the SheetJS 0.20.3 build against the sample workbooks
     - Create `src/import/sheetjsBuild.test.ts`, which goes through `sheetjsAdapter.ts` and the sample workbooks of task 12.1. Repeat the behaviors that the design only observed on one handcrafted workbook: `sheetStubs` keeps formula cells with no cached value, `xlfn` keeps `_xlfn.`, a trailing comma survives, shared formulas expand, hidden and very hidden sheets and sheet-local names are read, array anchor ranges are not loaded as constants, macro, pivot table and external link parts are found through `CFB.read` entry names, a password-protected container is reported, truncated, text and empty input are rejected, and the file title is "Invented test material".
     - A failing observation changes the importer or the design, not the test. Report exactly what was run and what was not (the Vite worker bundle and a 10 MiB file are covered by task 25.6).
     - _Requirements: 4.1, 4.2, 3.2, 3.3, 3.4, 12.1, 12.2, 12.3_
 
-  - [ ] 13.11 Implement the Import_Worker entry
+  - [x] 13.11 Implement the Import_Worker entry
     - Create `src/worker/importHost.ts` (a small handler, mirroring the design's `host.ts` for the engine, that takes an `ImportRequest` and answers `imported`, `import_rejected` or `fault`, mapping any exception, including a `NetworkDisabledError`, to a `Fault` of category `import`, where a `NetworkDisabledError` gets the code `network_disabled` and any other exception gets the code `load_exception` (the Engine_Worker host of task 18.1 uses the design's other existing `FaultCode` values for its own cases, with category `engine`: `load_exception` for an exception while loading, `run_exception` for an exception while running a scenario, `restore_exception` for an exception while restoring, `out_of_memory` for an allocation failure, `license` for a `#LIC!` value, `unexpected_message` for an unknown message, and `network_disabled` for a `NetworkDisabledError`), and never copying library message text) and `src/worker/import.worker.ts` (imports `lockdown` first, then the handler). Bytes arrive as a transferable. There is no timer in the worker.
     - Unit tests with a fake port: a valid file answers `imported`, a bad file answers `import_rejected`, a thrown library error with marker text in its message answers a fault with no marker text, and a call to each Disabled_Network_API at startup scope throws and maps to `{ category: 'import', code: 'network_disabled' }`.
     - Per-worker lockdown tests for the Import_Worker (Node set): load the entry with a fake scope carrying the five names and check that each throws, the messages hold no marker string, and no request is recorded.
@@ -613,7 +613,7 @@ Conventions that apply to every task:
     - _Requirements: 2.3, 2.5, 3.15, 3.17, 5.2, 16.3_
 
   - [ ] 25.6 Check SheetJS inside the Vite worker bundle and on a large file
-    - Create `e2e/import-bundle.spec.ts`: import `findings-tour.xlsx` through the built Import_Worker and assert the model matches the Node result of task 13.10; then import a generated workbook near 10 MiB (built at test time, never stored in the repo) and assert it imports within the 30 second limit. Print the measured time and memory. Do not state any threshold the run did not measure.
+    - Create `e2e/import-bundle.spec.ts`: import `findings-tour.xlsx` through the built Import_Worker and assert the model matches the Node result of task 13.10; then import a generated workbook near 10 MiB (built at test time, never stored in the repo) and assert it imports within the 30 second limit. The timing covers the two inflate passes (`CFB.read` of the entries, then the SheetJS parse) and the restore passes that read the worksheet entries. Print the measured time and memory. Do not state any threshold the run did not measure.
     - Do not report this as passing until it has run in the image of task 2. The ESM build of SheetJS in a Vite worker bundle and the 10 MiB cost were not checked when the design was written.
     - _Requirements: 3.3, 3.5, 3.10, 5.2_
 

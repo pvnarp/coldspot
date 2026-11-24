@@ -3,6 +3,22 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-24: Read the zip entries on every import
+
+Owner's words, when asked how to reconcile task 13.8 and design step 6 (which said `CFB.read` runs only when a package feature exists) with the importer (which reads the entries on every zip; review round 2, blocking 5, pull request #26). The option they chose read: "Kiro edits design step 6 and task 13.8 to say the entries are always read, for CRC, shared formulas and data tables, and names the double inflate as a cost that task 25.6 measures. requirements.md unchanged."
+
+"Change spec text"
+
+- Design steps 6 and 7 and task 13.8 now say the entries are always read through `CFB.read`, for the CRC check, shared formulas, data tables, formula text decoding, the local-size copy and the package features. SheetJS then inflates the archive a second time. The cost is not measured; task 25.6 now times both passes against the 30 second limit. requirements.md and the code are unchanged.
+
+## 2026-11-24: Excel data tables
+
+Owner's words, when asked how the importer should model data-table cells (review round 1, blocking 3, pull request #26). The option they chose read: "Give each data-table cell the formula text Excel shows, `TABLE(rowInput,colInput)`. HyperFormula does not support TABLE, so the existing rules mark it Cannot_Test as an unsupported function, and its dependents get the upstream mark."
+
+"Load as TABLE() formula"
+
+- Every cell of an Excel What-If data table range loads as a formula cell with that text, never as a constant, so a scenario run cannot take a computed table for inputs. design.md carries the text mapping. requirements.md is unchanged.
+
 ## 2026-11-24: Import request file buffer is the one exception to the plain-data check
 
 Owner's words:
