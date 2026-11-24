@@ -152,7 +152,7 @@ describe('PR #27 review round 1, blocking: task 13.11 fault replies through the 
       throw new Error(`parse failed at ${MARKER}`);
     });
     port.onmessage?.({ data: { id: 21, type: 'import', bytes: new ArrayBuffer(1), fileName: 'a.xlsx' } });
-    expect(sent).toEqual([{ id: 21, type: 'fault', fault: { category: 'import', code: 'load_exception' } }]);
+    expect(sent).toStrictEqual([{ id: 21, type: 'fault', fault: { category: 'import', code: 'load_exception' } }]);
     expect(JSON.stringify(sent)).not.toContain(MARKER);
   });
 
@@ -166,7 +166,7 @@ describe('PR #27 review round 1, blocking: task 13.11 fault replies through the 
       throw new Error('unreachable');
     });
     port.onmessage?.({ data: { id: 22, type: 'import', bytes: new ArrayBuffer(1), fileName: 'a.xlsx' } });
-    expect(sent).toEqual([{ id: 22, type: 'fault', fault: { category: 'import', code: 'network_disabled' } }]);
+    expect(sent).toStrictEqual([{ id: 22, type: 'fault', fault: { category: 'import', code: 'network_disabled' } }]);
     expect(JSON.stringify(sent)).not.toContain(MARKER);
   });
 });

@@ -138,7 +138,8 @@ describe('PR #26 review round 2, blocking 3: a stored entry with a data descript
 
   it('pin: readWorkbook gives unreadable for such an entry, where the same stored package without a descriptor reads A1 (observed; a thrown error and a dropped sheet are not told apart)', () => {
     // Observed: the claim "SheetJS reads the sheet and only the cell data is missing" is false.
-    // The adapter returns unreadable. Control first, so the result is tied to the zero local sizes.
+    // The adapter returns unreadable. The descriptor variants differ from the control in the descriptor
+    // flag, the local CRC and the local sizes (zero), not only the sizes, so this pin does not say which one matters.
     const parts = xlsxParts([{ name: 'Data', xml: worksheetXml(row(1, cell('A1', 7))) }]);
     const overrides: Record<string, { method: 'stored' }> = {};
     for (const part of parts) overrides[part.name] = { method: 'stored' };

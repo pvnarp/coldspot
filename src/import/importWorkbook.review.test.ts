@@ -228,16 +228,20 @@ describe('PR #26 review round 1, blocking 6: sizes are checked before anything i
   });
 
   it('pin: SheetJS 0.20.3 writes a size diagnostic to console.error, and to no other console writer, for a signed descriptor (the claim)', () => {
-    const writers = ['error', 'warn', 'log', 'info', 'debug', 'trace'] as const;
-    const spies = new Map(writers.map((name) => [name, vi.spyOn(console, name).mockImplementation(() => undefined)]));
+    const spies = new Map<string, MockInstance>();
+    for (const name of Object.getOwnPropertyNames(console)) {
+      const value: unknown = Reflect.get(console, name);
+      if (typeof value === 'function') spies.set(name, vi.spyOn(console, name as 'log').mockImplementation(() => undefined));
+    }
+    expect(spies.has('error')).toBe(true);
     const bytes = buildRawPackage(parts, {
       [SHEET]: { method: 'deflated', descriptor: 'signed', descriptorBytes: sheetXml.length + 9 },
     });
     readWorkbook(bytes);
-    expect(spies.get('error')?.mock.calls.length).toBeGreaterThan(0);
-    for (const name of writers) {
-      if (name !== 'error') expect(spies.get(name)?.mock.calls.length).toBe(0);
-    }
+    const called = [...spies.entries()].filter(([, spy]) => spy.mock.calls.length > 0).map(([name]) => name);
+    expect(called).toStrictEqual(['error']);
+    const text = (spies.get('error')?.mock.calls ?? []).flat().map(String).join('\n');
+    expect(text).toContain('Bad uncompressed size');
   });
 
   it('a signed descriptor that disagrees with the central directory gives unreadable and no console record', () => {
