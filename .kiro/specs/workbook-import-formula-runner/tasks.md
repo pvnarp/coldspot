@@ -196,7 +196,7 @@ Conventions that apply to every task:
     - Unit tests: a two-cell cycle, a self reference, two separate cycles, a cell that only depends on a cycle (not in a group), a chain of dependents, a range or name in the middle of a path, and a marked cell that depends on another marked cell.
     - _Requirements: 9.3, 10.3_
 
-  - [ ] 9.6 Write property test for propagation
+  - [x] 9.6 Write property test for propagation
     - **Property 17: Propagation equals reachability**
     - **Validates: Requirements 9.3**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate dependency structures with cells, ranges and names and any set of root cells; assert the cells with an `upstream` reason equal the cells reachable through at least one edge from a root, and each named upstream is a marked cell the dependent depends on, directly or through a range or name.
