@@ -3,10 +3,22 @@
 services:
   dev:
     build:
+      args:
+        # Must equal the exact @playwright/test version in package.json (task 2.2).
+        PLAYWRIGHT_VERSION: "1.64.1"
       dockerfile_inline: |
         FROM --platform=linux/arm64 node:26.13.1-bookworm-slim
+        ARG PLAYWRIGHT_VERSION
         RUN mkdir -p /app/node_modules && chown -R node:node /app
+        USER root
+        ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+        RUN npx -y playwright@$${PLAYWRIGHT_VERSION} install --with-deps --only-shell chromium \
+            && chmod -R a+rX /ms-playwright \
+            && rm -rf /var/lib/apt/lists/*
+        USER node
     platform: linux/arm64
+    init: true
+    ipc: host
     user: node
     working_dir: /app
     volumes:
