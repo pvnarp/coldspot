@@ -191,7 +191,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 9.12**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate tables in each form (one cell written four ways, `A1:A1`, names and chains, `INDEX` and `OFFSET` at any depth in any case, names whose definitions hold such calls, circular chains, refused names, strings that merely contain the call text) with any other arguments, and compare with a separately written reference. Assert `LOOKUP`, `MATCH` and `XLOOKUP` never get the reason and that an `INDEX` or `OFFSET` call outside a lookup table never gives it.
 
-  - [ ] 9.5 Implement cycle groups and mark propagation
+  - [x] 9.5 Implement cycle groups and mark propagation
     - Create `src/engine/graph/cycles.ts` (`findCycles(nodes, edges)` returning strongly connected groups of more than one node and single nodes with a self edge, Tarjan) and `src/engine/graph/propagate.ts` (`propagateMarks(roots, dependentsOf)` breadth first from every marked cell in sheet then row-major order, attributing each dependent to the nearest marked cell, including dependents that already have their own reason).
     - Unit tests: a two-cell cycle, a self reference, two separate cycles, a cell that only depends on a cycle (not in a group), a chain of dependents, a range or name in the middle of a path, and a marked cell that depends on another marked cell.
     - _Requirements: 9.3, 10.3_
