@@ -324,7 +324,7 @@ Conventions that apply to every task:
     - Property-based test: Kiro runs property-based tests only in the IDE. Create `src/testing/referenceEvaluator.ts`, an independent evaluator for a small arithmetic grammar, and use it with `arbWorkbookModel`: every sheet name present (hidden sheets and integer-like names included), every constant reads back with the same type and value (adversarial text included), every supported formula cell has the reference value.
     - Exception: a typed `#NULL!` or `#GETTING_DATA` error constant loads into the engine as the text "#NULL!" or "#GETTING_DATA" (HyperFormula 3.5.0 has neither error; see `src/engine/hyperformulaFacts.test.ts` for `#NULL!`), so the read-back assertion expects text for those two codes.
 
-  - [ ] 15.5 Write property test for bare TRUE and FALSE
+  - [x] 15.5 Write property test for bare TRUE and FALSE
     - **Property 7: Bare TRUE and FALSE evaluate as booleans**
     - **Validates: Requirements 6.1, 6.2**
     - Property-based test: Kiro runs property-based tests only in the IDE. Place bare `TRUE` or `FALSE` in any case as an operand and as a function argument, including the fourth argument of `VLOOKUP` and the third of `MATCH`; assert the value is not `#NAME?` and equals the same formula written with `TRUE()` or `FALSE()`.
