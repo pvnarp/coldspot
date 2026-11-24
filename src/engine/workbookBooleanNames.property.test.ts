@@ -1,6 +1,5 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { nameConflictFinding } from '../model/findings';
 import type { Finding } from '../model/findings';
 import type { CellModel, DefinedNameModel, SheetModel, WorkbookModel } from '../model/workbook';
 import { loadWorkbook } from './loadWorkbook';
@@ -65,9 +64,10 @@ const arbPlan: fc.Arbitrary<SheetPlan> = fc.record({
   ),
 });
 
-// Definitions: any letter case, workbook or sheet scope, and one of a fixed list of stored texts:
-// numbers, references (one to a cell that depends on the name, one to a missing sheet), quoted
-// text (including text that spells a name or a formula), a formula and text that cannot be read.
+// Definitions: any letter case, workbook or sheet scope, and a stored text drawn from a fixed list
+// of shapes (numbers, references to a cell that depends on the name or to a missing sheet, quoted
+// text, a formula, text that cannot be read) or generated: integers, doubles, quoted text with
+// generated content (a quote inside it is doubled) and references to generated cells.
 const DEFINITION_TEXTS = [
   '0',
   '1',
@@ -84,13 +84,27 @@ const DEFINITION_TEXTS = [
   'Unknown!$A$1',
 ];
 
+const arbReference: fc.Arbitrary<string> = fc.oneof(
+  fc.constantFrom(...DEFINITION_TEXTS),
+  fc.integer({ min: -100000, max: 100000 }).map(String),
+  fc.double({ noNaN: true, noDefaultInfinity: true }).map(String),
+  fc.string({ maxLength: 20 }).map((content) => '"' + content.split('"').join('""') + '"'),
+  fc
+    .tuple(
+      fc.constantFrom('S', 'T', 'Unknown'),
+      fc.constantFrom('A', 'B', 'C', 'D', 'E'),
+      fc.integer({ min: 1, max: 30 }),
+    )
+    .map(([sheet, column, row]) => `${sheet}!$${column}$${String(row)}`),
+);
+
 const arbDefinition: fc.Arbitrary<DefinedNameModel> = fc
   .boolean()
   .chain((isTrue) =>
     fc.record({
       name: arbSpelling(isTrue ? 'TRUE' : 'FALSE'),
       scope: fc.constantFrom<string | null>(null, ...SHEET_NAMES),
-      reference: fc.constantFrom(...DEFINITION_TEXTS),
+      reference: arbReference,
     }),
   );
 
@@ -142,6 +156,19 @@ function upper(name: string): 'TRUE' | 'FALSE' {
   return name.toLowerCase() === 'true' ? 'TRUE' : 'FALSE';
 }
 
+// The expected Finding, written here from the generated definition and not from the loader's or
+// the model's builder: the name in capitals, the scope as generated, and the message text.
+function expectedFinding(definition: DefinedNameModel): Finding {
+  const name = upper(definition.name);
+  const where = definition.scope === null ? '' : ` on sheet "${definition.scope}"`;
+  return {
+    kind: 'nameConflict',
+    name,
+    scope: definition.scope,
+    message: `This file defines the name ${name}${where}. Coldspot uses its own boolean meaning of ${name} instead.`,
+  };
+}
+
 describe('workbook names TRUE and FALSE', () => {
   // Feature: workbook-import-formula-runner, Property 8: Workbook names TRUE and FALSE do not change results
   it('keeps every dependent value equal to the workbook without the definitions and reports each definition once', () => {
@@ -168,9 +195,7 @@ describe('workbook names TRUE and FALSE', () => {
           for (const d of built.directExpected) {
             expect(valueAt(withNames, d.sheet, d.row)).toEqual(d.expected);
           }
-          const expectedFindings: Finding[] = g.definitions.map((d) =>
-            nameConflictFinding(upper(d.name), d.scope),
-          );
+          const expectedFindings: Finding[] = g.definitions.map(expectedFinding);
           expect(withNames.findings).toEqual(expectedFindings);
           expect(withNames.names).toEqual([]);
           expect(without.findings).toEqual([]);
@@ -189,6 +214,26 @@ describe('workbook names TRUE and FALSE', () => {
     expect(seen.falseDef).toBeGreaterThan(20);
     expect(seen.mixedCase).toBeGreaterThan(20);
     expect(seen.cross).toBeGreaterThan(20);
+  });
+
+  // PR #28 review round 2, should fix 7: the expected Finding is built in this file, so a loader or
+  // model regression that drops the scope of a sheet-local TRUE cannot change both sides.
+  it('PR #28 review round 2, should fix 7: a sheet-local TRUE keeps its scope and message in the finding', () => {
+    const definition: DefinedNameModel = { name: 'tRuE', scope: 'T', reference: '"x"' };
+    const loaded = loadWorkbook(workbook([{ name: 'T', visibility: 'visible', cells: [] }], [definition]));
+    try {
+      expect(loaded.findings).toEqual([
+        {
+          kind: 'nameConflict',
+          name: 'TRUE',
+          scope: 'T',
+          message: 'This file defines the name TRUE on sheet "T". Coldspot uses its own boolean meaning of TRUE instead.',
+        },
+      ]);
+      expect(loaded.findings).toEqual([expectedFinding(definition)]);
+    } finally {
+      loaded.engine.destroy();
+    }
   });
 
   // The 6.3 example. Only TRUE and FALSE are defined in this workbook, so no ordinary name is

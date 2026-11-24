@@ -7,7 +7,7 @@ import type { SheetCellKinds } from './cellKinds';
 import { buildEngineConfig } from './config';
 import { toEngineFormula } from './formula/normalize';
 import type { NameDefinition } from './formula/names';
-import { buildEngine } from './hyperformulaAdapter';
+import { buildEngine, EngineNameRefusedError } from './hyperformulaAdapter';
 import type {
   EngineContent,
   EngineInstance,
@@ -95,8 +95,10 @@ function booleanName(name: string): 'TRUE' | 'FALSE' | null {
 
 // Adds one workbook name after the build. The name is loaded when the engine accepts it and the
 // stored definition does not read back as an error (9.10). The value of the name is not tested.
-// Only the add is guarded: the engine refusing a name is expected. Reading the stored definition
-// back is not, so a throw there propagates.
+// Only a known refusal of the engine (a taken or invalid name, a relative address) makes the name
+// unusable. Any other throw, from the add or from reading the definition back, destroys the
+// candidate in the caller and propagates: HyperFormula registers a name before it recalculates
+// the cells that depend on it, so such a throw can leave the name installed.
 function addWorkbookName(
   engine: EngineInstance,
   sheetKeys: Map<string, string>,
@@ -115,10 +117,12 @@ function addWorkbookName(
     scopeId = sheet === undefined ? undefined : sheetIds.get(sheet);
     if (scopeId === undefined) return definition(false);
   }
+  const expression = '=' + toEngineFormula(name.reference);
   try {
-    engine.addNamedExpression(name.name, '=' + toEngineFormula(name.reference), scopeId);
-  } catch {
-    return definition(false);
+    engine.addNamedExpression(name.name, expression, scopeId);
+  } catch (error) {
+    if (error instanceof EngineNameRefusedError) return definition(false);
+    throw error;
   }
   const stored = engine.namedExpressionFormula(name.name, scopeId);
   return definition(stored !== undefined && stored !== '=#ERROR!');

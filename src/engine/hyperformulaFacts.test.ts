@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import type { DefinedNameModel, WorkbookModel } from '../model/workbook';
 import { buildEngineConfig } from './config';
+import { expandNames, resolveName } from './formula/names';
+import type { NameDefinition } from './formula/names';
 import { buildEngineForTests } from './hyperformulaAdapter';
-import type { EngineContent, TestEngineInstance } from './hyperformulaAdapter';
+import type { EngineContent, EngineInstance, EngineNamedExpression, TestEngineInstance } from './hyperformulaAdapter';
+import { loadWorkbook } from './loadWorkbook';
 
 // Characterization tests for HyperFormula 3.5.0, read through the adapter (the only src/ file that
 // imports the library). They record what the engine does, so that an engine upgrade that changes
@@ -109,5 +113,180 @@ describe('PR #28 review round 1, blocking 6', () => {
     expect([0, 1, 2].map((col) => engine.cellValue(at(col)))).toEqual([true, true, 2]);
     expect(engine.namedExpressionFormula('TRUE')).toBeUndefined();
     expect(engine.namedExpressionFormula('FALSE')).toBeUndefined();
+  });
+});
+
+const CONFIG = buildEngineConfig(false);
+
+function cell(row: number, col: number): { sheet: number; row: number; col: number } {
+  return { sheet: 0, row, col };
+}
+
+describe('PR #28 review round 2, blocking 1 (characterization)', () => {
+  const workbookRate: EngineNamedExpression = { name: 'BaseRate', expression: '=10' };
+  const localRate: EngineNamedExpression = { name: 'BaseRate', expression: '=1', scope: 0 };
+  const payRate: EngineNamedExpression = { name: 'PayRate', expression: '=BaseRate*2', scope: 0 };
+  const orders: EngineNamedExpression[][] = [
+    [workbookRate, localRate, payRate],
+    [localRate, workbookRate, payRate],
+    [payRate, localRate, workbookRate],
+    [payRate, workbookRate, localRate],
+    [workbookRate, payRate, localRate],
+    [localRate, payRate, workbookRate],
+  ];
+
+  it('observed: the body of a sheet-local name reads the workbook BaseRate (value 20, not 2), names passed at build time, every order', () => {
+    for (const names of orders) {
+      const engine = buildEngineForTests({ S: [['=PayRate']] }, CONFIG, names);
+      expect(engine.cellValue(cell(0, 0))).toBe(20);
+    }
+  });
+
+  it('observed: the same value 20 when the names are added after the build, every order', () => {
+    for (const names of orders) {
+      const engine = buildEngineForTests({ S: [['=PayRate']] }, CONFIG, []);
+      for (const entry of names) engine.addNamedExpression(entry.name, String(entry.expression), entry.scope);
+      expect(engine.cellValue(cell(0, 0))).toBe(20);
+    }
+  });
+
+  it('observed: on sheet S a direct use of BaseRate is the local 1 and PayRate is 20', () => {
+    const engine = buildEngineForTests({ S: [['=PayRate']] }, CONFIG, [workbookRate, localRate, payRate]);
+    expect(engine.calculateFormula('=BaseRate', 0)).toBe(1);
+    expect(engine.calculateFormula('=PayRate', 0)).toBe(20);
+    expect(engine.namedExpressionFormula('PayRate', 0)).toBe('=BaseRate*2');
+  });
+
+  type Definition = [name: string, scope: string | null, reference: string];
+  const W: Definition = ['BaseRate', null, '10'];
+  const L: Definition = ['BaseRate', 'S', '1'];
+  const P: Definition = ['PayRate', 'S', 'BaseRate*2'];
+
+  it('observed: loadWorkbook gives 20 in every order of the three definitions, and marks all three usable', () => {
+    for (const order of [[W, L, P], [L, W, P], [P, L, W], [P, W, L]]) {
+      const model: WorkbookModel = {
+        fileName: 'x.xlsx',
+        date1904: false,
+        sheets: [{ name: 'S', visibility: 'visible', cells: [{ address: 'A1', kind: 'formula', formula: 'PayRate' }] }],
+        names: order.map(([name, scope, reference]): DefinedNameModel => ({ name, scope, reference })),
+        externalLinks: [],
+      };
+      const loaded = loadWorkbook(model);
+      expect(loaded.engine.cellValue(cell(0, 0))).toBe(20);
+      expect(loaded.names.map((n) => n.usable)).toEqual([true, true, true]);
+      loaded.engine.destroy();
+    }
+  });
+
+  it('observed: the name walk resolves BaseRate inside PayRate to the sheet-local definition (value 2), and reports no RAND when the workbook definition is RAND()', () => {
+    const defs: NameDefinition[] = [
+      { name: 'BaseRate', scope: null, text: 'RAND()', usable: true },
+      { name: 'BaseRate', scope: 'S', text: '1', usable: true },
+      { name: 'PayRate', scope: 'S', text: 'BaseRate*2', usable: true },
+    ];
+    expect(resolveName({ name: 'BaseRate' }, 'S', defs)).toEqual({
+      name: 'BaseRate',
+      scope: 'S',
+      text: '1',
+      usable: true,
+    });
+    const [expansion] = expandNames('PayRate', 'S', defs, () => true);
+    expect(expansion?.volatile).toEqual([]);
+    expect(expansion?.unsupported).toEqual([]);
+  });
+});
+
+describe('PR #28 review round 2, blocking 2 (characterization)', () => {
+  // A1 empty, C1 = 2 (the local cutoff cell), A2:A4 = 1, 3, 5, and the formula in B2. The correct
+  // result for a cutoff of 2 is 3 then 5, and for a cutoff of 4 it is 5 alone.
+  function model(formula: string): WorkbookModel {
+    return {
+      fileName: 'x.xlsx',
+      date1904: false,
+      sheets: [
+        {
+          name: 'S',
+          visibility: 'visible',
+          cells: [
+            { address: 'C1', kind: 'constant', value: { type: 'number', value: 2 } },
+            { address: 'A2', kind: 'constant', value: { type: 'number', value: 1 } },
+            { address: 'A3', kind: 'constant', value: { type: 'number', value: 3 } },
+            { address: 'A4', kind: 'constant', value: { type: 'number', value: 5 } },
+            { address: 'B2', kind: 'formula', formula },
+          ],
+        },
+      ],
+      names: [
+        { name: 'Cutoff', scope: null, reference: '100' },
+        { name: 'Cutoff', scope: 'S', reference: 'S!$C$1' },
+      ],
+      externalLinks: [],
+    };
+  }
+  const workbookCutoff: EngineNamedExpression = { name: 'Cutoff', expression: '=100' };
+  const localCutoff: EngineNamedExpression = { name: 'Cutoff', expression: '=S!$C$1', scope: 0 };
+
+  function columnB(engine: EngineInstance): unknown[] {
+    return [1, 2, 3].map((row) => engine.cellValue(cell(row, 1)));
+  }
+  function sheetRows(formula: string): EngineContent[][] {
+    return [[null, null, 2], [1, '=' + formula], [3], [5]];
+  }
+  const NA = { errorType: 'NA' };
+
+  it('observed: through loadWorkbook a multi-row FILTER keeps the workbook cutoff 100 after load (#N/A), and stays #N/A after C1 becomes 4', () => {
+    const loaded = loadWorkbook(model('FILTER(A2:A4,A2:A4>Cutoff)'));
+    expect(columnB(loaded.engine)).toEqual([NA, NA, NA]);
+    loaded.engine.setCells([{ address: cell(0, 2), content: 4 }]);
+    expect(columnB(loaded.engine)).toEqual([NA, NA, NA]);
+    loaded.engine.destroy();
+  });
+
+  it('observed: through loadWorkbook a scalar SUM(FILTER(...)) uses the local cutoff (8) and follows C1 (5)', () => {
+    const loaded = loadWorkbook(model('SUM(FILTER(A2:A4,A2:A4>Cutoff))'));
+    expect(loaded.engine.cellValue(cell(1, 1))).toBe(8);
+    loaded.engine.setCells([{ address: cell(0, 2), content: 4 }]);
+    expect(loaded.engine.cellValue(cell(1, 1))).toBe(5);
+    loaded.engine.destroy();
+  });
+
+  it('observed: names passed at build time, local first: the multi-row FILTER uses the local cutoff once (3, 5) but does not follow C1 = 4 (still 3, 5, correct is 5 alone)', () => {
+    const engine = buildEngineForTests({ S: sheetRows('FILTER(A2:A4,A2:A4>Cutoff)') }, CONFIG, [localCutoff, workbookCutoff]);
+    expect(columnB(engine)).toEqual([3, 5, null]);
+    engine.setCells([{ address: cell(0, 2), content: 4 }]);
+    expect(columnB(engine)).toEqual([3, 5, null]);
+  });
+
+  it('observed: names passed at build time, workbook first: the build itself throws on the multi-row FILTER', () => {
+    expect(() =>
+      buildEngineForTests({ S: sheetRows('FILTER(A2:A4,A2:A4>Cutoff)') }, CONFIG, [workbookCutoff, localCutoff]),
+    ).toThrow('Value of the formula cell is not computed.');
+  });
+
+  it('observed: names passed at build time, either order: a scalar SUM(FILTER(...)) uses the local cutoff (8) and follows C1 (5)', () => {
+    for (const names of [[workbookCutoff, localCutoff], [localCutoff, workbookCutoff]]) {
+      const engine = buildEngineForTests({ S: sheetRows('SUM(FILTER(A2:A4,A2:A4>Cutoff))') }, CONFIG, names);
+      expect(engine.cellValue(cell(1, 1))).toBe(8);
+      engine.setCells([{ address: cell(0, 2), content: 4 }]);
+      expect(engine.cellValue(cell(1, 1))).toBe(5);
+    }
+  });
+});
+
+describe('PR #28 review round 2, blocking 3 (characterization)', () => {
+  // H1 = 0, H2 = 1, H3 = 2, and so on down to H20.
+  function column(): EngineContent[][] {
+    return Array.from({ length: 20 }, (_row, index) => [null, null, null, null, null, null, null, index]);
+  }
+
+  it('observed: calculateFormula evaluates at A1 of the given sheet, so ROW() is 1 and COLUMN() is 1', () => {
+    const engine = buildEngineForTests({ S: column() }, CONFIG, []);
+    expect(engine.calculateFormula('=ROW()', 0)).toBe(1);
+    expect(engine.calculateFormula('=COLUMN()', 0)).toBe(1);
+  });
+
+  it('observed: INDEX($H$1:$H$20,ROW(),1) is H1 = 0, not H2 = 1', () => {
+    const engine = buildEngineForTests({ S: column() }, CONFIG, []);
+    expect(engine.calculateFormula('=INDEX($H$1:$H$20,ROW(),1)', 0)).toBe(0);
   });
 });

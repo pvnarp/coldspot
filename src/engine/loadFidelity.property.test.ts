@@ -6,7 +6,9 @@ import { arbWorkbookModel } from '../testing/arbWorkbook';
 import { arbExpr, evaluateExpr, renderExpr } from '../testing/referenceEvaluator';
 import type { Expr } from '../testing/referenceEvaluator';
 import { loadWorkbook } from './loadWorkbook';
-import type { LoadedWorkbook } from './loadWorkbook';
+import type { EngineBuilder, LoadedWorkbook } from './loadWorkbook';
+import { buildEngineForTests } from './hyperformulaAdapter';
+import type { TestEngineInstance } from './hyperformulaAdapter';
 
 // Operand cells sit at AF31.. and formula cells at AG31.., below every generated cell (rows 1 to 30).
 const FIRST_ROW = 31;
@@ -92,7 +94,22 @@ const arbCase: fc.Arbitrary<{ model: WorkbookModel; extras: (SheetExtras | null)
 );
 
 // Counts how often each outcome of the value rule was reached; the property asserts both are above 0.
-const numberOutcomes = { readWithinTolerance: 0, readAsNumError: 0 };
+const numberOutcomes = { readWithinTolerance: 0, readAsNumError: 0, readZero: 0 };
+
+// Builds with the test-only adapter and keeps the instance, so a test can read the raw value.
+function buildWithProbe(): { build: EngineBuilder; probe: () => TestEngineInstance } {
+  let built: TestEngineInstance | undefined;
+  return {
+    build: (sheets, config, names) => {
+      built = buildEngineForTests(sheets, config, names);
+      return built;
+    },
+    probe: () => {
+      if (built === undefined) throw new Error('no engine was built');
+      return built;
+    },
+  };
+}
 
 function engineAt(
   loaded: LoadedWorkbook,
@@ -105,26 +122,35 @@ function engineAt(
   return { sheet, row: parsed.row - 1, col: parsed.column - 1 };
 }
 
-// Rule for a generated finite number (Property 5, task 15.4): the read value is the number within a
-// relative tolerance of 1e-9 (exact equality for 0, no absolute tolerance), or, where HyperFormula
-// 3.5.0 reads it as NaN or infinity, the error NUM (the adapter converts those, blocking 3). The
-// engine reads NaN below about 1e-290 and infinity near 1.8e308 (loadObservations.test.ts), so the
-// error is accepted only outside 1e-289 to 1e300 in magnitude.
-function expectNumberRead(actual: unknown, expected: number): void {
-  const magnitude = Math.abs(expected);
-  if (typeof actual === 'number') {
-    if (expected === 0) expect(actual).toBe(0);
-    else expect(Math.abs(actual - expected)).toBeLessThanOrEqual(1e-9 * magnitude);
+// Rule for a generated finite number (Property 5, task 15.4). The oracle is the engine's own raw
+// read of the cell (`rawRead`, before the adapter converts it), not the adapter's result, and the
+// number itself:
+// - a stored 0 reads exactly 0 (the raw read is 0 too, and the adapter does not turn it into an error);
+// - when the raw read is a finite number, the adapter returns that number, and it is within a
+//   relative tolerance of 1e-9 of the stored number;
+// - when the raw read is NaN or infinity (HyperFormula 3.5.0 does this below about 1e-290 and near
+//   1.8e308, loadObservations.test.ts), the adapter returns the error NUM (blocking 3), and only then.
+function expectNumberRead(actual: unknown, expected: number, rawRead: number | undefined): void {
+  if (expected === 0) {
+    expect(rawRead).toBe(0);
+    expect(actual).toBe(0);
+    numberOutcomes.readZero += 1;
+    return;
+  }
+  expect(typeof rawRead).toBe('number');
+  if (rawRead !== undefined && Number.isFinite(rawRead)) {
+    expect(actual).toBe(rawRead);
+    expect(Math.abs(rawRead - expected)).toBeLessThanOrEqual(1e-9 * Math.abs(expected));
     numberOutcomes.readWithinTolerance += 1;
     return;
   }
   expect(actual).toEqual({ errorType: 'NUM' });
-  expect(magnitude < 1e-289 || magnitude > 1e300).toBe(true);
   numberOutcomes.readAsNumError += 1;
 }
 
 function expectConstantReadBack(
   loaded: LoadedWorkbook,
+  probe: TestEngineInstance,
   sheetName: string,
   cell: CellModel,
   expected: Expected,
@@ -132,7 +158,7 @@ function expectConstantReadBack(
   const at = engineAt(loaded, sheetName, cell.address);
   const actual = loaded.engine.cellValue(at);
   if (typeof expected === 'number') {
-    expectNumberRead(actual, expected);
+    expectNumberRead(actual, expected, probe.cellRawNumber(at));
     // The stored content is exact for every number.
     expect(loaded.engine.cellSerialized(at)).toBe(expected);
   } else {
@@ -181,6 +207,47 @@ function checkNullErrors({ codes, sheetName }: NullCase): void {
   }
 }
 
+describe('PR #28 review round 2, blocking 4', () => {
+  it('a stored 0 reads exactly 0, a finite raw read passes through, and only a non-finite raw read becomes NUM', () => {
+    const stored = [0, 1e-290, 1e-300, 5e-324, 1, -2.5, 1e300, 1.7976931348623157e308];
+    const { build, probe } = buildWithProbe();
+    const cells: CellModel[] = stored.map((value, i) => ({
+      address: `A${String(i + 1)}`,
+      kind: 'constant',
+      value: { type: 'number', value },
+    }));
+    const loaded = loadWorkbook(
+      {
+        fileName: 'x.xlsx',
+        date1904: false,
+        sheets: [{ name: 'S', visibility: 'visible', cells }],
+        names: [],
+        externalLinks: [],
+      },
+      build,
+    );
+    try {
+      const rawReads = stored.map((_value, row) => probe().cellRawNumber({ sheet: 0, row, col: 0 }));
+      // The oracle itself: zero and the ordinary numbers read finite, the extremes do not.
+      expect(rawReads.map((raw) => raw !== undefined && Number.isFinite(raw))).toEqual([
+        true,
+        true,
+        false,
+        false,
+        true,
+        true,
+        true,
+        false,
+      ]);
+      stored.forEach((value, row) => {
+        expectNumberRead(loaded.engine.cellValue({ sheet: 0, row, col: 0 }), value, rawReads[row]);
+      });
+    } finally {
+      loaded.engine.destroy();
+    }
+  });
+});
+
 describe('load fidelity', () => {
   // Feature: workbook-import-formula-runner, Property 5: Load preserves constants and defines every sheet
   it('Property 5: Load preserves constants and defines every sheet', () => {
@@ -197,11 +264,17 @@ describe('load fidelity', () => {
       emptySheet: 0,
     };
 
+    // The deterministic test above shares these counters, so the property counts from zero.
+    numberOutcomes.readWithinTolerance = 0;
+    numberOutcomes.readAsNumError = 0;
+    numberOutcomes.readZero = 0;
+
     // One property: each run loads a generated workbook and a workbook of typed #NULL! and
     // #GETTING_DATA constants (the exception of task 15.4).
     fc.assert(
       fc.property(fc.record({ main: arbCase, nulls: arbNullCase }), ({ main: { model, extras }, nulls }) => {
-        const loaded = loadWorkbook(model);
+        const { build, probe } = buildWithProbe();
+        const loaded = loadWorkbook(model, build);
         try {
           // Every sheet name is defined, with its own id.
           const ids = model.sheets.map((sheet) => loaded.engine.sheetId(sheet.name));
@@ -216,7 +289,7 @@ describe('load fidelity', () => {
             for (const cell of sheet.cells) {
               if (cell.kind === 'constant') {
                 const expected = expectedConstant(cell.value);
-                expectConstantReadBack(loaded, sheet.name, cell, expected);
+                expectConstantReadBack(loaded, probe(), sheet.name, cell, expected);
                 if (cell.value.type === 'error') {
                   if (typeof expected === 'string') seen.textError += 1;
                   else seen.error += 1;
@@ -259,5 +332,6 @@ describe('load fidelity', () => {
 
     expect(numberOutcomes.readWithinTolerance > 0).toBe(true);
     expect(numberOutcomes.readAsNumError > 0).toBe(true);
+    expect(numberOutcomes.readZero > 0).toBe(true);
   });
 });

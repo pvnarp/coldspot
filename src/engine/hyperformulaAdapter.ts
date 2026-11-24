@@ -1,12 +1,18 @@
 import {
   AlwaysDense,
   AlwaysSparse,
+  CellError,
   DenseSparseChooseBasedOnThreshold,
   DetailedCellError,
+  ErrorType,
   HyperFormula,
+  NamedExpressionNameIsAlreadyTakenError,
+  NamedExpressionNameIsInvalidError,
+  NoRelativeAddressesAllowedError,
 } from 'hyperformula';
 import type { RawCellContent, SimpleCellAddress, SimpleCellRange } from 'hyperformula';
 import type { EngineConfig } from './config';
+import { EngineFaultError } from './cellResult';
 
 // The only src/ file that imports 'hyperformula'. Everything it takes and returns is plain data.
 
@@ -76,14 +82,42 @@ export interface TestEngineInstance extends EngineInstance {
   cellError(address: EngineAddress): EngineErrorDetail | undefined;
   // The library's value type name at a cell, for example 'STRING' or 'NUMBER'.
   cellValueType(address: EngineAddress): string;
+  // The number the library returns at a cell before the adapter converts it, or undefined when
+  // that value is not a number. A test uses it to tell a real NaN or infinity read from a finite
+  // read, so a conversion to the NUM error cannot hide a wrong result.
+  cellRawNumber(address: EngineAddress): number | undefined;
 }
 
 export function registeredFunctionNames(): string[] {
   return HyperFormula.getRegisteredFunctionNames('enGB');
 }
 
-function toValue(raw: unknown): EngineValue {
-  if (raw instanceof DetailedCellError) return { errorType: raw.type };
+// The library refused to define a name: the name is already taken or not valid, or the definition
+// holds a relative address (the three errors `addNamedExpression` documents for a name that cannot
+// be added, HyperFormula 3.5.0 typings). Any other error from the library is not a refusal.
+export class EngineNameRefusedError extends Error {
+  constructor() {
+    super('name refused');
+    this.name = 'EngineNameRefusedError';
+  }
+}
+
+function isNameRefusal(error: unknown): boolean {
+  return (
+    error instanceof NamedExpressionNameIsAlreadyTakenError ||
+    error instanceof NamedExpressionNameIsInvalidError ||
+    error instanceof NoRelativeAddressesAllowedError
+  );
+}
+
+// Converts what the library returns at one cell to a plain value. Exported so that a test can pass
+// a hand-built raw value (the engine never produces #LIC! under a key that loads).
+export function convertRawValue(raw: unknown): EngineValue {
+  if (raw instanceof DetailedCellError) {
+    // A license error means the engine is not usable, so it is a fault wherever it is read.
+    if (raw.type === ErrorType.LIC) throw new EngineFaultError('license');
+    return { errorType: raw.type };
+  }
   if (raw === null || raw === undefined) return null;
   if (typeof raw === 'number') {
     // HyperFormula 3.5.0 reads some finite stored numbers back as NaN or infinity (below about
@@ -95,11 +129,18 @@ function toValue(raw: unknown): EngineValue {
   return { errorType: 'SPILL' };
 }
 
-function toResult(raw: unknown): EngineResult {
-  if (!Array.isArray(raw)) return toValue(raw);
+export function convertRawResult(raw: unknown): EngineResult {
+  if (!Array.isArray(raw)) return convertRawValue(raw);
   return {
-    matrix: raw.map((row: unknown) => (Array.isArray(row) ? row.map(toValue) : [toValue(row)])),
+    matrix: raw.map((row: unknown) =>
+      Array.isArray(row) ? row.map(convertRawValue) : [convertRawValue(row)],
+    ),
   };
+}
+
+// A raw value of the kind the library returns for a license error, for tests of the fault path.
+export function licenseErrorRawForTests(): unknown {
+  return new DetailedCellError(new CellError(ErrorType.LIC), '#LIC!');
 }
 
 function toContent(raw: RawCellContent | undefined): EngineContent {
@@ -131,7 +172,7 @@ function toNode(node: EngineNode): SimpleCellAddress | SimpleCellRange {
 function wrap(hf: HyperFormula): EngineInstance {
   return {
     sheetId: (name) => hf.getSheetId(name),
-    cellValue: (address) => toValue(hf.getCellValue(toAddress(address))),
+    cellValue: (address) => convertRawValue(hf.getCellValue(toAddress(address))),
     cellSerialized: (address) => toContent(hf.getCellSerialized(toAddress(address))),
     setCells: (writes) => {
       hf.batch(() => {
@@ -139,10 +180,15 @@ function wrap(hf: HyperFormula): EngineInstance {
       });
     },
     addNamedExpression: (name, expression, scope) => {
-      hf.addNamedExpression(name, expression, scope);
+      try {
+        hf.addNamedExpression(name, expression, scope);
+      } catch (error) {
+        if (isNameRefusal(error)) throw new EngineNameRefusedError();
+        throw error;
+      }
     },
     namedExpressionFormula: (name, scope) => hf.getNamedExpressionFormula(name, scope),
-    calculateFormula: (formula, sheet) => toResult(hf.calculateFormula(formula, sheet)),
+    calculateFormula: (formula, sheet) => convertRawResult(hf.calculateFormula(formula, sheet)),
     dependents: (node) => hf.getCellDependents(toNode(node)).map(fromNode),
     precedents: (node) => hf.getCellPrecedents(toNode(node)).map(fromNode),
     destroy: () => {
@@ -168,6 +214,10 @@ function wrapForTests(hf: HyperFormula): TestEngineInstance {
       return { type: raw.type, value: raw.value, message: raw.message };
     },
     cellValueType: (address) => hf.getCellValueType(toAddress(address)),
+    cellRawNumber: (address) => {
+      const raw: unknown = hf.getCellValue(toAddress(address));
+      return typeof raw === 'number' ? raw : undefined;
+    },
   };
 }
 

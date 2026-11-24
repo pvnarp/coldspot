@@ -9,7 +9,7 @@ import type {
   WorkbookModel,
 } from '../model/workbook';
 import { cellKindAt } from './cellKinds';
-import { buildEngine } from './hyperformulaAdapter';
+import { buildEngine, EngineNameRefusedError } from './hyperformulaAdapter';
 import { loadWorkbook } from './loadWorkbook';
 import type { EngineBuilder, LoadedWorkbook } from './loadWorkbook';
 
@@ -333,6 +333,88 @@ describe('PR #28 review round 1, should fix 10', () => {
     );
     expect(loaded.names.map((n) => n.usable)).toEqual([false]);
     expect(destroyed).toBe(0);
+  });
+});
+
+describe('PR #28 review round 2, should fix 5: only a known refusal makes a name unusable', () => {
+  const withRate = (): WorkbookModel =>
+    model([sheet('S', [num('A1', 1)])], [{ name: 'Rate', scope: null, reference: 'S!$A$1' }]);
+
+  it('destroys the candidate and propagates when an unexpected error follows the insertion', () => {
+    let destroyed = 0;
+    let inserted = 0;
+    const throwingAfterInsert: EngineBuilder = (sheets, config, names) => {
+      const real = buildEngine(sheets, config, names);
+      return {
+        ...real,
+        addNamedExpression: (name, expression, scope) => {
+          real.addNamedExpression(name, expression, scope);
+          inserted += 1;
+          throw new Error('recompute fault');
+        },
+        destroy: () => {
+          destroyed += 1;
+          real.destroy();
+        },
+      };
+    };
+    expect(() => loadWorkbook(withRate(), throwingAfterInsert)).toThrow('recompute fault');
+    expect(inserted).toBe(1);
+    expect(destroyed).toBe(1);
+  });
+
+  it('destroys the candidate and propagates when the engine throws an error that is not a known refusal', () => {
+    let destroyed = 0;
+    const failing: EngineBuilder = (sheets, config, names) => {
+      const real = buildEngine(sheets, config, names);
+      return {
+        ...real,
+        addNamedExpression: () => {
+          throw new TypeError('unexpected');
+        },
+        destroy: () => {
+          destroyed += 1;
+          real.destroy();
+        },
+      };
+    };
+    expect(() => loadWorkbook(withRate(), failing)).toThrow('unexpected');
+    expect(destroyed).toBe(1);
+  });
+
+  it('treats a refusal of the engine as an unusable name and keeps the candidate', () => {
+    let destroyed = 0;
+    const refusing: EngineBuilder = (sheets, config, names) => {
+      const real = buildEngine(sheets, config, names);
+      return {
+        ...real,
+        addNamedExpression: () => {
+          throw new EngineNameRefusedError();
+        },
+        destroy: () => {
+          destroyed += 1;
+          real.destroy();
+        },
+      };
+    };
+    const loaded = loadWorkbook(withRate(), refusing);
+    expect(loaded.names.map((n) => n.usable)).toEqual([false]);
+    expect(destroyed).toBe(0);
+  });
+
+  it('marks a taken name, an invalid name and a relative address unusable with the real engine', () => {
+    const loaded = loadWorkbook(
+      model(
+        [sheet('S', [num('A1', 1)])],
+        [
+          { name: 'Rate', scope: null, reference: 'S!$A$1' },
+          { name: 'RATE', scope: null, reference: 'S!$A$1' },
+          { name: '1abc', scope: null, reference: 'S!$A$1' },
+          { name: 'Relative', scope: null, reference: 'S!A1' },
+        ],
+      ),
+    );
+    expect(loaded.names.map((n) => n.usable)).toEqual([true, false, false, false]);
   });
 });
 

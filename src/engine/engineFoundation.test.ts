@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { ERROR_TYPE_TO_CODE, EngineFaultError, toCellResult } from './cellResult';
 import { buildEngineConfig, supportedFunctionNames } from './config';
-import { buildEngine, buildEngineForTests, registeredFunctionNames } from './hyperformulaAdapter';
+import {
+  buildEngine,
+  buildEngineForTests,
+  convertRawResult,
+  convertRawValue,
+  EngineNameRefusedError,
+  licenseErrorRawForTests,
+  registeredFunctionNames,
+} from './hyperformulaAdapter';
 import type { EngineContent } from './hyperformulaAdapter';
 
 function build(rows: EngineContent[][], date1904 = false): ReturnType<typeof buildEngine> {
@@ -9,6 +17,14 @@ function build(rows: EngineContent[][], date1904 = false): ReturnType<typeof bui
 }
 
 const A1 = { sheet: 0, row: 0, col: 0 };
+
+// The next double above a positive finite number, from its bits.
+function nextUp(value: number): number {
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, value);
+  view.setBigUint64(0, view.getBigUint64(0) + BigInt(1));
+  return view.getFloat64(0);
+}
 
 describe('buildEngineConfig', () => {
   it('uses the gpl-v3 license key, the design limits and the threshold address mapping', () => {
@@ -41,8 +57,12 @@ describe('buildEngineConfig', () => {
   // PR #28 review round 1, blocking 13: the exact boundary, and the strategy found by identity.
   it('PR #28 review round 1, blocking 13: a sheet exactly 0.8 full is sparse, the next number above is dense', () => {
     const engine = buildEngineForTests({ Sheet1: [[1]] }, buildEngineConfig(false), []);
+    // PR #28 review round 2, nit: the true next double above 0.8. 0.8 + Number.EPSILON is two steps up.
+    const next = nextUp(0.8);
+    expect(next).toBeGreaterThan(0.8);
+    expect(next).toBeLessThan(0.8 + Number.EPSILON);
     expect(engine.addressMappingChoice(0.8)).toBe('sparse');
-    expect(engine.addressMappingChoice(0.8 + Number.EPSILON)).toBe('dense');
+    expect(engine.addressMappingChoice(next)).toBe('dense');
     expect(engine.addressMappingChoice(0)).toBe('sparse');
     expect(engine.addressMappingChoice(1)).toBe('dense');
     engine.destroy();
@@ -151,6 +171,63 @@ describe('error code table', () => {
   it('keeps the library message text out of the plain value', () => {
     const engine = build([['=NOFUNC(1)']]);
     expect(engine.cellValue(A1)).toEqual({ errorType: 'NAME' });
+  });
+});
+
+describe('PR #28 review round 2, should fix 6: a license error is a fault where it is read', () => {
+  function caught(run: () => unknown): unknown {
+    try {
+      run();
+    } catch (error) {
+      return error;
+    }
+    return undefined;
+  }
+
+  it('a scalar read of a #LIC! value throws the license EngineFaultError', () => {
+    const error = caught(() => convertRawValue(licenseErrorRawForTests()));
+    expect(error).toBeInstanceOf(EngineFaultError);
+    expect((error as EngineFaultError).code).toBe('license');
+  });
+
+  it('a #LIC! element anywhere in a matrix throws the license EngineFaultError', () => {
+    const error = caught(() => convertRawResult([[1, 2], [3, licenseErrorRawForTests()]]));
+    expect(error).toBeInstanceOf(EngineFaultError);
+    expect((error as EngineFaultError).code).toBe('license');
+  });
+
+  it('a standalone #LIC! result throws too, and other error types stay plain values', () => {
+    expect(caught(() => convertRawResult(licenseErrorRawForTests()))).toBeInstanceOf(EngineFaultError);
+    const engine = build([['=1/0']]);
+    expect(engine.cellValue(A1)).toEqual({ errorType: 'DIV_BY_ZERO' });
+  });
+});
+
+describe('PR #28 review round 2, should fix 5: the known refusals of addNamedExpression', () => {
+  it('a taken name, an invalid name and a relative address are each an EngineNameRefusedError', () => {
+    const engine = build([[1]]);
+    engine.addNamedExpression('Rate', '=Sheet1!$A$1');
+    expect(() => {
+      engine.addNamedExpression('rate', '=Sheet1!$A$1');
+    }).toThrow(EngineNameRefusedError);
+    expect(() => {
+      engine.addNamedExpression('1abc', '=Sheet1!$A$1');
+    }).toThrow(EngineNameRefusedError);
+    expect(() => {
+      engine.addNamedExpression('Relative', '=Sheet1!A1');
+    }).toThrow(EngineNameRefusedError);
+  });
+
+  it('any other error from the library is not a refusal: a scope that is no sheet propagates as it is', () => {
+    const engine = build([[1]]);
+    let caught: unknown;
+    try {
+      engine.addNamedExpression('Rate', '=Sheet1!$A$1', 99);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect(caught).not.toBeInstanceOf(EngineNameRefusedError);
   });
 });
 
