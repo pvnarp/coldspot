@@ -37,6 +37,34 @@ function pivotText(sheet: string | undefined): string {
     : `Sheet "${sheet}" has a pivot table. Coldspot does not test pivot tables.`;
 }
 
+// Fixed examples that fast-check runs first, before the random runs, through the same property.
+// They make the coverage counters below deterministic: a package with no feature at all
+// (`noNotice`) comes up in only about 1.4% of generated specs (macros none, no pivot, no link;
+// measured over 30000 samples), so 300 random runs alone missed it in about 1.4% of executions.
+// The second and third examples reach every other counter.
+const COVERAGE_EXAMPLES: [PackageSpec, number][] = [
+  [{ macros: 'none', macroSheetCount: 1, sheetNames: ['Sheet1'], pivots: [], links: [], noise: [] }, 1],
+  [
+    {
+      macros: 'vbaProject',
+      macroSheetCount: 1,
+      sheetNames: ['Sheet1', 'Sheet2'],
+      pivots: [
+        { part: 1, mapping: 'mapped', sheetIndex: 0, rooted: true },
+        { part: 2, mapping: 'unmapped', sheetIndex: 1, rooted: true },
+        { part: 3, mapping: 'otherTarget', sheetIndex: 0, rooted: true },
+      ],
+      links: [
+        { part: 1, file: 'other.xlsx', form: 'plain' },
+        { part: 2, file: null, form: 'plain' },
+      ],
+      noise: [],
+    },
+    2,
+  ],
+  [{ macros: 'macrosheets', macroSheetCount: 1, sheetNames: ['Sheet1'], pivots: [], links: [], noise: [] }, 3],
+];
+
 interface Expected {
   readonly notices: Finding[];
   readonly links: { index: number; file: string | null }[];
@@ -116,7 +144,7 @@ describe('Property 24: Out-of-scope notices match the package contents', () => {
         if (result.notices.length === 0) seen.noNotice += 1;
         if (spec.macros !== 'none' && spec.pivots.length > 0 && spec.links.length > 0) seen.allThree += 1;
       }),
-      { numRuns: 300 },
+      { numRuns: 300, examples: COVERAGE_EXAMPLES },
     );
     for (const [name, count] of Object.entries(seen)) {
       expect(count, `generator never reached ${name}`).toBeGreaterThan(0);
