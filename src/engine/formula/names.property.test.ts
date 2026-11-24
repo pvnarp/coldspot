@@ -50,8 +50,10 @@ interface UseSpec {
   use: ReferenceUse;
   caseMode: 0 | 1 | 2; // as written, lower case, upper case
   wrap: boolean;
-  // Written alone, as the end of a range after a cell (`A1:Name`), or as its start (`Name:A1`).
-  layout: 'plain' | 'rangeEnd' | 'rangeStart';
+  // Written alone, as the end of a range after a cell (`A1:Name`), as its start (`Name:A1`), or
+  // as two named endpoints (`First:Limits!Last`), which is two uses.
+  layout: 'plain' | 'rangeEnd' | 'rangeStart' | 'namedRange';
+  second: ReferenceUse; // the second endpoint of a `namedRange`; unused for the other layouts
 }
 interface FuncSpec {
   name: string;
@@ -65,12 +67,36 @@ interface DefSpec {
   uses: UseSpec[];
   funcs: FuncSpec[];
   cells: string[]; // standalone cell and range references, which are never names
+  decoys: string[]; // text that holds a name of the pool where no name is used (see DECOY_FORMS)
   noise: boolean;
   junk: string; // deliberately unparsable text kept at the very end of the definition
 }
 
 // Standalone references: cells, absolute cells, columns, rows, and a sheet qualified cell.
 const CELL_POOL: readonly string[] = ['A1', '$B$2', 'c3', 'A1:B2', 'A:C', '$A:$XFD', '$1:$2', 'S1!D4', "'My Sheet'!E5"];
+// Text that spells a name of the pool where the name is not used: inside brackets, as a quoted
+// sheet name, after a link prefix, or as part of a sheet part (a 3D pair, or a dotted digit-leading
+// sheet name that the tokenizer splits). A walk that reads any of them as a use shows up as an
+// extra or missing entry against the reference, which lists none of them.
+const DECOY_FORMS: ReadonlyArray<(name: string) => string> = [
+  (n) => `Tbl[${n}]`,
+  (n) => `Tbl[[#This Row],[${n}]]`,
+  (n) => `[${n}]`,
+  (n) => `'${n}'!A1`,
+  (n) => `'${n}'!B2:C3`,
+  (n) => `[1]!${n}`,
+  (n) => `'[2]Plan'!${n}`,
+  (n) => `[1]2025.01.Plan!${n}`,
+  (n) => `[1]Jan:Dec!${n}`,
+  (n) => `${n}:2025Q4!B4`,
+  (n) => `Jan:${n}!A1`,
+  (n) => `'${n}':Dec!A:C`,
+  (n) => `2025.01.${n}!B4`,
+  (n) => `${n}:Dec!1:2`,
+];
+const arbDecoy: fc.Arbitrary<string> = fc
+  .record({ name: fc.constantFrom(...NAME_POOL), form: fc.constantFrom(...DECOY_FORMS) })
+  .map((r) => r.form(r.name));
 // Text the engine cannot parse. It holds no defined name, and it sits last so that an unclosed
 // quote or bracket cannot swallow a name or a call written before it.
 const JUNK_POOL: readonly string[] = ['', '', ')', '(', 'SUM(', '1+', '+*/', '"unclosed', "'unclosed", '[unclosed', '#BOGUS!', '{1,2'];
@@ -85,12 +111,22 @@ function quoteSheet(sheet: string): string {
   return /^[A-Za-z0-9_]+$/.test(sheet) ? sheet : `'${sheet.replace(/'/g, "''")}'`;
 }
 
+function writtenName(use: ReferenceUse, caseMode: 0 | 1 | 2): string {
+  const name = applyCase(use.name, caseMode);
+  return use.sheet === undefined ? name : `${quoteSheet(applyCase(use.sheet, caseMode))}!${name}`;
+}
+
 function useText(spec: UseSpec): string {
-  const name = applyCase(spec.use.name, spec.caseMode);
-  const written = spec.use.sheet === undefined ? name : `${quoteSheet(applyCase(spec.use.sheet, spec.caseMode))}!${name}`;
+  const written = writtenName(spec.use, spec.caseMode);
   if (spec.layout === 'rangeEnd') return `A1:${written}`;
   if (spec.layout === 'rangeStart') return `${written}:A1`;
+  if (spec.layout === 'namedRange') return `${written}:${writtenName(spec.second, spec.caseMode)}`;
   return written;
+}
+
+// The uses a written spec stands for: one, or two for two named endpoints.
+function usesOf(spec: UseSpec): ReferenceUse[] {
+  return spec.layout === 'namedRange' ? [spec.use, spec.second] : [spec.use];
 }
 
 function partsOf(def: DefSpec, reverse: boolean): string {
@@ -99,7 +135,7 @@ function partsOf(def: DefSpec, reverse: boolean): string {
   for (const f of def.funcs) {
     parts.push(`${f.prefixed ? '_xlfn.' : ''}${applyCase(f.name, f.caseMode)}(1)`);
   }
-  parts.push(...def.cells);
+  parts.push(...def.cells, ...def.decoys);
   // Text that mentions names and calls but holds none: a string and a quoted sheet reference.
   if (def.noise) parts.push('"Alpha+NOW()+INDEX(1)+beta"', "'Sheet 1'!A1");
   if (parts.length === 0) parts.push('7');
@@ -122,7 +158,7 @@ function toReferenceDefs(specs: readonly DefSpec[]): ReferenceDefinition[] {
     name: s.name,
     scope: s.scope,
     usable: s.usable,
-    refs: s.uses.map((u) => u.use),
+    refs: s.uses.flatMap(usesOf),
     funcs: s.funcs.map((f) => f.name),
   }));
 }
@@ -141,19 +177,29 @@ function nameOrderIgnoringCase(list: readonly NameExpansion[]): boolean {
 }
 
 const arbCaseMode: fc.Arbitrary<0 | 1 | 2> = fc.constantFrom(0, 1, 2);
+// The second endpoint of two named endpoints is never `Eta`: three letters are a column, and two
+// column ends are a column range and not two names.
+const arbSecondUse: fc.Arbitrary<ReferenceUse> = fc
+  .record({
+    name: fc.constantFrom(...NAME_POOL.filter((n) => n !== 'Eta')),
+    sheet: fc.option(fc.constantFrom(...SHEETS), { nil: undefined }),
+  })
+  .map((r) => (r.sheet === undefined ? { name: r.name } : { name: r.name, sheet: r.sheet }));
 const arbUseSpec: fc.Arbitrary<UseSpec> = fc
   .record({
     name: fc.constantFrom(...NAME_POOL),
     sheet: fc.option(fc.constantFrom(...SHEETS), { nil: undefined }),
     caseMode: arbCaseMode,
     wrap: fc.boolean(),
-    layout: fc.constantFrom<'plain' | 'rangeEnd' | 'rangeStart'>('plain', 'plain', 'rangeEnd', 'rangeStart'),
+    layout: fc.constantFrom<UseSpec['layout']>('plain', 'plain', 'rangeEnd', 'rangeStart', 'namedRange'),
+    second: arbSecondUse,
   })
   .map((r) => ({
     use: r.sheet === undefined ? { name: r.name } : { name: r.name, sheet: r.sheet },
     caseMode: r.caseMode,
     wrap: r.wrap,
     layout: r.layout,
+    second: r.second,
   }));
 const arbFuncSpec: fc.Arbitrary<FuncSpec> = fc.record({
   name: fc.constantFrom(...FUNCTION_POOL),
@@ -174,6 +220,7 @@ const arbDefSpecs: fc.Arbitrary<DefSpec[]> = fc
           uses: fc.array(arbUseSpec, { maxLength: 4 }),
           funcs: fc.array(arbFuncSpec, { maxLength: 3 }),
           cells: fc.array(fc.constantFrom(...CELL_POOL), { maxLength: 3 }),
+          decoys: fc.array(arbDecoy, { maxLength: 3 }),
           noise: fc.boolean(),
           junk: fc.constantFrom(...JUNK_POOL),
         }).map((rest): DefSpec => ({ name, scope, ...rest })),
@@ -193,19 +240,20 @@ describe('name walk (property)', () => {
         fc.array(arbUseSpec, { minLength: 1, maxLength: 4 }),
         fc.constantFrom(...SHEETS),
         fc.array(fc.constantFrom(...CELL_POOL), { maxLength: 3 }),
+        fc.array(arbDecoy, { maxLength: 3 }),
         fc.constantFrom(...JUNK_POOL),
-        (specs, formulaUses, formulaSheet, formulaCells, formulaJunk) => {
-          // Standalone references and unparsable text go in the formula too. The junk is last,
-          // so that an unclosed quote cannot swallow a name written before it.
+        (specs, formulaUses, formulaSheet, formulaCells, formulaDecoys, formulaJunk) => {
+          // Standalone references, decoys and unparsable text go in the formula too. The junk is
+          // last, so that an unclosed quote cannot swallow a name written before it.
           const write = (uses: readonly UseSpec[]): string => {
-            const body = [...uses.map(useText), ...formulaCells].join('+');
+            const body = [...uses.map(useText), ...formulaCells, ...formulaDecoys].join('+');
             return formulaJunk === '' ? body : `${body}+${formulaJunk}`;
           };
           const formula = write(formulaUses);
           const expected = canonical(
             referenceExpansions(
               toReferenceDefs(specs),
-              formulaUses.map((u) => u.use),
+              formulaUses.flatMap(usesOf),
               formulaSheet,
               isSupported,
             ),

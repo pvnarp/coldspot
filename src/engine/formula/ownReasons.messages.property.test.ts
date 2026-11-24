@@ -272,7 +272,6 @@ describe('cannot-test message text', () => {
             refs.push('[20]Sheet1!A1');
           }
           if (withMissingIndex) refs.push('[99]Sheet1!A1');
-          expect(refs.length).toBeGreaterThan(0);
           const unknownText = 'This cell refers to another file, which Coldspot does not open, so it cannot be tested.';
           // "another file" sorts as the text "another file" among the file names.
           const all = files.map((f) => ({

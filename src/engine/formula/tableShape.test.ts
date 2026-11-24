@@ -240,3 +240,92 @@ describe('isOneCellLookup', () => {
     expect(isOneCellLookup(firstCall('MATCH(5,OFFSET(A1,0,0,1,1),0)'), 'Sheet1', [])).toBe(false);
   });
 });
+
+describe('tableShape (PR #22 review round 2)', () => {
+  const INDEXED = 'INDEX(Data!$B$1:$B$99,10)';
+
+  function shapeOn(sheet: string, text: string, defs: NameDefinition[] = []): TableShape {
+    return tableShape(text, sheet, defs);
+  }
+
+  it('PR #22 review round 2, blocking 1: Cap:IF(...) keeps the mark of a name defined with INDEX', () => {
+    const defs = [def('Cap', INDEXED)];
+    expect(shape('Cap:IF(E1,B20,B30)', defs)).toBe('containsIndexOrOffset');
+    const call = findFunctionCalls(tokenizeFormula('VLOOKUP(D1,Cap:IF(E1,B20,B30),1,0)'))[0];
+    if (call === undefined) throw new Error('no call');
+    expect(isOneCellLookup(call, 'Sheet1', defs)).toBe(true);
+  });
+
+  it('PR #22 review round 2, blocking 2: named endpoints around a qualified name are found', () => {
+    expect(shape('FirstRow:Limits!LastRow', [def('FirstRow', INDEXED)])).toBe('containsIndexOrOffset');
+    expect(shape('FirstRow:Limits!LastRow', [def('LastRow', INDEXED, { scope: 'Limits' })])).toBe(
+      'containsIndexOrOffset',
+    );
+    expect(shape('FirstRow:Limits!LastRow', [def('LastRow', '1')])).toBe('other');
+  });
+
+  it('PR #22 review round 2, blocking 2: a sheet range is other, and its sheet names are not uses', () => {
+    const defs = [def('Jan', INDEXED), def('Dec', INDEXED)];
+    expect(shape('Jan:2025Q4!B4', defs)).toBe('other');
+    expect(shape('Jan:Dec!B4', defs)).toBe('other');
+    expect(shape('Jan:2025Q4!B4:B4', defs)).toBe('other');
+  });
+
+  it.each([
+    '2025.01.Plan!B4',
+    "'2025.01.Plan'!B4",
+    '2025.01.Plan!B4:2025.01.Plan!B4',
+    '2025.01.Plan!B4:B4',
+    '2025.01.Plan!$B$4 : 2025.01.Plan!b4',
+  ])('PR #22 review round 2, blocking 3: %s is oneCell', (text) => {
+    expect(shape(text)).toBe('oneCell');
+  });
+
+  it('PR #22 review round 2, blocking 3: a dotted sheet name in a link and a different dotted sheet', () => {
+    expect(shape('[1]2025.01.Plan!BudgetRate', [def('BudgetRate', INDEXED)])).toBe('other');
+    expect(shape('[1]2025.01.Plan!B4')).toBe('other');
+    expect(shape('2025.01.Plan!B4:2025.02.Plan!B4')).toBe('other');
+    expect(shape('2025.01.Plan!B4:B5')).toBe('other');
+  });
+
+  it('PR #22 review round 2, blocking 4: an unqualified corner means the formula sheet', () => {
+    expect(shapeOn('Sales Plan', "$A$1 : 'Sales Plan'!$A$1")).toBe('oneCell');
+    expect(shapeOn('Sales Plan', "$A$1:'Sales Plan'!$A$1")).toBe('oneCell');
+    expect(shapeOn('Sales Plan', "A1:'Sales Plan'!a1")).toBe('oneCell');
+    expect(shapeOn('sales plan', "A1 : 'SALES PLAN'!A1")).toBe('oneCell');
+    expect(shapeOn('Sheet1', "$A$1 : 'Sales Plan'!$A$1")).toBe('other');
+    expect(shapeOn('Sales Plan', "$A$1 : 'Sales Plan'!$A$2")).toBe('other');
+    expect(shapeOn('Sales Plan', "$A$1 : 'Other'!$A$1")).toBe('other');
+    // A qualified first corner gives its sheet to a second corner with none.
+    expect(shapeOn('Sheet1', "'Sales Plan'!A1:A1")).toBe('oneCell');
+  });
+
+  it('PR #22 review round 2, blocking 5: a numeric table header does not hide a named endpoint', () => {
+    expect(shape('Sales[2025]:Limits!Cutoff', [def('Cutoff', INDEXED, { scope: 'Limits' })])).toBe(
+      'containsIndexOrOffset',
+    );
+    expect(shape('Sales[2025]:Limits!Cutoff', [def('Cutoff', '1', { scope: 'Limits' })])).toBe('other');
+  });
+
+  it('PR #22 review round 2, should fix 6: a chain of 20,000 aliases builds the definition index once', () => {
+    const size = 20000;
+    const defs: NameDefinition[] = [];
+    for (let i = 0; i < size; i += 1) {
+      defs.push(def(`Alias${String(i)}`, i === size - 1 ? 'Sheet1!$A$1' : `Alias${String(i + 1)}`));
+    }
+    // Every read of the whole list goes through its iterator, so each index build is counted. The
+    // proxy stops a rebuild at every hop early, so the test fails fast instead of running for minutes.
+    let builds = 0;
+    const counted = new Proxy(defs, {
+      get(target, key, receiver): unknown {
+        if (key === Symbol.iterator) {
+          builds += 1;
+          if (builds > 10) throw new Error('definition index rebuilt more than ten times');
+        }
+        return Reflect.get(target, key, receiver) as unknown;
+      },
+    });
+    expect(tableShape('Alias0', 'Sheet1', counted)).toBe('oneCell');
+    expect(builds).toBeLessThanOrEqual(3);
+  });
+});

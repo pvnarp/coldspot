@@ -1,6 +1,7 @@
-import { parseCellAddress } from '../../model/address';
 import { findFunctionCalls, hasIndexOrOffsetCall, normalizeFunctionName } from './calls';
-import { tokenizeFormula, type FormulaToken } from './tokenize';
+import { isColumnLetters, isColumnRangeEnd, readQualifier } from './qualifier';
+import { tokenizeFormula } from './tokenize';
+import { parseCellAddress } from '../../model/address';
 
 // Name walk (design, "Name expansion"). Pure: it works on the stored formula text and the
 // stored definition texts, and never asks the engine.
@@ -38,168 +39,34 @@ function byNameIgnoringCase(a: string, b: string): number {
   return compareCodeUnits(a.toLowerCase(), b.toLowerCase());
 }
 
-// Text of a quoted sheet name without its quotes, with `''` read as `'`.
-function unquoteSheetName(text: string): string {
-  const closed = text.length >= 2 && text.endsWith("'");
-  return text.slice(1, closed ? -1 : undefined).replace(/''/g, "'");
-}
-
-function isCellAddress(text: string): boolean {
-  return parseCellAddress(text).ok;
-}
-
-// A column such as `A` or `$XFD`, which only means a column when both ends of a range are columns
-// (`A:C`). The address parser decides whether letters and dollar signs form a valid column.
-function isColumnLetters(text: string): boolean {
-  const bare = text.startsWith('$') ? text.slice(1) : text;
-  return /^[A-Za-z]{1,3}$/.test(bare) && isCellAddress(`${bare}1`);
-}
-
-// Index of the `:` next to token `index` on one side (skipping whitespace), or -1.
-function colonIndexBeside(tokens: readonly FormulaToken[], index: number, step: 1 | -1): number {
-  let j = index + step;
-  while (tokens[j]?.kind === 'whitespace') j += step;
-  const t = tokens[j];
-  return t !== undefined && t.kind === 'operator' && t.text === ':' ? j : -1;
-}
-
-// True when the token at `index` is one end of a range whose other end is a column too, so
-// both ends are column references (`A:C`) and neither is a name. The end may carry its own
-// sheet qualifier (`A:Sheet2!C`), which is skipped to find the `:`.
-function isColumnRangeEnd(tokens: readonly FormulaToken[], index: number): boolean {
-  let start = index;
-  const bang = tokens[index - 1];
-  if (bang !== undefined && bang.kind === 'operator' && bang.text === '!') {
-    let j = index - 2;
-    while (j >= 0) {
-      const part = tokens[j] as FormulaToken;
-      const following = tokens[j + 1] as FormulaToken;
-      const isPart = part.kind === 'name' || part.kind === 'number' || part.kind === 'sheetName' || part.kind === 'bracket';
-      if (!isPart || part.end !== following.start) break;
-      j -= 1;
-    }
-    start = j + 1;
-  }
-  const before = colonIndexBeside(tokens, start, -1);
-  if (before !== -1) {
-    let k = before - 1;
-    while (tokens[k]?.kind === 'whitespace') k -= 1;
-    const other = tokens[k];
-    if (other !== undefined && other.kind === 'name' && isColumnLetters(other.text)) return true;
-  }
-  const after = colonIndexBeside(tokens, index, 1);
-  if (after !== -1) {
-    let k = after + 1;
-    while (tokens[k]?.kind === 'whitespace') k += 1;
-    const first = tokens[k];
-    const bang = tokens[k + 1];
-    // The right end may carry its own sheet qualifier (`A:Sheet2!C`).
-    if (
-      first !== undefined &&
-      (first.kind === 'name' || first.kind === 'number' || first.kind === 'sheetName') &&
-      bang !== undefined &&
-      bang.kind === 'operator' &&
-      bang.text === '!'
-    ) {
-      k += 2;
-    }
-    const other = tokens[k];
-    if (other !== undefined && other.kind === 'name' && isColumnLetters(other.text)) return true;
-  }
-  return false;
-}
-
-const EXTERNAL_BRACKET = /^\[\d+\]$/;
-const EXTERNAL_QUOTED = /^'\[\d+\]/;
-
-function isQualifierPart(t: FormulaToken): boolean {
-  return (
-    t.kind === 'name' ||
-    t.kind === 'number' ||
-    t.kind === 'sheetName' ||
-    t.kind === 'bracket' ||
-    (t.kind === 'operator' && t.text === ':')
-  );
-}
-
-// The tokens, touching each other, that make up the sheet qualifier written before the `!` at
-// `bangIndex` (`Sheet1`, `'My Sheet'`, `2025Q1` as a number then a name, `[1]`, `[1]Sheet`,
-// `Jan:Dec`).
-function qualifierRun(tokens: readonly FormulaToken[], bangIndex: number): FormulaToken[] {
-  let start = bangIndex;
-  while (start > 0) {
-    const prev = tokens[start - 1] as FormulaToken;
-    const next = tokens[start] as FormulaToken;
-    if (!isQualifierPart(prev) || prev.end !== next.start) break;
-    start -= 1;
-  }
-  return tokens.slice(start, bangIndex);
-}
-
-function isExternalQualifier(run: readonly FormulaToken[]): boolean {
-  return run.some(
-    (t) => (t.kind === 'bracket' && EXTERNAL_BRACKET.test(t.text)) || (t.kind === 'sheetName' && EXTERNAL_QUOTED.test(t.text)),
-  );
-}
-
-// The sheet a qualifier names: the part after the last `:` of a sheet range, joined across a
-// number and a name (`2025` and `Q1`), or the unquoted text of a quoted name.
-function sheetOfQualifier(run: readonly FormulaToken[]): string | undefined {
-  let from = run.length;
-  while (from > 0 && !((run[from - 1] as FormulaToken).kind === 'operator')) from -= 1;
-  const part = run.slice(from);
-  if (part.length === 0) return undefined;
-  const only = part[0] as FormulaToken;
-  if (part.length === 1 && only.kind === 'sheetName') return unquoteSheetName(only.text);
-  if (part.every((t) => t.kind === 'name' || t.kind === 'number')) return part.map((t) => t.text).join('');
-  return undefined;
-}
-
-// The first sheet of a sheet range qualifier, `Jan` in `Jan:Dec!A1`: a name, a `:` and a second
-// sheet that touch each other, then `!`, and no `!` before it (so it is not a range end).
-function startsSheetRange(tokens: readonly FormulaToken[], index: number): boolean {
-  const before = tokens[index - 1];
-  if (before !== undefined && before.kind === 'operator' && before.text === '!') return false;
-  const colon = tokens[index + 1];
-  const second = tokens[index + 2];
-  const bang = tokens[index + 3];
-  return (
-    colon !== undefined &&
-    colon.kind === 'operator' &&
-    colon.text === ':' &&
-    second !== undefined &&
-    (second.kind === 'name' || second.kind === 'number' || second.kind === 'sheetName') &&
-    bang !== undefined &&
-    bang.kind === 'operator' &&
-    bang.text === '!'
-  );
-}
-
+// The names a formula or definition text uses, in order of first appearance, once each. The
+// shared qualifier reader decides what is a sheet part, a link prefix and an item: a name is
+// emitted only when it is the item of an operand with no link prefix (with its sheet, if
+// written), and never for a token that is part of a sheet part.
 export function namesUsedBy(text: string): NameUse[] {
   const tokens = tokenizeFormula(text);
   const uses: NameUse[] = [];
   const seen = new Set<string>();
-  for (let i = 0; i < tokens.length; i += 1) {
-    const t = tokens[i] as FormulaToken;
-    if (t.kind !== 'name') continue;
-    const next = tokens[i + 1];
+  let i = 0;
+  while (i < tokens.length) {
+    const start = i;
+    const q = readQualifier(tokens, i);
+    const at = q === null ? i : q.itemStart;
+    i = at + 1;
+    const t = tokens[at];
+    if (t === undefined || t.kind !== 'name') continue;
+    // A name after a link (`[1]!Rate`) belongs to another file, not to this workbook.
+    if (q !== null && q.link) continue;
+    const next = tokens[at + 1];
     if (next !== undefined && next.kind === 'paren' && next.text === '(') continue; // a call
-    if (next !== undefined && next.kind === 'operator' && next.text === '!') continue; // a sheet qualifier
+    if (next !== undefined && next.kind === 'operator' && next.text === '!' && next.start === t.end) continue;
     const upper = t.text.toUpperCase();
     if (upper === 'TRUE' || upper === 'FALSE') continue;
-    if (isCellAddress(t.text)) continue;
-    if (startsSheetRange(tokens, i)) continue;
+    if (parseCellAddress(t.text).ok) continue;
     // A name cannot start with `$`: `$1` and `$A` are parts of row and column references.
     if (t.text.startsWith('$')) continue;
-    if (isColumnLetters(t.text) && isColumnRangeEnd(tokens, i)) continue;
-    const bang = tokens[i - 1];
-    let sheet: string | undefined;
-    if (bang !== undefined && bang.kind === 'operator' && bang.text === '!') {
-      const run = qualifierRun(tokens, i - 1);
-      // A name after a link (`[1]!Rate`) belongs to another file, not to this workbook.
-      if (isExternalQualifier(run)) continue;
-      sheet = sheetOfQualifier(run);
-    }
+    if (isColumnLetters(t.text) && isColumnRangeEnd(tokens, start, at)) continue;
+    const sheet = q === null ? undefined : q.sheets[q.sheets.length - 1];
     const key = `${sheet === undefined ? '' : sheet.toLowerCase()}\u0000${t.text.toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -208,23 +75,27 @@ export function namesUsedBy(text: string): NameUse[] {
   return uses;
 }
 
-type DefinitionIndex = ReadonlyMap<string, NameDefinition>;
+export type DefinitionIndex = ReadonlyMap<string, NameDefinition>;
 
 function indexKey(scope: string | null, name: string): string {
   return `${scope === null ? '' : `s:${scope.toLowerCase()}`}\u0000${name.toLowerCase()}`;
 }
 
-// First definition wins for a repeated scope and name, as with a linear search.
-function indexDefinitions(defs: readonly NameDefinition[]): DefinitionIndex {
+// Definitions with the same scope and name (letter case ignored): a use resolves to the one the
+// engine actually holds. That is the first one that loaded, because the engine refuses a later
+// duplicate as already taken but accepts it when the earlier one was refused. When none loaded,
+// the first one stands, so a use of it is reported as an unusable name.
+export function indexDefinitions(defs: readonly NameDefinition[]): DefinitionIndex {
   const index = new Map<string, NameDefinition>();
   for (const d of defs) {
     const key = indexKey(d.scope, d.name);
-    if (!index.has(key)) index.set(key, d);
+    const held = index.get(key);
+    if (held === undefined || (!held.usable && d.usable)) index.set(key, d);
   }
   return index;
 }
 
-function resolveIn(use: NameUse, fromSheet: string | null, index: DefinitionIndex): NameDefinition | undefined {
+export function resolveIn(use: NameUse, fromSheet: string | null, index: DefinitionIndex): NameDefinition | undefined {
   if (fromSheet !== null) {
     const local = index.get(indexKey(use.sheet ?? fromSheet, use.name));
     if (local !== undefined) return local;
@@ -345,4 +216,3 @@ export function expandNames(
     .map((def) => expandOne(def, index, isSupported))
     .sort((a, b) => byNameIgnoringCase(a.name, b.name));
 }
-

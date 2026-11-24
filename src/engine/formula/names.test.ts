@@ -337,3 +337,85 @@ describe('namesUsedBy (PR #22 review round 1)', () => {
     expect(namesUsedBy('SUM($1:$2)+Rate')).toEqual([{ name: 'Rate' }]);
   });
 });
+
+describe('namesUsedBy and expandNames (PR #22 review round 2)', () => {
+  const INDEXED = 'INDEX(Data!$B$1:$B$99,10)';
+
+  it('PR #22 review round 2, blocking 1: a short name before a colon and a call is a name', () => {
+    expect(namesUsedBy('Cap:IF(E1,B20,B30)')).toEqual([{ name: 'Cap' }]);
+    expect(namesUsedBy('Cap : IF(E1,B20,B30)')).toEqual([{ name: 'Cap' }]);
+    expect(namesUsedBy('Cap:Cap2(1)')).toEqual([{ name: 'Cap' }]);
+    expect(namesUsedBy('A:C')).toEqual([]);
+    const e = only(expand('Cap:IF(E1,B20,B30)', [def('Cap', INDEXED)]));
+    expect(e).toMatchObject({ name: 'Cap', indexOrOffset: true });
+  });
+
+  it('PR #22 review round 2, blocking 2: two named endpoints around a qualified name', () => {
+    expect(namesUsedBy('FirstRow:Limits!LastRow')).toEqual([
+      { name: 'FirstRow' },
+      { name: 'LastRow', sheet: 'Limits' },
+    ]);
+    const defs = [def('FirstRow', INDEXED), def('LastRow', INDEXED, { scope: 'Limits' })];
+    expect(expand('FirstRow:Limits!LastRow', defs).map((e) => e.name)).toEqual(['FirstRow', 'LastRow']);
+    expect(expand('FirstRow:Limits!LastRow', [def('FirstRow', INDEXED)])).toHaveLength(1);
+  });
+
+  it('PR #22 review round 2, blocking 2: a sheet range with a split sheet name emits no name', () => {
+    expect(namesUsedBy('SUM(Jan:2025Q4!B4)')).toEqual([]);
+    expect(namesUsedBy('Jan:Dec!A1')).toEqual([]);
+    expect(namesUsedBy("'Jan':'Dec'!A1")).toEqual([]);
+    expect(namesUsedBy("Jan:'Dec Plan'!B4")).toEqual([]);
+    expect(namesUsedBy("'Jan Plan':Dec!B4")).toEqual([]);
+    expect(namesUsedBy('Jan:Dec!A:C')).toEqual([]);
+    expect(namesUsedBy('Jan:Dec!1:2')).toEqual([]);
+    expect(namesUsedBy('SUM(Jan:2025Q4!B4)+Rate')).toEqual([{ name: 'Rate' }]);
+    expect(expand('SUM(Jan:2025Q4!B4)', [def('Jan', 'NOW()')])).toEqual([]);
+  });
+
+  it('PR #22 review round 2, blocking 3: a dotted, digit-leading sheet name is one sheet', () => {
+    expect(namesUsedBy('2025.01.Plan!Rate')).toEqual([{ name: 'Rate', sheet: '2025.01.Plan' }]);
+    expect(namesUsedBy('2025.01.Plan!B4+Rate')).toEqual([{ name: 'Rate' }]);
+    expect(namesUsedBy('[1]2025.01.Plan!BudgetRate')).toEqual([]);
+    expect(namesUsedBy('[1]2025.01.Plan!BudgetRate+Local')).toEqual([{ name: 'Local' }]);
+    expect(expand('[1]2025.01.Plan!BudgetRate', [def('BudgetRate', 'NOW()')])).toEqual([]);
+  });
+
+  it('PR #22 review round 2, blocking 5: a table header with a year is not a link', () => {
+    expect(namesUsedBy('Sales[2025]:Limits!Cutoff')).toEqual([
+      { name: 'Sales' },
+      { name: 'Cutoff', sheet: 'Limits' },
+    ]);
+    const e = only(expand('Sales[2025]:Limits!Cutoff', [def('Cutoff', INDEXED, { scope: 'Limits' })]));
+    expect(e).toMatchObject({ name: 'Cutoff', indexOrOffset: true });
+  });
+
+  it('PR #22 review round 2, blocking 5: link prefixes in each written form emit no name', () => {
+    expect(namesUsedBy('[1]!Rate')).toEqual([]);
+    expect(namesUsedBy('[1]Sheet1!Rate')).toEqual([]);
+    expect(namesUsedBy("'[1]Sheet'!Rate")).toEqual([]);
+    expect(namesUsedBy("[2]Jan:'Dec Plan'!Rate")).toEqual([]);
+    expect(namesUsedBy("'[2]Jan Plan':'Dec Plan'!Rate")).toEqual([]);
+    expect(namesUsedBy('A1:[1]Sheet1!Rate')).toEqual([]);
+    expect(namesUsedBy('Table1[1]+Rate')).toEqual([{ name: 'Table1' }, { name: 'Rate' }]);
+  });
+
+  it('PR #22 review round 2, should fix 7: an earlier refused definition does not hide a later one that loaded', () => {
+    // Rule: among definitions with the same scope and name (letter case ignored), a use resolves to
+    // the first one that loaded, as the engine holds that one (a later duplicate is refused as
+    // already taken only when an earlier one loaded). When none loaded, the first one is used.
+    const refusedFirst = [def('Threshold', 'S1!A1', { usable: false }), def('THRESHOLD', 'NOW()')];
+    expect(only(expand('Threshold', refusedFirst))).toMatchObject({ ownUnusable: false, volatile: ['NOW'] });
+    expect(resolveName({ name: 'threshold' }, null, refusedFirst)?.text).toBe('NOW()');
+    const loadedFirst = [def('Threshold', '1'), def('THRESHOLD', 'NOW()')];
+    expect(only(expand('Threshold', loadedFirst)).volatile).toEqual([]);
+    const bothRefused = [def('Threshold', '1', { usable: false }), def('THRESHOLD', 'NOW()', { usable: false })];
+    expect(only(expand('Threshold', bothRefused))).toMatchObject({ name: 'Threshold', ownUnusable: true });
+    const viaOther = [def('Top', 'Threshold+1'), ...refusedFirst];
+    expect(only(expand('Top', viaOther))).toMatchObject({ unusable: [], volatile: ['NOW'] });
+    const sheetScoped = [
+      def('Cap', '1', { scope: 'Sheet1', usable: false }),
+      def('CAP', 'TODAY()', { scope: 'sheet1' }),
+    ];
+    expect(only(expand('Cap', sheetScoped)).volatile).toEqual(['TODAY']);
+  });
+});
