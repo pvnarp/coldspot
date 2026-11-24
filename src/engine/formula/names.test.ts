@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { referenceExpansions } from '../../testing/referenceNameWalk';
 import {
   expandNames,
   namesUsedBy,
@@ -364,7 +365,8 @@ describe('namesUsedBy and expandNames (PR #22 review round 2)', () => {
     expect(namesUsedBy('SUM(Jan:2025Q4!B4)')).toEqual([]);
     expect(namesUsedBy('Jan:Dec!A1')).toEqual([]);
     expect(namesUsedBy("'Jan':'Dec'!A1")).toEqual([]);
-    expect(namesUsedBy("Jan:'Dec Plan'!B4")).toEqual([]);
+    // Changed in round 3, blocking 3: an unquoted first part before a quoted sheet is a name.
+    expect(namesUsedBy("Jan:'Dec Plan'!B4")).toEqual([{ name: 'Jan' }]);
     expect(namesUsedBy("'Jan Plan':Dec!B4")).toEqual([]);
     expect(namesUsedBy('Jan:Dec!A:C')).toEqual([]);
     expect(namesUsedBy('Jan:Dec!1:2')).toEqual([]);
@@ -417,5 +419,62 @@ describe('namesUsedBy and expandNames (PR #22 review round 2)', () => {
       def('CAP', 'TODAY()', { scope: 'sheet1' }),
     ];
     expect(only(expand('Cap', sheetScoped)).volatile).toEqual(['TODAY']);
+  });
+});
+
+describe('names (PR #22 review round 3)', () => {
+  it('PR #22 review round 3, blocking 1: [0]! names the workbook-scope name, even past a sheet-scope one', () => {
+    expect(namesUsedBy('[0]!AsOfDate')).toEqual([{ name: 'AsOfDate', workbookScope: true }]);
+    expect(namesUsedBy('[1]!AsOfDate')).toEqual([]);
+    // The same name written both ways is two uses.
+    expect(namesUsedBy('AsOfDate+[0]!AsOfDate')).toEqual([
+      { name: 'AsOfDate' },
+      { name: 'AsOfDate', workbookScope: true },
+    ]);
+    // `[0]Sheet1!Rate` is an ordinary sheet-qualified name.
+    expect(namesUsedBy('[0]Sheet1!Rate')).toEqual([{ name: 'Rate', sheet: 'Sheet1' }]);
+
+    const defs = [def('AsOfDate', 'TODAY()'), def('AsOfDate', '1', { scope: 'Sheet1' })];
+    expect(only(expand('[0]!AsOfDate', defs)).volatile).toEqual(['TODAY']);
+    expect(only(expand('AsOfDate', defs)).volatile).toEqual([]);
+    expect(expand('[1]!AsOfDate', defs)).toEqual([]);
+    expect(resolveName({ name: 'AsOfDate', workbookScope: true }, 'Sheet1', defs)?.text).toBe('TODAY()');
+    // With only a sheet-scope definition, `[0]!` finds nothing.
+    expect(expand('[0]!AsOfDate', [defs[1] as NameDefinition])).toEqual([]);
+  });
+
+  it('PR #22 review round 3, blocking 3: an unquoted name before a quoted sheet is read as a name', () => {
+    expect(namesUsedBy("FirstTier:'Rate Card'!$B$50")).toEqual([{ name: 'FirstTier' }]);
+    expect(only(expand("FirstTier:'Rate Card'!$B$50", [def('FirstTier', 'INDEX(Rate!A:A,1)')])).indexOrOffset).toBe(
+      true,
+    );
+  });
+
+  it('PR #22 review round 3, should fix 2: the reference walk picks the same duplicate as production', () => {
+    interface Spec {
+      name: string;
+      usable: boolean;
+      func: string;
+    }
+    const check = (specs: Spec[], expectedName: string, expectedOwnUnusable: boolean): void => {
+      const defs = specs.map((s) => def(s.name, `${s.func}()`, { usable: s.usable }));
+      const refDefs = specs.map((s) => ({
+        name: s.name,
+        scope: null,
+        usable: s.usable,
+        refs: [],
+        funcs: [s.func],
+      }));
+      const production = expand('Rate', defs);
+      const reference = referenceExpansions(refDefs, [{ name: 'Rate' }], 'Sheet1', isSupported);
+      expect(reference).toEqual(production);
+      expect(only(production).name).toBe(expectedName);
+      expect(only(production).ownUnusable).toBe(expectedOwnUnusable);
+    };
+    // A refused definition first, a loaded one after it: the loaded one stands.
+    check([{ name: 'Rate', usable: false, func: 'RAND' }, { name: 'RATE', usable: true, func: 'NOW' }], 'RATE', false);
+    // Both loaded: the first stands. None loaded: the first stands, as an unusable name.
+    check([{ name: 'Rate', usable: true, func: 'RAND' }, { name: 'RATE', usable: true, func: 'NOW' }], 'Rate', false);
+    check([{ name: 'Rate', usable: false, func: 'RAND' }, { name: 'RATE', usable: false, func: 'NOW' }], 'Rate', true);
   });
 });

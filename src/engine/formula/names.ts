@@ -16,6 +16,7 @@ export interface NameDefinition {
 export interface NameUse {
   name: string;
   sheet?: string; // optional sheet qualifier
+  workbookScope?: true; // written `[0]!Name`: resolved at workbook scope, past a sheet-scope name
 }
 
 export interface NameExpansion {
@@ -67,10 +68,12 @@ export function namesUsedBy(text: string): NameUse[] {
     if (t.text.startsWith('$')) continue;
     if (isColumnLetters(t.text) && isColumnRangeEnd(tokens, start, at)) continue;
     const sheet = q === null ? undefined : q.sheets[q.sheets.length - 1];
-    const key = `${sheet === undefined ? '' : sheet.toLowerCase()}\u0000${t.text.toLowerCase()}`;
+    const workbookScope = q !== null && q.workbook === true;
+    const key = `${workbookScope ? '\u0001' : sheet === undefined ? '' : sheet.toLowerCase()}\u0000${t.text.toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    uses.push(sheet === undefined ? { name: t.text } : { name: t.text, sheet });
+    if (workbookScope) uses.push({ name: t.text, workbookScope: true });
+    else uses.push(sheet === undefined ? { name: t.text } : { name: t.text, sheet });
   }
   return uses;
 }
@@ -96,7 +99,7 @@ export function indexDefinitions(defs: readonly NameDefinition[]): DefinitionInd
 }
 
 export function resolveIn(use: NameUse, fromSheet: string | null, index: DefinitionIndex): NameDefinition | undefined {
-  if (fromSheet !== null) {
+  if (fromSheet !== null && use.workbookScope !== true) {
     const local = index.get(indexKey(use.sheet ?? fromSheet, use.name));
     if (local !== undefined) return local;
   }

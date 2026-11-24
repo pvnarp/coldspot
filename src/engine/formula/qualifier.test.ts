@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { findExternalLinkIndexes } from './externalRefs';
 import { isColumnLetters, isColumnRangeEnd, isPlainSheet, readQualifier, type SheetQualifier } from './qualifier';
 import { tokenizeFormula } from './tokenize';
 
@@ -43,7 +44,7 @@ describe('readQualifier (PR #22 review round 2)', () => {
     expect(read('Jan:Dec!A1')).toMatchObject({ link: false, sheets: ['Jan', 'Dec'] });
     expect(read('Jan:2025Q4!B4')).toMatchObject({ link: false, sheets: ['Jan', '2025Q4'] });
     expect(read("'Jan':'Dec'!A1")).toMatchObject({ sheets: ['Jan', 'Dec'] });
-    expect(read("Jan:'Dec Plan'!B4")).toMatchObject({ sheets: ['Jan', 'Dec Plan'] });
+    expect(read("Jan:'Dec Plan'!B4")).toBeNull(); // changed in round 3, blocking 3: `Jan` is a name endpoint
     expect(read('Jan:Dec!A:C')).toMatchObject({ sheets: ['Jan', 'Dec'] });
     expect(read('Jan:Dec!$1:$2')).toMatchObject({ sheets: ['Jan', 'Dec'] });
     expect(read('Jan:Dec!1:2')).toMatchObject({ sheets: ['Jan', 'Dec'] });
@@ -124,5 +125,34 @@ describe('isColumnLetters and isColumnRangeEnd (PR #22 review round 2)', () => {
     expect(columnEnd('A:Sheet2!C', 0)).toBe(true);
     expect(columnEnd('Sheet2!A:Sheet2!C', 2, 0)).toBe(true);
     expect(columnEnd('Sheet2!A:Sheet2!C', 6, 4)).toBe(true);
+  });
+});
+
+describe('readQualifier (PR #22 review round 3)', () => {
+  it('PR #22 review round 3, blocking 1: link index 0 is the current workbook, not a link', () => {
+    expect(read('[0]!AsOfDate')).toEqual({ link: false, sheets: [], itemStart: 2, workbook: true });
+    expect(read('[0]Sheet1!A1')).toEqual({ link: false, sheets: ['Sheet1'], itemStart: 3 });
+    expect(read("'[0]My Sheet'!A1")).toEqual({ link: false, sheets: ['My Sheet'], itemStart: 2 });
+    expect(read('[00]!AsOfDate')).toMatchObject({ link: false, workbook: true });
+    // An index of 1 or more stays external, and carries no workbook mark.
+    expect(read('[1]!AsOfDate')).toEqual({ link: true, sheets: [], itemStart: 2 });
+    expect(read('[10]Sheet1!A1')).toMatchObject({ link: true });
+    expect(read("'[1]Sheet'!A1")).toMatchObject({ link: true });
+  });
+
+  it('PR #22 review round 3, blocking 1: external references already ignore index 0', () => {
+    expect(findExternalLinkIndexes('[0]!AsOfDate+[0]Sheet1!A1')).toEqual([]);
+    expect(findExternalLinkIndexes("'[0]My Sheet'!A1")).toEqual([]);
+    expect(findExternalLinkIndexes('[0]!AsOfDate+[1]!Rate')).toEqual([1]);
+  });
+
+  it('PR #22 review round 3, blocking 3: an unquoted first part before a quoted sheet is a name endpoint', () => {
+    expect(read("FirstTier:'Rate Card'!$B$50")).toBeNull();
+    const tokens = tokenizeFormula("FirstTier:'Rate Card'!$B$50");
+    expect(readQualifier(tokens, 2)).toMatchObject({ link: false, sheets: ['Rate Card'], itemStart: 4 });
+    // A link prefix keeps the 3D pair, as do quoted first parts.
+    expect(read("[2]Jan:'Dec Plan'!B4")).toMatchObject({ link: true, sheets: ['Jan', 'Dec Plan'] });
+    expect(read("'Jan':'Dec Plan'!B4")).toMatchObject({ link: false, sheets: ['Jan', 'Dec Plan'] });
+    expect(read("'Jan Plan':Dec!B4")).toMatchObject({ link: false, sheets: ['Jan Plan', 'Dec'] });
   });
 });

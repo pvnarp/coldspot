@@ -6,6 +6,7 @@
 export interface ReferenceUse {
   name: string;
   sheet?: string; // optional sheet qualifier
+  workbookScope?: true; // written `[0]!Name`
 }
 
 export interface ReferenceDefinition {
@@ -36,21 +37,31 @@ function sameName(a: string, b: string): boolean {
   return lower(a) === lower(b);
 }
 
+// Index of the definition that holds a scope and name (letter case ignored). The engine keeps the
+// first of several definitions that loaded, because it refuses a later duplicate as taken but
+// accepts it after a refused one. When none loaded, the first one stands.
+function holderIndex(defs: readonly ReferenceDefinition[], scope: string | null, name: string): number {
+  const matching: number[] = [];
+  defs.forEach((d, i) => {
+    const sameScope = d.scope === null ? scope === null : scope !== null && sameName(d.scope, scope);
+    if (sameScope && sameName(d.name, name)) matching.push(i);
+  });
+  const loaded = matching.find((i) => (defs[i] as ReferenceDefinition).usable);
+  return loaded ?? matching[0] ?? -1;
+}
+
 // Index of the definition a use points at, or -1. Sheet scope first, then workbook scope. A
-// workbook-scope definition looks at workbook scope only.
+// workbook-scope definition looks at workbook scope only, and so does a use written `[0]!Name`.
 function resolveIndex(
   defs: readonly ReferenceDefinition[],
   use: ReferenceUse,
   fromScope: string | null,
 ): number {
-  if (fromScope !== null) {
-    const sheet = use.sheet ?? fromScope;
-    const local = defs.findIndex(
-      (d) => d.scope !== null && sameName(d.scope, sheet) && sameName(d.name, use.name),
-    );
+  if (fromScope !== null && use.workbookScope !== true) {
+    const local = holderIndex(defs, use.sheet ?? fromScope, use.name);
     if (local >= 0) return local;
   }
-  return defs.findIndex((d) => d.scope === null && sameName(d.name, use.name));
+  return holderIndex(defs, null, use.name);
 }
 
 // Loaded definitions that definition `index` points at.

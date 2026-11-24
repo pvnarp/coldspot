@@ -307,7 +307,14 @@ describe('tableShape (PR #22 review round 2)', () => {
     expect(shape('Sales[2025]:Limits!Cutoff', [def('Cutoff', '1', { scope: 'Limits' })])).toBe('other');
   });
 
-  it('PR #22 review round 2, should fix 6: a chain of 20,000 aliases builds the definition index once', () => {
+  it('PR #22 review round 3, blocking 3: a named start before a quoted sheet keeps the lookup mark', () => {
+    expect(shape("FirstTier:'Rate Card'!$B$50", [def('FirstTier', INDEXED, { scope: null })])).toBe(
+      'containsIndexOrOffset',
+    );
+    expect(shape("FirstTier:'Rate Card'!$B$50", [def('FirstTier', '1')])).toBe('other');
+  });
+
+  it('PR #22 review round 2, should fix 6: a chain of 20,000 aliases reads the definition list at most three times', () => {
     const size = 20000;
     const defs: NameDefinition[] = [];
     for (let i = 0; i < size; i += 1) {

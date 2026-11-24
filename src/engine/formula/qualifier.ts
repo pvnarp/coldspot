@@ -11,14 +11,20 @@ import type { FormulaToken } from './tokenize';
 // A bracket that follows a name (`Sales[2025]`) is a structured reference, never a link.
 
 export interface SheetQualifier {
-  link: boolean; // written with a link prefix, so the operand belongs to another file
+  link: boolean; // written with a link prefix to another file (index 1 or more)
   sheets: string[]; // unquoted sheet names as written: none after a bare `[1]!`, one, or two for a 3D pair
   itemStart: number; // index of the token after `!`
+  workbook?: true; // `[0]!`: the current workbook, so the item is read at workbook scope
 }
 
 const LINK_BRACKET = /^\[\d+\]$/;
-const LINK_QUOTED_PREFIX = /^'\[\d+\]/;
+const LINK_QUOTED_PREFIX = /^'\[(\d+)\]/;
 const LINK_TEXT_PREFIX = /^\[\d+\]/;
+
+// Link index 0 is the current workbook, not another file.
+function isCurrentWorkbook(digits: string): boolean {
+  return Number(digits) === 0;
+}
 
 function isOperator(t: FormulaToken | undefined, text: string): t is FormulaToken {
   return t !== undefined && t.kind === 'operator' && t.text === text;
@@ -107,6 +113,8 @@ export function readQualifier(tokens: readonly FormulaToken[], pos: number): She
   const first = tokens[pos];
   if (first === undefined) return null;
   let link = false;
+  let workbook = false;
+  let firstQuoted = false;
   const sheets: string[] = [];
   let p: number;
   if (first.kind === 'bracket') {
@@ -114,7 +122,8 @@ export function readQualifier(tokens: readonly FormulaToken[], pos: number): She
     const before = tokens[pos - 1];
     if (!LINK_BRACKET.test(first.text)) return null;
     if (before !== undefined && before.kind === 'name' && before.end === first.start) return null;
-    link = true;
+    const current = isCurrentWorkbook(first.text.slice(1, -1));
+    link = !current;
     p = pos + 1;
     if (touchesPrevious(tokens, p)) {
       const atom = readSheetAtom(tokens, p);
@@ -123,19 +132,24 @@ export function readQualifier(tokens: readonly FormulaToken[], pos: number): She
         p = atom.end;
       }
     }
+    workbook = current && sheets.length === 0;
   } else if (first.kind === 'sheetName' && LINK_QUOTED_PREFIX.test(first.text)) {
-    link = true;
+    link = !isCurrentWorkbook((LINK_QUOTED_PREFIX.exec(first.text) as RegExpExecArray)[1] as string);
     sheets.push(unquote(first.text).replace(LINK_TEXT_PREFIX, ''));
     p = pos + 1;
   } else {
     const atom = readSheetAtom(tokens, pos);
     if (atom === null) return null;
+    firstQuoted = first.kind === 'sheetName';
     sheets.push(atom.text);
     p = atom.end;
   }
   // A 3D pair: a second sheet joined by `:`, which needs the `!` right after it.
   if (isOperator(tokens[p], ':') && sheets.length > 0) {
     if (!touchesPrevious(tokens, p)) return null;
+    // Excel writes a sheet range with a space in a name as `'First:Second'!`, so an unquoted
+    // first part before a quoted sheet (`Tier:'Rate Card'!B4`) is a name and a sheet reference.
+    if (!link && !firstQuoted && tokens[p + 1]?.kind === 'sheetName') return null;
     const second = touchesPrevious(tokens, p + 1) ? readSheetAtom(tokens, p + 1) : null;
     if (second === null || !isOperator(tokens[second.end], '!') || !touchesPrevious(tokens, second.end)) return null;
     const itemStart = second.end + 1;
@@ -144,7 +158,9 @@ export function readQualifier(tokens: readonly FormulaToken[], pos: number): She
     if (!link && (isCellAddress(sheets[0] as string) || !startsReference(tokens, itemStart))) return null;
     return { link, sheets: [sheets[0] as string, second.text], itemStart };
   }
-  if (isOperator(tokens[p], '!') && touchesPrevious(tokens, p)) return { link, sheets, itemStart: p + 1 };
+  if (isOperator(tokens[p], '!') && touchesPrevious(tokens, p)) {
+    return workbook ? { link, sheets, itemStart: p + 1, workbook: true } : { link, sheets, itemStart: p + 1 };
+  }
   return null;
 }
 

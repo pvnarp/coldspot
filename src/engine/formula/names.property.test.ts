@@ -207,6 +207,19 @@ const arbFuncSpec: fc.Arbitrary<FuncSpec> = fc.record({
   prefixed: fc.boolean(),
 });
 
+const arbDefRest = fc.record({
+  usable: fc.integer({ min: 0, max: 3 }).map((n) => n !== 0),
+  uses: fc.array(arbUseSpec, { maxLength: 4 }),
+  funcs: fc.array(arbFuncSpec, { maxLength: 3 }),
+  cells: fc.array(fc.constantFrom(...CELL_POOL), { maxLength: 3 }),
+  decoys: fc.array(arbDecoy, { maxLength: 3 }),
+  noise: fc.boolean(),
+  junk: fc.constantFrom(...JUNK_POOL),
+});
+
+// Each slot is one definition, and often a second one with the same scope and name written in a
+// different letter case, placed before or after it. Either one may be refused, so a refused
+// definition can come before a loaded one.
 const arbDefSpecs: fc.Arbitrary<DefSpec[]> = fc
   .uniqueArray(
     fc.tuple(fc.constantFrom<string | null>(null, ...SHEETS), fc.constantFrom(...NAME_POOL)),
@@ -215,18 +228,37 @@ const arbDefSpecs: fc.Arbitrary<DefSpec[]> = fc
   .chain((slots) =>
     fc.tuple(
       ...slots.map(([scope, name]) =>
-        fc.record({
-          usable: fc.integer({ min: 0, max: 3 }).map((n) => n !== 0),
-          uses: fc.array(arbUseSpec, { maxLength: 4 }),
-          funcs: fc.array(arbFuncSpec, { maxLength: 3 }),
-          cells: fc.array(fc.constantFrom(...CELL_POOL), { maxLength: 3 }),
-          decoys: fc.array(arbDecoy, { maxLength: 3 }),
-          noise: fc.boolean(),
-          junk: fc.constantFrom(...JUNK_POOL),
-        }).map((rest): DefSpec => ({ name, scope, ...rest })),
+        fc
+          .record({
+            main: arbDefRest,
+            dup: fc.option(fc.record({ rest: arbDefRest, caseMode: arbCaseMode, first: fc.boolean() }), {
+              nil: undefined,
+            }),
+          })
+          .map(({ main, dup }): DefSpec[] => {
+            const original: DefSpec = { name, scope, ...main };
+            if (dup === undefined) return [original];
+            const copy: DefSpec = {
+              name: applyCase(name, dup.caseMode),
+              scope: scope === null ? null : applyCase(scope, dup.caseMode),
+              ...dup.rest,
+            };
+            return dup.first ? [copy, original] : [original, copy];
+          }),
       ),
     ),
-  );
+  )
+  .map((lists) => lists.flat());
+
+function hasDuplicate(specs: readonly DefSpec[]): boolean {
+  const seen = new Set<string>();
+  for (const s of specs) {
+    const key = `${s.scope === null ? '' : `s:${lower(s.scope)}`}|${lower(s.name)}`;
+    if (seen.has(key)) return true;
+    seen.add(key);
+  }
+  return false;
+}
 
 describe('name walk (property)', () => {
   // Feature: workbook-import-formula-runner, Property 33: Name expansion equals reachability and ends on cycles
@@ -267,7 +299,19 @@ describe('name walk (property)', () => {
             toEngineDefs(specs, true),
             isSupported,
           );
-          expect(canonical(backward)).toEqual(expected);
+          // Which duplicate stands depends on the order of the definition list, so with a
+          // duplicate the reversed list is compared with the reference on the reversed list.
+          const expectedBackward = hasDuplicate(specs)
+            ? canonical(
+                referenceExpansions(
+                  toReferenceDefs([...specs].reverse()),
+                  formulaUses.flatMap(usesOf),
+                  formulaSheet,
+                  isSupported,
+                ),
+              )
+            : expected;
+          expect(canonical(backward)).toEqual(expectedBackward);
         },
       ),
       { numRuns: 500 },
