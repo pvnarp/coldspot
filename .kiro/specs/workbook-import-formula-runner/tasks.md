@@ -9,7 +9,7 @@ Conventions that apply to every task:
 - Every node, npm and test command runs as `docker compose run --rm dev <command>`. Nothing runs or is installed on the Mac. Dependencies are pinned to exact versions.
 - Tests are required. Never edit or delete a test to make it pass. If a test looks wrong, stop and say why.
 - Property-based tests use fast-check with at least 100 runs and carry the tag `Feature: workbook-import-formula-runner, Property N: <title>`. Kiro runs property-based tests only in the IDE. The same suites also run in the container with `docker compose run --rm dev npm test`, which is what the gate uses.
-- Browser tests (Playwright with Chromium) cannot run until task 2 builds the dev image. They are written in task 25 and must not be reported as passing until they have actually run in that image. The gate does not run them.
+- Browser tests (Playwright with Chromium) cannot run until task 2 builds the dev image. They are written in task 25 and must not be reported as passing until they have actually run in that image. The gate's app check runs the whole e2e suite (`npm run test:e2e`) after the unit tests.
 - No task says a thing ran, passed or was verified unless it did. Record limits next to results.
 - No em dashes or en dashes anywhere, including code, test names and messages.
 - Do not use Kiro's "Run all" tasks. Run one task at a time.

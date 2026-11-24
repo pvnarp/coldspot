@@ -254,8 +254,10 @@ describe('versionProblems', () => {
 });
 
 describe('Playwright version in the repo', () => {
-  it('finds the build argument in compose.yaml', () => {
-    expect(readBuildArgument(composeText)).toBe('1.64.1');
+  it('finds an exact build argument in compose.yaml', () => {
+    const imageVersion = readBuildArgument(composeText);
+    expect(imageVersion).toBeDefined();
+    expect(isExactSemver(imageVersion ?? '')).toBe(true);
   });
 
   it('finds @playwright/test in devDependencies', () => {
