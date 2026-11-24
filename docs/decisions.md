@@ -3,6 +3,54 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-24: Name bodies resolve at workbook scope
+
+Owner's words, when asked what should change after the container showed that HyperFormula 3.5.0 computes `=PayRate` as 20 (the body uses the workbook `BaseRate`) with workbook `BaseRate` 10, sheet-local `BaseRate` 1 and sheet-local `PayRate` of `BaseRate*2`, in every load order, while Coldspot's name walk resolved the local `BaseRate` (value 2) and missed `RAND()` if the workbook `BaseRate` is volatile, against requirement 9.17 (pull request #28, review round 2, blocking 1). The label they chose:
+
+"Walk follows engine (Recommended)"
+
+The option text:
+
+"Inside a name's definition, the walk resolves names at workbook scope, as HyperFormula does; direct references in cells stay local-first. Design name-walk text and task 16.1 change; requirements.md unchanged. Cost: on such workbooks the value differs from Excel (which would use the local name), and Coldspot says nothing about that."
+
+- The name walk resolves a name inside any definition at workbook scope only; a name written in a cell is still local first. Design "Scope: workbook versus sheet" and tasks 9.1 and 16.1 say so, and `names.ts`, the table shape reader and the reference walks follow it. requirements.md is unchanged.
+
+## 2026-11-24: Re-set spill formulas after names load
+
+Owner's words, when asked what the loader should do after the container showed that, with workbook `Cutoff` 100 and sheet-local `Cutoff` of `S!$C$1` (C1 = 2), a multi-row `=FILTER(A2:A4,A2:A4>Cutoff)` loads as #N/A and stays #N/A after C1 changes, while a scalar `=SUM(FILTER(...))` is correct and passing names at build time loads the right value but still does not update (pull request #28, review round 2, blocking 2). The label they chose:
+
+"Re-set spill formulas (Recommended)"
+
+The option text:
+
+"After all names are added, the loader writes each array (spill) formula back into its anchor cell so HyperFormula rebuilds its dependencies; a test checks 3,5 on load and 5 after C1=4. Design load steps and task 15.3 change. Unverified: if re-setting does not fix it, Kiro stops and reports, and I come back to you."
+
+- After every name is added, `loadWorkbook` writes each formula cell that has an `arrayRange` back into its anchor cell with its loaded content. Design load step 5 and task 15.3 say so. `loadContent` and `cellKinds` are not changed by it.
+
+## 2026-11-24: Lookup mode at the formula cell
+
+Owner's words, when asked what task 16.3 should do because `calculateFormula` always evaluates at A1 and HyperFormula 3.5.0 has no variant that takes an address, so `=ROW()` gives 1 anywhere and a `MATCH` mode argument such as `INDEX($H$1:$H$20,ROW(),1)` copied down reads H1 instead of its own row (pull request #28, review round 2, blocking 3). The label they chose:
+
+"Substitute ROW/COLUMN (Recommended)"
+
+The option text:
+
+"Before evaluating an argument, 16.3 replaces argument-less ROW() and COLUMN() with the origin cell's row and column numbers. Design (lookup analysis) and task 16.3 text change now; the code comes with 16.3. Cost: other position-dependent forms (for example INDIRECT in R1C1 relative style) stay wrong; none named in the spec."
+
+- Task 16.3 replaces argument-less `ROW()` and `COLUMN()` in an argument with the numbers of the formula cell before it calls `calculateFormula`. Design lookup analysis and task 16.3 say so, with two added unit test cases. No code changed.
+
+## 2026-11-24: Restore constants from loadContent
+
+Owner's words, when asked whether task 17.4 and design run step 6 should point at `LoadedWorkbook.loadContent`, since round 1 added it (the exact content each constant was loaded with) but both still said to restore from `cellKinds`, which now holds only the kind (pull request #28, review round 2). The label they chose:
+
+"Point at loadContent (Recommended)"
+
+The option text:
+
+"Kiro edits task 17.4 and design run step 6 to restore and verify from loadContent. Spec text only; requirements.md unchanged."
+
+- Task 17.4 and design run step 6 restore and verify each overwritten constant from `LoadedWorkbook.loadContent`. Spec text only.
+
 ## 2026-11-24: Non-finite engine numbers
 
 Owner's words, when asked what a non-finite engine value should become, after HyperFormula 3.5.0 read a finite stored number below about 1e-290 in magnitude (for example 1E-300) back as NaN and about 1.8e308 as Infinity, and no requirement said what the user sees (pull request #28, review round 1, blocking 3). The label they chose:

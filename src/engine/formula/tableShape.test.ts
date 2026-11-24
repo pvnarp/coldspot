@@ -45,13 +45,18 @@ describe('tableShape: one cell', () => {
     expect(shape('Gone', [def('Gone', 'A1', { usable: false })])).toBe('other');
   });
 
-  it('uses the scope of each definition to resolve the next name', () => {
+  it('resolves the next name inside a definition at workbook scope, not on the definition sheet', () => {
+    // Old form: the next name was read in the scope of each definition, so Top (Sheet1) reached
+    // the Sheet1 Inner (B2) and the expectation was 'oneCell'. New form: a name inside a
+    // definition resolves at workbook scope, so Top reaches the workbook Inner (A1:B2) and the
+    // expectation is 'other'. Why: HyperFormula 3.5.0 reads names inside a definition at
+    // workbook scope (PR #28 review round 2, blocking 1, owner decision 2026-11-24).
     const defs = [
       def('Top', 'Inner', { scope: 'Sheet1' }),
       def('Inner', 'B2', { scope: 'Sheet1' }),
       def('Inner', 'A1:B2'),
     ];
-    expect(shape('Top', defs)).toBe('oneCell');
+    expect(shape('Top', defs)).toBe('other');
   });
 });
 

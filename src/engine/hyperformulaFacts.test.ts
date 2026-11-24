@@ -178,7 +178,12 @@ describe('PR #28 review round 2, blocking 1 (characterization)', () => {
     }
   });
 
-  it('observed: the name walk resolves BaseRate inside PayRate to the sheet-local definition (value 2), and reports no RAND when the workbook definition is RAND()', () => {
+  it('observed: the name walk resolves BaseRate inside PayRate at workbook scope (value 20), and reports RAND when the workbook definition is RAND()', () => {
+    // Old form: resolved to the sheet-local definition (value 2) and reported no RAND, an
+    // untested assumption that local-first also holds inside a definition. New form: the walk
+    // resolves a name inside a definition at workbook scope, as the engine does (20 above).
+    // Why: PR #28 review round 2, blocking 1, owner decision 2026-11-24. The direct use of
+    // BaseRate on S is still the local definition.
     const defs: NameDefinition[] = [
       { name: 'BaseRate', scope: null, text: 'RAND()', usable: true },
       { name: 'BaseRate', scope: 'S', text: '1', usable: true },
@@ -191,7 +196,7 @@ describe('PR #28 review round 2, blocking 1 (characterization)', () => {
       usable: true,
     });
     const [expansion] = expandNames('PayRate', 'S', defs, () => true);
-    expect(expansion?.volatile).toEqual([]);
+    expect(expansion?.volatile).toEqual(['RAND']);
     expect(expansion?.unsupported).toEqual([]);
   });
 });

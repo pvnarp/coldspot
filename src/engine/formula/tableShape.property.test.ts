@@ -355,7 +355,7 @@ function loadedTargets(defs: readonly AbsDef[], index: number): number[] {
   const d = defs[index] as AbsDef;
   const ref = refOf(d.kind);
   if (ref === null) return [];
-  const target = resolveIndex(defs, ref, undefined, d.scope);
+  const target = resolveIndex(defs, ref, undefined, null);
   return target >= 0 && (defs[target] as AbsDef).usable ? [target] : [];
 }
 
@@ -397,7 +397,7 @@ function endsInOneCell(defs: readonly AbsDef[], first: number): boolean {
     seen.add(at);
     if (d.kind.t === 'cell') return true;
     if (d.kind.t !== 'alias') return false;
-    at = resolveIndex(defs, d.kind.ref, undefined, d.scope);
+    at = resolveIndex(defs, d.kind.ref, undefined, null);
   }
   return false;
 }
@@ -503,7 +503,7 @@ function usedDefinitions(defs: readonly AbsDef[], u: NameUseCase): AbsDef[] {
     const d = defs[at] as AbsDef;
     out.push(d);
     const ref = d.usable ? refOf(d.kind) : null;
-    at = ref === null ? -1 : resolveIndex(defs, ref, undefined, d.scope);
+    at = ref === null ? -1 : resolveIndex(defs, ref, undefined, null);
   }
   return out;
 }

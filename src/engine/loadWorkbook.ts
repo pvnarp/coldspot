@@ -128,6 +128,27 @@ function addWorkbookName(
   return definition(stored !== undefined && stored !== '=#ERROR!');
 }
 
+// HyperFormula 3.5.0 builds an array (spill) formula before the names are added, so a multi-row
+// result keeps the dependencies and the value it had without them (a sheet-local name was read
+// as the workbook name, and a change to the cell the local name points at is not followed). After
+// every name is added, each array formula is written back into its anchor cell with the content
+// it was loaded with, so the engine rebuilds the dependencies. Constants and the model are not
+// touched. (PR #28 review round 2, blocking 2, owner decision 2026-11-24.)
+function resetArrayFormulas(engine: EngineInstance, model: WorkbookModel, sheetIds: Map<string, number>): void {
+  const writes: { address: { sheet: number; row: number; col: number }; content: EngineContent }[] = [];
+  for (const sheet of model.sheets) {
+    const id = sheetIds.get(sheet.name);
+    if (id === undefined) continue;
+    for (const cell of sheet.cells) {
+      if (cell.kind !== 'formula' || cell.arrayRange === undefined) continue;
+      const at = position(cell.address);
+      if (at === null) continue;
+      writes.push({ address: { sheet: id, row: at.row - 1, col: at.column - 1 }, content: cellContent(cell) });
+    }
+  }
+  if (writes.length > 0) engine.setCells(writes);
+}
+
 // Builds a candidate engine from the sheets of `model` (the caller passes only the sheets that
 // `planLoad` found loadable). Only TRUE and FALSE are passed at build time, as the boolean values
 // true and false. A workbook definition of either, in any letter case and scope, is skipped and
@@ -168,6 +189,7 @@ export function loadWorkbook(model: WorkbookModel, build: EngineBuilder = buildE
       }
       names.push(addWorkbookName(engine, sheetKeys, sheetIds, name));
     }
+    if (names.length > 0) resetArrayFormulas(engine, model, sheetIds);
   } catch (error) {
     engine.destroy();
     throw error;

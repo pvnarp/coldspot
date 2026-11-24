@@ -8,7 +8,7 @@ import type {
   SheetModel,
   WorkbookModel,
 } from '../model/workbook';
-import { cellKindAt } from './cellKinds';
+import { buildSheetCellKinds, cellKindAt } from './cellKinds';
 import { buildEngine, EngineNameRefusedError } from './hyperformulaAdapter';
 import { loadWorkbook } from './loadWorkbook';
 import type { EngineBuilder, LoadedWorkbook } from './loadWorkbook';
@@ -505,5 +505,69 @@ describe('loadWorkbook: formulas', () => {
   it('uses the 1904 date system when the model says so', () => {
     const m = { ...model([sheet('S', [f('A1', 'DATE(2020,1,1)')])]), date1904: true };
     expect(value(loadWorkbook(m), 'S', 0, 0)).toBe(42369);
+  });
+});
+
+describe('PR #28 review round 2, blocking 2', () => {
+  // C1 = 2 is the local cutoff cell, A2:A4 = 1, 3, 5, and the array formula is anchored at B2.
+  // The right result for a cutoff of 2 is 3 then 5, and for a cutoff of 4 it is 5 alone.
+  function cutoffSheet(formula: string, arrayRange: string | undefined): SheetModel {
+    const anchor: CellModel =
+      arrayRange === undefined
+        ? f('B2', formula)
+        : { address: 'B2', kind: 'formula', formula, arrayRange };
+    return sheet('S', [num('C1', 2), num('A2', 1), num('A3', 3), num('A4', 5), anchor]);
+  }
+  const cutoffNames: DefinedNameModel[] = [
+    { name: 'Cutoff', scope: null, reference: '100' },
+    { name: 'Cutoff', scope: 'S', reference: 'S!$C$1' },
+  ];
+  function columnB(loaded: LoadedWorkbook): unknown[] {
+    return [1, 2, 3].map((row) => value(loaded, 'S', row, 1));
+  }
+  function setC1(loaded: LoadedWorkbook, content: number): void {
+    loaded.engine.setCells([{ address: { sheet: 0, row: 0, col: 2 }, content }]);
+  }
+
+  it('a multi-row array FILTER over a sheet-local name gives 3 and 5 on load, and 5 alone after C1 becomes 4', () => {
+    const loaded = loadWorkbook(model([cutoffSheet('FILTER(A2:A4,A2:A4>Cutoff)', 'B2:B3')], cutoffNames));
+    expect(columnB(loaded)).toEqual([3, 5, null]);
+    setC1(loaded, 4);
+    expect(columnB(loaded)).toEqual([5, null, null]);
+    loaded.engine.destroy();
+  });
+
+  it('a scalar SUM(FILTER(...)) still gives 8 and then 5, as an array formula and as an ordinary one', () => {
+    for (const arrayRange of ['B2', undefined]) {
+      const loaded = loadWorkbook(model([cutoffSheet('SUM(FILTER(A2:A4,A2:A4>Cutoff))', arrayRange)], cutoffNames));
+      expect(value(loaded, 'S', 1, 1)).toBe(8);
+      setC1(loaded, 4);
+      expect(value(loaded, 'S', 1, 1)).toBe(5);
+      loaded.engine.destroy();
+    }
+  });
+
+  it('an array formula that uses no name is unchanged by the re-set, and still follows its inputs', () => {
+    const loaded = loadWorkbook(model([cutoffSheet('FILTER(A2:A4,A2:A4>2)', 'B2:B4')]));
+    expect(columnB(loaded)).toEqual([3, 5, null]);
+    loaded.engine.setCells([{ address: { sheet: 0, row: 1, col: 0 }, content: 4 }]);
+    expect(columnB(loaded)).toEqual([4, 3, 5]);
+    loaded.engine.destroy();
+  });
+
+  it('the re-set leaves the anchor content, loadContent and cellKinds as loaded', () => {
+    const s = cutoffSheet('FILTER(A2:A4,A2:A4>Cutoff)', 'B2:B3');
+    const loaded = loadWorkbook(model([s], cutoffNames));
+    expect(loaded.engine.cellSerialized({ sheet: 0, row: 1, col: 1 })).toBe('=FILTER(A2:A4,A2:A4>Cutoff)');
+    expect(loaded.loadContent.get('S')).toEqual(
+      new Map([
+        ['C1', 2],
+        ['A2', 1],
+        ['A3', 3],
+        ['A4', 5],
+      ]),
+    );
+    expect(loaded.cellKinds.get('S')).toEqual(buildSheetCellKinds(s));
+    loaded.engine.destroy();
   });
 });

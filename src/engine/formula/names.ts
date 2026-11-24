@@ -118,6 +118,15 @@ export function resolveName(
   return resolveIn(use, fromSheet, indexDefinitions(defs));
 }
 
+// The definition a name used inside the definition `owner` points at. HyperFormula 3.5.0 reads
+// every name inside a definition at workbook scope, even in a sheet-scope definition (observed:
+// with a workbook BaseRate of 10, a sheet BaseRate of 1 and a sheet PayRate of BaseRate*2,
+// =PayRate on that sheet is 20). A name written directly in a cell stays local first, through
+// `resolveName`. See hyperformulaFacts.test.ts, "PR #28 review round 2, blocking 1".
+export function resolveInDefinition(use: NameUse, index: DefinitionIndex): NameDefinition | undefined {
+  return resolveIn(use, null, index);
+}
+
 function definitionKey(def: NameDefinition): string {
   return indexKey(def.scope, def.name);
 }
@@ -180,7 +189,7 @@ function expandOne(
       }
       const use = frame.uses[frame.next] as NameUse;
       frame.next += 1;
-      const m = resolveIn(use, frame.def.scope, index);
+      const m = resolveInDefinition(use, index);
       if (m === undefined) continue;
       if (!m.usable) addUnusable(m.name);
       else if (onPath.has(definitionKey(m))) circular = true;

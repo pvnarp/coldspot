@@ -64,11 +64,12 @@ function resolveIndex(
   return holderIndex(defs, null, use.name);
 }
 
-// Loaded definitions that definition `index` points at.
+// Loaded definitions that definition `index` points at. A name inside a definition resolves at
+// workbook scope, as HyperFormula 3.5.0 does (PR #28 review round 2, blocking 1).
 function loadedSuccessors(defs: readonly ReferenceDefinition[], index: number): number[] {
   const out: number[] = [];
   for (const use of (defs[index] as ReferenceDefinition).refs) {
-    const target = resolveIndex(defs, use, (defs[index] as ReferenceDefinition).scope);
+    const target = resolveIndex(defs, use, null);
     if (target >= 0 && (defs[target] as ReferenceDefinition).usable) out.push(target);
   }
   return out;
@@ -128,7 +129,7 @@ function expandStart(
       if (fn === 'INDEX' || fn === 'OFFSET') indexOrOffset = true;
     }
     for (const use of d.refs) {
-      const target = resolveIndex(defs, use, d.scope);
+      const target = resolveIndex(defs, use, null);
       if (target >= 0 && !(defs[target] as ReferenceDefinition).usable) {
         const refused = defs[target] as ReferenceDefinition;
         // Names that differ only in letter case count once; the spelling kept is the one that
