@@ -211,7 +211,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 9.2, 9.6, 9.9, 9.10, 9.11, 9.12, 9.13, 9.14, 9.15, 11.18, 12.4**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate formulas with one to four distinct unsupported or volatile functions in any case, defined names, and linked files; assert each message starts and ends as the template says, lists each name once A to Z with the `A`, `A and B`, `A, B and C` form, uses `gives` for one volatile function and `give` for two or more, and that the fixed-text messages equal their templates.
 
-- [ ] 10. Checkpoint - Formula analysis building blocks
+- [x] 10. Checkpoint - Formula analysis building blocks
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 
