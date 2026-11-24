@@ -267,7 +267,7 @@ Conventions that apply to every task:
     - Unit tests: shared formula expansion, `_xlfn.` kept, a value-less formula cell kept, trailing commas kept, a hidden and a very hidden sheet, `date1904`, a sheet-local defined name, an array anchor whose range cell carries the same `F` and a cached value, a formula holding a line break.
     - _Requirements: 4.1, 4.2, 1.3_
 
-  - [ ] 13.6 Write property test for import fidelity
+  - [x] 13.6 Write property test for import fidelity
     - **Property 2: Import preserves cells and formula text**
     - **Validates: Requirements 4.1, 4.2, 1.3**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate SheetJS-shaped workbooks (constants of every type, formulas with quotes, strings, sheet names, `_xlfn.` prefixes, trailing commas, spaces and line breaks, array anchors with range cells carrying only a cached value, hidden sheets). Assert the cell set equals the non-empty cells outside array ranges, constants keep type and value, formula text is unchanged, and no array range cell appears as a constant.
