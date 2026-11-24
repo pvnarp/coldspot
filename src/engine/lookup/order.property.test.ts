@@ -104,15 +104,16 @@ describe('Property 21: Sort checks follow the definition', () => {
       { numRuns: 100 },
     );
 
-    // Text that differs only in letter case, ASCII or not, is equal for the sort checks, so
-    // swapping the case of any text in a sorted list keeps it sorted.
+    // Text that differs only in letter case is equal for the sort checks (the key is
+    // toLowerCase()), so swapping the case of a text keeps the list sorted when the swapped text
+    // has the same lowercase key. A swap that changes the key, as 'ß' to 'SS' does, is skipped.
     fc.assert(
       fc.property(arbSortedAscendingList, fc.array(fc.boolean(), { maxLength: 12 }), (values, flips) => {
-        const swapped = values.map((v, i): SortValue =>
-          v.t === 'text' && flips[i] === true
-            ? { t: 'text', v: v.v === v.v.toUpperCase() ? v.v.toLowerCase() : v.v.toUpperCase() }
-            : v,
-        );
+        const swapped = values.map((v, i): SortValue => {
+          if (v.t !== 'text' || flips[i] !== true) return v;
+          const replacement = v.v === v.v.toUpperCase() ? v.v.toLowerCase() : v.v.toUpperCase();
+          return replacement.toLowerCase() === v.v.toLowerCase() ? { t: 'text', v: replacement } : v;
+        });
         expect(isSortedAscending(swapped)).toBe(true);
       }),
       { numRuns: 200 },

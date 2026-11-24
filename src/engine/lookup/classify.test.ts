@@ -47,6 +47,15 @@ describe('classifyLookup MATCH', () => {
     expect(classifyLookup('MATCH', [key, rng, bool(false)])).toEqual(EXACT);
     expect(classifyLookup('MATCH', [key, rng, empty])).toEqual(EXACT);
   });
+
+  // Requirement 11.3: a number below 0 is approximate, whatever its size.
+  it('11.3: a tiny negative match_type is descending, a tiny positive one is ascending', () => {
+    expect(classifyLookup('MATCH', [key, rng, num(-1e-12)])).toEqual(DESC);
+    expect(classifyLookup('MATCH', [key, rng, num(1e-12)])).toEqual(ASC);
+    expect(classifyLookup('MATCH', [key, rng, num(-Number.MIN_VALUE)])).toEqual(DESC);
+    expect(classifyLookup('MATCH', [key, rng, num(Number.MIN_VALUE)])).toEqual(ASC);
+    expect(classifyLookup('MATCH', [key, rng, num(-0)])).toEqual(EXACT);
+  });
 });
 
 describe('classifyLookup LOOKUP', () => {

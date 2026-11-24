@@ -48,7 +48,7 @@ export const arbListWithError: fc.Arbitrary<SortValue[]> = fc
 export const arbSortedAscendingList: fc.Arbitrary<SortValue[]> = fc
   .tuple(
     fc.array(fc.integer({ min: -1000, max: 1000 }), { maxLength: 5 }),
-    fc.array(fc.constantFrom('', 'a', 'A', 'b', 'B', 'ab', 'Z', 'é', 'É', 'ä', 'Ä'), { maxLength: 5 }),
+    fc.array(fc.constantFrom('', 'a', 'A', 'b', 'B', 'ab', 'Z', 'é', 'É', 'ä', 'Ä', 'ß'), { maxLength: 5 }),
     fc.array(fc.boolean(), { maxLength: 4 }),
     fc.array(fc.nat({ max: 20 }), { maxLength: 6 }),
   )

@@ -128,9 +128,15 @@ function referenceClass(rawName: string, slots: ReadonlyArray<LookupArg>): Looku
   return cell('x');
 }
 
+// Any finite double above 0 other than 1 and 2, including values below 1e-9 and above 1e6.
+// Zero and -0 are the 'zero' kind. Subnormals and values near the largest double are included.
 const arbPos: fc.Arbitrary<number> = fc
-  .oneof(fc.constantFrom(3, 0.5, 10), fc.double({ min: 1e-9, max: 1e6, noNaN: true }))
-  .filter((v) => v !== 1 && v !== 2);
+  .oneof(
+    fc.constantFrom(3, 0.5, 10, 1e-12, 1e-300, Number.MIN_VALUE, 1e12, Number.MAX_VALUE),
+    fc.double({ min: Number.MIN_VALUE, max: Number.MAX_VALUE, noNaN: true, noDefaultInfinity: true }),
+    fc.double({ min: 1e-9, max: 1e6, noNaN: true }),
+  )
+  .filter((v) => v > 0 && v !== 1 && v !== 2);
 const arbNeg: fc.Arbitrary<number> = arbPos.map((v) => -v).filter((v) => v !== -1 && v !== -2);
 
 function arbOfKind(kind: Kind): fc.Arbitrary<LookupArg> {

@@ -41,23 +41,33 @@ const arbSearchMode: fc.Arbitrary<LookupArg> = fc.constantFrom<LookupArg>(
   { type: 'number', value: 2 },
   { type: 'number', value: -2 },
 );
-const arbXlookupArgs: fc.Arbitrary<LookupArg[]> = fc.oneof(
-  fc.constant<LookupArg[]>([expr, expr]),
-  fc.constant<LookupArg[]>([expr, expr, expr]),
-  fc
-    .tuple(
-      fc.constantFrom<LookupArg>('omitted', { type: 'number', value: -1 }, { type: 'number', value: 1 }),
-      arbSearchMode,
-    )
-    .map(([matchMode, searchMode]): LookupArg[] => [
-      expr,
-      expr,
-      expr,
-      { type: 'text', value: 'nf' },
-      matchMode,
-      searchMode,
-    ]),
+const arbIfNotFound: fc.Arbitrary<LookupArg> = fc.constantFrom<LookupArg>(
+  'omitted',
+  writtenEmpty,
+  { type: 'text', value: 'nf' },
+  { type: 'number', value: 0 },
 );
+const arbMatchMode: fc.Arbitrary<LookupArg> = fc.constantFrom<LookupArg>(
+  'omitted',
+  writtenEmpty,
+  { type: 'number', value: -1 },
+  { type: 'number', value: 0 },
+  { type: 'number', value: 1 },
+  { type: 'number', value: 2 },
+);
+// XLOOKUP argument lists of every length from 2 to 6. The first three slots are expressions,
+// the later slots may be omitted or written empty, for example XLOOKUP(E1,A1:C1,A2:C2,"nf",-1)
+// and XLOOKUP(E1,A1:C1,A2:C2,,,2).
+const arbXlookupArgs: fc.Arbitrary<LookupArg[]> = fc
+  .tuple(fc.integer({ min: 2, max: 6 }), arbIfNotFound, arbMatchMode, arbSearchMode)
+  .map(([length, ifNotFound, matchMode, searchMode]): LookupArg[] =>
+    [expr, expr, expr, ifNotFound, matchMode, searchMode].slice(0, length),
+  );
+
+// MATCH argument lists: lookup_value, lookup_array, and an optional match_type.
+const arbMatchArgs: fc.Arbitrary<LookupArg[]> = fc
+  .tuple(fc.integer({ min: 2, max: 3 }), arbMatchMode)
+  .map(([length, matchType]): LookupArg[] => [expr, expr, matchType].slice(0, length));
 
 // Reference written separately from vector.ts: it reads cells by index.
 function column(matrix: SortValue[][], c: number): SortValue[] {
@@ -123,12 +133,21 @@ describe('Property 22: The searched vector follows the function', () => {
       { numRuns: 200 },
     );
 
-    // MATCH and XLOOKUP read the lookup array: the row of a one-row array, otherwise the first
-    // column. This holds for XLOOKUP calls with a return array and with each search_mode.
+    // MATCH reads the lookup array: the row of a one-row array, otherwise the first column.
     fc.assert(
-      fc.property(arbMatrix, fc.constantFrom('MATCH', 'XLOOKUP'), arbXlookupArgs, (m, name, args) => {
+      fc.property(arbMatrix, arbMatchArgs, (m, args) => {
         const expected = m.length === 1 ? row(m, 0) : column(m, 0);
-        expect(selectLookupVector(name, args, m)).toEqual(expected);
+        expect(selectLookupVector('MATCH', args, m)).toEqual(expected);
+      }),
+      { numRuns: 300 },
+    );
+
+    // XLOOKUP reads the same vector for every argument count from 2 to 6, with omitted and
+    // written-empty slots anywhere after the return array.
+    fc.assert(
+      fc.property(arbMatrix, arbXlookupArgs, (m, args) => {
+        const expected = m.length === 1 ? row(m, 0) : column(m, 0);
+        expect(selectLookupVector('XLOOKUP', args, m)).toEqual(expected);
       }),
       { numRuns: 300 },
     );
