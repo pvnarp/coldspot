@@ -238,7 +238,7 @@ Conventions that apply to every task:
     - Create `src/samples/manifest.test.ts`: at least one sample is listed (2.1), every entry has an id, label, description and file name, every file exists under `public/samples/`, every entry is labelled as invented test material in its description or label text used by the UI (2.2), and ids are unique.
     - _Requirements: 2.1, 2.2_
 
-- [ ] 13. Importer and Import_Worker (`src/import`)
+- [x] 13. Importer and Import_Worker (`src/import`)
   - [x] 13.1 Implement import constraints and pre-checks
     - Create `src/import/constraints.ts` (`MAX_FILE_BYTES` 10 485 760, `IMPORT_TIMEOUT_MS` 30 000, `BYTES_TIMEOUT_MS` 15 000, `MAX_UNCOMPRESSED_BYTES` 200 MiB, accepted extensions) and `src/import/precheck.ts` (`checkDrop(files)` giving `multiple_files`, `checkExtension(name)` giving `bad_extension` with the received type or "no extension", `checkSize(bytes)` giving `too_large` with the actual size). These run on the `File` object before any bytes are read, and `importWorkbook` repeats extension and size on the bytes it receives.
     - Unit tests: names in any case, 10 485 760 bytes accepted and 10 485 761 rejected with the exact message text, a drop of two files, a drop of one.
@@ -292,7 +292,7 @@ Conventions that apply to every task:
     - A failing observation changes the importer or the design, not the test. Report exactly what was run and what was not (the Vite worker bundle and a 10 MiB file are covered by task 25.6).
     - _Requirements: 4.1, 4.2, 3.2, 3.3, 3.4, 12.1, 12.2, 12.3_
 
-  - [ ] 13.11 Implement the Import_Worker entry
+  - [x] 13.11 Implement the Import_Worker entry
     - Create `src/worker/importHost.ts` (a small handler, mirroring the design's `host.ts` for the engine, that takes an `ImportRequest` and answers `imported`, `import_rejected` or `fault`, mapping any exception, including a `NetworkDisabledError`, to a `Fault` of category `import`, where a `NetworkDisabledError` gets the code `network_disabled` and any other exception gets the code `load_exception` (the Engine_Worker host of task 18.1 uses the design's other existing `FaultCode` values for its own cases, with category `engine`: `load_exception` for an exception while loading, `run_exception` for an exception while running a scenario, `restore_exception` for an exception while restoring, `out_of_memory` for an allocation failure, `license` for a `#LIC!` value, `unexpected_message` for an unknown message, and `network_disabled` for a `NetworkDisabledError`), and never copying library message text) and `src/worker/import.worker.ts` (imports `lockdown` first, then the handler). Bytes arrive as a transferable. There is no timer in the worker.
     - Unit tests with a fake port: a valid file answers `imported`, a bad file answers `import_rejected`, a thrown library error with marker text in its message answers a fault with no marker text, and a call to each Disabled_Network_API at startup scope throws and maps to `{ category: 'import', code: 'network_disabled' }`.
     - Per-worker lockdown tests for the Import_Worker (Node set): load the entry with a fake scope carrying the five names and check that each throws, the messages hold no marker string, and no request is recorded.
