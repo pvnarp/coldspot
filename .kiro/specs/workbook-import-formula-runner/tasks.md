@@ -303,7 +303,7 @@ Conventions that apply to every task:
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 15. Engine foundation: HyperFormula wrapper, load plan and load (`src/engine`)
-  - [ ] 15.1 Implement the HyperFormula adapter, config and result mapping
+  - [x] 15.1 Implement the HyperFormula adapter, config and result mapping
     - Create `src/engine/hyperformulaAdapter.ts` (the only `src/` file that imports `hyperformula`; build, add and read named expressions, `calculateFormula`, dependents and precedents, registered function names for `enGB`), `src/engine/config.ts` (`buildEngineConfig`: `licenseKey: 'gpl-v3'`, `maxRows` 1 048 576, `maxColumns` 16 384, `nullDate` 1904-01-01 when `date1904`) and `src/engine/cellResult.ts` (`ERROR_TYPE_TO_CODE` for `DIV_BY_ZERO`, `NAME`, `VALUE`, `NUM`, `NA`, `REF`, `CYCLE`, `SPILL`, `ERROR`; engine value to `CellResult`; a `#LIC!` value is an engine fault). The supported function set is the registered names minus `ALWAYS_UNSUPPORTED = ['LOOKUP']`.
     - Unit tests: `buildEngineConfig` has `licenseKey: 'gpl-v3'` and the 1904 date system when set (`DATE(2020,1,1)` gives 42369 in 1904 and 43831 in 1900), the error code table, `LOOKUP` is not supported even if a fake registry lists it, `INDIRECT` is not supported.
     - _Requirements: 5.1, 5.4, 9.1, 10.1_

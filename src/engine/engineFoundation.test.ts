@@ -1,0 +1,194 @@
+import { describe, expect, it } from 'vitest';
+import { ERROR_TYPE_TO_CODE, EngineFaultError, toCellResult } from './cellResult';
+import { buildEngineConfig, supportedFunctionNames } from './config';
+import { buildEngine, registeredFunctionNames } from './hyperformulaAdapter';
+import type { EngineContent } from './hyperformulaAdapter';
+
+function build(rows: EngineContent[][], date1904 = false): ReturnType<typeof buildEngine> {
+  return buildEngine({ Sheet1: rows }, buildEngineConfig(date1904), []);
+}
+
+const A1 = { sheet: 0, row: 0, col: 0 };
+
+describe('buildEngineConfig', () => {
+  it('uses the gpl-v3 license key and the design limits', () => {
+    expect(buildEngineConfig(false)).toEqual({
+      licenseKey: 'gpl-v3',
+      maxRows: 1048576,
+      maxColumns: 16384,
+    });
+  });
+
+  it('adds the 1904 null date only when date1904 is set', () => {
+    expect(buildEngineConfig(true)).toEqual({
+      licenseKey: 'gpl-v3',
+      maxRows: 1048576,
+      maxColumns: 16384,
+      nullDate: { year: 1904, month: 1, day: 1 },
+    });
+    expect('nullDate' in buildEngineConfig(false)).toBe(false);
+  });
+
+  it('observed: DATE(2020,1,1) is 42369 in the 1904 system and 43831 in the 1900 system', () => {
+    const e1904 = build([['=DATE(2020,1,1)']], true);
+    const e1900 = build([['=DATE(2020,1,1)']], false);
+    expect(e1904.cellValue(A1)).toBe(42369);
+    expect(e1900.cellValue(A1)).toBe(43831);
+  });
+});
+
+describe('supported function names', () => {
+  it('observed: the real registry lists the lookup functions and not INDIRECT', () => {
+    const registered = registeredFunctionNames();
+    expect(registered).toContain('VLOOKUP');
+    expect(registered).toContain('OFFSET');
+    expect(registered).not.toContain('INDIRECT');
+  });
+
+  it('does not support INDIRECT or LOOKUP with the real registry', () => {
+    const supported = supportedFunctionNames(registeredFunctionNames());
+    expect(supported.has('INDIRECT')).toBe(false);
+    expect(supported.has('LOOKUP')).toBe(false);
+    expect(supported.has('VLOOKUP')).toBe(true);
+    expect(supported.has('SUM')).toBe(true);
+  });
+
+  it('does not support LOOKUP even when a fake registry lists it, in any letter case', () => {
+    const supported = supportedFunctionNames(['LOOKUP', 'lookup', 'SUM']);
+    expect([...supported]).toEqual(['SUM']);
+  });
+});
+
+describe('error code table', () => {
+  it('has exactly the nine codes of the design', () => {
+    expect(ERROR_TYPE_TO_CODE).toEqual({
+      DIV_BY_ZERO: '#DIV/0!',
+      NAME: '#NAME?',
+      VALUE: '#VALUE!',
+      NUM: '#NUM!',
+      NA: '#N/A',
+      REF: '#REF!',
+      CYCLE: '#CYCLE!',
+      SPILL: '#SPILL!',
+      ERROR: '#ERROR!',
+    });
+  });
+
+  it('observed: the engine reports these error types through the adapter', () => {
+    const engine = build([
+      ['=1/0', '=NOFUNC(1)', '=1+"a"', '=NA()', '=SQRT(-1)', '=1+', '=Nope!A1', '=H1', '=SUM(1,2)'],
+    ]);
+    const types = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((col) => engine.cellValue({ sheet: 0, row: 0, col }));
+    expect(types.slice(0, 8)).toEqual([
+      { errorType: 'DIV_BY_ZERO' },
+      { errorType: 'NAME' },
+      { errorType: 'VALUE' },
+      { errorType: 'NA' },
+      { errorType: 'NUM' },
+      { errorType: 'ERROR' },
+      { errorType: 'REF' },
+      { errorType: 'CYCLE' },
+    ]);
+    expect(types[8]).toBe(3);
+  });
+
+  it('maps each observed engine value to its Coldspot code', () => {
+    const engine = build([['=1/0', '=NOFUNC(1)', '=1+"a"', '=NA()', '=SQRT(-1)', '=1+', '=Nope!A1', '=H1']]);
+    const codes = [0, 1, 2, 3, 4, 5, 6, 7].map((col) =>
+      toCellResult(engine.cellValue({ sheet: 0, row: 0, col })),
+    );
+    expect(codes).toEqual([
+      { kind: 'error', code: '#DIV/0!' },
+      { kind: 'error', code: '#NAME?' },
+      { kind: 'error', code: '#VALUE!' },
+      { kind: 'error', code: '#N/A' },
+      { kind: 'error', code: '#NUM!' },
+      { kind: 'error', code: '#ERROR!' },
+      { kind: 'error', code: '#REF!' },
+      { kind: 'error', code: '#CYCLE!' },
+    ]);
+  });
+
+  it('keeps the library message text out of the plain value', () => {
+    const engine = build([['=NOFUNC(1)']]);
+    expect(engine.cellValue(A1)).toEqual({ errorType: 'NAME' });
+  });
+});
+
+describe('toCellResult', () => {
+  it('maps scalars to value results and null to an empty value', () => {
+    expect(toCellResult(3)).toEqual({ kind: 'value', value: 3 });
+    expect(toCellResult('x')).toEqual({ kind: 'value', value: 'x' });
+    expect(toCellResult(false)).toEqual({ kind: 'value', value: false });
+    expect(toCellResult(null)).toEqual({ kind: 'value', value: null });
+  });
+
+  it('treats a #LIC! value as an engine fault with the code license', () => {
+    let caught: unknown;
+    try {
+      toCellResult({ errorType: 'LIC' });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(EngineFaultError);
+    expect((caught as EngineFaultError).code).toBe('license');
+    expect((caught as EngineFaultError).message).toBe('engine fault');
+  });
+
+  it('shows an unknown error type as #ERROR!, including names that sit on Object.prototype', () => {
+    expect(toCellResult({ errorType: 'SOMETHING_NEW' })).toEqual({ kind: 'error', code: '#ERROR!' });
+    expect(toCellResult({ errorType: 'toString' })).toEqual({ kind: 'error', code: '#ERROR!' });
+  });
+});
+
+describe('adapter operations, observed on HyperFormula 3.5.0', () => {
+  it('reads a stored name definition back and evaluates a standalone formula', () => {
+    const engine = build([[5]]);
+    engine.addNamedExpression('Rate', '=Sheet1!$A$1*2');
+    expect(engine.namedExpressionFormula('Rate')).toBe('=Sheet1!$A$1*2');
+    expect(engine.calculateFormula('=Rate+1', 0)).toBe(11);
+    expect(engine.namedExpressionFormula('Missing')).toBeUndefined();
+  });
+
+  it('observed: a name added after the build is read back as an error text when it does not parse', () => {
+    const engine = build([[1]]);
+    engine.addNamedExpression('Broken', '=1+');
+    expect(engine.namedExpressionFormula('Broken')).toBe('=#ERROR!');
+  });
+
+  it('refuses a name that is not valid, with a thrown error', () => {
+    const engine = build([[1]]);
+    expect(() => {
+      engine.addNamedExpression('1abc', '=Sheet1!$A$1');
+    }).toThrow();
+  });
+
+  it('writes in one batch and reads the serialized content back exactly', () => {
+    const engine = build([[1, '=A1*2']]);
+    engine.setCells([{ address: A1, content: 0.1 + 0.2 }]);
+    expect(engine.cellSerialized(A1)).toBe(0.1 + 0.2);
+    expect(engine.cellSerialized({ sheet: 0, row: 0, col: 1 })).toBe('=A1*2');
+    engine.setCells([{ address: A1, content: null }]);
+    expect(engine.cellSerialized(A1)).toBeNull();
+  });
+
+  it('reports dependents and precedents as plain nodes', () => {
+    const engine = build([[1, '=A1+1', '=SUM(A1:B1)']]);
+    const dependents = engine.dependents({ kind: 'cell', ...A1 });
+    expect(dependents).toContainEqual({ kind: 'cell', sheet: 0, row: 0, col: 1 });
+    const precedents = engine.precedents({ kind: 'cell', sheet: 0, row: 0, col: 2 });
+    expect(precedents).toContainEqual({
+      kind: 'range',
+      start: { sheet: 0, row: 0, col: 0 },
+      end: { sheet: 0, row: 0, col: 1 },
+    });
+    expect(structuredClone(dependents)).toEqual(dependents);
+  });
+
+  it('observed: sheet lookup ignores letter case and an unknown sheet gives undefined', () => {
+    const engine = build([[1]]);
+    expect(engine.sheetId('Sheet1')).toBe(0);
+    expect(engine.sheetId('sheet1')).toBe(0);
+    expect(engine.sheetId('Other')).toBeUndefined();
+  });
+});
