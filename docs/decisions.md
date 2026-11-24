@@ -3,6 +3,13 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-23: the host shell guard stays strict for every agent
+
+Owner's words: "keep the guard strict: the reviewer agent and IDE chats stay blocked from host commands"
+
+The hook applies to every agent and chat in this workspace, so the reviewer sub-agent and Kiro IDE
+chats cannot run host git or other host commands. They read files with the file tools instead.
+
 ## 2026-11-23: host shell is container only
 
 Owner's words: "a guard that blocks every host shell command except docker compose run --rm dev ...,

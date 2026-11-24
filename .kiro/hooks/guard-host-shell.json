@@ -8,7 +8,7 @@
         "type": "command",
         "command": "bash .kiro/hooks/scripts/guard-shell.sh"
       },
-      "description": "Blocks host tooling and commit trailers before a shell command runs",
+      "description": "Blocks every host shell command except docker compose run --rm dev <command> before a shell command runs",
       "matcher": "shell",
       "enabled": true
     }

@@ -23,10 +23,15 @@ check() {
   fi
 }
 
-# Build a shell tool event for a command, escaping backslashes and quotes.
+# Build a shell tool event for a command. The command is escaped as JSON:
+# backslash, double quote, newline, carriage return and tab.
 payload() {
-  local c="${1//\\/\\\\}"
-  c="${c//\"/\\\"}"
+  local bs='\' c="$1"
+  c=${c//"$bs"/"$bs$bs"}
+  c=${c//'"'/"$bs\""}
+  c=${c//$'\n'/"${bs}n"}
+  c=${c//$'\r'/"${bs}r"}
+  c=${c//$'\t'/"${bs}t"}
   printf '{"hook_event_name":"preToolUse","tool_name":"shell","tool_input":{"command":"%s"}}' "$c"
 }
 
@@ -72,7 +77,7 @@ guard "git commit with Co-authored-by is blocked" 2 'git commit -m "Add x (IAC-1
 guard "git commit with Generated with is blocked" 2 'git commit -m "Add x (IAC-1)" -m "Generated with a tool"'
 guard "git commit with an em dash is blocked" 2 "git commit -m \"Add x $em y (IAC-1)\""
 guard "clean git commit is blocked" 2 'git commit -m "Add x (IAC-1)"'
-guard "commit check still applies after a container command" 2 'docker compose run --rm dev echo hi; git commit -m "Co-authored-by: A"'
+guard "host git commit after a container command is blocked" 2 'docker compose run --rm dev echo hi; git commit -m "Co-authored-by: A"'
 guard "host command chained after a container command is blocked" 2 'docker compose run --rm dev true; node -v'
 guard "host command after && and a container command is blocked" 2 'docker compose run --rm dev true && grep x y'
 guard "pipe inside quotes in a container command is allowed" 0 'docker compose run --rm dev sh -c "npm test | grep foo"'
@@ -157,6 +162,8 @@ guard_raw "command with an escaped tab is blocked" 2 '{"tool_input":{"command":"
 
 # Allowed commands.
 guard "container npm test is allowed" 0 'docker compose run --rm dev npm test'
+
+# More blocked host commands.
 guard "cd then a container command is blocked" 2 'cd src && docker compose run --rm dev npm test'
 guard "ls -la is blocked" 2 'ls -la'
 guard "git -C . status is blocked" 2 'git -C . status'
@@ -192,6 +199,131 @@ guard "container command with </dev/null is allowed" 0 'docker compose run --rm 
 guard "container sh -c with an inner pipe is allowed" 0 'docker compose run --rm dev sh -c "npm test | tail -n 5"'
 guard "container sh -c with an inner redirect is allowed" 0 "docker compose run --rm dev sh -c 'echo x > /tmp/x'"
 guard "two container commands joined by && are allowed" 0 'docker compose run --rm dev npm run lint && docker compose run --rm dev npm test'
+
+# Review fixes (IAC-517). Each bypass is blocked and the nearest legitimate form passes.
+nl=$'\n'
+cr=$'\r'
+ok='docker compose run --rm dev npm test'
+
+# payload helper round trip: backslash, quote, tab and newline reach the guard intact.
+guard "backslash and double quote in a container command are allowed" 0 'docker compose run --rm dev echo "a\\b"'
+guard "literal backslash-n text in a container command is allowed" 0 'docker compose run --rm dev sh -c '\''printf "a\nb"'\'''
+guard "tab inside quotes in a container command is allowed" 0 "docker compose run --rm dev echo \"a"$'\t'"b\""
+guard "multi-line command with a host line is blocked" 2 "${ok}${nl}touch /tmp/x"
+guard "multi-line command with only container lines is allowed" 0 "${ok}${nl}${ok}"
+
+# 1. Comments.
+guard "quote in a comment does not hide the next line" 2 "${ok} # don't rebuild${nl}touch /tmp/x"
+guard "double quote in a comment does not hide the next line" 2 "${ok} # \"${nl}touch /tmp/x"
+guard "comment after a container command is allowed" 0 "${ok} # don't rebuild"
+guard "redirect characters in a comment are ignored" 0 "${ok} # > out.txt \$(id)"
+guard "comment line then a container command is allowed" 0 "# note${nl}${ok}"
+guard "comment line then a host command is blocked" 2 "# note${nl}touch /tmp/x"
+guard "hash inside a word is not a comment" 2 "docker compose run --rm dev echo a#b; touch /tmp/x"
+guard "hash inside a word in a container command is allowed" 0 'docker compose run --rm dev echo a#b'
+guard "hash after a carriage return is not a comment" 2 "docker compose run --rm dev true${cr}# ; touch /tmp/x"
+guard "backslash-newline continues a comment" 2 "${ok} # a \\${nl}b${nl}touch /tmp/x"
+guard "hash in a parameter length is allowed" 0 'docker compose run --rm dev echo ${#HOME}'
+
+# 2. Quoted text that goes to the container.
+guard "node -p with >( in double quotes is allowed" 0 'docker compose run --rm dev node -p "[1].map(n=>({value:n}))"'
+guard "<( inside single quotes is allowed" 0 "docker compose run --rm dev sh -c 'diff <(ls) x'"
+guard "<( inside double quotes is allowed" 0 'docker compose run --rm dev echo "<(ls)"'
+guard "unquoted >( is blocked" 2 'docker compose run --rm dev tee >(cat)'
+guard "unquoted <( is blocked" 2 'docker compose run --rm dev diff <(ls) x'
+guard "dollar-paren in double quotes is blocked" 2 'docker compose run --rm dev echo "$(id)"'
+guard "backtick in double quotes is blocked" 2 'docker compose run --rm dev echo "`id`"'
+guard "dollar-paren in double quotes with a file write is blocked" 2 'docker compose run --rm dev echo "$(touch /tmp/x)"'
+guard "unquoted dollar-paren with no redirect is blocked" 2 'docker compose run --rm dev echo $(id)'
+guard "unquoted backtick with no redirect is blocked" 2 'docker compose run --rm dev echo `id`'
+guard "dollar-paren inside single quotes is allowed" 0 "docker compose run --rm dev echo '\$(id)'"
+guard "backtick inside single quotes is allowed" 0 'docker compose run --rm dev echo '\''`id`'\'''
+
+# 3. ANSI-C quotes.
+guard "escaped quote in an ANSI-C quote does not hide a host command" 2 "docker compose run --rm dev echo \$'it\\'s'; touch /tmp/p"
+guard "ANSI-C quote with an escaped quote is allowed" 0 "docker compose run --rm dev echo \$'it\\'s'"
+guard "dollar-paren inside an ANSI-C quote is allowed" 0 "docker compose run --rm dev echo \$'\$(id)'"
+guard "backslash-newline inside an ANSI-C quote is kept and allowed" 0 "docker compose run --rm dev echo \$'a\\${nl}b'"
+guard "host command after a closed ANSI-C quote is blocked" 2 "docker compose run --rm dev echo \$'a'; touch /tmp/p"
+
+# 4. Backslash-newline.
+guard "backslash-newline joins dollar and paren" 2 "docker compose run --rm dev echo \$\\${nl}(touch /tmp/x)"
+guard "container command split with backslash-newline is allowed" 0 "docker compose run --rm dev \\${nl}npm test"
+guard "backslash-newline inside double quotes is allowed" 0 "docker compose run --rm dev echo \"a\\${nl}b\""
+guard "backslash-newline inside single quotes is allowed" 0 "docker compose run --rm dev sh -c 'a\\${nl}b'"
+guard "backslash-newline joins a host command onto a container line" 2 "docker compose run --rm dev true;\\${nl}touch /tmp/x"
+
+# 5. Carriage return.
+guard "2>&1 then a carriage return is blocked" 2 "${ok} 2>&1${cr}"
+guard "2>&1 then a carriage return and a host command is blocked" 2 "${ok} 2>&1${cr}touch /tmp/x"
+guard ">/dev/null then a carriage return is blocked" 2 "${ok} >/dev/null${cr}"
+guard "carriage return between > and /dev/null is blocked" 2 "${ok} >${cr}/dev/null"
+guard "carriage return before a host command is blocked" 2 "${ok}${cr}touch /tmp/x"
+guard "carriage return before a container command is allowed" 0 "${ok}${cr}${ok}"
+guard "plain 2>&1 is allowed" 0 "${ok} 2>&1"
+guard "2>&1 then a newline and a container command is allowed" 0 "${ok} 2>&1${nl}${ok}"
+guard "2>&1 then a semicolon and a host command is blocked" 2 "${ok} 2>&1; touch /tmp/x"
+
+# 6. Prompt expansion.
+guard "prompt expansion with @P is blocked" 2 'docker compose run --rm dev echo ${x@P}'
+guard "prompt expansion inside double quotes is blocked" 2 'docker compose run --rm dev echo "${x@P}"'
+guard "other @ operator in braces is blocked" 2 'docker compose run --rm dev echo ${x@Q}'
+guard "indirect expansion is blocked" 2 'docker compose run --rm dev echo ${!x}'
+guard "unclosed brace expansion is blocked" 2 'docker compose run --rm dev echo ${x'
+guard 'HOME in braces is allowed' 0 'docker compose run --rm dev echo ${HOME}'
+guard 'HOME in braces inside double quotes is allowed' 0 'docker compose run --rm dev echo "${HOME}"'
+guard 'prompt expansion inside single quotes is allowed' 0 "docker compose run --rm dev sh -c 'echo \${x@P}'"
+
+# 7. Unclosed quotes.
+guard "unclosed double quote is blocked" 2 'docker compose run --rm dev echo "abc'
+guard "unclosed single quote is blocked" 2 "docker compose run --rm dev echo 'abc"
+guard "unclosed ANSI-C quote is blocked" 2 "docker compose run --rm dev echo \$'abc"
+guard "unclosed quote after a backslash is blocked" 2 'docker compose run --rm dev echo "abc\'
+guard "closed quotes in a container command are allowed" 0 "docker compose run --rm dev echo \"abc\" 'def'"
+
+# 8. Malformed input. Each payload holds a command that would otherwise be allowed,
+# so exit 2 can only come from the reader.
+good_json='{"hook_event_name":"preToolUse","tool_name":"shell","tool_input":{"command":"docker compose run --rm dev npm test"}}'
+guard_raw "well-formed payload is allowed" 0 "$good_json"
+guard_raw "well-formed payload with another tool_input key first is allowed" 0 '{"tool_name":"shell","tool_input":{"timeout":5,"command":"docker compose run --rm dev npm test"}}'
+guard_raw "well-formed payload with spaces is allowed" 0 '{ "tool_input" : { "command" : "docker compose run --rm dev npm test" } }'
+guard_raw "payload with no closing brace is blocked" 2 '{"tool_input":{"command":"docker compose run --rm dev npm test"}'
+guard_raw "payload with text after the object is blocked" 2 "${good_json}x"
+guard_raw "payload with a second object is blocked" 2 "${good_json}${good_json}"
+guard_raw "command outside tool_input is blocked" 2 '{"command":"docker compose run --rm dev npm test","tool_input":{}}'
+guard_raw "command after an empty tool_input is blocked" 2 '{"tool_input":{},"command":"docker compose run --rm dev npm test"}'
+guard_raw "command nested below tool_input is blocked" 2 '{"tool_input":{"x":{"command":"docker compose run --rm dev npm test"}}}'
+guard_raw "two command keys are blocked" 2 '{"tool_input":{"command":"docker compose run --rm dev npm test","command":"docker compose run --rm dev npm test"}}'
+guard_raw "two tool_input keys are blocked" 2 '{"tool_input":{},"tool_input":{"command":"docker compose run --rm dev npm test"}}'
+guard_raw "command that is not a string is blocked" 2 '{"tool_input":{"command":5}}'
+guard_raw "plain command text is blocked" 2 'docker compose run --rm dev npm test'
+
+# The fallback reader does not decode \u or \b, so it blocks them. jq decodes them,
+# so these two run on the fallback only.
+guard_fallback_raw() {
+  local rc
+  printf '%s' "$3" | PATH="$fallback_bin" "$fallback_bin/bash" "$hooks/guard-shell.sh" >/dev/null 2>&1
+  rc=$?
+  check "guard-shell: $1 (bash fallback)" "$2" "$rc"
+}
+guard_fallback_raw "command with a unicode escape is blocked" 2 '{"tool_input":{"command":"docker compose run --rm dev echo \u0041"}}'
+guard_fallback_raw "command with a backspace escape is blocked" 2 '{"tool_input":{"command":"docker compose run --rm dev echo a\bb"}}'
+
+# jq failing: a stub jq that exits non-zero, and one that prints nothing.
+jq_stub_case() {
+  local name="$1" want="$2" body="$3" dir rc
+  dir=$(mktemp -d "$tmp/jqstub.XXXXXX")
+  ln -s "$(command -v bash)" "$dir/bash"
+  ln -s "$(command -v tr)" "$dir/tr"
+  printf '#!/bin/bash\n%s\n' "$body" > "$dir/jq"
+  chmod +x "$dir/jq"
+  printf '%s' "$good_json" | PATH="$dir" "$dir/bash" "$hooks/guard-shell.sh" >/dev/null 2>&1
+  rc=$?
+  check "guard-shell: $name (stub jq)" "$want" "$rc"
+}
+jq_stub_case "jq exiting non-zero is blocked" 2 'exit 5'
+jq_stub_case "jq printing nothing is blocked" 2 'exit 0'
+jq_stub_case "jq printing the command is allowed" 0 'echo "docker compose run --rm dev npm test"'
 
 # block-main: a fake git folder with a HEAD file.
 head_case() {
