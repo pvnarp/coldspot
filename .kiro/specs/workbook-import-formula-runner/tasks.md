@@ -244,7 +244,7 @@ Conventions that apply to every task:
     - Unit tests: names in any case, 10 485 760 bytes accepted and 10 485 761 rejected with the exact message text, a drop of two files, a drop of one.
     - _Requirements: 3.1, 3.5, 3.7_
 
-  - [ ] 13.2 Implement the zip directory reader and the test package builder
+  - [x] 13.2 Implement the zip directory reader and the test package builder
     - Create `src/import/zipDirectory.ts`: `readZipDirectory(bytes)` reads the end-of-central-directory record and central directory and returns entry names and uncompressed sizes. A missing or inconsistent directory, a zip64 marker, or a total uncompressed size above `MAX_UNCOMPRESSED_BYTES` gives `unreadable` before anything is inflated. A zip without `[Content_Types].xml` and `xl/workbook.xml` gives `not_workbook`.
     - Create `src/testing/packageBuilder.ts`, a test helper that builds handcrafted zips and OLE containers with SheetJS `CFB.write`. It is a test helper, so the import graph test of task 22.4 excludes `src/testing/` and test files.
     - Unit tests: truncated directory, damaged central directory, a declared total above the limit, a Word-like zip, a valid package.
