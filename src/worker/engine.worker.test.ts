@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
+import type { ScenarioRequest } from '../model/results';
 
 // Per-worker lockdown tests for the Engine_Worker entry (Node set). Loading the entry with
 // WorkerGlobalScope present makes the five globals of this test process permanent, so this file
@@ -12,8 +13,12 @@ import type { MockInstance } from 'vitest';
 
 const MARKER = 'MARKER-cell-text-7742';
 const NAMES = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'importScripts'];
+// The form of each call the design names (Testing Strategy, "Lockdown tests"): XMLHttpRequest,
+// WebSocket and EventSource are called with `new` (PR #31 review round 1, should fix 1).
+const WITH_NEW = new Set(['XMLHttpRequest', 'WebSocket', 'EventSource']);
 
 type Callable = (...args: unknown[]) => unknown;
+type Constructable = new (...args: unknown[]) => unknown;
 
 function capture(run: () => unknown): unknown {
   try {
@@ -46,23 +51,30 @@ describe('Engine_Worker entry lockdown', () => {
     const consoleSpies: MockInstance[] = (['error', 'log', 'warn', 'info', 'debug'] as const).map((name) =>
       vi.spyOn(console, name).mockImplementation(() => undefined),
     );
-    const requestSpy = vi.fn();
+    // A recording stand-in for each of the five names, in place before the entry loads: a call
+    // that reached one would be a request (PR #31 review round 1, should fix 1).
+    const recorded: string[] = [];
+    const stand = (name: string): Callable =>
+      function standIn(): void {
+        recorded.push(name);
+      };
+    const standIns = new Map(NAMES.map((name) => [name, stand(name)]));
     const posted: unknown[] = [];
     vi.stubGlobal('WorkerGlobalScope', class {});
-    vi.stubGlobal('fetch', requestSpy);
+    for (const [name, standIn] of standIns) vi.stubGlobal(name, standIn);
     vi.stubGlobal('postMessage', (message: unknown): void => {
       posted.push(message);
     });
     vi.doMock('../engine/FormulaEngine', () => ({
       FormulaEngine: class {
         load(): never {
-          // Calls whatever fetch is now global. The lockdown must have replaced requestSpy.
+          // Calls whatever fetch is now global. The lockdown must have replaced the stand-in.
           (Reflect.get(globalThis, 'fetch') as Callable)(MARKER, { body: MARKER });
           throw new Error(`${MARKER} not disabled`);
         }
-        run(request: { outputs: unknown[] }): never {
+        run(request: ScenarioRequest): never {
           if (request.outputs.length === 0) throw new Error(`library text ${MARKER}`);
-          (Reflect.get(globalThis, 'WebSocket') as unknown as Callable)(MARKER);
+          new (Reflect.get(globalThis, 'WebSocket') as Constructable)(MARKER);
           throw new Error(`${MARKER} not disabled`);
         }
       },
@@ -74,8 +86,10 @@ describe('Engine_Worker entry lockdown', () => {
 
     for (const name of NAMES) {
       const replaced: unknown = Reflect.get(globalThis, name);
-      expect(replaced).not.toBe(requestSpy);
-      const error = capture(() => (replaced as Callable)(MARKER, { body: MARKER }));
+      expect(replaced).not.toBe(standIns.get(name));
+      const error = WITH_NEW.has(name)
+        ? capture(() => new (replaced as Constructable)(MARKER, { body: MARKER }))
+        : capture(() => (replaced as Callable)(MARKER, { body: MARKER }));
       expect(isNetworkDisabledError(error)).toBe(true);
       expect((error as Error).message).toBe(`${name} is disabled in this worker.`);
       expect((error as Error).message).not.toContain(MARKER);
@@ -87,10 +101,10 @@ describe('Engine_Worker entry lockdown', () => {
     expect(typeof handler).toBe('function');
     handler?.({ data: { id: 7, type: 'load', model: MARKED_MODEL, notices: [] } });
     handler?.({
-      data: { id: 8, type: 'run', request: { assignments: [], outputs: [{ sheet: `${MARKER}-sheet`, address: 'A2' }] } },
+      data: { id: 8, type: 'run', request: { inputs: [], outputs: [{ sheet: `${MARKER}-sheet`, address: 'A2' }] } },
     });
     // An ordinary exception whose text holds the marker is a run_exception fault with no text.
-    handler?.({ data: { id: 9, type: 'run', request: { assignments: [], outputs: [] } } });
+    handler?.({ data: { id: 9, type: 'run', request: { inputs: [], outputs: [] } } });
     const fault = { category: 'engine', code: 'network_disabled' };
     expect(posted).toEqual([
       { id: 7, type: 'fault', fault },
@@ -101,7 +115,7 @@ describe('Engine_Worker entry lockdown', () => {
     expect(JSON.stringify(posted)).not.toContain('disabled in this worker');
 
     // No request was recorded, and nothing reached the console.
-    expect(requestSpy).not.toHaveBeenCalled();
+    expect(recorded).toEqual([]);
     for (const spy of consoleSpies) expect(spy).not.toHaveBeenCalled();
     vi.doUnmock('../engine/FormulaEngine');
   });
