@@ -169,7 +169,7 @@ export interface CellIndex {
 export function buildCellIndex(model: WorkbookModel): CellIndex;
 ```
 
-Building: per sheet, a map from canonical address to a constant or `formula`, from `model.sheets[i].cells`. For each formula cell with an `arrayRange`, the two corners are parsed with `parseCellAddress` and stored as a rectangle. `entryAt` checks the map, then the rectangles (a cell inside an array range is a `formula`, as spec 1's `cellKinds` treats it, so nothing is expanded into cells), then answers `empty`. A cell beyond the used range is `empty`. A zero-length text constant is a `constant`.
+Building: per sheet, a map from canonical address to a constant or `formula`, from `model.sheets[i].cells`. For each formula cell with an `arrayRange`, the two corners are parsed with `parseCellAddress` and stored as a rectangle. `entryAt` checks the map, then the rectangles (a cell inside an array range is a `formula`, as spec 1's `cellKinds` treats it, so nothing is expanded into cells), then answers `empty`. A cell beyond the used range is `empty`. A zero-length text constant is a `constant`. Limit: the index is built from the model's cells and array ranges only. A cell that a dynamic array formula spills into, with no cell of its own in the model and outside every `arrayRange` (spec 1's FILTER fixture in `src/engine/loadWorkbook.test.ts`, cell `S!B4`), is `empty` in the index, while spec 1's engine reports it as a formula. A binding that names such a cell as an Input_Cell or a Sort_Block cell is still rejected, with the reason empty cell instead of formula cell (Requirement 4, criteria 6 and 8, which state this exception), and exact agreement would need information the model does not hold.
 
 ### Decision R3: which sample is loaded
 

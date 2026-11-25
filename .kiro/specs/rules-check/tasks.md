@@ -67,7 +67,7 @@ Conventions that apply to every task:
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 5. Addresses, cell labels and the cell index (`src/rules`)
-  - [ ] 5.1 Implement range expansion (`src/rules/address/expand.ts`)
+  - [x] 5.1 Implement range expansion (`src/rules/address/expand.ts`)
     - Create `expandRange(sheetKey: string, range: string)` and `expandList(...)` as the design gives them: row by row, left to right, canonical addresses, built on spec 1's `parseCellAddress`. A range is two valid addresses on one sheet joined by a colon, first corner not below and not to the right of the second. Return `invalid_address` for a reversed range or a range where none is allowed, and `too_many_cells` with the count above 1,000.
     - Unit tests: `B2` alone; `B2:C3` order; `$B$2:c3` canonical; reversed corners; `A1:B2:C3`; a range with a sheet prefix inside; 1,000 cells accepted and 1,001 rejected with the count; a single column of 1,000 cells.
     - _Requirements: 4.3, 4.4, 4.5_
@@ -77,13 +77,13 @@ Conventions that apply to every task:
     - **Validates: Requirements 4.3, 4.4, 4.5**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: corner pairs near the 1,000 limit and in both orders. Oracle: a nested loop reference. Shrinks to the smallest rectangle.
 
-  - [ ] 5.3 Implement the cell index (`src/rules/cellIndex.ts`)
-    - Create `sheetKey`, `CellEntry`, `CellIndex` and `buildCellIndex(model: WorkbookModel): CellIndex` as in design Decision R2. Keys are `name.toLowerCase()` and the canonical address. A cell inside an array formula range is a `formula`. A cell beyond the used range is `empty`. A zero-length text constant is a `constant`. `entryAt` returns `undefined` only for an unknown sheet. The model is not changed.
-    - Unit tests: constants of each type, formulas, array range cells (including a cell with no entry of its own), empties, an unknown sheet, sheet names that differ only in case, integer-like sheet names, a model with no sheets.
+  - [x] 5.3 Implement the cell index (`src/rules/cellIndex.ts`)
+    - Create `sheetKey`, `CellEntry`, `CellIndex` and `buildCellIndex(model: WorkbookModel): CellIndex` as in design Decision R2. Keys are `name.toLowerCase()` and the canonical address. A cell inside an array formula range is a `formula`. A cell beyond the used range is `empty`. A zero-length text constant is a `constant`. `entryAt` returns `undefined` only for an unknown sheet. The model is not changed. Known limit: a cell that a dynamic array formula spills into, with no cell of its own and outside every `arrayRange` (spec 1's FILTER fixture, cell `S!B4`), reads as `empty`, not `formula`, because the model does not hold it.
+    - Unit tests: constants of each type, formulas, array range cells (including a cell with no entry of its own), an unannotated spill cell (no cell of its own, outside every `arrayRange`) reading as `empty`, empties, an unknown sheet, sheet names that differ only in case, integer-like sheet names, a model with no sheets.
     - Report: whether `sheetKey` here agrees with the sheet keys of spec 1. Spec 1's own `sheetKey` is private to `src/engine/planLoad.ts` and is not exported, so do not compare against it. Instead compare with the `sheetKeys` map that `loadWorkbook(model)` in `src/engine/loadWorkbook.ts` returns on its `LoadedWorkbook` (lower-cased sheet name to model sheet name): for generated models whose sheet names are pairwise distinct under `toLowerCase()`, the key set of `sheetKeys` equals the set of `sheetKey(name)` values of `buildCellIndex`, and each key maps back to the same model name through `sheetNameOf`. Names that collide under `toLowerCase()` are left out, since `planLoad` fails those sheets before `loadWorkbook` sees them.
     - _Requirements: 4.1, 4.6, 4.7, 4.8_
 
-  - [ ] 5.4 Implement Cell_Label (`src/rules/sentence/cellLabel.ts`)
+  - [x] 5.4 Implement Cell_Label (`src/rules/sentence/cellLabel.ts`)
     - Create `cellLabel(cell: ResolvedCell): string`, `parseCellLabel(label: string): ResolvedCell | undefined` and `joinLabels(labels: readonly string[]): string`. A sheet name with any character that is not a letter, digit or underscore is written in single quotes with each apostrophe doubled. `joinLabels` keeps the given order and writes "A", "A and B" or "A, B and C". Do not reuse spec 1's `listNames`, which sorts.
     - Unit tests: `Sheet1!E12`; `'My Sheet'!E12`; a name with an apostrophe; a non-ASCII letter name; an underscore name; join of 1, 2, 3 and 6 labels; order kept when the labels are not alphabetical.
     - _Requirements: 2.2, 2.7_
@@ -94,7 +94,7 @@ Conventions that apply to every task:
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: random names and addresses, lists of 1 to 6 labels. Oracle: the round trip `parseCellLabel(cellLabel(c))` equals `c`, and a string reference for joining. Shrinks to the shortest name or list.
 
 - [ ] 6. Number display (`src/rules/number`)
-  - [ ] 6.1 Implement Plain_Number (`src/rules/number/plain.ts`)
+  - [x] 6.1 Implement Plain_Number (`src/rules/number/plain.ts`)
     - Create `formatPlainNumber(n: number): string` and `roundDecimalString(text: string, decimals: number): string` by the six steps of the design's "Plain_Number": shortest decimal text of the magnitude, exponent forms expanded by string moves, round half away from zero at six decimals, at least two decimals with trailing zeros beyond the second removed, thousands grouping, hyphen-minus only when the rounded text is not all zeros.
     - Unit tests: 10052.89 reads `10,052.89`; 2.5 reads `2.50`; 0.1234567 reads `0.123457`; 1.2300004 reads `1.23`; -5000000 reads `-5,000,000.00`; -0.0000004 reads `0.00`; 1e-7; 1.5e21; a tie at the seventh decimal; 999999.9999995 carries into the integer part; 0 and -0.
     - Limit to state in the test header: rounding works on the shortest decimal text of the double, not on its exact binary value.
@@ -105,7 +105,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 2.9, 2.10, 2.11**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: doubles, and numbers built from digit strings (exponent forms, ties at the seventh decimal, negatives that round to zero). Oracle: an independent `bigint` reference that scales the shortest decimal text by 10^6, divides half up on the magnitude, then applies grouping, padding and sign. Shrinks to the smallest magnitude that differs.
 
-  - [ ] 6.3 Implement number formats and the format source (`src/rules/number/format.ts`, `src/rules/number/source.ts`)
+  - [x] 6.3 Implement number formats and the format source (`src/rules/number/format.ts`, `src/rules/number/source.ts`)
     - Create `NumberFormatSource`, `noNumberFormats` (returns `undefined` for every cell) in `source.ts`, and `parseNumberFormat(code)` and `displayNumber(n: number, formatCode: string | undefined): string` in `format.ts` by the grammar of the design's "Supported number formats": one section, a `$` or quoted prefix that may be absent, `0` or `#,##0`, one to six decimal zeros, and a `%` or quoted suffix that may be absent. `General` in any letter case, an empty code and a missing code mean no format. Anything else (`;`, `[`, `@`, `_`, `*`, `?`, `E+`, dates) falls back to a Plain_Number. Rounding reuses `roundDecimalString`. `%` moves the decimal point two places by string work. A negative number gets a hyphen-minus before the prefix, only when the rounded text is not all zeros.
     - Write text, booleans, "empty" and error codes as Requirement 2 criterion 12 says, in a small `displayValue(observed, formatCode)` helper in `format.ts`, so only numbers take a format.
     - Unit tests: each grammar case; `0.00`, `#,##0`, `$#,##0.00`, `0.0%`, `"EUR "0.00`; each rejected form falls back to the Plain_Number; `General`, `general`, `` and `undefined`; negative and rounded-to-zero values; `noNumberFormats.formatOf` for any cell.
@@ -145,8 +145,9 @@ Conventions that apply to every task:
 
   - [ ] 8.3 Implement binding validation, part 1: sheets, cells and values (`src/rules/binding/validate.ts`)
     - Create `validateBinding(spec: RuleSpec, index: CellIndex): BindingResult` and the `ResolvedBinding` it returns. This part checks, for every parameter in the order of the `RuleSpec` fields: unknown sheet, invalid address, ranges only where accepted, too many cells, formula cell, empty cell, not a number, the Sort_Block cell reasons (formula, empty, error constant), and too few rows. A Sort_Block accepts number, text and boolean constants (Drafting assumption 1). Compute `loadDerived` for the Offsetting_Pair_Pattern; the key is left out of the binding when there is no Load_Derived_Amount, never set to `undefined`, so the binding passes `isPlainData`.
+    - Lists of cells: a list (the Input_Cells of a Bounds_Rule, the Row_Cells and Input_Cells of a Totals_Rule) is a list of entries, and each entry names its own sheet (and, for an input list entry, its own probe). First a count pass over the list's entries: read each entry on its own sheet, keeping its sheet, its probe and its own issues, and using the rectangle size, not the cells. Then, only when the list's total is at most 1,000, expand each entry with `expandRange`, keeping which entry each cell came from. A list over the limit gives one too-many-cells issue with the total and builds no addresses (Requirement 4.5). Every bad entry gives its own issue; the validator does not stop at the first.
     - Create and export `BindingReasonCode` and `BindingIssue` here only as re-exports: `export type { BindingReasonCode, BindingIssue } from '../types'`. Task 1.2 declared them in `src/rules/types.ts` and promised this re-export from `binding/validate.ts`. Report this placement.
-    - Unit tests: one case per reason, a range of three bad cells giving three issues in expansion order, a cell that fails two checks listed once with both reasons, an `A01` address on an unknown sheet giving both reasons, a Sort_Block of one row, a Sort_Block with a text constant accepted, an Input_Cell with a text constant rejected with its type, `loadDerived` absent (the key is not present, and the binding passes `isPlainData`) and positive.
+    - Unit tests: one case per reason, a range of three bad cells giving three issues in expansion order, a cell that fails two checks listed once with both reasons, an `A01` address on an unknown sheet giving both reasons, two entries of one list on different sheets with the same address staying two cells, two malformed entries giving two issues, entries that each fit but together exceed 1,000 cells giving one too-many-cells issue with the total, a Sort_Block of one row, a Sort_Block with a text constant accepted, an Input_Cell with a text constant rejected with its type, `loadDerived` absent (the key is not present, and the binding passes `isPlainData`) and positive.
     - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9_
 
   - [ ] 8.4 Implement binding validation, part 2: numbers and cross checks
@@ -157,7 +158,7 @@ Conventions that apply to every task:
   - [ ] 8.5 Write property test for binding validation
     - **Property 7: Binding validation lists every reason once, in order**
     - **Validates: Requirements 1.8, 4.1, 4.2, 4.6, 4.7, 4.8, 4.9, 4.10, 4.11, 4.12, 4.13, 4.14, 4.15, 4.16**
-    - Property-based test: Kiro runs property-based tests only in the IDE. Generator: models with constants, formulas, empties and array ranges, then rules with injected faults at random positions (several per item), and valid rules. Oracle: a reference validator written separately in the test; a missing Probe_Range where one is needed is rejected, and a valid rule resolves. Shrinks to the fewest faults.
+    - Property-based test: Kiro runs property-based tests only in the IDE. Generator: models with constants, formulas, empties and array ranges, then rules with injected faults at random positions (several per item), and valid rules. Oracle: a reference validator written separately in the test, which follows the model-only reading of design Decision R2 (a cell that a dynamic array formula spills into, with no cell of its own and outside every array range, is empty for the oracle too, as an unannotated spill cell); a missing Probe_Range where one is needed is rejected, and a valid rule resolves. Shrinks to the fewest faults.
 
 - [ ] 9. Checkpoint - Pure modules
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.

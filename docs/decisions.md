@@ -3,6 +3,14 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-25: PR #43 review calls
+
+Decided by Claude under the owner's standing go-ahead, Nov 25. Codex round 1 (head `41b27d3`) and Claude Code's own review agree on both. Kiro made the spec text change.
+
+- **Unannotated spill cells: document the limit.** The cell index is built from the model only (Decision R2), so a cell that a dynamic array formula spills into, with no cell of its own and outside every `arrayRange`, reads as `empty`, while spec 1's engine reports a formula. A binding that names such a cell as an Input_Cell or a Sort_Block cell is still rejected, with the reason empty cell instead of formula cell. Exact agreement would need data the model does not hold, and option C of Decision R2 (asking the engine) changes the protocol. design.md Decision R2 and task 5.3 say so.
+- **Requirement 4, criteria 6 and 8: an explicit exception (round 2, head `71f34a5`).** Codex round 2 found the documented limit contradicts criteria 6 and 8, which give the reason formula cell for a formula cell; spec 1's owner decision of 2026-11-24 ("Spill cells come from the engine") makes spill cells formulas to spec 1. Each criterion now says that a cell a dynamic array formula spills into, with no cell of its own in the Workbook_Model and outside every array formula range, is an Empty_Cell there and is rejected with the reason empty cell. This is a change to requirements.md made under the standing go-ahead, the first one; the owner may want to review it. Task 8.5's oracle follows the same model-only reading.
+- **Lists of cells in task 8.3: count first, then expand each entry on its own sheet.** Each entry of a Bounds or Totals list names its own sheet. Task 8.3 (not yet built) now tells the validator to count the list's entries first, each on its own sheet with its probe and its own issues, and to expand each entry with `expandRange` only when the list's total is at most 1,000. Every bad entry gets its own issue, and a list over the limit gets one too-many-cells issue with the total (Requirement 4.5). `expandList` (one sheet) already counts its whole list after the blocking 1 fix.
+
 ## 2026-11-25: Standing go-ahead for spec 2
 
 The owner's words, while away from the laptop: "Also yes, update them. If you're asking me for permission, I think just keep going using best judgment from all sorts of reviews from all sorts of agents and keep going."
