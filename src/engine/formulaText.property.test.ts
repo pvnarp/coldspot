@@ -34,22 +34,20 @@ const arbText = fc.oneof(
 
 // The library limit that Property 4 excludes (owner decision "Cyclic spill read as an array",
 // 2026-11-25; hyperformulaFacts.test.ts pins it): SORT(A1:A3) at A1 spills over its own range, and
-// these texts read that range as an array, so the build throws. Measured over this pool with
-// every placement in A1:A4 and B1, annotated or not: no other pair throws.
+// a formula that reads that range as an array makes the build throw. The pool's own readers are
+// `A1:OFFSET(A1,2,0)`, the XLOOKUP, SORT and `A1:A3*1` texts, but a drawn string can be another
+// reader (the bare `A1:A3`, PR #30 review round 1, should fix 5). So when the spill is at A1, any
+// other formula on that sheet that mentions A1, A2 or A3 in any letter case or with dollar signs
+// keeps the model out. That excludes more than the limit needs, and no fewer.
 const SPILL_OVER_ITS_OWN_RANGE = '_xlfn._xlws.SORT(A1:A3)';
-const READS_A1_A3_AS_ARRAY: readonly string[] = [
-  'A1:OFFSET(A1,2,0)',
-  '_xlfn.XLOOKUP(1,A1:A3,B1:B3)',
-  '_xlfn._xlws.SORT(A1:A3)',
-  'A1:A3*1',
-];
+const MENTIONS_A1_TO_A3 = /\$?a\$?[123](?![0-9])/i;
 
 function hasCyclicSpillReadAsArray(model: WorkbookModel): boolean {
   return model.sheets.some((sheet) => {
     const formulas = sheet.cells.filter((cell) => cell.kind === 'formula');
     const spill = formulas.find((cell) => cell.address === 'A1' && cell.formula === SPILL_OVER_ITS_OWN_RANGE);
     if (spill === undefined) return false;
-    return formulas.some((cell) => cell !== spill && READS_A1_A3_AS_ARRAY.includes(cell.formula));
+    return formulas.some((cell) => cell !== spill && MENTIONS_A1_TO_A3.test(cell.formula));
   });
 }
 
@@ -76,6 +74,32 @@ const arbModel: fc.Arbitrary<WorkbookModel> = arbWorkbookModel.chain((model) => 
     };
   });
 }).filter((model) => !hasCyclicSpillReadAsArray(model));
+
+// PR #30 review round 1, should fix 5: the filter keeps out every reader that
+// hyperformulaFacts.test.ts pins as throwing, beside the spill at A1.
+describe('Property 4 generator', () => {
+  it('keeps out the spill at A1 beside each pinned reader of A1:A3', () => {
+    for (const reader of ['A1:A3', 'A1:A3*1', 'A1:OFFSET(A1,2,0)', '_xlfn._xlws.SORT(A1:A3)', '_xlfn.XLOOKUP(1,A1:A3,A1:A3)', '$a$1:a3']) {
+      const model: WorkbookModel = {
+        fileName: 'p4.xlsx',
+        date1904: false,
+        sheets: [
+          {
+            name: 'S',
+            visibility: 'visible',
+            cells: [
+              { address: 'A1', kind: 'formula', formula: SPILL_OVER_ITS_OWN_RANGE },
+              { address: 'B4', kind: 'formula', formula: reader },
+            ],
+          },
+        ],
+        names: [],
+        externalLinks: [],
+      };
+      expect(hasCyclicSpillReadAsArray(model), reader).toBe(true);
+    }
+  });
+});
 
 describe('formulaTextOf', () => {
   // Feature: workbook-import-formula-runner, Property 4: The engine reports the model's formula text
