@@ -503,7 +503,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 2.5, 3.11, 3.12, 3.13, 3.14, 3.15, 3.16, 3.17, 3.8, 3.9**
     - Property-based test: Kiro runs property-based tests only in the IDE. Use `arbBytesDuration` (durations around 15 000 ms, never finishing, late results at any later time including after a second open, fetches that fail before 15 000 ms with a network error or any non-success status including a missing bundled file, and a second open after a stop or failure). The outcome is `read_timeout` or `fetch_timeout` exactly above 15 000 ms and `fetch_failed` on failure, late bytes never reach an importer, no Import_Worker is created (counting constructor), no engine load starts, the `AbortController` is aborted for a fetch, a loaded workbook is kept or the empty state shows, and a retry starts from the beginning with nothing carried over.
 
-  - [ ] 20.8 Implement the workbook state reducer
+  - [x] 20.8 Implement the workbook state reducer
     - Create `src/client/workbookState.ts`: `WorkbookState` and the pure reducer with the events `openStarted`, `importRejected`, `loaded`, `partial`, `engineFailed` and the rules of the design table (a rejection or partial load keeps the current workbook, or shows the empty state with no Findings when there is none; `openStarted` clears the previous partial-load entry, which otherwise lasts until the user opens another file; `engineFailed` discards the workbook, its Findings and any partial-load entry; `loaded` replaces the workbook and its Findings).
     - Unit tests for each event and the empty-state cases.
     - _Requirements: 1.5, 1.6, 3.8, 3.9, 13.1, 13.6, 14.1, 14.6_
