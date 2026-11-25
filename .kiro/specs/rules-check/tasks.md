@@ -21,15 +21,15 @@ Conventions that apply to every task:
 
 ## Tasks
 
-- [ ] 1. Check the starting point and define the rule types
-  - [ ] 1.1 Confirm that spec 1 is built and record the facts this plan relies on
+- [x] 1. Check the starting point and define the rule types
+  - [x] 1.1 Confirm that spec 1 is built and record the facts this plan relies on
     - Read, do not change: `src/client/workbookState.ts`, `src/client/WorkbookService.ts`, `src/client/EngineClient.ts`, `src/log/safeLog.ts`, `src/worker/protocol.ts`, `src/samples/manifest.ts`, `src/app/App.tsx`, `src/app/SampleList.tsx`, `src/model/address.ts`, `src/model/rejections.ts`, `src/engine/lookup/order.ts`, `src/model/isPlainData.ts`, `src/testing/fakeWorker.ts`, `scripts/make-samples.ts`, `src/security/sourceScan.test.ts`, `src/security/importGraph.test.ts` and `src/security/dataStaysInBrowser.property.test.ts` (spec 1 tasks 22.3, 22.4 and 22.5), `src/testing/sourceScan.ts` and `src/testing/importGraph.ts` (the helpers those scans use), and `check_app` in `local-ci/gate.sh`.
     - Run `docker compose run --rm dev npm run typecheck`, `lint`, `test` and `build`, and report exactly what each printed. This plan starts after spec 1 groups 1 to 24 are built. If any task in those groups is not built, stop and name it.
     - Report: where the sheet name comparison function (`sheetKey`) lives (on main it is a private function of `src/engine/planLoad.ts`, not exported; `loadWorkbook` in `src/engine/loadWorkbook.ts` returns `sheetKeys`, a map from lower-cased sheet name to model sheet name); how `SampleId` is defined (a standalone union, or derived from the manifest entries); who creates the `EngineClient` today; how the `loaded(w)` event builds a `LoadedWorkbook`; whether `Fault` and `FaultCode` match the design's CR-5 starting point; whether the Vitest config includes `src/**/*.test.ts` and `*.test.tsx`; whether `check_app` runs `npm test`.
     - Do not run `bash local-ci/gate.sh quick` here. The owner runs it on a clean committed head.
     - _Requirements: 20.1, 20.3_
 
-  - [ ] 1.2 Define the rule types and constants (`src/rules/types.ts`)
+  - [x] 1.2 Define the rule types and constants (`src/rules/types.ts`)
     - Create `src/rules/types.ts` with the types and constants of the design's "Types and functions" and "Data Models": `CellInput`, `RangeInput`, `ProbeRangeInput`, `InputSpec`, `InputListEntry`, `RuleSpec` (non-empty tuples for the lists of Bounds and Totals), `RuleId`, `Rule` (no Expected_Status field), `PROBE_BUDGET` (2000), `EQUALITY_TOLERANCE` (0.000001), `CheckConfig`, `defaultCheckConfig`, `ResolvedCell`, `ResolvedProbe`, `ResolvedInput`, `ResolvedBlock`, `ResolvedBinding`, `Slot`, `Scenario`, `RuleStatus`, `NotNarrowedNote`, `NOT_NARROWED_TEXT` (the three exact sentences of the glossary), `ExpectedValue`, `BrokenDetail`, `CantTestDetail`, `NotRunDetail`, `RuleResult`.
     - Placement: `Observed`, `BindingReasonCode` and `BindingIssue` are used by these result types. Declare them in `src/rules/types.ts` and re-export them from `src/rules/compare/observed.ts` and `src/rules/binding/validate.ts`, where the design places them, so no import cycle forms. Report this placement.
     - Unit tests: the three note sentences equal the glossary text exactly; `defaultCheckConfig` has `probeBudget` 2000 and `narrowingCap` 2000; sample specs and results pass `isPlainData`; type tests with `@ts-expect-error` lines show that a Bounds or Totals spec with an empty input list does not compile and that `Rule` has no `expectedStatus` key.
@@ -118,7 +118,7 @@ Conventions that apply to every task:
 
 - [ ] 7. Rule sentences (`src/rules/sentence/ruleSentence.ts`)
   - [ ] 7.1 Add generators for resolved bindings
-    - Create `src/testing/arbRules.ts` with `arbProbeRange` (decimals, negatives, large counts, load outside the range), `arbResolvedCell` (names with spaces, quotes, non-ASCII) and `arbBinding` (a `ResolvedBinding` of every kind, with random labels and numbers). Later tasks add `arbCellIndex`, `arbRule` and `arbFaultyRule` to this file.
+    - Create `src/testing/arbRules.ts` with `arbProbeRange` (decimals, negatives, large counts, load outside the range), `arbResolvedCell` (names with spaces, quotes, non-ASCII) and `arbBinding` (a `ResolvedBinding` of every kind, with random labels and numbers; an offsetting binding leaves the `loadDerived` key out when it has no derived amount, never sets it to `undefined`, and the generator produces both an absent and a positive derived amount). Later tasks add `arbCellIndex`, `arbRule` and `arbFaultyRule` to this file.
     - Unit tests: generated bindings satisfy the type's invariants (min not above max, resolution above 0, non-empty lists) and pass `isPlainData`.
     - _Requirements: 2.8_
 
@@ -144,8 +144,9 @@ Conventions that apply to every task:
     - _Requirements: 4.16_
 
   - [ ] 8.3 Implement binding validation, part 1: sheets, cells and values (`src/rules/binding/validate.ts`)
-    - Create `validateBinding(spec: RuleSpec, index: CellIndex): BindingResult` and the `ResolvedBinding` it returns. This part checks, for every parameter in the order of the `RuleSpec` fields: unknown sheet, invalid address, ranges only where accepted, too many cells, formula cell, empty cell, not a number, the Sort_Block cell reasons (formula, empty, error constant), and too few rows. A Sort_Block accepts number, text and boolean constants (Drafting assumption 1). Compute `loadDerived` for the Offsetting_Pair_Pattern.
-    - Unit tests: one case per reason, a range of three bad cells giving three issues in expansion order, a cell that fails two checks listed once with both reasons, an `A01` address on an unknown sheet giving both reasons, a Sort_Block of one row, a Sort_Block with a text constant accepted, an Input_Cell with a text constant rejected with its type, `loadDerived` present and absent.
+    - Create `validateBinding(spec: RuleSpec, index: CellIndex): BindingResult` and the `ResolvedBinding` it returns. This part checks, for every parameter in the order of the `RuleSpec` fields: unknown sheet, invalid address, ranges only where accepted, too many cells, formula cell, empty cell, not a number, the Sort_Block cell reasons (formula, empty, error constant), and too few rows. A Sort_Block accepts number, text and boolean constants (Drafting assumption 1). Compute `loadDerived` for the Offsetting_Pair_Pattern; the key is left out of the binding when there is no Load_Derived_Amount, never set to `undefined`, so the binding passes `isPlainData`.
+    - Create and export `BindingReasonCode` and `BindingIssue` here only as re-exports: `export type { BindingReasonCode, BindingIssue } from '../types'`. Task 1.2 declared them in `src/rules/types.ts` and promised this re-export from `binding/validate.ts`. Report this placement.
+    - Unit tests: one case per reason, a range of three bad cells giving three issues in expansion order, a cell that fails two checks listed once with both reasons, an `A01` address on an unknown sheet giving both reasons, a Sort_Block of one row, a Sort_Block with a text constant accepted, an Input_Cell with a text constant rejected with its type, `loadDerived` absent (the key is not present, and the binding passes `isPlainData`) and positive.
     - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9_
 
   - [ ] 8.4 Implement binding validation, part 2: numbers and cross checks
