@@ -352,63 +352,68 @@ describe('Property 15: unsupported functions', () => {
 
   // Feature: workbook-import-formula-runner, Property 15: Unsupported functions are marked and never pass, directly and through names
   it('marks unsupported functions at any depth and through names, and never lets a cell pass', () => {
-    const seen = {
-      direct: 0,
-      viaName: 0,
-      viaChain: 0,
-      wrapped: 0,
-      lookup: 0,
-      indirect: 0,
-      clean: 0,
-    };
+    const newSeen = (): Seen => ({ direct: 0, viaName: 0, viaChain: 0, wrapped: 0, lookup: 0, indirect: 0, clean: 0 });
+    // Coverage floors are counted over a fixed-seed sample of the same generator, so they do not
+    // depend on the run's seed (task 18.3). The random cases still run every check.
+    const floorSample: Layout[] = fc.sample(arbLayout, { seed: 23, numRuns: Math.max(RUNS, 150) });
+    const seen = newSeen();
 
     // The real engine registry: LOOKUP and INDIRECT are not registered, so every generated call is
     // unsupported. The facade runs the whole path: load, analyze, run.
     fc.assert(
-      fc.property(arbLayout, (layout) => checkFullPath(layout, seen)),
+      fc.property(arbLayout, (layout) => checkFullPath(layout, newSeen())),
       { numRuns: RUNS },
     );
+    for (const layout of floorSample) checkFullPath(layout, seen);
     for (const [what, count] of Object.entries(seen)) expect(count, what).toBeGreaterThan(0);
 
     // The same whole path with a registry that registers LOOKUP: LOOKUP stays unsupported (9.1), so
     // every expectation is the same.
-    const seenWithLookup: Seen = { direct: 0, viaName: 0, viaChain: 0, wrapped: 0, lookup: 0, indirect: 0, clean: 0 };
+    const seenWithLookup: Seen = newSeen();
     registry.addLookup = true;
-    fc.assert(
-      fc.property(arbLayout, (layout) => checkFullPath(layout, seenWithLookup)),
-      { numRuns: RUNS },
-    );
-    registry.addLookup = false;
+    try {
+      fc.assert(
+        fc.property(arbLayout, (layout) => checkFullPath(layout, newSeen())),
+        { numRuns: RUNS },
+      );
+      for (const layout of floorSample) checkFullPath(layout, seenWithLookup);
+    } finally {
+      registry.addLookup = false;
+    }
     expect(seenWithLookup.lookup).toBeGreaterThan(0);
 
     // A registry that registers LOOKUP: LOOKUP stays unsupported (9.1). The other functions are
     // registered by this fake, so they give no reason. The pure collector takes the registry.
     let lookupSeen = 0;
+    const checkPure = (layout: Layout): boolean => {
+      const expected = expectedReasons(layout, () => true);
+      const defs: NameDefinition[] = nameDefinitions(layout).map((n) => ({
+        name: n.name,
+        scope: null,
+        text: n.reference,
+        usable: true,
+      }));
+      const reasons = collectOwnReasons(
+        { text: cellFormula(layout), isArray: false, isParsable: true },
+        {
+          sheet: SHEET,
+          isSupported: () => true,
+          names: defs,
+          links: [],
+          evaluateArg: () => ({ type: 'empty' }),
+        },
+      );
+      expect(reasons).toEqual(expected);
+      expect(reasons.some((r) => r.type === 'volatile')).toBe(false);
+      return expected.length > 0;
+    };
     fc.assert(
       fc.property(arbLayout, (layout) => {
-        const expected = expectedReasons(layout, () => true);
-        const defs: NameDefinition[] = nameDefinitions(layout).map((n) => ({
-          name: n.name,
-          scope: null,
-          text: n.reference,
-          usable: true,
-        }));
-        const reasons = collectOwnReasons(
-          { text: cellFormula(layout), isArray: false, isParsable: true },
-          {
-            sheet: SHEET,
-            isSupported: () => true,
-            names: defs,
-            links: [],
-            evaluateArg: () => ({ type: 'empty' }),
-          },
-        );
-        expect(reasons).toEqual(expected);
-        if (expected.length > 0) lookupSeen += 1;
-        expect(reasons.some((r) => r.type === 'volatile')).toBe(false);
+        checkPure(layout);
       }),
       { numRuns: 300 },
     );
+    for (const layout of floorSample) if (checkPure(layout)) lookupSeen += 1;
     expect(lookupSeen).toBeGreaterThan(0);
 
     // INDIRECT directly: unsupportedFunction, not volatile.

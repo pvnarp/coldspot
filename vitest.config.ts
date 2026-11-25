@@ -11,6 +11,8 @@ export default defineConfig({
     // 15 took 5.1 seconds under full load (PR #30). Not confirmed. A test that needs more still
     // sets its own timeout.
     testTimeout: 60_000,
+    // Sets the fast-check seed from FC_SEED when it is an integer (task 18.3).
+    setupFiles: ['src/testing/fastCheckSeed.setup.ts'],
     include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.ts'],
     exclude: ['e2e/**', 'node_modules/**', 'dist/**'],
   },

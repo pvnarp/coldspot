@@ -82,47 +82,72 @@ function typeOf(value: ScalarValue): string {
   return value === null ? 'null' : typeof value;
 }
 
+interface Tally {
+  types: Set<string>;
+  targetsSeen: Set<string>;
+  numericText: number;
+  leadingApostrophe: number;
+  empty: number;
+  runs: number;
+}
+
+type Case = [{ sheet: string; address: string }, ScalarValue, 'same' | 'lower' | 'dollars'];
+
+const arbCase: fc.Arbitrary<Case> = fc.tuple(
+  fc.constantFrom(...TARGETS),
+  arbValue,
+  fc.constantFrom<'same' | 'lower' | 'dollars'>('same', 'lower', 'dollars'),
+);
+
+// Coverage floors are counted over a fixed-seed sample of the same generator, so they do not
+// depend on the run's seed (task 18.3). The random cases below still run every check.
+const FLOOR_SAMPLE: Case[] = fc.sample(arbCase, { seed: 23, numRuns: 400 });
+
 describe('assigned cells', () => {
   // Feature: workbook-import-formula-runner, Property 13: An assigned cell echoes its assigned value
   it('returns the assigned value, with the same type, for an assigned cell listed as an output', () => {
     const engine = new FormulaEngine();
     expect(engine.load(MODEL).status).toBe('loaded');
 
-    const types = new Set<string>();
-    const targetsSeen = new Set<string>();
-    let numericText = 0;
-    let leadingApostrophe = 0;
-    let empty = 0;
-    let runs = 0;
+    const checkCase = (tally: Tally, [target, value, spelling]: Case): void => {
+      const address = spelling === 'lower' ? target.address.toLowerCase() : spelling === 'dollars' ? target.address.replace(/^([A-Z]+)(\d+)$/, '$$$1$$$2') : target.address;
+      const sheet = spelling === 'lower' ? target.sheet.toLowerCase() : target.sheet;
+      const request: ScenarioRequest = {
+        inputs: [{ sheet: target.sheet, address: target.address, value }],
+        outputs: [{ sheet, address }],
+      };
+      const outcome = engine.run(request);
+      tally.runs += 1;
+      tally.types.add(typeOf(value));
+      tally.targetsSeen.add(`${target.sheet}!${target.address}`);
+      if (typeof value === 'string' && value !== '' && Number.isFinite(Number(value))) tally.numericText += 1;
+      if (typeof value === 'string' && value.startsWith("'")) tally.leadingApostrophe += 1;
+      if (value === '' || value === null) tally.empty += 1;
+
+      expect(outcome.results).toHaveLength(1);
+      const result = outcome.results[0];
+      expect(result).toStrictEqual({ kind: 'value', value });
+      if (result?.kind === 'value') expect(typeOf(result.value)).toBe(typeOf(value));
+    };
+    const newTally = (): Tally => ({
+      types: new Set(),
+      targetsSeen: new Set(),
+      numericText: 0,
+      leadingApostrophe: 0,
+      empty: 0,
+      runs: 0,
+    });
 
     fc.assert(
-      fc.property(
-        fc.constantFrom(...TARGETS),
-        arbValue,
-        fc.constantFrom('same', 'lower', 'dollars'),
-        (target, value, spelling) => {
-          const address = spelling === 'lower' ? target.address.toLowerCase() : spelling === 'dollars' ? target.address.replace(/^([A-Z]+)(\d+)$/, '$$$1$$$2') : target.address;
-          const sheet = spelling === 'lower' ? target.sheet.toLowerCase() : target.sheet;
-          const request: ScenarioRequest = {
-            inputs: [{ sheet: target.sheet, address: target.address, value }],
-            outputs: [{ sheet, address }],
-          };
-          const outcome = engine.run(request);
-          runs += 1;
-          types.add(typeOf(value));
-          targetsSeen.add(`${target.sheet}!${target.address}`);
-          if (typeof value === 'string' && value !== '' && Number.isFinite(Number(value))) numericText += 1;
-          if (typeof value === 'string' && value.startsWith("'")) leadingApostrophe += 1;
-          if (value === '' || value === null) empty += 1;
-
-          expect(outcome.results).toHaveLength(1);
-          const result = outcome.results[0];
-          expect(result).toStrictEqual({ kind: 'value', value });
-          if (result?.kind === 'value') expect(typeOf(result.value)).toBe(typeOf(value));
-        },
-      ),
+      fc.property(arbCase, (c) => {
+        checkCase(newTally(), c);
+      }),
       { numRuns: 300 },
     );
+
+    const floor = newTally();
+    for (const c of FLOOR_SAMPLE) checkCase(floor, c);
+    const { types, targetsSeen, numericText, leadingApostrophe, empty, runs } = floor;
 
     // The echo does not leak into the workbook: the next run with no input reads the load-time cell.
     fc.assert(

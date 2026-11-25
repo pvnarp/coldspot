@@ -97,75 +97,93 @@ function errorFindings(findings: readonly Finding[]): Extract<Finding, { kind: '
   return findings.filter((finding): finding is Extract<Finding, { kind: 'errorValue' }> => finding.kind === 'errorValue');
 }
 
+interface Tally {
+  runs: number;
+  unmarkedSeen: number;
+  markedSeen: number;
+  dependentsSeen: number;
+  codes: Set<string>;
+}
+
+function newTally(): Tally {
+  return { runs: 0, unmarkedSeen: 0, markedSeen: 0, dependentsSeen: 0, codes: new Set() };
+}
+
+// Coverage floors are counted over a fixed-seed sample of the same generator, so they do not
+// depend on the run's seed (task 18.3). The random cases below still run every check.
+const FLOOR_SAMPLE: Plan[] = fc.sample(arbPlan, { seed: 23, numRuns: 150 });
+
+function checkPlan(tally: Tally, plan: Plan): void {
+  tally.runs += 1;
+  const unmarkedFormulas = plan.unmarked.map((spec) => (WRAPPERS[spec.wrap] as (f: string) => string)(spec.base.formula));
+  const dependentFormulas: string[] = [];
+  // A dependent of a marked cell: cell index (in the final list) of each marked cell.
+  const formulas = [...unmarkedFormulas, ...plan.marked];
+  const markedStart = unmarkedFormulas.length;
+  for (let i = 0; i < plan.dependents && plan.marked.length > 0; i += 1) {
+    dependentFormulas.push(`A${markedStart + (i % plan.marked.length) + 2}+1/A1`);
+  }
+  formulas.push(...dependentFormulas);
+
+  const engine = new FormulaEngine();
+  const outcome = engine.load(modelOf(formulas));
+  expect(outcome.status).toBe('loaded');
+  if (outcome.status !== 'loaded') return;
+  const found = errorFindings(outcome.findings);
+
+  // 10.1 and 10.6: the Findings are exactly the unmarked error cells, with the exact text.
+  const expected = plan.unmarked.map((spec, index) =>
+    errorValueFinding(
+      { sheet: 'Sheet1', address: `A${index + 2}` },
+      unmarkedFormulas[index] as string,
+      spec.base.code as ErrorCode,
+    ),
+  );
+  expect(found).toEqual(expected);
+  // The cell, formula and code read from the Findings themselves and compared with the plan
+  // (10.1, 10.2), not only through the constructor that the analysis also uses (PR #30 review
+  // round 1, should fix 7).
+  expect(found.map((x) => (x.kind === 'errorValue' ? [x.cell.sheet, x.cell.address, x.formula, x.code] : []))).toEqual(
+    plan.unmarked.map((spec, index) => ['Sheet1', `A${index + 2}`, unmarkedFormulas[index], spec.base.code]),
+  );
+  tally.unmarkedSeen += expected.length;
+  for (const spec of plan.unmarked) tally.codes.add(spec.base.code);
+
+  // 10.6: no Finding of kind errorValue for a marked cell or a dependent of one.
+  const markedAddresses = new Set<string>();
+  for (let i = markedStart; i < formulas.length; i += 1) markedAddresses.add(`A${i + 2}`);
+  for (const finding of found) expect(markedAddresses.has(finding.cell.address)).toBe(false);
+  tally.markedSeen += plan.marked.length;
+  tally.dependentsSeen += dependentFormulas.length;
+
+  // 10.2: the scenario result carries the same code for an unmarked cell, and cannotTest for
+  // a marked cell (a mark is never reported as an error value).
+  const run = engine.run({
+    inputs: [],
+    outputs: formulas.map((_, index) => ({ sheet: 'Sheet1', address: `A${index + 2}` })),
+  });
+  const results: CellResult[] = run.results;
+  plan.unmarked.forEach((spec, index) => {
+    expect(results[index]).toEqual({ kind: 'error', code: spec.base.code });
+  });
+  for (let i = markedStart; i < formulas.length; i += 1) {
+    expect((results[i] as CellResult).kind).toBe('cannotTest');
+  }
+}
+
 describe('error values', () => {
   // Feature: workbook-import-formula-runner, Property 18: Error values are reported with their code, and only for unmarked cells
   it('reports each error code in the Finding and the run result for unmarked cells, and none for marked cells', () => {
-    let runs = 0;
-    let unmarkedSeen = 0;
-    let markedSeen = 0;
-    let dependentsSeen = 0;
-    const codes = new Set<string>();
-
     fc.assert(
       fc.property(arbPlan, (plan) => {
-        runs += 1;
-        const unmarkedFormulas = plan.unmarked.map((spec) => (WRAPPERS[spec.wrap] as (f: string) => string)(spec.base.formula));
-        const dependentFormulas: string[] = [];
-        // A dependent of a marked cell: cell index (in the final list) of each marked cell.
-        const formulas = [...unmarkedFormulas, ...plan.marked];
-        const markedStart = unmarkedFormulas.length;
-        for (let i = 0; i < plan.dependents && plan.marked.length > 0; i += 1) {
-          dependentFormulas.push(`A${markedStart + (i % plan.marked.length) + 2}+1/A1`);
-        }
-        formulas.push(...dependentFormulas);
-
-        const engine = new FormulaEngine();
-        const outcome = engine.load(modelOf(formulas));
-        expect(outcome.status).toBe('loaded');
-        if (outcome.status !== 'loaded') return;
-        const found = errorFindings(outcome.findings);
-
-        // 10.1 and 10.6: the Findings are exactly the unmarked error cells, with the exact text.
-        const expected = plan.unmarked.map((spec, index) =>
-          errorValueFinding(
-            { sheet: 'Sheet1', address: `A${index + 2}` },
-            unmarkedFormulas[index] as string,
-            spec.base.code as ErrorCode,
-          ),
-        );
-        expect(found).toEqual(expected);
-        // The cell, formula and code read from the Findings themselves and compared with the plan
-        // (10.1, 10.2), not only through the constructor that the analysis also uses (PR #30 review
-        // round 1, should fix 7).
-        expect(found.map((x) => (x.kind === 'errorValue' ? [x.cell.sheet, x.cell.address, x.formula, x.code] : []))).toEqual(
-          plan.unmarked.map((spec, index) => ['Sheet1', `A${index + 2}`, unmarkedFormulas[index], spec.base.code]),
-        );
-        unmarkedSeen += expected.length;
-        for (const spec of plan.unmarked) codes.add(spec.base.code);
-
-        // 10.6: no Finding of kind errorValue for a marked cell or a dependent of one.
-        const markedAddresses = new Set<string>();
-        for (let i = markedStart; i < formulas.length; i += 1) markedAddresses.add(`A${i + 2}`);
-        for (const finding of found) expect(markedAddresses.has(finding.cell.address)).toBe(false);
-        markedSeen += plan.marked.length;
-        dependentsSeen += dependentFormulas.length;
-
-        // 10.2: the scenario result carries the same code for an unmarked cell, and cannotTest for
-        // a marked cell (a mark is never reported as an error value).
-        const run = engine.run({
-          inputs: [],
-          outputs: formulas.map((_, index) => ({ sheet: 'Sheet1', address: `A${index + 2}` })),
-        });
-        const results: CellResult[] = run.results;
-        plan.unmarked.forEach((spec, index) => {
-          expect(results[index]).toEqual({ kind: 'error', code: spec.base.code });
-        });
-        for (let i = markedStart; i < formulas.length; i += 1) {
-          expect((results[i] as CellResult).kind).toBe('cannotTest');
-        }
+        checkPlan(newTally(), plan);
       }),
       { numRuns: 150 },
     );
+
+    const floor = newTally();
+    for (const plan of FLOOR_SAMPLE) checkPlan(floor, plan);
+    const { runs, unmarkedSeen, markedSeen, dependentsSeen, codes } = floor;
 
     // Fixed examples, so the generator's claim does not rest on random picks alone.
     const fixed = new FormulaEngine();
@@ -180,7 +198,7 @@ describe('error values', () => {
       { kind: 'error', code: '#DIV/0!' },
     ]);
 
-    // The generators reach what the property claims.
+    // The fixed-seed sample reaches what the property claims.
     expect(runs).toBeGreaterThanOrEqual(100);
     expect(unmarkedSeen).toBeGreaterThan(200);
     expect(markedSeen).toBeGreaterThan(100);
