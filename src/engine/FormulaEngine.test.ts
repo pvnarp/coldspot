@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Finding } from '../model/findings';
-import { macrosFinding } from '../model/findings';
+import { externalLinkFinding, macrosFinding, pivotTableFinding } from '../model/findings';
 import type { CellModel, WorkbookModel } from '../model/workbook';
 import { FormulaEngine } from './FormulaEngine';
 import { analyze as realAnalyze } from './analyze';
@@ -75,6 +75,34 @@ describe('FormulaEngine.load', () => {
     expect(outcome.findings[1]).toBe(notice);
   });
 
+  // PR #30 review round 1, blocking 1: the notices follow the Finding order of the design (analyze
+  // step 6), not the order the importer produced them in. A notice with no sheet comes before
+  // every sheet notice, and sheet notices follow the tab order.
+  it('puts the notices in the Finding order: workbook notices first, then sheet notices by tab', () => {
+    const engine = new FormulaEngine({ build: trackingBuilder() });
+    const model: WorkbookModel = {
+      fileName: 'p.xlsx',
+      date1904: false,
+      sheets: [
+        { name: 'First', visibility: 'visible', cells: [num('A1', 1), f('B1', 'NOW()')] },
+        { name: 'Second', visibility: 'visible', cells: [num('A1', 1)] },
+      ],
+      names: [],
+      externalLinks: [],
+    };
+    // The order inspectPackage produces: macros, pivot tables by part, then the link notice.
+    const notices = [macrosFinding(), pivotTableFinding('Second'), pivotTableFinding('First'), externalLinkFinding()];
+    const outcome = engine.load(model, notices);
+    if (outcome.status !== 'loaded') throw new Error('expected loaded');
+    expect(outcome.findings[0]?.kind).toBe('cannotTest');
+    expect(outcome.findings.slice(1)).toEqual([
+      macrosFinding(),
+      externalLinkFinding(),
+      pivotTableFinding('First'),
+      pivotTableFinding('Second'),
+    ]);
+  });
+
   it('replaces the old workbook and its Findings on a clean load, and destroys the old instance', () => {
     const engine = new FormulaEngine({ build: trackingBuilder() });
     const first = engine.load(book('a.xlsx', [num('A1', 1), f('B1', 'NOW()')]));
@@ -129,6 +157,31 @@ describe('FormulaEngine.load', () => {
     failNext = true;
     expect(() => engine.load(B)).toThrow('analysis broke');
     expect(tracked.map((t) => t.destroyed)).toEqual([0, 1]);
+    expect(engine.run(request('Sheet1', 'B1')).results).toEqual([{ kind: 'value', value: 2 }]);
+    expect(engine.formulaTextOf('Sheet1', 'B1')).toBe('A1+1');
+    expect(engine.formulaTextOf('Other', 'B1')).toBeUndefined();
+  });
+
+  // PR #30 review round 1, should fix 1 (load step 7): the old instance is destroyed before the
+  // candidate is made active, so a throw there leaves the old workbook active and destroys the
+  // candidate.
+  it('when destroying the old instance throws, keeps the old workbook active and destroys the candidate', () => {
+    let builds = 0;
+    const engine = new FormulaEngine({
+      build: trackingBuilder((real) => {
+        builds += 1;
+        if (builds !== 1) return real;
+        return {
+          ...real,
+          destroy: () => {
+            throw new Error('destroy broke');
+          },
+        };
+      }),
+    });
+    engine.load(A);
+    expect(() => engine.load(B)).toThrow('destroy broke');
+    expect(tracked[1]?.destroyed).toBe(1);
     expect(engine.run(request('Sheet1', 'B1')).results).toEqual([{ kind: 'value', value: 2 }]);
     expect(engine.formulaTextOf('Sheet1', 'B1')).toBe('A1+1');
     expect(engine.formulaTextOf('Other', 'B1')).toBeUndefined();

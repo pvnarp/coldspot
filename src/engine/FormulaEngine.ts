@@ -4,7 +4,7 @@ import type { ScenarioOutcome, ScenarioRequest } from '../model/results';
 import { describePartialLoad, summarize } from '../model/summary';
 import type { LoadOutcome } from '../model/summary';
 import type { WorkbookModel } from '../model/workbook';
-import { analyze as analyzeWorkbook } from './analyze';
+import { analyze as analyzeWorkbook, orderFindings } from './analyze';
 import type { AnalysisResult } from './analyze';
 import { loadWorkbook } from './loadWorkbook';
 import type { EngineBuilder, LoadedWorkbook } from './loadWorkbook';
@@ -49,8 +49,9 @@ export class FormulaEngine {
   }
 
   // Loads a workbook (design, `load` steps 1, 6 and 7). `notices` are the out-of-scope Findings
-  // that the importer produced for this model, kept after the engine Findings in the order given
-  // (they sort last, as the kind order of `analyze` puts them). A sheet that cannot load gives
+  // that the importer produced for this model. They are placed by the Finding order of the design
+  // (kind, then tab order), so they follow the engine Findings, a notice with no sheet comes
+  // first, and sheet notices follow the tabs. A sheet that cannot load gives
   // `partial` and builds nothing, so the active workbook stays as it was. Any throw destroys the
   // candidate, leaves the active workbook alone and propagates to the host.
   load(model: WorkbookModel, notices: readonly Finding[] = []): LoadOutcome {
@@ -60,23 +61,26 @@ export class FormulaEngine {
     }
 
     const loaded = loadWorkbook(model, this.parts.build);
-    let analysis: AnalysisResult;
+    // Everything that can throw runs before the swap: the analysis, the result, then the destroy
+    // of the old instance (step 7). A throw destroys the candidate and leaves the active workbook
+    // as it was (PR #30 review round 1, should fix 1).
+    let next: ActiveWorkbook;
+    let outcome: LoadOutcome;
     try {
-      analysis = (this.parts.analyze ?? analyzeWorkbook)(loaded, model);
+      const analysis = (this.parts.analyze ?? analyzeWorkbook)(loaded, model);
+      next = { loaded, analysis, formulas: formulaTexts(model) };
+      outcome = {
+        status: 'loaded',
+        summary: summarize(model),
+        findings: orderFindings(model, [analysis.findings, notices]),
+      };
+      this.active?.loaded.engine.destroy();
     } catch (error) {
       loaded.engine.destroy();
       throw error;
     }
-
-    // The candidate is complete. Swap it in, then destroy the old instance.
-    const old = this.active;
-    this.active = { loaded, analysis, formulas: formulaTexts(model) };
-    old?.loaded.engine.destroy();
-    return {
-      status: 'loaded',
-      summary: summarize(model),
-      findings: [...analysis.findings, ...notices],
-    };
+    this.active = next;
+    return outcome;
   }
 
   // Runs one scenario. With no workbook it throws the `no_workbook` rejection (8.5). A rejection
@@ -84,8 +88,12 @@ export class FormulaEngine {
   // rejection or an outcome (7.9).
   run(request: ScenarioRequest): ScenarioOutcome {
     const active = this.active;
-    validateRequest(request, active?.loaded);
-    if (active === undefined) throw new Error('unreachable: validateRequest rejects without a workbook');
+    // `runScenario` validates the request against the workbook, so the facade validates only when
+    // there is none (one validation per run, PR #30 review round 1, should fix 2).
+    if (active === undefined) {
+      validateRequest(request, undefined);
+      throw new Error('unreachable: validateRequest rejects without a workbook');
+    }
     return runScenario(active.loaded, active.analysis.marks, request);
   }
 

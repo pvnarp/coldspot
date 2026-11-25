@@ -295,6 +295,53 @@ describe('runScenario: failed runs (7.9)', () => {
     expect(written).toEqual([5, 1]);
   });
 
+  // PR #30 review round 1, should fix 2: input resolution is part of the run, so a throw there is
+  // a fault with no library text, like a throw while writing or reading.
+  it('raises run_exception with no library text when resolving an input throws', () => {
+    const { loaded, marks } = setup();
+    let writes = 0;
+    const target = fake(loaded, {
+      sheetId: () => {
+        throw new Error('LIBRARYTEXT');
+      },
+      setCells: (w) => {
+        writes += 1;
+        loaded.engine.setCells(w);
+      },
+    });
+    const fault = faultOf(() => runScenario(target, marks, request));
+    expect(fault.code).toBe('run_exception');
+    expect(fault.message).not.toContain('LIBRARYTEXT');
+    expect(writes).toBe(0);
+  });
+
+  // PR #30 review round 1, should fix 2: a write batch that applied its first write and then threw
+  // is restored in full.
+  it('restores every input when the write batch throws after applying part of it', () => {
+    const { loaded, marks } = setup();
+    let calls = 0;
+    const target = fake(loaded, {
+      setCells: (w) => {
+        calls += 1;
+        if (calls === 1) {
+          loaded.engine.setCells(w.slice(0, 1));
+          throw new Error('LIBRARYTEXT');
+        }
+        loaded.engine.setCells(w);
+      },
+    });
+    const twoInputs: ScenarioRequest = {
+      inputs: [put('Sheet1', 'A1', 5), put('Sheet1', 'A2', 7)],
+      outputs: [out('Sheet1', 'B1')],
+    };
+    const sheet = loaded.engine.sheetId('Sheet1') ?? -1;
+    expect(faultOf(() => runScenario(target, marks, twoInputs)).code).toBe('run_exception');
+    expect(calls).toBe(2);
+    expect(loaded.engine.cellSerialized({ sheet, row: 0, col: 0 })).toBe(1);
+    expect(loaded.engine.cellSerialized({ sheet, row: 1, col: 0 })).toBe(2);
+    expect(loaded.engine.cellValue({ sheet, row: 0, col: 1 })).toBe(3);
+  });
+
   it('raises run_exception when reading throws', () => {
     const { loaded, marks } = setup();
     const target = fake(loaded, {

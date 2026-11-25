@@ -54,19 +54,23 @@ export function runScenario(
 ): ScenarioOutcome {
   validateRequest(request, target);
   const { engine } = target;
-
-  const inputs = request.inputs.map((input) => ({
-    cell: resolve(target, input.sheet, input.address),
-    value: input.value,
-  }));
-  const echoed = new Map<string, ScalarValue>();
-  for (const input of inputs) echoed.set(cellKey(input.cell), input.value);
-
+  // Run step 2: the clock starts right after validation. Resolving the cells is part of the run,
+  // so a throw there is a fault like a throw while writing or reading (PR #30 review round 1,
+  // should fix 2). `written` lists the inputs from the moment their batch starts, so a batch that
+  // throws part way is restored in full.
+  const start = performance.now();
+  let written: { cell: ResolvedCell; value: ScalarValue }[] = [];
   let outcome: ScenarioOutcome | undefined;
   let failure: { cause: unknown } | undefined;
   try {
-    const start = performance.now();
+    const inputs = request.inputs.map((input) => ({
+      cell: resolve(target, input.sheet, input.address),
+      value: input.value,
+    }));
+    const echoed = new Map<string, ScalarValue>();
+    for (const input of inputs) echoed.set(cellKey(input.cell), input.value);
     if (inputs.length > 0) {
+      written = inputs;
       engine.setCells(inputs.map((input) => ({ address: input.cell.address, content: inputContent(input.value) })));
     }
     const results: CellResult[] = request.outputs.map((output) => {
@@ -85,11 +89,11 @@ export function runScenario(
   // The restore runs in every case. The read-back comes after the duration was computed.
   let restored = true;
   try {
-    if (inputs.length > 0) {
+    if (written.length > 0) {
       const loadTime = (cell: ResolvedCell): EngineContent =>
         target.loadContent.get(cell.sheetName)?.get(cell.canonical) ?? null;
-      engine.setCells(inputs.map((input) => ({ address: input.cell.address, content: loadTime(input.cell) })));
-      for (const input of inputs) {
+      engine.setCells(written.map((input) => ({ address: input.cell.address, content: loadTime(input.cell) })));
+      for (const input of written) {
         if (engine.cellSerialized(input.cell.address) !== loadTime(input.cell)) restored = false;
       }
     }
