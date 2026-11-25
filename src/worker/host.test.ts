@@ -5,6 +5,7 @@ import { FormulaEngine } from '../engine/FormulaEngine';
 import { ScenarioRejectedError } from '../engine/validateRequest';
 import { pivotTableFinding } from '../model/findings';
 import { isPlainData } from '../model/isPlainData';
+import { CONSOLE_WRITERS } from '../testing/consoleWriters';
 import type { ScenarioOutcome, ScenarioRequest } from '../model/results';
 import type { LoadOutcome } from '../model/summary';
 import type { CellModel, WorkbookModel } from '../model/workbook';
@@ -361,9 +362,7 @@ describe('engine host: faults', () => {
   });
 
   it('writes nothing to the console', () => {
-    const spies = (['error', 'log', 'warn', 'info', 'debug'] as const).map((name) =>
-      vi.spyOn(console, name).mockImplementation(() => undefined),
-    );
+    const spies = CONSOLE_WRITERS.map((name) => vi.spyOn(console, name).mockImplementation(() => undefined));
     const engine = new ThrowingEngine(() => {
       throw new Error(MARKER);
     });

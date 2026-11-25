@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
+import { CONSOLE_WRITERS } from '../testing/consoleWriters';
 import type { WorkbookModel } from '../model/workbook';
 import type { EngineRequest } from './protocol';
 
@@ -34,9 +35,7 @@ const MARKED_MODEL = {
 
 describe('Engine_Worker entry with the real facade', () => {
   it('loads and runs a marked workbook with no console output and no request', async () => {
-    const consoleSpies: MockInstance[] = (['error', 'log', 'warn', 'info', 'debug'] as const).map((name) =>
-      vi.spyOn(console, name).mockImplementation(() => undefined),
-    );
+    const consoleSpies: MockInstance[] = CONSOLE_WRITERS.map((name) => vi.spyOn(console, name).mockImplementation(() => undefined));
     const recorded: string[] = [];
     for (const name of NAMES) {
       vi.stubGlobal(name, function standIn(): void {

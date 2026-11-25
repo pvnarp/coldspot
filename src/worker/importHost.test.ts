@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 import * as importer from '../import/importWorkbook';
 import { buildZip } from '../testing/packageBuilder';
+import { CONSOLE_WRITERS } from '../testing/consoleWriters';
 import type { PackagePart } from '../testing/packageBuilder';
 import { DISABLED_NETWORK_APIS, installLockdown } from './lockdown';
 import { attachImportHost, handleImportRequest } from './importHost';
@@ -133,9 +134,7 @@ describe('importHost', () => {
   });
 
   it('writes nothing to the console', () => {
-    const spies: MockInstance[] = (['error', 'log', 'warn', 'info', 'debug'] as const).map((name) =>
-      vi.spyOn(console, name).mockImplementation(() => undefined),
-    );
+    const spies: MockInstance[] = CONSOLE_WRITERS.map((name) => vi.spyOn(console, name).mockImplementation(() => undefined));
     mocked.mockImplementationOnce(() => {
       throw new Error(MARKER);
     });
