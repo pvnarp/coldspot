@@ -405,7 +405,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 7.3**
     - Property-based test: Kiro runs property-based tests only in the IDE. Running the same valid request twice returns equal `results`.
 
-  - [ ] 17.10 Write property test for output order
+  - [x] 17.10 Write property test for output order
     - **Property 12: Results follow the listed outputs**
     - **Validates: Requirements 7.1, 7.6**
     - Property-based test: Kiro runs property-based tests only in the IDE. `results.length` equals `outputs.length` for output lists that repeat cells, and entries for equal listings are equal.
