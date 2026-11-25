@@ -425,7 +425,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 10.1, 10.2, 10.6**
     - Property-based test: Kiro runs property-based tests only in the IDE. Formulas that produce each of `#DIV/0!`, `#VALUE!`, `#REF!`, `#N/A`, `#NUM!` and `#NAME?` in an unmarked cell give the same code in the `errorValue` Finding and in the scenario `error` result; any marked cell, including a `VLOOKUP` over a one-cell table that returns `#VALUE!`, has no `errorValue` Finding.
 
-  - [ ] 17.14 Write property test for cycles
+  - [x] 17.14 Write property test for cycles
     - **Property 19: Cycles are reported completely and do not block other cells**
     - **Validates: Requirements 10.3, 10.4, 10.5**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate formula graphs with planted cycles, some containing marked cells; the `circularReference` cell sets equal the reference groups and name marked cells too, an unmarked output in a cycle returns `#CYCLE!`, an unmarked output that depends on a cycle returns what its value is (the code it shows, or the value), a marked output returns `cannotTest`, and every cell outside and not depending on a cycle has the same value as in the workbook with the cycles removed.
