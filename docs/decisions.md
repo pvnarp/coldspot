@@ -3,6 +3,14 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-25: Correct the reference evaluator lines
+
+During the third Codex round of pull request #31, the owner asked to fold in the Property 9 design fix: the design still says the reference evaluator is used in Property 9, which is wrong after the decision "Property 9 follows requirement 7.4". In the owner's words after the merge: "start group 19 with the Property 9 design text (lines 1632 and 1666) in its first Kiro spec pass. Keep the task 20.1 counter carry."
+
+- The two lines are in the design's Testing Strategy: the reference evaluator bullet ("used only in Property 5 and 9") and "Limits of the tests" ("Property 9 and 13 compare the engine with itself or with a small reference evaluator"). Only Property 5 (`src/engine/loadFidelity.property.test.ts`) uses the evaluator.
+- Kiro writes the change on the group 19 branch. Spec text only, no code change; `requirements.md` is unchanged.
+- Still carried to task 20.1: the client's request counter starts at 1, so id 0 stays the id of a malformed message.
+
 ## 2026-11-25: Carry PR #30 round 3 items into the next spec pass
 
 After the third Codex round of pull request #30, the owner wrote: "Yes, squash-merge PR #30 at 534991f. Then check main shows Verified, delete the branches, fetch with prune, gate main, and start group 18 under the same goal rules. Carry Nit 2 and the Properties 23 and 31 design text into the next Kiro spec pass."
