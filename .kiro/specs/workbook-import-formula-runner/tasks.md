@@ -410,7 +410,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 7.1, 7.6**
     - Property-based test: Kiro runs property-based tests only in the IDE. `results.length` equals `outputs.length` for output lists that repeat cells, and entries for equal listings are equal.
 
-  - [ ] 17.11 Write property test for assigned cells
+  - [x] 17.11 Write property test for assigned cells
     - **Property 13: An assigned cell echoes its assigned value**
     - **Validates: Requirements 7.7**
     - Property-based test: Kiro runs property-based tests only in the IDE. Assign numeric-looking text, `"TRUE"`, `"=1+1"`, `"#N/A"`, text with a leading apostrophe, the empty string and `null` to constant cells and list the cell as an output; the result is `{ kind: 'value', value }` equal to the assigned value with the same type.
