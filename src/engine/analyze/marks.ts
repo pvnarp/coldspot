@@ -15,6 +15,8 @@ import type { ArgEvaluator } from './evaluateArg';
 import { rethrowFault } from './faults';
 import { resolvedPrecedents } from './graphReads';
 import { spillBounds } from './spillBounds';
+import { createVolatileReach, isVolatileRoot } from './volatileReach';
+import type { VolatileReach } from './volatileReach';
 
 // Mark analysis (design, "analyze steps" 1 and 2; requirements 9.1, 9.2, 9.3, 9.8, 9.13). It
 // collects the own reasons of every formula cell, finds the cells of live spills through the
@@ -189,6 +191,9 @@ export interface MarkAnalysis {
   marks: MarkTable;
   /** One Finding per (cell, reason): sheet order, then row-major, then 9.2 order. */
   findings: Finding[];
+  /** Which lookup arguments are volatile (design, Components, "Volatile reach"), for the lookup
+   * analysis, which must skip the same arguments as the `matchEmptyText` check here. */
+  volatileReach: VolatileReach;
 }
 
 interface Cell extends Placed {
@@ -329,82 +334,6 @@ export function analyzeMarks(
     }
   }
 
-  // Own reasons of every listed cell.
-  for (const cell of listed) {
-    try {
-      const isArray = loaded.holdsArrayFormula(cell.sheet, cell.address);
-      // A formula the engine could not parse is unparsable (9.7). A readable formula that returns
-      // `#ERROR!` (the error literal, or a reader of an unparsable cell) is not. The engine's own
-      // parse failure tells them apart, not the number of precedents. Only a cell with its own
-      // text can be unreadable.
-      const id = loaded.engine.sheetId(cell.sheet);
-      let isParsable = true;
-      if (id !== undefined) {
-        const node = { sheet: id, row: cell.row - 1, col: cell.column - 1 };
-        isParsable = !(fromValueIsParseError(loaded.engine.cellValue(node)) && loaded.engine.isParseFailure(node));
-      }
-      const reasons = collectOwnReasons(
-        { text: cell.text, isArray, isParsable },
-        {
-          sheet: cell.sheet,
-          isSupported: (name) => supported.has(name),
-          names: loaded.names,
-          links: model.externalLinks,
-          evaluateArg: (expression) =>
-            evaluate(expression, { sheet: cell.sheet, row: cell.row, column: cell.column }),
-        },
-      );
-      if (reasons.length > 0) own.set(cell.key, reasons);
-    } catch (error) {
-      // An ordinary throw leaves this cell without its own reasons and the load goes on
-      // (task 16.4). A fault or a disabled network call reaches the worker host.
-      rethrowFault(error);
-    }
-  }
-
-  // The cells of a box that a listed formula reads are the roots that can have dependents. The
-  // engine has no vertex for a cell nothing reads, so no other cell of a box has a dependent. Of
-  // the cells of a box that one formula reads, the first in row-major order is the root that
-  // reaches the formula first, so that cell stands for the others (design, "Cycles and
-  // propagation": at equal distance the root listed first wins).
-  const manyCells = boxesBySheet.map((boxes) =>
-    boxes.filter((b) => b.column2 > b.column1 || b.row2 > b.row1),
-  );
-  const manyIndexes = manyCells.map((boxes) => (boxes.length > 0 ? indexBoxes(boxes) : undefined));
-  if (manyCells.some((boxes) => boxes.length > 0)) {
-    for (const cell of listed) {
-      try {
-        const id = loaded.engine.sheetId(cell.sheet);
-        if (id === undefined) continue;
-        const reads = resolvedPrecedents(loaded.engine, {
-          kind: 'cell',
-          sheet: id,
-          row: cell.row - 1,
-          col: cell.column - 1,
-        });
-        for (const node of reads) {
-          const sheetIndex = sheetIndexById.get(node.kind === 'range' ? node.start.sheet : node.sheet);
-          if (sheetIndex === undefined) continue;
-          const first = node.kind === 'range' ? node.start : node;
-          const last = node.kind === 'range' ? node.end : node;
-          // The boxes that overlap the read, from the index: the work follows the boxes the read
-          // touches, not every box of the sheet (PR #29 review round 3, should fix).
-          const touched: CoverBox[] = [];
-          manyIndexes[sheetIndex]?.(first.col + 1, first.row + 1, last.col + 1, last.row + 1, (box) => {
-            touched.push(box);
-          });
-          for (const box of touched) {
-            const column = Math.max(box.column1, first.col + 1);
-            const row = Math.max(box.row1, first.row + 1);
-            addCell(sheetIndex, column, row, null);
-          }
-        }
-      } catch (error) {
-        rethrowFault(error);
-      }
-    }
-  }
-
   // Dependents as workbook cells. The engine reports a range or a named expression where a cell
   // reads through one, so those nodes are followed until cells are reached. Each node is followed
   // once, so a name that depends on itself ends. A throw while reading one cell's dependents gives
@@ -457,6 +386,118 @@ export function analyzeMarks(
     }
     return [...found];
   };
+
+  // The volatile pass (design, `analyze` step 1): the cells with volatile reach are found before
+  // any own reason that evaluates an argument. The roots are the formulas whose own text gives the
+  // `volatile` or `volatileViaName` reason, and every cell that reads one, through any chain, is
+  // added. Each reach cell stands for itself and for the array it anchors, so a range over the
+  // members of a volatile spill reads it too.
+  const inReach = new Set<string>();
+  const pendingReach: string[] = [];
+  for (const cell of listed) {
+    if (isVolatileRoot(cell.text, cell.sheet, loaded.names)) {
+      inReach.add(cell.key);
+      pendingReach.push(cell.key);
+    }
+  }
+  while (pendingReach.length > 0) {
+    for (const key of dependentsOf(pendingReach.pop() as string)) {
+      if (inReach.has(key)) continue;
+      inReach.add(key);
+      pendingReach.push(key);
+    }
+  }
+  const reachBoxes = new Map<string, CoverBox[]>();
+  for (const key of inReach) {
+    const cell = cells.get(key);
+    if (cell === undefined) continue;
+    const boxes = reachBoxes.get(cell.sheet) ?? [];
+    reachBoxes.set(cell.sheet, boxes);
+    boxes.push({ column1: cell.column, row1: cell.row, column2: cell.column, row2: cell.row });
+    boxIndexOf(cell.sheetIndex)(cell.column, cell.row, cell.column, cell.row, (box) => {
+      if (box.column1 === cell.column && box.row1 === cell.row) boxes.push(box);
+    });
+  }
+  const volatileReach = createVolatileReach(reachBoxes, loaded.names);
+
+  // Own reasons of every listed cell.
+  for (const cell of listed) {
+    try {
+      const isArray = loaded.holdsArrayFormula(cell.sheet, cell.address);
+      // A formula the engine could not parse is unparsable (9.7). A readable formula that returns
+      // `#ERROR!` (the error literal, or a reader of an unparsable cell) is not. The engine's own
+      // parse failure tells them apart, not the number of precedents. Only a cell with its own
+      // text can be unreadable.
+      const id = loaded.engine.sheetId(cell.sheet);
+      let isParsable = true;
+      if (id !== undefined) {
+        const node = { sheet: id, row: cell.row - 1, col: cell.column - 1 };
+        isParsable = !(fromValueIsParseError(loaded.engine.cellValue(node)) && loaded.engine.isParseFailure(node));
+      }
+      const reasons = collectOwnReasons(
+        { text: cell.text, isArray, isParsable },
+        {
+          sheet: cell.sheet,
+          isSupported: (name) => supported.has(name),
+          names: loaded.names,
+          links: model.externalLinks,
+          // A volatile argument is not evaluated, so no draw decides the mark (blocking 1 above).
+          evaluateArg: (expression) =>
+            volatileReach.argumentIsVolatile(expression, cell.sheet)
+              ? { type: 'error' }
+              : evaluate(expression, { sheet: cell.sheet, row: cell.row, column: cell.column }),
+        },
+      );
+      if (reasons.length > 0) own.set(cell.key, reasons);
+    } catch (error) {
+      // An ordinary throw leaves this cell without its own reasons and the load goes on
+      // (task 16.4). A fault or a disabled network call reaches the worker host.
+      rethrowFault(error);
+    }
+  }
+
+  // The cells of a box that a listed formula reads are the roots that can have dependents. The
+  // engine has no vertex for a cell nothing reads, so no other cell of a box has a dependent. Of
+  // the cells of a box that one formula reads, the first in row-major order is the root that
+  // reaches the formula first, so that cell stands for the others (design, "Cycles and
+  // propagation": at equal distance the root listed first wins).
+  const manyCells = boxesBySheet.map((boxes) =>
+    boxes.filter((b) => b.column2 > b.column1 || b.row2 > b.row1),
+  );
+  const manyIndexes = manyCells.map((boxes) => (boxes.length > 0 ? indexBoxes(boxes) : undefined));
+  if (manyCells.some((boxes) => boxes.length > 0)) {
+    for (const cell of listed) {
+      try {
+        const id = loaded.engine.sheetId(cell.sheet);
+        if (id === undefined) continue;
+        const reads = resolvedPrecedents(loaded.engine, {
+          kind: 'cell',
+          sheet: id,
+          row: cell.row - 1,
+          col: cell.column - 1,
+        });
+        for (const node of reads) {
+          const sheetIndex = sheetIndexById.get(node.kind === 'range' ? node.start.sheet : node.sheet);
+          if (sheetIndex === undefined) continue;
+          const first = node.kind === 'range' ? node.start : node;
+          const last = node.kind === 'range' ? node.end : node;
+          // The boxes that overlap the read, from the index: the work follows the boxes the read
+          // touches, not every box of the sheet (PR #29 review round 3, should fix).
+          const touched: CoverBox[] = [];
+          manyIndexes[sheetIndex]?.(first.col + 1, first.row + 1, last.col + 1, last.row + 1, (box) => {
+            touched.push(box);
+          });
+          for (const box of touched) {
+            const column = Math.max(box.column1, first.col + 1);
+            const row = Math.max(box.row1, first.row + 1);
+            addCell(sheetIndex, column, row, null);
+          }
+        }
+      } catch (error) {
+        rethrowFault(error);
+      }
+    }
+  }
 
   const roots = [...cells.values()]
     .filter((c) => own.has(c.key))
@@ -513,5 +554,5 @@ export function analyzeMarks(
       while (next < inRow.length) emitNamed(inRow[next++] as Cell);
     });
   });
-  return { marks, findings };
+  return { marks, findings, volatileReach };
 }

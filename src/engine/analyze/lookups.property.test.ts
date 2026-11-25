@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { formatCellAddress, parseCellAddress } from '../../model/address';
 import type { Finding } from '../../model/findings';
-import type { CellModel, ConstantValue, ErrorLiteral, WorkbookModel } from '../../model/workbook';
+import type { CellModel, ConstantValue, DefinedNameModel, ErrorLiteral, WorkbookModel } from '../../model/workbook';
 import { f, model, num, sheet } from '../../testing/analysisFixtures';
 import { analyze } from '../analyze';
 import { loadWorkbook } from '../loadWorkbook';
@@ -102,9 +102,14 @@ type Form = 'plain' | 'cells' | 'before' | 'after';
 // in the lookup value). Design: "in any argument" (PR #30 review round 1, should fix 3). `range` is
 // the table or search vector and `returns` the return vector of XLOOKUP, or of LOOKUP when it has
 // one, else the lookup value (PR #30 review round 2, should fix 4).
+// `via` is how the argument reaches the call: written in it, through a helper cell on the data
+// sheet that holds the call, or through a defined name whose definition is the call (owner
+// decisions 2026-11-25, "Lookup arguments that read volatile cells" and "Lookup arguments that
+// use volatile names"; task 17.15, exception (4); PR #30 review round 2, blocking 1).
 interface Volatile {
   where: 'look' | 'mode' | 'other' | 'range' | 'returns';
   expr: string;
+  via: 'direct' | 'cell' | 'name';
 }
 interface CallSpec {
   fn: Fn;
@@ -186,6 +191,7 @@ const arbVolatile: fc.Arbitrary<Volatile | undefined> = fc.oneof(
     arbitrary: fc.record({
       where: fc.constantFrom<Volatile['where']>('look', 'mode', 'other', 'range', 'returns'),
       expr: fc.constantFrom('RAND()', 'rand()', 'RANDBETWEEN(0,1)', 'NOW()', 'TODAY()'),
+      via: fc.constantFrom<Volatile['via']>('direct', 'cell', 'name'),
     }),
   },
 );
@@ -254,6 +260,12 @@ function cellAt(orient: 'col' | 'row', index: number, lane: number, k: number): 
   return formatCellAddress(k + 1, 10 + 5 * index + lane);
 }
 
+// The helper cell that holds the volatile call of call number `index` when `via` is 'cell':
+// column T onward in a column layout, the free fourth row of the call's block in a row layout.
+function volatileCellAt(orient: 'col' | 'row', index: number): string {
+  return orient === 'col' ? formatCellAddress(20 + index, 1) : formatCellAddress(1, 13 + 5 * index);
+}
+
 interface Built {
   name: Fn;
   text: string;
@@ -264,7 +276,9 @@ interface Built {
   volatile: boolean;
   volatileOther: boolean;
   volatileRange: boolean;
+  via: Volatile['via'] | undefined;
   data: CellModel[];
+  names: DefinedNameModel[];
   orient: 'col' | 'row';
   index: number;
 }
@@ -306,6 +320,16 @@ function buildCall(spec: CallSpec, index: number, dataName: DataName): Built {
   const returns = span([1, 1]);
 
   const vol = spec.volatile;
+  // The text that stands for the volatile call in an argument: the call, the helper cell or the name.
+  const helper = volatileCellAt(orient, index);
+  // Not `Vol0`: the engine refuses a name that reads like a column and a row, and the name would
+  // then be unusable rather than volatile.
+  const volName = `Draw_${index}`;
+  const volExpr =
+    vol === undefined ? '' : vol.via === 'cell' ? `${quoted(dataName)}!${helper}` : vol.via === 'name' ? volName : vol.expr;
+  if (vol !== undefined && vol.via === 'cell') data.push(f(helper, vol.expr));
+  const names: DefinedNameModel[] =
+    vol !== undefined && vol.via === 'name' ? [{ name: volName, scope: null, reference: vol.expr }] : [];
   const hasOther = spec.fn === 'VLOOKUP' || spec.fn === 'HLOOKUP' || spec.fn === 'XLOOKUP';
   const inOther = vol !== undefined && vol.where === 'other' && hasOther;
   const inRange = vol !== undefined && vol.where === 'range';
@@ -313,16 +337,16 @@ function buildCall(spec: CallSpec, index: number, dataName: DataName): Built {
   const inReturns = vol !== undefined && vol.where === 'returns' && hasReturns;
   const inLook =
     vol !== undefined && !inOther && !inRange && !inReturns && (vol.where !== 'mode' || modeSlotCount(spec) === 0);
-  const volatileRef = (ref: string, on: boolean): string => (vol !== undefined && on ? `${ref}+0*${vol.expr}` : ref);
-  const look = vol !== undefined && inLook ? `${vol.expr}*0+2` : '2';
-  const column = vol !== undefined && inOther ? `2+0*${vol.expr}` : '2';
-  const notFound = vol !== undefined && inOther ? `IF(${vol.expr}*0<2,"nf","nf")` : '"nf"';
+  const volatileRef = (ref: string, on: boolean): string => (vol !== undefined && on ? `${ref}+0*${volExpr}` : ref);
+  const look = vol !== undefined && inLook ? `${volExpr}*0+2` : '2';
+  const column = vol !== undefined && inOther ? `2+0*${volExpr}` : '2';
+  const notFound = vol !== undefined && inOther ? `IF(${volExpr}*0<2,"nf","nf")` : '"nf"';
   const volatileMode = (mode: Mode | undefined): boolean =>
     vol !== undefined && !inLook && !inOther && !inRange && !inReturns && mode !== undefined && mode.text !== '';
   const wrap = (mode: Mode | undefined): string | undefined => {
     if (mode === undefined) return undefined;
     if (!volatileMode(mode)) return mode.text;
-    return `IF(${vol?.expr ?? ''}*0<2,${mode.text},${mode.text})`;
+    return `IF(${volExpr}*0<2,${mode.text},${mode.text})`;
   };
   const a = wrap(spec.modeA);
   const b = wrap(spec.modeB);
@@ -367,7 +391,9 @@ function buildCall(spec: CallSpec, index: number, dataName: DataName): Built {
     volatile: vol !== undefined,
     volatileOther: inOther,
     volatileRange: inRange || inReturns,
+    via: vol?.via,
     data,
+    names,
     orient,
     index,
   };
@@ -401,10 +427,13 @@ function helperCells(topLeft: TopLeft): CellModel[] {
 function buildCase(specs: readonly CallSpec[], dataName: DataName, topLeft: TopLeft): Case {
   const calls = specs.map((spec, index) => buildCall(spec, index, dataName));
   const formula = calls.map((c) => c.text).join('+');
-  const m = model([
-    sheet('S', sortCells([f('A1', formula), ...helperCells(topLeft)])),
-    sheet(dataName, sortCells(calls.flatMap((c) => c.data))),
-  ]);
+  const m = model(
+    [
+      sheet('S', sortCells([f('A1', formula), ...helperCells(topLeft)])),
+      sheet(dataName, sortCells(calls.flatMap((c) => c.data))),
+    ],
+    calls.flatMap((c) => c.names),
+  );
   return { m, formula, calls, dataName };
 }
 
@@ -478,6 +507,9 @@ function guaranteedCases(): [Case][] {
     ['volatileSkipped', 6, (b) => b.volatile],
     ['volatileOther', 1, (b) => b.volatileOther],
     ['volatileRange', 2, (b) => b.volatileRange],
+    ['volatileCell', 2, (b) => b.via === 'cell'],
+    ['volatileName', 2, (b) => b.via === 'name'],
+    ['volatileCellMode', 1, (b) => b.via === 'cell' && b.name === 'MATCH' && /,IF\(/.test(b.text)],
     ['rectWarned', 3, (b) => /\$?M\$?5:\$?N\$?6/.test(b.text) && b.warn],
     ['xlookupRectSearch', 3, (b) => b.name === 'XLOOKUP' && /M\$?5:\$?N\$?6/.test(b.text)],
     ['lookupFn', 4, (b) => b.warn && b.name === 'LOOKUP'],
@@ -540,6 +572,8 @@ describe('Property 23: lookup warnings', () => {
       volatileSkipped: 0,
       volatileOther: 0,
       volatileRange: 0,
+      volatileCell: 0,
+      volatileName: 0,
       emptyTextBesideVolatile: 0,
       rectWarned: 0,
       xlookupRectSearch: 0,
@@ -576,6 +610,8 @@ describe('Property 23: lookup warnings', () => {
           if (spec.volatile) tally.volatileSkipped += 1;
           if (spec.volatileOther) tally.volatileOther += 1;
           if (spec.volatileRange) tally.volatileRange += 1;
+          if (spec.via === 'cell') tally.volatileCell += 1;
+          if (spec.via === 'name') tally.volatileName += 1;
           if (spec.matchEmptyText && spec.warn) tally.matchEmptyText += 1;
           if (spec.order === null && !spec.volatile && sortedIn(spec.keys, 'asc') === false) tally.sortedButExact += 1;
         }
@@ -601,6 +637,8 @@ describe('Property 23: lookup warnings', () => {
     expect(tally.volatileSkipped).toBeGreaterThan(5);
     expect(tally.volatileOther).toBeGreaterThan(0);
     expect(tally.volatileRange).toBeGreaterThan(1);
+    expect(tally.volatileCell).toBeGreaterThan(1);
+    expect(tally.volatileName).toBeGreaterThan(1);
     expect(tally.emptyTextBesideVolatile).toBeGreaterThan(0);
     expect(tally.rectWarned).toBeGreaterThan(2);
     expect(tally.xlookupRectSearch).toBeGreaterThan(2);

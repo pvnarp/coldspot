@@ -134,7 +134,7 @@ export function analyze(loaded: LoadedWorkbook, model: WorkbookModel): AnalysisR
   const evaluate = createArgEvaluator(loaded);
   const marked = analyzeMarks(loaded, model, evaluate);
   const errors = analyzeErrors(loaded, model, marked.marks);
-  const lookups = analyzeLookups(loaded, model, evaluate);
+  const lookups = analyzeLookups(loaded, model, evaluate, undefined, marked.volatileReach);
 
   const findings = orderFindings(model, [marked.findings, lookups.findings, errors.findings, loaded.findings]);
 

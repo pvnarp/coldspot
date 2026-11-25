@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest';
+import type { CannotTestReason, Finding } from '../../model/findings';
+import type { DefinedNameModel, WorkbookModel } from '../../model/workbook';
+import { column, f, model, sheet } from '../../testing/analysisFixtures';
+import { analyze } from '../analyze';
+import { loadWorkbook } from '../loadWorkbook';
+
+// PR #30 review round 2, blocking 1, and the owner decisions of 2026-11-25 "Lookup arguments that
+// read volatile cells" and "Lookup arguments that use volatile names" (design, Components,
+// "Volatile reach"). A lookup argument that reads a cell with volatile reach, or uses a name whose
+// definition chain calls a volatile function, is not evaluated: no order check, no warning and no
+// matchEmptyText mark. `RAND()<2` is always true, so each draw gives the same value and a test that
+// evaluates the argument sees the same answer on every load.
+
+interface Result {
+  reasons: CannotTestReason[];
+  warned: boolean;
+}
+
+function analyzeCell(m: WorkbookModel, address: string): Result {
+  const loaded = loadWorkbook(m);
+  try {
+    const { findings, marks } = analyze(loaded, m);
+    const at = (x: Finding): boolean => 'cell' in x && x.cell.sheet === 'S' && x.cell.address === address;
+    return {
+      reasons: [...(marks.get(`S!${address}`) ?? [])],
+      warned: findings.some((x) => x.kind === 'lookupWarning' && at(x)),
+    };
+  } finally {
+    loaded.engine.destroy();
+  }
+}
+
+const sorted = column('A', [1, 2, 3]);
+const unsorted = column('A', [3, 1, 2]);
+const name = (n: string, reference: string): DefinedNameModel => ({ name: n, scope: null, reference });
+
+describe('volatile reach: the MATCH match type', () => {
+  it('the design example: H1 = IF(RAND()<0.5,"",0) gives B1 exactly the upstream reason naming H1', () => {
+    // Drawn 12 times, each draw is "" or 0 with equal chance, so the old rule gave matchEmptyText
+    // on some loads and not on others.
+    for (let i = 0; i < 12; i += 1) {
+      const m = model([sheet('S', [...sorted, f('H1', 'IF(RAND()<0.5,"",0)'), f('B1', 'MATCH(2,A1:A3,H1)')])]);
+      expect(analyzeCell(m, 'B1').reasons).toEqual([{ type: 'upstream', upstream: { sheet: 'S', address: 'H1' } }]);
+    }
+  });
+
+  it('a mode cell whose draw always gives "" gets no matchEmptyText mark', () => {
+    const m = model([sheet('S', [...sorted, f('H1', 'IF(RAND()<2,"",0)'), f('B1', 'MATCH(2,A1:A3,H1)')])]);
+    expect(analyzeCell(m, 'B1').reasons.map((r) => r.type)).toEqual(['upstream']);
+  });
+
+  it('a chain of plain cells after the volatile cell still counts', () => {
+    const m = model([
+      sheet('S', [...sorted, f('H1', 'IF(RAND()<2,"",0)'), f('H2', 'H1&""'), f('B1', 'MATCH(2,A1:A3,H2)')]),
+    ]);
+    expect(analyzeCell(m, 'B1').reasons.map((r) => r.type)).toEqual(['upstream']);
+  });
+
+  it('a name whose definition reads the volatile cell counts', () => {
+    const m = model(
+      [sheet('S', [...sorted, f('H1', 'IF(RAND()<2,"",0)'), f('B1', 'MATCH(2,A1:A3,Mode)')])],
+      [name('Mode', 'S!$H$1')],
+    );
+    expect(analyzeCell(m, 'B1').reasons.map((r) => r.type)).toEqual(['upstream']);
+  });
+
+  it('the design example M: a name that calls RAND gives volatileViaName and no matchEmptyText', () => {
+    const m = model([sheet('S', [...sorted, f('B1', 'MATCH(2,A1:A3,M)')])], [name('M', 'IF(RAND()<2,"",0)')]);
+    expect(analyzeCell(m, 'B1').reasons).toEqual([{ type: 'volatileViaName', name: 'M', functions: ['RAND'] }]);
+  });
+
+  it('a name that reaches RAND through another name counts', () => {
+    const m = model(
+      [sheet('S', [...sorted, f('B1', 'MATCH(2,A1:A3,Outer)')])],
+      [name('Outer', 'Inner&""'), name('Inner', 'IF(RAND()<2,"",0)')],
+    );
+    expect(analyzeCell(m, 'B1').reasons.map((r) => r.type)).toEqual(['volatileViaName']);
+  });
+
+  it('control: the same mode cell with no volatile call still gets matchEmptyText', () => {
+    const m = model([sheet('S', [...sorted, f('H1', 'IF(1<2,"",0)'), f('B1', 'MATCH(2,A1:A3,H1)')])]);
+    expect(analyzeCell(m, 'B1').reasons.map((r) => r.type)).toEqual(['matchEmptyText']);
+  });
+});
+
+describe('volatile reach: the lookup order check', () => {
+  it('a mode cell with volatile reach removes the warning over unsorted keys', () => {
+    const m = model([sheet('S', [...unsorted, f('H1', 'IF(RAND()<2,1,1)'), f('B1', 'MATCH(2,A1:A3,H1)')])]);
+    expect(analyzeCell(m, 'B1').warned).toBe(false);
+  });
+
+  it('a key cell with volatile reach inside the range removes the warning', () => {
+    const keys = [...unsorted.filter((c) => c.address !== 'A2'), f('A2', '1+0*RAND()')];
+    const m = model([sheet('S', [...keys, f('B1', 'MATCH(2,A1:A3,1)')])]);
+    expect(analyzeCell(m, 'B1').warned).toBe(false);
+  });
+
+  it('a range over the spill of a volatile array formula removes the warning', () => {
+    const m = model([
+      sheet('S', [...unsorted, f('H1', 'SORT(A1:A3+0*RAND(),1,-1)'), f('B1', 'MATCH(2,H2:H3,1)')]),
+    ]);
+    expect(analyzeCell(m, 'B1').warned).toBe(false);
+  });
+
+  it('a name that calls RAND in the mode removes the warning', () => {
+    const m = model([sheet('S', [...unsorted, f('B1', 'MATCH(2,A1:A3,M)')])], [name('M', 'IF(RAND()<2,1,1)')]);
+    expect(analyzeCell(m, 'B1').warned).toBe(false);
+  });
+
+  it('control: a volatile cell outside every lookup argument leaves the warning in place', () => {
+    const m = model([sheet('S', [...unsorted, f('H1', 'RAND()'), f('B1', 'MATCH(2,A1:A3,1)+0*H1')])]);
+    expect(analyzeCell(m, 'B1').warned).toBe(true);
+  });
+
+  it('control: the same calls with no volatile call warn', () => {
+    const mode = model([sheet('S', [...unsorted, f('H1', 'IF(1<2,1,1)'), f('B1', 'MATCH(2,A1:A3,H1)')])]);
+    expect(analyzeCell(mode, 'B1').warned).toBe(true);
+    const named = model([sheet('S', [...unsorted, f('B1', 'MATCH(2,A1:A3,M)')])], [name('M', 'IF(1<2,1,1)')]);
+    expect(analyzeCell(named, 'B1').warned).toBe(true);
+  });
+});

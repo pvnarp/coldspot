@@ -6,7 +6,6 @@ import { findFunctionCalls } from '../formula/calls';
 import type { ArgSlot, FormulaCall } from '../formula/calls';
 import { indexDefinitions } from '../formula/names';
 import { toEngineFormula } from '../formula/normalize';
-import { VOLATILE_FUNCTIONS } from '../formula/ownReasons';
 import { tokenizeFormula } from '../formula/tokenize';
 import type { EngineResult, EngineValue } from '../hyperformulaAdapter';
 import type { LoadedWorkbook } from '../loadWorkbook';
@@ -18,6 +17,8 @@ import { selectLookupVector } from '../lookup/vector';
 import { declaredShapeOf, isComputedRange } from './declaredShape';
 import { createArgEvaluator, evaluationThrew, substituteOrigin } from './evaluateArg';
 import type { ArgEvaluator } from './evaluateArg';
+import { createVolatileReach } from './volatileReach';
+import type { VolatileReach } from './volatileReach';
 import { rethrowFault } from './faults';
 
 // Lookup warning analysis (design, "Lookup analysis"; requirements 11.1, 11.4 to 11.7, 11.9,
@@ -57,11 +58,6 @@ export interface LookupStats {
   peakRetainedMatrices: number;
 }
 
-// True when an argument holds a call to a function of 9.9 (the set the volatile mark uses).
-function hasVolatileCall(slot: ArgSlot): boolean {
-  if (slot.kind === 'empty') return false;
-  return findFunctionCalls(tokenizeFormula(slot.text)).some((call) => VOLATILE_FUNCTIONS.has(call.name));
-}
 
 function toSortValue(value: EngineValue | undefined): SortValue {
   if (value === undefined || value === null) return { t: 'empty' };
@@ -109,6 +105,8 @@ export function analyzeLookups(
   model: WorkbookModel,
   evaluate: ArgEvaluator = createArgEvaluator(loaded),
   stats?: LookupStats,
+  // The reach of the mark analysis. Without it, only volatile calls and volatile names count.
+  volatileReach: VolatileReach = createVolatileReach(new Map(), loaded.names),
 ): LookupAnalysis {
   const matrices = new Map<string, SortValue[][]>();
   // The verdict keys of each matrix key that have no verdict yet.
@@ -181,8 +179,12 @@ export function analyzeLookups(
     if (rangeSlot === undefined || rangeSlot.kind === 'empty') return null;
     // A call with a volatile function in any argument gets no order check: its cell is already
     // marked volatile, and one draw would be shared by the copies (owner decision 2026-11-25,
-    // "Volatile lookup arguments"). Nothing in it is evaluated.
-    if (call.args.some(hasVolatileCall)) return null;
+    // "Volatile lookup arguments"). Nothing in it is evaluated. The same holds for an argument
+    // that reads a cell with volatile reach or uses a volatile name (owner decisions 2026-11-25,
+    // "Lookup arguments that read volatile cells" and "Lookup arguments that use volatile names").
+    if (call.args.some((slot) => slot.kind === 'expression' && volatileReach.argumentIsVolatile(slot.text, sheet))) {
+      return null;
+    }
     const modes = MODE_SLOTS[call.name] ?? [];
     // Slots the classifier does not read are present but carry no value, so only presence counts
     // (the 3-argument LOOKUP is told apart by a present third slot).
