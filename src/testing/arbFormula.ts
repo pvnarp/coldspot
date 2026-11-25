@@ -462,19 +462,12 @@ const arbQuietPlan: fc.Arbitrary<FormulaFeatures> = fc.record({
   rotation: fc.nat(30),
 });
 
-export const arbFormulaFeatures: fc.Arbitrary<FormulaFeatures> = fc
-  .oneof({ weight: 1, arbitrary: arbQuietPlan }, { weight: 6, arbitrary: arbFullPlan })
-  // HyperFormula 3.5.0 throws "There is no AST with such key in the cache" while it loads a
-  // formula with an OFFSET call that uses a sheet-scoped defined name. That is a library limit
-  // (pinned by a named test in `cannotTestMarks.property.test.ts`), so a plan does not combine
-  // the sheet-scoped name `Scp` with an OFFSET call.
-  .filter(
-    (plan) =>
-      !(
-        plan.names.some((n) => n.name.toLowerCase() === 'scp') &&
-        /offset\(/i.test(renderFormulaFeatures(plan))
-      ),
-  );
+// Sheet-scoped names with OFFSET calls are included: owner decision "Sheet-scoped names with
+// OFFSET" (2026-11-25) makes the loader write such cells after the names.
+export const arbFormulaFeatures: fc.Arbitrary<FormulaFeatures> = fc.oneof(
+  { weight: 1, arbitrary: arbQuietPlan },
+  { weight: 6, arbitrary: arbFullPlan },
+);
 
 // The formula text of a plan, without the leading `=`. Fragments are joined with `+`.
 export function renderFormulaFeatures(features: FormulaFeatures): string {

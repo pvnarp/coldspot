@@ -446,3 +446,36 @@ describe('HyperFormula 3.5.0: a spill over its own range, read as an array', () 
     readerAlone.destroy();
   });
 });
+
+// Owner decision "Sheet-scoped names with OFFSET" (docs/decisions.md, 2026-11-25; design `load`
+// steps 3 and 5): a formula that calls OFFSET and uses a sheet-scoped name makes the name's add
+// throw when the formula is built with the sheet, and loads when it is written after the names.
+describe('HyperFormula 3.5.0: a sheet-scoped name used beside OFFSET', () => {
+  const CONFIG_1900 = buildEngineConfig(false);
+  const BOOLEANS: EngineNamedExpression[] = [
+    { name: 'TRUE', expression: true },
+    { name: 'FALSE', expression: false },
+  ];
+  const rows = (d1: EngineContent): EngineContent[][] => [[1, null, null, d1, '=D1*2'], [2], [3]];
+
+  it('observed: adding the scoped name throws when the formula was built with the sheet', () => {
+    const engine = buildEngineForTests({ Sheet1: rows('=Rate+OFFSET(A1,1,0)') }, CONFIG_1900, BOOLEANS);
+    try {
+      expect(() => engine.addNamedExpression('Rate', '=5', 0)).toThrow('There is no AST with such key in the cache');
+    } finally {
+      engine.destroy();
+    }
+  });
+
+  it('observed: built empty and written after the name, it gives the right value', () => {
+    const engine = buildEngineForTests({ Sheet1: rows(null) }, CONFIG_1900, BOOLEANS);
+    try {
+      engine.addNamedExpression('Rate', '=5', 0);
+      engine.setCells([{ address: { sheet: 0, row: 0, col: 3 }, content: '=Rate+OFFSET(A1,1,0)' }]);
+      expect(engine.cellValue({ sheet: 0, row: 0, col: 3 })).toBe(7);
+      expect(engine.cellValue({ sheet: 0, row: 0, col: 4 })).toBe(14);
+    } finally {
+      engine.destroy();
+    }
+  });
+});

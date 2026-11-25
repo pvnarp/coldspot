@@ -353,25 +353,18 @@ function resultIsMarked(result: CellResult | undefined, reasons: readonly Cannot
 const D1_REF: CannotTestReason = { type: 'upstream', upstream: { sheet: SHEET, address: 'D1' } };
 
 describe('Property 31: cannot-test marks', () => {
-  // Library limit, found while writing the property (HyperFormula 3.5.0): loading an OFFSET
-  // formula that uses a sheet-scoped defined name throws. The facade leaves the active workbook
-  // alone, so the host maps the throw to a fault. `arbFormulaFeatures` keeps this shape out.
-  it('throws while loading an OFFSET formula that uses a sheet-scoped name and keeps the active workbook', () => {
-    const engines: EngineInstance[] = [];
-    const build: EngineBuilder = (sheets, config, names) => {
-      const engine = buildEngine(sheets, config, names);
-      engines.push(engine);
-      return engine;
-    };
-    try {
-      const facade = new FormulaEngine({ build });
-      expect(facade.load(workbook('1+1')).status).toBe('loaded');
-      expect(() => facade.load(workbook('Scp+OFFSET(A1,1,0)'))).toThrow();
-      const run = facade.run({ inputs: [], outputs: [{ sheet: SHEET, address: 'D1' }] });
-      expect(run.results).toEqual([{ kind: 'value', value: 2 }]);
-    } finally {
-      for (const engine of engines) engine.destroy();
-    }
+  // HyperFormula 3.5.0 throws while it adds a sheet-scoped name that a built OFFSET formula uses
+  // (hyperformulaFacts.test.ts pins it). Owner decision "Sheet-scoped names with OFFSET"
+  // (2026-11-25, design `load` steps 3 and 5): the loader builds such a cell empty and writes it
+  // after the names, so the load succeeds and the generator includes the shape.
+  it('loads an OFFSET formula that uses a sheet-scoped name and marks it like any other', () => {
+    const facade = new FormulaEngine();
+    expect(facade.load(workbook('Scp+OFFSET(A1,1,0)')).status).toBe('loaded');
+    const { findings } = observe(workbook('Scp+OFFSET(A1,1,0)'));
+    const reasons = marksAt(findings, SHEET, 'D1').map((m) => m.reason);
+    expect(reasons.length).toBeGreaterThan(0);
+    const run = facade.run({ inputs: [], outputs: [{ sheet: SHEET, address: 'D1' }] });
+    expect(run.results).toEqual([{ kind: 'cannotTest', reasons }]);
   });
 
   // Observed behavior that the reference above relies on, named for what it observes.

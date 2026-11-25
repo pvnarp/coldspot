@@ -187,6 +187,54 @@ describe('FormulaEngine.load', () => {
     expect(engine.formulaTextOf('Other', 'B1')).toBeUndefined();
   });
 
+  // Owner decision "Sheet-scoped names with OFFSET" (2026-11-25, design `load` steps 3 and 5): the
+  // cell is built empty and written after the names, so the load succeeds with the right values.
+  it('loads a formula that uses a sheet-scoped name and calls OFFSET, with its dependents', () => {
+    const engine = new FormulaEngine({ build: trackingBuilder() });
+    const model: WorkbookModel = {
+      fileName: 'scoped.xlsx',
+      date1904: false,
+      sheets: [
+        {
+          name: 'Sheet1',
+          visibility: 'visible',
+          cells: [num('A1', 1), num('A2', 2), num('A3', 3), f('D1', 'rate+offset(A1,1,0)'), f('E1', 'D1*2'), f('D2', 'OFFSET(D1,0,0)*Rate')],
+        },
+        { name: 'Other', visibility: 'visible', cells: [f('A1', 'Rate+OFFSET(Sheet1!A1,1,0)')] },
+      ],
+      names: [
+        { name: 'Rate', scope: 'Sheet1', reference: '5' },
+        { name: 'Rate', scope: null, reference: '100' },
+      ],
+      externalLinks: [],
+    };
+    expect(engine.load(model).status).toBe('loaded');
+    expect(engine.formulaTextOf('Sheet1', 'D1')).toBe('rate+offset(A1,1,0)');
+    expect(
+      engine.run({
+        inputs: [],
+        outputs: [
+          { sheet: 'Sheet1', address: 'D1' },
+          { sheet: 'Sheet1', address: 'E1' },
+          { sheet: 'Sheet1', address: 'D2' },
+          { sheet: 'Other', address: 'A1' },
+        ],
+      }).results,
+    ).toEqual([
+      { kind: 'value', value: 7 },
+      { kind: 'value', value: 14 },
+      { kind: 'value', value: 35 },
+      { kind: 'value', value: 102 },
+    ]);
+    // A run that changes A2 recomputes the deferred cell and its dependent.
+    expect(
+      engine.run({
+        inputs: [{ sheet: 'Sheet1', address: 'A2', value: 10 }],
+        outputs: [{ sheet: 'Sheet1', address: 'E1' }],
+      }).results,
+    ).toEqual([{ kind: 'value', value: 30 }]);
+  });
+
   // Owner decision "Cyclic spill read as an array" (2026-11-25), task 17.6: the library throws while
   // building, so the load throws for the host to map to load_exception, and nothing changes.
   it('a spill over its own range read as an array throws on load and keeps the active workbook', () => {

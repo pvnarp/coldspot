@@ -806,3 +806,76 @@ describe('PR #28 review round 5', () => {
     loaded.engine.destroy();
   });
 });
+
+// Owner decision "Sheet-scoped names with OFFSET" (2026-11-25, design `load` steps 3 and 5).
+describe('loadWorkbook: formulas that call OFFSET and use a sheet-scoped name', () => {
+  function formula(address: string, text: string): CellModel {
+    return { address, kind: 'formula', formula: text };
+  }
+  const cells: CellModel[] = [
+    num('A1', 1),
+    num('A2', 2),
+    formula('B1', 'Rate+OFFSET(A1,1,0)'), // deferred
+    formula('B2', 'Sheet1!rate*offset (A1,0,0)'), // deferred: qualified, lower case, space before (
+    formula('B3', '"Rate"&OFFSET(A1,1,0)'), // built: the name is only text
+    formula('B4', 'Rate+INDEX(A1:A2,2)'), // built: no OFFSET call
+    formula('B5', 'Glob+OFFSET(A1,1,0)'), // built: Glob has no sheet-scoped definition
+    formula('B6', 'Rate+"OFFSET(A1,1,0)"'), // built: OFFSET is only text
+  ];
+  const model: WorkbookModel = {
+    fileName: 'deferred.xlsx',
+    date1904: false,
+    sheets: [{ name: 'Sheet1', visibility: 'visible', cells }],
+    names: [
+      { name: 'Rate', scope: 'Sheet1', reference: '5' },
+      { name: 'Glob', scope: null, reference: '7' },
+    ],
+    externalLinks: [],
+  };
+
+  it('builds exactly those cells empty, then writes them after the names with their load content', () => {
+    let built: (string | number | boolean | null)[] = [];
+    const writes: unknown[] = [];
+    const build: EngineBuilder = (sheets, config, names) => {
+      built = (sheets['Sheet1'] ?? []).map((row) => row[1] ?? null);
+      const engine = buildEngine(sheets, config, names);
+      return {
+        ...engine,
+        setCells: (w) => {
+          writes.push(w);
+          engine.setCells(w);
+        },
+      };
+    };
+    const loaded = loadWorkbook(model, build);
+    try {
+      expect(built).toEqual([
+        null,
+        null,
+        '="Rate"&OFFSET(A1,1,0)',
+        '=Rate+INDEX(A1:A2,2)',
+        '=Glob+OFFSET(A1,1,0)',
+        '=Rate+"OFFSET(A1,1,0)"',
+      ]);
+      expect(writes[0]).toEqual([
+        { address: { sheet: 0, row: 0, col: 1 }, content: '=Rate+OFFSET(A1,1,0)' },
+        { address: { sheet: 0, row: 1, col: 1 }, content: '=Sheet1!rate*offset (A1,0,0)' },
+      ]);
+      expect(loaded.engine.cellValue({ sheet: 0, row: 0, col: 1 })).toBe(7);
+      expect(loaded.engine.cellValue({ sheet: 0, row: 4, col: 1 })).toBe(9);
+    } finally {
+      loaded.engine.destroy();
+    }
+  });
+
+  it('writes the deferred cells when the only scoped name is refused', () => {
+    const refused: WorkbookModel = { ...model, names: [{ name: 'Rate', scope: 'Sheet1', reference: '1+' }] };
+    const loaded = loadWorkbook(refused);
+    try {
+      // The engine stores OFFSET with literal arguments as the range it names (`=Rate+A2`).
+      expect(loaded.engine.cellSerialized({ sheet: 0, row: 0, col: 1 })).toBe('=Rate+A2');
+    } finally {
+      loaded.engine.destroy();
+    }
+  });
+});
