@@ -8,8 +8,8 @@ import type { RequestWorld } from '../testing/arbRequest';
 import { arbWorkbookModel } from '../testing/arbWorkbook';
 import { analyze } from './analyze';
 import { markKey } from './analyze/marks';
-import type { ReadonlyMarks } from './analyze/marks';
-import type { EngineContent, EngineValue } from './hyperformulaAdapter';
+import type { MarkTable } from './analyze/marks';
+import type { EngineContent, EngineNode, EngineValue } from './hyperformulaAdapter';
 import { loadWorkbook } from './loadWorkbook';
 import type { LoadedWorkbook } from './loadWorkbook';
 import { planLoad } from './planLoad';
@@ -22,11 +22,11 @@ import { runScenario } from './scenario';
 // array range (cells use rows 1 to 30, ranges end by row 31) and the seeded cells below. The
 // generated formulas are the simple ones of `arbWorkbookModel` plus the seeds, which add lookups,
 // volatile formulas and their dependents (owner decision 2026-11-25, "Property 10 compares content
-// and stable values"). It does not show the restore of dynamic-array formulas. The volatile seeds
-// read only the seeded constant G50, so each dependent's one marked precedent is volatile. A cell
-// that reads a volatile cell and also another cannot-test cell is not generated: its `upstream`
-// reason may name the other cell, and the decision's wording would then require its value to stay
-// equal although it can change.
+// and stable values"). It does not show the restore of dynamic-array formulas. A cell with volatile
+// reach is exempt from the value check whatever its own `upstream` reason names (owner decision
+// 2026-11-25, "Property 10 exempts any volatile reach"), and the seeds build a cell that reads both
+// a volatile cell and another cannot-test cell (E62). The reach is found through the engine's own
+// dependents, the graph the production code walks too, so a fault in that graph would not show.
 
 const GRID_ROWS = 70;
 const GRID_COLUMNS = 30;
@@ -63,6 +63,14 @@ const SEED_FORMULAS: readonly string[] = [
 ];
 // A constant that only the volatile seeds read, so a run can write it.
 const VOLATILE_INPUT = 'G50';
+// A cell that reads a volatile cell (F58) and a cannot-test cell (E49, LOOKUP is unsupported).
+// E49 comes first in row order, so E62's one `upstream` reason names E49, not the volatile cell
+// (owner decision 2026-11-25, "Property 10 exempts any volatile reach"; task 17.8).
+const TWO_ROOT_SEEDS: readonly { address: string; formula: string }[] = [
+  { address: 'E49', formula: 'LOOKUP(1,A1:A3)' },
+  // IFERROR keeps E62 a number, so the RAND in F58 moves its value.
+  { address: 'E62', formula: 'IFERROR(E49,0)+F58' },
+];
 
 function covered(cell: CellModel): string[] {
   if (cell.kind !== 'formula' || cell.arrayRange === undefined) return [];
@@ -88,6 +96,7 @@ function withSeeds(model: WorkbookModel): WorkbookModel {
       });
       SEED_FORMULAS.forEach((formula, index) => cells.push({ address: `F${50 + index}`, kind: 'formula', formula }));
       cells.push({ address: VOLATILE_INPUT, kind: 'constant', value: { type: 'number', value: 7 } });
+      for (const seed of TWO_ROOT_SEEDS) cells.push({ address: seed.address, kind: 'formula', formula: seed.formula });
       return { ...sheet, cells: cells.sort(rowMajor) };
     }),
   };
@@ -121,17 +130,40 @@ function snapshot(loaded: LoadedWorkbook): Map<string, CellSnapshot> {
   return out;
 }
 
-// True when the cell carries a volatile reason, its own or through `upstream` (decision above).
-function hasVolatileReason(marks: ReadonlyMarks, sheet: string, address: string, seen = new Set<string>()): boolean {
-  const key = markKey(sheet, address);
-  if (seen.has(key)) return false;
-  seen.add(key);
-  return (marks.get(key) ?? []).some(
-    (r) =>
-      r.type === 'volatile' ||
-      r.type === 'volatileViaName' ||
-      (r.type === 'upstream' && hasVolatileReason(marks, r.upstream.sheet, r.upstream.address, seen)),
-  );
+// The cells with volatile reach (design, Components, "Volatile reach"; owner decision 2026-11-25,
+// "Property 10 exempts any volatile reach"): every cell with a `volatile` or `volatileViaName`
+// reason, and every cell that reads one through any chain, found through the engine's dependents
+// with ranges and names followed. Keys as in `snapshot`.
+function volatileReach(loaded: LoadedWorkbook, marks: MarkTable): Set<string> {
+  const names = new Map<number, string>();
+  for (const name of loaded.sheetKeys.values()) {
+    const id = loaded.engine.sheetId(name);
+    if (id !== undefined) names.set(id, name);
+  }
+  const reach = new Set<string>();
+  const pending: EngineNode[] = [];
+  const seen = new Set<string>();
+  const visit = (node: EngineNode): void => {
+    const id = JSON.stringify(node);
+    if (seen.has(id)) return;
+    seen.add(id);
+    if (node.kind === 'cell') {
+      const sheet = names.get(node.sheet);
+      if (sheet === undefined) return;
+      reach.add(JSON.stringify([sheet, node.row, node.col]));
+    }
+    pending.push(node);
+  };
+  for (const key of marks.keys()) {
+    if (!(marks.get(key) ?? []).some((r) => r.type === 'volatile' || r.type === 'volatileViaName')) continue;
+    const bang = key.lastIndexOf('!');
+    const sheet = loaded.engine.sheetId(key.slice(0, bang));
+    const at = parseCellAddress(key.slice(bang + 1));
+    if (sheet === undefined || !at.ok) continue;
+    visit({ kind: 'cell', sheet, row: at.row - 1, col: at.column - 1 });
+  }
+  while (pending.length > 0) for (const next of loaded.engine.dependents(pending.pop() as EngineNode)) visit(next);
+  return reach;
 }
 
 const arbCase: fc.Arbitrary<{ model: WorkbookModel; request: ScenarioRequest }> = arbWorkbookModel
@@ -140,7 +172,7 @@ const arbCase: fc.Arbitrary<{ model: WorkbookModel; request: ScenarioRequest }> 
 
 describe('scenario restore', () => {
   // Feature: workbook-import-formula-runner, Property 10: A run leaves the workbook as it was
-  it('leaves the content of every cell, and the value of every cell without a volatile reason, as they were before the run', () => {
+  it('leaves the content of every cell, and the value of every cell without volatile reach, as they were before the run', () => {
     let compared = 0;
     let withInputs = 0;
     let inputsChangingAValue = 0;
@@ -149,6 +181,7 @@ describe('scenario restore', () => {
     let multiSheet = 0;
     let volatileCellsExempt = 0;
     let volatileValuesMoved = 0;
+    let exemptBesideOtherRoot = 0;
 
     fc.assert(
       fc.property(arbCase, ({ model, request }) => {
@@ -156,6 +189,7 @@ describe('scenario restore', () => {
         const loaded = loadWorkbook(model);
         try {
           const marks = analyze(loaded, model).marks;
+          const reach = volatileReach(loaded, marks);
           const control = snapshot(loaded);
 
           // The grid holds every cell of the model (PR #30 review round 2, should fix 2).
@@ -204,7 +238,7 @@ describe('scenario restore', () => {
           formulaCellsRead += model.sheets.reduce((n, s) => n + s.cells.filter((c) => c.kind === 'formula').length, 0);
 
           // Exact shape: the same set of addresses, each with equal content. The value is equal too,
-          // except on a formula cell with a volatile reason, whose scenario result stays cannotTest.
+          // except on a formula cell with volatile reach, whose scenario result stays cannotTest.
           expect([...after.keys()]).toEqual([...before.keys()]);
           const exempt: { sheet: string; address: string }[] = [];
           for (const [key, was] of before) {
@@ -212,8 +246,15 @@ describe('scenario restore', () => {
             expect(now?.content, key).toEqual(was.content);
             const [sheet, row, col] = JSON.parse(key) as [string, number, number];
             const address = `${formatColumn(col + 1)}${row + 1}`;
-            if (typeof was.content === 'string' && was.content.startsWith('=') && hasVolatileReason(marks, sheet, address)) {
+            if (typeof was.content === 'string' && was.content.startsWith('=') && reach.has(key)) {
               exempt.push({ sheet, address });
+              // The two-root shape: the cell's one upstream reason names a cell outside the reach.
+              const upstream = (marks.get(markKey(sheet, address)) ?? []).find((r) => r.type === 'upstream');
+              if (upstream?.type === 'upstream') {
+                const at = parseCellAddress(upstream.upstream.address);
+                const named = JSON.stringify([upstream.upstream.sheet, at.ok ? at.row - 1 : -1, at.ok ? at.column - 1 : -1]);
+                if (!reach.has(named)) exemptBesideOtherRoot += 1;
+              }
               if (!Object.is(now?.value, was.value) && JSON.stringify(now?.value) !== JSON.stringify(was.value)) {
                 volatileValuesMoved += 1;
               }
@@ -244,5 +285,6 @@ describe('scenario restore', () => {
     expect(multiSheet).toBeGreaterThan(0);
     expect(volatileCellsExempt).toBeGreaterThan(0);
     expect(volatileValuesMoved).toBeGreaterThan(0);
+    expect(exemptBesideOtherRoot).toBeGreaterThan(0);
   }, 300_000);
 });
