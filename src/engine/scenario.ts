@@ -68,6 +68,7 @@ export function runScenario(
   let written: { cell: ResolvedCell; value: ScalarValue }[] = [];
   let outcome: ScenarioOutcome | undefined;
   let failure: { cause: unknown } | undefined;
+  let restored = true;
   try {
     // A throw from the first clock read is a timing failure: run_exception (task 17.4).
     const start = performance.now();
@@ -92,21 +93,21 @@ export function runScenario(
     outcome = { results, runDurationMs: Math.max(0, performance.now() - start) };
   } catch (error) {
     failure = { cause: error };
-  }
-
-  // The restore runs in every case. The read-back comes after the duration was computed.
-  let restored = true;
-  try {
-    if (written.length > 0) {
-      const loadTime = (cell: ResolvedCell): EngineContent =>
-        target.loadContent.get(cell.sheetName)?.get(cell.canonical) ?? null;
-      engine.setCells(written.map((input) => ({ address: input.cell.address, content: loadTime(input.cell) })));
-      for (const input of written) {
-        if (engine.cellSerialized(input.cell.address) !== loadTime(input.cell)) restored = false;
+  } finally {
+    // Run step 6: the restore runs in every case, so no exit from the block above can skip it
+    // (PR #30 review round 3, nit 1). The read-back comes after the duration was computed.
+    try {
+      if (written.length > 0) {
+        const loadTime = (cell: ResolvedCell): EngineContent =>
+          target.loadContent.get(cell.sheetName)?.get(cell.canonical) ?? null;
+        engine.setCells(written.map((input) => ({ address: input.cell.address, content: loadTime(input.cell) })));
+        for (const input of written) {
+          if (engine.cellSerialized(input.cell.address) !== loadTime(input.cell)) restored = false;
+        }
       }
+    } catch {
+      restored = false;
     }
-  } catch {
-    restored = false;
   }
 
   if (!restored) throw new EngineFaultError('restore_exception');
