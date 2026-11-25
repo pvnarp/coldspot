@@ -4,7 +4,9 @@ import type { DefinedNameModel, WorkbookModel } from '../../model/workbook';
 import { column, f, model, sheet } from '../../testing/analysisFixtures';
 import { analyze } from '../analyze';
 import { loadWorkbook } from '../loadWorkbook';
+import type { NameDefinition } from '../formula/names';
 import { analyzeLookups } from './lookups';
+import { createVolatileReach, volatileNameCheck } from './volatileReach';
 
 // PR #30 review round 2, blocking 1, and the owner decisions of 2026-11-25 "Lookup arguments that
 // read volatile cells" and "Lookup arguments that use volatile names" (design, Components,
@@ -151,5 +153,31 @@ describe('PR #30 review round 3, should fix 3: analyzeLookups called on its own'
     } finally {
       loaded.engine.destroy();
     }
+  });
+});
+
+describe('PR #30 review round 3, should fix 4: the volatile-name check per argument', () => {
+  it('reads the definitions once, not once for each argument', () => {
+    const defs: NameDefinition[] = [{ name: 'Stamp', scope: null, text: 'NOW()', usable: true }];
+    for (let i = 0; i < 1000; i += 1) {
+      defs.push({ name: `Keys_${i}`, scope: null, text: `S!$A$1:$A$${i + 2}`, usable: true });
+    }
+    const state = { reads: 0 };
+    const counted = new Proxy(defs, {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) state.reads += 1;
+        return Reflect.get(target, key, receiver) as unknown;
+      },
+    });
+    const volatileName = volatileNameCheck(counted);
+    const reach = createVolatileReach(new Map(), counted, volatileName);
+    for (let i = 0; i < 1000; i += 1) {
+      expect(reach.argumentIsVolatile(`Keys_${i}`, 'S')).toBe(false);
+      expect(volatileName(`Keys_${i}`, 'S')).toBe(false);
+    }
+    expect(reach.argumentIsVolatile('Stamp', 'S')).toBe(true);
+    // A pass to index the definitions and one to look for a volatile call. A check that rebuilt
+    // the index for each argument would read about two million.
+    expect(state.reads).toBeLessThanOrEqual(5 * defs.length);
   });
 });

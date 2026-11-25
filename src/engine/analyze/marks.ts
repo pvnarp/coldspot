@@ -15,7 +15,7 @@ import type { ArgEvaluator } from './evaluateArg';
 import { rethrowFault } from './faults';
 import { resolvedPrecedents } from './graphReads';
 import { spillBounds } from './spillBounds';
-import { createVolatileReach, isVolatileRoot } from './volatileReach';
+import { createVolatileReach, isVolatileRoot, volatileNameCheck } from './volatileReach';
 import type { VolatileReach } from './volatileReach';
 
 // Mark analysis (design, "analyze steps" 1 and 2; requirements 9.1, 9.2, 9.3, 9.8, 9.13). It
@@ -392,10 +392,11 @@ export function analyzeMarks(
   // `volatile` or `volatileViaName` reason, and every cell that reads one, through any chain, is
   // added. Each reach cell stands for itself and for the array it anchors, so a range over the
   // members of a volatile spill reads it too.
+  const volatileName = volatileNameCheck(loaded.names);
   const inReach = new Set<string>();
   const pendingReach: string[] = [];
   for (const cell of listed) {
-    if (isVolatileRoot(cell.text, cell.sheet, loaded.names)) {
+    if (isVolatileRoot(cell.text, cell.sheet, volatileName)) {
       inReach.add(cell.key);
       pendingReach.push(cell.key);
     }
@@ -418,7 +419,7 @@ export function analyzeMarks(
       if (box.column1 === cell.column && box.row1 === cell.row) boxes.push(box);
     });
   }
-  const volatileReach = createVolatileReach(reachBoxes, loaded.names);
+  const volatileReach = createVolatileReach(reachBoxes, loaded.names, volatileName);
 
   // Own reasons of every listed cell.
   for (const cell of listed) {

@@ -1,6 +1,6 @@
 import type { CoverBox } from '../../import/arrayCover';
 import { findFunctionCalls } from '../formula/calls';
-import { expandNames, indexDefinitions, namesUsedBy, resolveIn, resolveInDefinition } from '../formula/names';
+import { expandDefinition, indexDefinitions, namesUsedBy, resolveIn, resolveInDefinition } from '../formula/names';
 import type { NameDefinition } from '../formula/names';
 import { VOLATILE_FUNCTIONS } from '../formula/ownReasons';
 import { boxesReadBy } from '../formula/references';
@@ -26,13 +26,35 @@ export function hasVolatileCall(text: string): boolean {
   return findFunctionCalls(tokenizeFormula(text)).some((call) => VOLATILE_FUNCTIONS.has(call.name));
 }
 
-// True when a formula's own text gives it the `volatile` or `volatileViaName` reason.
-export function isVolatileRoot(text: string, sheet: string, names: readonly NameDefinition[]): boolean {
-  return hasVolatileCall(text) || usesVolatileName(text, sheet, names);
+/** True when a text, in a formula on `sheet`, uses a name whose walk reaches a volatile call. */
+export type VolatileNameCheck = (text: string, sheet: string) => boolean;
+
+// The check behind the `volatileViaName` reason (the walk of `expandNames`), built once per
+// workbook: the definitions are indexed once and each definition's result is kept, so a check
+// costs the names the text uses, not the workbook's definitions (PR #30 review round 3, should
+// fix 4).
+export function volatileNameCheck(names: readonly NameDefinition[]): VolatileNameCheck {
+  if (!names.some((d) => hasVolatileCall(d.text))) return () => false;
+  const index = indexDefinitions(names);
+  const known = new Map<NameDefinition, boolean>();
+  const isVolatile = (def: NameDefinition): boolean => {
+    let volatile = known.get(def);
+    if (volatile === undefined) {
+      volatile = expandDefinition(def, index, () => true).volatile.length > 0;
+      known.set(def, volatile);
+    }
+    return volatile;
+  };
+  return (text, sheet) =>
+    namesUsedBy(text).some((use) => {
+      const def = resolveIn(use, sheet, index);
+      return def !== undefined && isVolatile(def);
+    });
 }
 
-function usesVolatileName(text: string, sheet: string, names: readonly NameDefinition[]): boolean {
-  return expandNames(text, sheet, names, () => true).some((expansion) => expansion.volatile.length > 0);
+// True when a formula's own text gives it the `volatile` or `volatileViaName` reason.
+export function isVolatileRoot(text: string, sheet: string, volatileName: VolatileNameCheck): boolean {
+  return hasVolatileCall(text) || volatileName(text, sheet);
 }
 
 /**
@@ -42,11 +64,11 @@ function usesVolatileName(text: string, sheet: string, names: readonly NameDefin
 export function createVolatileReach(
   reach: ReadonlyMap<string, readonly CoverBox[]>,
   names: readonly NameDefinition[],
+  volatileName: VolatileNameCheck = volatileNameCheck(names),
 ): VolatileReach {
   const queries = new Map<string, BoxQuery>();
   for (const [sheet, boxes] of reach) if (boxes.length > 0) queries.set(sheet.toLowerCase(), indexBoxes(boxes));
   const index = indexDefinitions(names);
-  const anyVolatileName = names.some((d) => hasVolatileCall(d.text));
 
   const hits = (box: ReadBox): boolean => {
     const ask = (query: BoxQuery): boolean => query(box.column1, box.row1, box.column2, box.row2, () => true);
@@ -84,7 +106,7 @@ export function createVolatileReach(
   return {
     argumentIsVolatile(text, sheet) {
       if (hasVolatileCall(text)) return true;
-      if (anyVolatileName && usesVolatileName(text, sheet, names)) return true;
+      if (volatileName(text, sheet)) return true;
       return queries.size > 0 && readsReach(text, sheet);
     },
   };

@@ -141,7 +141,9 @@ interface Frame {
   next: number;
 }
 
-function expandOne(
+// The walk from one definition, over an index the caller builds once (exported for the volatile
+// pass, which checks one name at a time: PR #30 review round 3, should fix 4).
+export function expandDefinition(
   start: NameDefinition,
   index: DefinitionIndex,
   isSupported: (functionName: string) => boolean,
@@ -225,6 +227,6 @@ export function expandNames(
     if (def !== undefined) starts.set(definitionKey(def), def);
   }
   return [...starts.values()]
-    .map((def) => expandOne(def, index, isSupported))
+    .map((def) => expandDefinition(def, index, isSupported))
     .sort((a, b) => byNameIgnoringCase(a.name, b.name));
 }
