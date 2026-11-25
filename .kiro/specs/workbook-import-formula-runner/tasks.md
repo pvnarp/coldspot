@@ -466,70 +466,70 @@ Conventions that apply to every task:
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 20. Clients and the workbook service (`src/client`, `src/net`)
-  - [ ] 20.1 Implement the channel and `EngineClient`
+- [x] 20. Clients and the workbook service (`src/client`, `src/net`)
+  - [x] 20.1 Implement the channel and `EngineClient`
     - Create `src/testing/fakeWorker.ts` (a fake `Worker` that runs `host.ts` in process through a fake port; it can drop a response, throw, emit `error` or `messageerror`, stay silent, or fail the restore after a run (the restore batch throws, or leaves a cell at a different value); fake timers) and `src/client/channel.ts` (per-client request ids, structured-clone-safe requests, an injectable timer) and `src/client/EngineClient.ts` with the state machine of the design (`load(model, notices)` posts `{ type: 'load', model, notices }`): `idle`, `starting`, `ready`, `failed`; one request at a time; a 10 000 ms timer per request; on `error`, `messageerror`, `fault` or timeout terminate the worker, reject every pending request with one failure, emit one failure event; the next `load` starts a new worker with `generation + 1`; `Worker` undefined fails with `unsupported_browser` naming "Web Workers"; a response with an unknown id is dropped; `partial` and `rejected` answers do not restart the worker. `runScenario` rejects with `ScenarioRejectedError` or `EngineFailureError`. A `fault` response to a `run` request, including the code `restore_exception` of a failed restore (7.9), is a worker failure like any other: terminate the worker, reject that run and every request waiting behind it (13.2), report one failure, and give `runScenario` no Cell_Results and no Run_Duration.
     - Unit tests: 9 999 ms does not fail and 10 000 ms does, including when the silent request is a `run` (13.6), an unsupported browser, a late answer from a terminated worker is ignored, a `rejected` answer keeps the worker, a `fault` with code `restore_exception` during a `run` rejects with an `EngineFailureError` of kind `fault` with that code, rejects a second request that is waiting, reports one failure, and the next `load` starts a new worker with `generation + 1`.
     - _Requirements: 7.9, 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 5.2_
 
-  - [ ] 20.2 Write property test for engine failure and recovery
+  - [x] 20.2 Write property test for engine failure and recovery
     - **Property 27: Engine failure always discards and recovers**
     - **Validates: Requirements 7.9, 13.1, 13.2, 13.4, 13.6**
     - Property-based test: Kiro runs property-based tests only in the IDE. Create `arbEventSequence` in `src/testing/` and generate interleavings of load and run requests with injected `error`, `messageerror`, termination, fault, silence beyond 10 000 ms, and a failed restore after a run (the restore throws, or a restored cell reads back different from its load-time value). Every pending request rejects, exactly one failure is reported, a following open creates a new worker (`generation + 1`) whose results do not depend on the failed one, and a failure during a run, including a failed restore, returns no Cell_Results and no Run_Duration for that run and rejects every request in the queue. The discard of the workbook and its Findings and the failure message are not asserted here, because the service that discards them is task 20.10 and the banner that shows the message is checked in task 24.2.
     - Also write the example test "Restore failure (7.9)" at the client level: a fake engine whose restore batch throws, and one that leaves one cell at a different value. In both cases `runScenario` rejects with an `EngineFailureError` of kind `fault` with the code `restore_exception`, and a second request waiting at the time is rejected too (13.2).
 
-  - [ ] 20.3 Implement `ImportClient`
+  - [x] 20.3 Implement `ImportClient`
     - Create `src/client/ImportClient.ts`: one Import_Worker per file, created only when the bytes are in hand; post the bytes as a transferable; start the 30 000 ms timer at the post and stop it when the worker answers with a model or a rejection; on expiry terminate the worker, remove its listeners so a late answer is dropped, and reject with `import_timeout`. `import_timeout` is produced only here, never by the worker. A worker `error`, `messageerror` or `fault` becomes an `unreadable` rejection and never discards a loaded workbook.
     - Unit tests with a fake Import_Worker, a fake clock and a counting `Worker` constructor: an answer at 30 000 ms succeeds and at 30 001 ms times out, a late answer is ignored, the worker is terminated on timeout, a worker error is `unreadable`.
     - _Requirements: 3.10, 3.3, 3.8, 3.9_
 
-  - [ ] 20.4 Write property test for the import timeout
+  - [x] 20.4 Write property test for the import timeout
     - **Property 32: An import is cancelled exactly when it takes longer than 30 seconds, counted from the bytes**
     - **Validates: Requirements 3.10, 3.8, 3.9, 3.14**
     - Property-based test: Kiro runs property-based tests only in the IDE. Use `arbImportDuration` (worker durations around 30 000 ms, paired with independent read or fetch durations of up to 15 000 ms and any engine load duration). The outcome is `import_timeout` exactly when the worker duration is above 30 000 ms, the time before the post and the engine load time do not change it, the worker is terminated and a late answer ignored on timeout, a loaded workbook is kept, the fake worker never sends a timeout code, and a file opened again starts a new 30 second timer from its own bytes.
 
-  - [ ] 20.5 Implement the sample fetch module
+  - [x] 20.5 Implement the sample fetch module
     - Create `src/net/fetchSample.ts`, the only module allowed to call `fetch`: `fetchSample(id, signal)` builds `import.meta.env.BASE_URL + 'samples/' + fileName` from a manifest entry only, takes no free text, and calls `fetch` with `credentials: 'omit'`, `referrerPolicy: 'no-referrer'`, `mode: 'same-origin'` and the signal. A response whose `ok` is false is a failure, including a missing bundled file.
     - Unit tests with a stubbed `fetch`: the URL is built from the manifest only, the options are set, a 404 and a network error both fail, the signal is passed.
     - _Requirements: 2.3, 2.5, 16.2, 16.3_
 
-  - [ ] 20.6 Implement bounded read and fetch
+  - [x] 20.6 Implement bounded read and fetch
     - Create `src/client/boundedBytes.ts` per Decision 14: `boundedBytes(source, deps)` makes a fresh attempt every call (new timer of `BYTES_TIMEOUT_MS`, new `AbortController`, new `stopped` flag). A `File` read is raced against the timer (`file.arrayBuffer()` cannot be cancelled): on expiry set `stopped`, resolve `read_timeout` and stop waiting, and a late result is discarded without storing it. A sample fetch passes the signal, aborts on expiry, and resolves `fetch_timeout`. A network error or non-success response resolves `fetch_failed`, aborts the fetch, and discards late bytes. A `File` read that rejects is `unreadable`. Timers are injected.
     - Unit tests with a fake clock, a fake `File` and a fake fetch at 14 999, 15 000 and 15 001 ms, never finishing, a late result after a second open, and an abort error after a stop being ignored.
     - _Requirements: 2.5, 3.11, 3.12, 3.13, 3.14, 3.15, 3.16, 3.17_
 
-  - [ ] 20.7 Write property test for bounded read and fetch
+  - [x] 20.7 Write property test for bounded read and fetch
     - **Property 35: A read or fetch is stopped exactly when it takes longer than 15 seconds or fails, and a late result is discarded**
     - **Validates: Requirements 2.5, 3.11, 3.12, 3.13, 3.14, 3.15, 3.16, 3.17, 3.8, 3.9**
     - Property-based test: Kiro runs property-based tests only in the IDE. Use `arbBytesDuration` (durations around 15 000 ms, never finishing, late results at any later time including after a second open, fetches that fail before 15 000 ms with a network error or any non-success status including a missing bundled file, and a second open after a stop or failure). The outcome is `read_timeout` or `fetch_timeout` exactly above 15 000 ms and `fetch_failed` on failure, late bytes never reach an importer, no Import_Worker is created (counting constructor), no engine load starts, the `AbortController` is aborted for a fetch, a loaded workbook is kept or the empty state shows, and a retry starts from the beginning with nothing carried over.
 
-  - [ ] 20.8 Implement the workbook state reducer
+  - [x] 20.8 Implement the workbook state reducer
     - Create `src/client/workbookState.ts`: `WorkbookState` and the pure reducer with the events `openStarted`, `importRejected`, `loaded`, `partial`, `engineFailed` and the rules of the design table (a rejection or partial load keeps the current workbook, or shows the empty state with no Findings when there is none; `openStarted` clears the previous partial-load entry, which otherwise lasts until the user opens another file; `engineFailed` discards the workbook, its Findings and any partial-load entry; `loaded` replaces the workbook and its Findings).
     - Unit tests for each event and the empty-state cases.
     - _Requirements: 1.5, 1.6, 3.8, 3.9, 13.1, 13.6, 14.1, 14.6_
 
-  - [ ] 20.9 Write property test for workbook state
+  - [x] 20.9 Write property test for workbook state
     - **Property 26: Workbook state follows the open history**
     - **Validates: Requirements 1.5, 1.6, 3.8, 3.9, 3.10, 3.13, 3.16, 14.1, 14.6**
     - Property-based test: Kiro runs property-based tests only in the IDE. For any sequence of opens ending in a rejection (any code, including `import_timeout`, `read_timeout`, `fetch_timeout`, `fetch_failed`), a partial load, a load or an engine failure, the state equals a reference model: `current` is the last successful load since the last engine failure with exactly its Findings, the partial-load entry is present exactly when the latest attempt was partial and is cleared when the next open starts, and with no workbook a rejection or partial load leaves the empty state with no Findings.
 
-  - [ ] 20.10 Implement `WorkbookService`
+  - [x] 20.10 Implement `WorkbookService`
     - Create `src/client/WorkbookService.ts`: `open(source)` is the single entry for a dropped file, a picked file and a sample. It runs the drop, name and size checks on the `File`, calls `boundedBytes`, creates the Import_Worker through `ImportClient` only when the bytes are in hand, then calls `EngineClient.load(model, notices)` with the model and the notices of the `imported` response, unchanged (owner decision 2026-11-25, "Import notices travel in the load message"). The service does not merge the notices with the engine Findings: `FormulaEngine.load` orders them. From the moment the bytes are in hand a sample takes exactly the same path as a file, with the file name from the manifest and no branch that tests whether the source is a sample. Every open attempt is numbered, and a result, late bytes or abort error from an attempt that is not current is dropped. Only one open is in flight; further opens are ignored while one is loading. Engine failures apply the discard rule through the reducer. Console writes go only through `safeLog`.
     - Unit tests: a dropped file and a picked file reach one `open` function, a stopped read or fetch starts no import and no load, a stale result is dropped after a second open, a second open during a load is ignored, an import rejection keeps the loaded workbook, a partial load keeps it and sets the partial-load entry, an engine failure discards everything, and an engine failure that happens during a Scenario_Run (a worker error, a 10 000 ms no-answer timeout, a worker termination, a `fault` with `run_exception` and a `fault` with `restore_exception`) discards the workbook and its Findings, so the workbook state is empty with no Findings, and records the failure that the banner of task 24.2 shows (13.6). The same cases run for a failure during a load. Both also check the failed restore example of task 20.2 end to end (the empty state, no Findings).
     - _Requirements: 1.1, 1.2, 1.5, 1.6, 2.3, 2.4, 3.7, 3.8, 3.9, 3.13, 3.16, 7.9, 13.1, 13.6_
 
-  - [ ] 20.11 Write property test for samples and files taking one path, with the example
+  - [x] 20.11 Write property test for samples and files taking one path, with the example
     - **Property 36: A sample loads exactly as the same bytes opened as a file**
     - **Validates: Requirements 2.4**
     - Property-based test: Kiro runs property-based tests only in the IDE. For any workbook bytes (valid generated workbooks, and damaged or non-workbook bytes) and any file name, opening them as a bundled sample (fake fetch returning the bytes, the manifest file name equal to the name) gives the same model, summary, Findings, loaded or partial result, import rejection and reducer state as opening them as a file. Only the byte-stage steps differ.
     - Also write the named example test "sample and file are one path" (2.4): a manifest sample read through a fake fetch and the same bytes as a dropped file give equal `WorkbookState`, and a counter shows both reach `importWorkbook` and `EngineClient.load` once each.
 
-  - [ ] 20.12 Write the network_disabled end-to-end tests
+  - [x] 20.12 Write the network_disabled end-to-end tests
     - Create `src/client/networkDisabled.test.ts` using the fake workers of tasks 13.11 and 18.2 and the real service: when code in the Engine_Worker or the Import_Worker calls a Disabled_Network_API and the error is uncaught, the host maps it to a fault with the code `network_disabled` and the worker's category, the page writes through `safeLog` exactly one console record made only of the category and the code `network_disabled` (no message text, no marker string, even though marker strings were in the file name, sheet names and cell values), the rendered state shows only the generic failure message that every fault produces and no text that names the call, the API or a marker, nothing is sent (a `fetch`, `XMLHttpRequest`, `WebSocket` and `sendBeacon` spy records nothing), and no alert, report or block of its own is added. Repeat for a call made at the worker's top level outside a request.
     - This checks that the lockdown is handled like any other error. It does not prove that no Workbook_Data left the browser, which rests on task 22.5, the source scan, the import graph test, the browser tests and code review (5.6, 16.8).
     - _Requirements: 5.6, 16.5, 16.6, 16.8_
 
-  - [ ] 20.13 Write the engine failure message tests for load and run failures
+  - [x] 20.13 Write the engine failure message tests for load and run failures
     - Task 5.5 (`describeEngineFailure`) is already checked, so this open sub-task adds the tests for 13.6 and 7.9 without touching it. Create `src/model/engineFailureMessage.test.ts` that calls `describeEngineFailure` for each failure kind (`worker_error`, `worker_terminated`, `timeout` of 10 000 ms, `fault` with each `FaultCode`, including `restore_exception`) and checks, on the fixed words only, that the message names the failure, states that the engine stopped, and asks the user to open the file again. A `fault` gets the one generic internal-fault text whatever its code, including `restore_exception` and `network_disabled`, and the text holds no fault code; `worker_terminated` and `timeout` get their specific texts (design Error Handling). The test asserts equal output for the same failure whether it happened during a load or during a Scenario_Run (the function takes no phase argument). Assert the text holds no library message text and no marker string, even when the failure object is built from an error whose message holds one. This is the formatter test only: that a run failure reaches the banner with this text is tested in task 24.2, and that the workbook is discarded in task 20.10.
     - If a test fails because `describeEngineFailure` lacks the wording for a failure kind, report it and make the smallest change to `src/model/rejections.ts` in this task. Do not edit or delete any existing test.
     - _Requirements: 7.9, 13.1, 13.6_
