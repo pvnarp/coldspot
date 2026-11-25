@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import type { WorkbookModel } from '../../model/workbook';
 import { referenceExpansions } from '../../testing/referenceNameWalk';
+import { loadWorkbook } from '../loadWorkbook';
 import {
   expandNames,
+  indexDefinitions,
   namesUsedBy,
+  resolveInDefinition,
   resolveName,
   type NameDefinition,
   type NameExpansion,
@@ -199,13 +203,18 @@ describe('expandNames', () => {
     expect(only(expand('Top', defs))).toMatchObject({ unsupported: [], volatile: ['NOW'] });
   });
 
-  it('lets a sheet-scope definition see its own sheet first and then workbook scope', () => {
+  it('lets a sheet-scope definition see workbook scope, but not a sheet-scope name, from inside its text', () => {
+    // Old form: a sheet-scope definition saw its own sheet first and then workbook scope, so
+    // expected { unsupported: ['LOOKUP'], volatile: ['RAND'] }. New form: Inner is a sheet-scope
+    // name used inside a definition, which resolves at workbook scope only, so LOOKUP is not
+    // reached. Why: HyperFormula 3.5.0 reads names inside a definition at workbook scope
+    // (PR #28 review round 2, blocking 1, owner decision 2026-11-24).
     const defs = [
       def('Top', 'Inner+Outer', { scope: 'Sheet1' }),
       def('Inner', 'LOOKUP(1,A1:A2)', { scope: 'Sheet1' }),
       def('Outer', 'RAND()'),
     ];
-    expect(only(expand('Top', defs))).toMatchObject({ unsupported: ['LOOKUP'], volatile: ['RAND'] });
+    expect(only(expand('Top', defs))).toMatchObject({ unsupported: [], volatile: ['RAND'] });
   });
 
   it('does not use a sheet-scoped name on another sheet', () => {
@@ -276,12 +285,18 @@ describe('expandNames', () => {
 
   it('PR #22 review round 1, should fix 10: refused names that differ only in case keep one spelling, in either operand order', () => {
     // Rule: the spelling that sorts first by UTF-16 code units ("TAX" before "Tax").
+    // Old form: Top used `North!Tax` and `South!TAX`, two sheet-scope refused names, and the
+    // walk listed one spelling, ['TAX'], in either order. New form: a name inside a definition
+    // resolves at workbook scope only, so neither sheet-scope name is reached and the list is
+    // empty in either order. Why: PR #28 review round 2, blocking 1 (owner decision 2026-11-24).
+    // Names that differ only in case in one scope are one definition, so the same-scope case
+    // below is the one that stays reachable.
     const north = def('Tax', '1', { scope: 'North', usable: false });
     const south = def('TAX', '1', { scope: 'South', usable: false });
     const forward = [def('Top', 'North!Tax+South!TAX', { scope: 'Sheet1' }), north, south];
     const backward = [def('Top', 'South!TAX+North!Tax', { scope: 'Sheet1' }), south, north];
-    expect(only(expand('Top', forward)).unusable).toEqual(['TAX']);
-    expect(only(expand('Top', backward)).unusable).toEqual(['TAX']);
+    expect(only(expand('Top', forward)).unusable).toEqual([]);
+    expect(only(expand('Top', backward)).unusable).toEqual([]);
     const sameScopeOrder = [def('Top', 'A1+Tax+TAX'), def('Tax', '1', { usable: false })];
     expect(only(expand('Top', sameScopeOrder)).unusable).toEqual(['Tax']);
   });
@@ -476,5 +491,50 @@ describe('names (PR #22 review round 3)', () => {
     // Both loaded: the first stands. None loaded: the first stands, as an unusable name.
     check([{ name: 'Rate', usable: true, func: 'RAND' }, { name: 'RATE', usable: true, func: 'NOW' }], 'Rate', false);
     check([{ name: 'Rate', usable: false, func: 'RAND' }, { name: 'RATE', usable: false, func: 'NOW' }], 'Rate', true);
+  });
+});
+
+describe('PR #28 review round 2, blocking 1', () => {
+  // HyperFormula 3.5.0 reads a name inside a name's definition at workbook scope (=PayRate on S
+  // is 20, see hyperformulaFacts.test.ts), while a name written in a cell stays local first.
+  const defs = (workbookBase: string): NameDefinition[] => [
+    def('BaseRate', workbookBase),
+    def('BaseRate', '1', { scope: 'S' }),
+    def('PayRate', 'BaseRate*2', { scope: 'S' }),
+  ];
+  const baseUse = { name: 'BaseRate' };
+
+  it('a name used inside a definition resolves at workbook scope; a name used in a cell stays local first', () => {
+    const all = defs('10');
+    expect(resolveInDefinition(baseUse, indexDefinitions(all))?.text).toBe('10');
+    expect(resolveName(baseUse, 'S', all)?.text).toBe('1');
+  });
+
+  it('with a workbook BaseRate of RAND(), the walk of =PayRate on S reports the volatile call', () => {
+    const [expansion] = expandNames('PayRate', 'S', defs('RAND()'), isSupported);
+    expect(expansion?.volatile).toEqual(['RAND']);
+  });
+
+  it('a workbook BaseRate that is unsupported is reported through a sheet-local PayRate', () => {
+    const [expansion] = expandNames('PayRate', 'S', defs('LOOKUP(1,A1:A2)'), isSupported);
+    expect(expansion?.unsupported).toEqual(['LOOKUP']);
+  });
+
+  it('the walk resolution implies the value the engine computes for =PayRate (20)', () => {
+    const all = defs('10');
+    const model: WorkbookModel = {
+      fileName: 'x.xlsx',
+      date1904: false,
+      sheets: [{ name: 'S', visibility: 'visible', cells: [{ address: 'A1', kind: 'formula', formula: 'PayRate' }] }],
+      names: all.map((d) => ({ name: d.name, scope: d.scope, reference: d.text })),
+      externalLinks: [],
+    };
+    const loaded = loadWorkbook(model);
+    const engineValue = loaded.engine.cellValue({ sheet: 0, row: 0, col: 0 });
+    loaded.engine.destroy();
+    const resolved = resolveInDefinition(baseUse, indexDefinitions(all));
+    const impliedValue = Number(resolved?.text) * 2;
+    expect(engineValue).toBe(20);
+    expect(impliedValue).toBe(engineValue);
   });
 });

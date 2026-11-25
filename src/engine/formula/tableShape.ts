@@ -114,7 +114,7 @@ function chainEndsInOneCell(start: NameUse, formulaSheet: string, index: Definit
     const next = singleNameUse(tokens);
     if (next === null) return false;
     use = next;
-    from = def.scope;
+    from = null; // a name inside a definition resolves at workbook scope (PR #28 review round 2, blocking 1)
   }
 }
 

@@ -37,6 +37,34 @@ function pivotText(sheet: string | undefined): string {
     : `Sheet "${sheet}" has a pivot table. Coldspot does not test pivot tables.`;
 }
 
+// Fixed examples that fast-check runs first, before the random runs, through the same property.
+// They make the coverage counters below deterministic: a package with no feature at all
+// (`noNotice`) comes up in only about 1.4% of generated specs (macros none, no pivot, no link;
+// measured over 30000 samples), so 300 random runs alone missed it in about 1.4% of executions.
+// The second and third examples reach every other counter.
+const COVERAGE_EXAMPLES: [PackageSpec, number][] = [
+  [{ macros: 'none', macroSheetCount: 1, sheetNames: ['Sheet1'], pivots: [], links: [], noise: [] }, 1],
+  [
+    {
+      macros: 'vbaProject',
+      macroSheetCount: 1,
+      sheetNames: ['Sheet1', 'Sheet2'],
+      pivots: [
+        { part: 1, mapping: 'mapped', sheetIndex: 0, rooted: true },
+        { part: 2, mapping: 'unmapped', sheetIndex: 1, rooted: true },
+        { part: 3, mapping: 'otherTarget', sheetIndex: 0, rooted: true },
+      ],
+      links: [
+        { part: 1, file: 'other.xlsx', form: 'plain' },
+        { part: 2, file: null, form: 'plain' },
+      ],
+      noise: [],
+    },
+    2,
+  ],
+  [{ macros: 'macrosheets', macroSheetCount: 1, sheetNames: ['Sheet1'], pivots: [], links: [], noise: [] }, 3],
+];
+
 interface Expected {
   readonly notices: Finding[];
   readonly links: { index: number; file: string | null }[];
@@ -87,8 +115,15 @@ describe('Property 24: Out-of-scope notices match the package contents', () => {
       noNotice: 0,
       allThree: 0,
     };
+    // One property: each generated case runs all four checks below (PR #28 review round 3, should
+    // fix: the design allows one fc.assert per property).
+    let withNotices = 0;
     fc.assert(
-      fc.property(arbPackageSpec, fc.integer({ min: 0, max: 0xffffffff }), (spec, seed) => {
+      fc.property(
+        arbPackageSpec,
+        fc.integer({ min: 0, max: 0xffffffff }),
+        fc.integer({ min: 0, max: 0xffffffff }),
+        (spec, seed, seedB) => {
         const built = buildPackage(spec, (names) => shuffleBy(names, seed));
         const expected = expectedFor(spec, built);
 
@@ -115,64 +150,45 @@ describe('Property 24: Out-of-scope notices match the package contents', () => {
         }
         if (result.notices.length === 0) seen.noNotice += 1;
         if (spec.macros !== 'none' && spec.pivots.length > 0 && spec.links.length > 0) seen.allThree += 1;
-      }),
-      { numRuns: 300 },
-    );
-    for (const [name, count] of Object.entries(seen)) {
-      expect(count, `generator never reached ${name}`).toBeGreaterThan(0);
-    }
 
-    // The same packages through importWorkbook: a model comes back whenever notices exist (and in fact
-    // for every generated package, which always holds a readable sheet), with the same notices and links.
-    let withNotices = 0;
-    fc.assert(
-      fc.property(arbPackageSpec, fc.integer({ min: 0, max: 0xffffffff }), (spec, seed) => {
-        const built = buildPackage(spec, (names) => shuffleBy(names, seed));
-        const expected = expectedFor(spec, built);
+        // The same packages through importWorkbook: a model comes back whenever notices exist (and
+        // in fact for every generated package, which always holds a readable sheet), with the same
+        // notices and links.
         const outcome = importWorkbook(packageBytes(spec, built), 'book.xlsx');
         if (expected.notices.length > 0) withNotices += 1;
         expect(outcome.ok).toBe(true);
-        if (!outcome.ok) return;
-        expect(outcome.model.sheets.map((sheet) => sheet.name)).toEqual(spec.sheetNames);
-        expect(outcome.notices.map((notice) => notice.message).sort()).toEqual(
-          expected.notices.map((notice) => notice.message).sort(),
-        );
-        expect(outcome.model.externalLinks).toEqual(expected.links);
-      }),
-      { numRuns: 200 },
-    );
-    expect(withNotices).toBeGreaterThan(0);
+        if (outcome.ok) {
+          expect(outcome.model.sheets.map((sheet) => sheet.name)).toEqual(spec.sheetNames);
+          expect(outcome.notices.map((notice) => notice.message).sort()).toEqual(
+            expected.notices.map((notice) => notice.message).sort(),
+          );
+          expect(outcome.model.externalLinks).toEqual(expected.links);
+        }
 
-    // A package with none of the three features gives no notice and no link, whatever else it holds.
-    fc.assert(
-      fc.property(arbPackageSpec, fc.integer({ min: 0, max: 0xffffffff }), (generated, seed) => {
-        const spec: PackageSpec = { ...generated, macros: 'none', pivots: [], links: [] };
-        const built = buildPackage(spec, (names) => shuffleBy(names, seed));
-        expect(inspectPackage(built.entryNames, (name) => built.parts.get(name))).toEqual({
+        // A package with none of the three features gives no notice and no link, whatever else it holds.
+        const plain: PackageSpec = { ...spec, macros: 'none', pivots: [], links: [] };
+        const plainBuilt = buildPackage(plain, (names) => shuffleBy(names, seed));
+        expect(inspectPackage(plainBuilt.entryNames, (name) => plainBuilt.parts.get(name))).toEqual({
           notices: [],
           externalLinks: [],
         });
-      }),
-      { numRuns: 100 },
-    );
 
-    // Notices do not depend on the order of the entries, except the order of the pivot notices.
-    fc.assert(
-      fc.property(
-        arbPackageSpec,
-        fc.integer({ min: 0, max: 0xffffffff }),
-        fc.integer({ min: 0, max: 0xffffffff }),
-        (spec, seedA, seedB) => {
-          const a = buildPackage(spec, (names) => shuffleBy(names, seedA));
-          const b = buildPackage(spec, (names) => shuffleBy(names, seedB));
-          const left = inspectPackage(a.entryNames, (name) => a.parts.get(name));
-          const right = inspectPackage(b.entryNames, (name) => b.parts.get(name));
-          const key = (notice: Finding): string => notice.message;
-          expect([...left.notices].map(key).sort()).toEqual([...right.notices].map(key).sort());
-          expect(left.externalLinks).toEqual(right.externalLinks);
+        // Notices do not depend on the order of the entries, except the order of the pivot notices.
+        const other = buildPackage(spec, (names) => shuffleBy(names, seedB));
+        const right = inspectPackage(other.entryNames, (name) => other.parts.get(name));
+        const key = (notice: Finding): string => notice.message;
+        expect([...result.notices].map(key).sort()).toEqual([...right.notices].map(key).sort());
+        expect(result.externalLinks).toEqual(right.externalLinks);
         },
       ),
-      { numRuns: 100 },
+      {
+        numRuns: 300,
+        examples: COVERAGE_EXAMPLES.map(([spec, seed]): [PackageSpec, number, number] => [spec, seed, seed + 1]),
+      },
     );
+    for (const [name, count] of Object.entries(seen)) {
+      expect(count, `no case in this suite (generated or fixed) exercised ${name}`).toBeGreaterThan(0);
+    }
+    expect(withNotices).toBeGreaterThan(0);
   });
 });
