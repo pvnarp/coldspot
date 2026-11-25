@@ -14,7 +14,7 @@ import type { FakeAction, FakeWorkerOptions } from '../testing/fakeWorker';
 import type { WorkerHandlers, WorkerLike } from './channel';
 import { boundedBytes } from './boundedBytes';
 import type { BytesOutcome, BytesSource } from './boundedBytes';
-import { EngineClient } from './EngineClient';
+import { EngineClient, EngineFailureError, ScenarioRejectedError } from './EngineClient';
 import { ImportClient } from './ImportClient';
 import { WorkbookService } from './WorkbookService';
 import type { OpenSource } from './WorkbookService';
@@ -571,6 +571,55 @@ describe('WorkbookService: an engine failure during a Scenario_Run discards the 
     expect(outcome.results).toEqual([{ kind: 'value', value: 6 }]);
     expect(service.state.phase).toBe('ready');
     expect(records()).toEqual([]);
+  });
+});
+
+// Rules-check CR-3. Already covered by spec 1 tests, so not repeated here: no_workbook after
+// dispose (app.round1.test.tsx, should fix 1), no_workbook after unsupported_browser
+// (clients.round2.test.ts, blocking 3), and the discard rule on a failed run (the describe above).
+describe('WorkbookService: runScenario uses the one engine client (rules-check CR-3)', () => {
+  it('a run reaches the client that open loaded into: one worker, one load, one run', async () => {
+    const { service, engineClient, engineWorkers } = rig();
+    await service.open(files(fakeFile('a.xlsx')));
+    await service.runScenario(runB1);
+    await service.runScenario(runB1);
+    expect(engineWorkers).toHaveLength(1);
+    expect(engineClient.generation).toBe(1);
+    expect(service.state.phase).toBe('ready');
+  });
+
+  it('a scenario the engine rejects rejects with ScenarioRejectedError and keeps the workbook', async () => {
+    const { service, engineClient, engineWorkers } = rig({ notices: [pivotTableFinding('Sheet1')] });
+    await service.open(files(fakeFile('a.xlsx')));
+    const before = service.state.current;
+    const bad: ScenarioRequest = { inputs: [{ sheet: 'Nope', address: 'A1', value: 1 }], outputs: [] };
+    const error = await service.runScenario(bad).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(ScenarioRejectedError);
+    expect((error as ScenarioRejectedError).rejection.code).toBe('invalid_request');
+    expect(service.state.current).toBe(before);
+    expect(service.state.engineFailure).toBeNull();
+    expect(engineWorkers).toHaveLength(1);
+    expect(engineClient.generation).toBe(1);
+    expect(records()).toEqual([]);
+  });
+
+  it('an engine failure during a run rejects with EngineFailureError and the next open starts a new worker', async () => {
+    const { service, engineClient, engineWorkers } = rig({
+      engineOptions: (g) => (g === 1 ? { onRequest: (_m, index) => (index === 1 ? 'error' : 'host') } : {}),
+    });
+    await service.open(files(fakeFile('a.xlsx')));
+    const error = await service.runScenario(runB1).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(EngineFailureError);
+    expect(service.state.current).toBeNull();
+    await service.open(files(fakeFile('a.xlsx')));
+    expect(engineWorkers).toHaveLength(2);
+    expect(engineClient.generation).toBe(2);
   });
 });
 
