@@ -3,6 +3,56 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-25: Lookup arguments that use volatile names
+
+The owner was asked, for pull request #30 (Codex round 2, blocking 1 follow-up): "A gap Kiro found in today's 'Lookup arguments that read volatile cells' decision: the design still says 'A volatile function reached only through a defined name is not looked for.' So MATCH(2,A1:A3,M) with a name M = IF(RAND()<0.5,"",0) is still evaluated at load, and fresh loads can disagree on matchEmptyText, the same 7.4 break as blocking 1. Should a lookup argument that uses a name whose definition calls a volatile function, directly or through other names, also count as volatile?" The label they chose:
+
+"Yes, count it (Recommended)"
+
+The option text:
+
+"An argument that uses a name whose definition chain calls RAND, RANDBETWEEN, NOW or TODAY is treated like a volatile argument: no matchEmptyText mark and no order check. The cell already gets volatileViaName, so it stays cannotTest. 7.4 then holds for names too. Kiro updates the design sentence and tasks 16.1, 16.3 and 17.15. Cost: the name expansion result is read per argument, not only per cell."
+
+## 2026-11-25: Lookup arguments that read volatile cells
+
+The owner was asked, for pull request #30 (Codex round 2, blocking 1): "MATCH(2,A1:A3,H1) with H1 = IF(RAND()<0.5,"",0). The analyzer evaluates H1 at load, so one fresh load adds the matchEmptyText reason and another does not. The cell is cannotTest either way, through its volatile precedent; only the reason list differs. The same holds for a lookup warning over keys computed from RAND. This breaks 7.4 exactly, but needs a random value choosing a lookup mode or keys. What rule?" The label they chose:
+
+"Skip like volatile args (Recommended)"
+
+The option text:
+
+"An argument that reads a cell with a volatile reason (own or upstream) is treated like a volatile argument: no matchEmptyText mark and no order check. 7.4 then holds exactly. Cost: the volatile marks must be known before own reasons are collected, so analysis gains a pass, and Kiro writes the spec text."
+
+## 2026-11-25: Import notices travel in the load message
+
+The owner was asked, for pull request #30 (Codex round 2, blocking 2): "The worker load message in the design and src/worker/protocol.ts carries only model, but task 17.5 has the facade take the import notices (pivot, macro, link) passed in with the model. As specified, group 18's host would load a workbook without its notices. Where should notices travel?" The label they chose:
+
+"In the load message (Recommended)"
+
+The option text:
+
+"The load message becomes { type: 'load', model, notices }, and the host passes the notices to facade.load, which already orders them with the engine Findings. Kiro updates the design protocol and task 18.1, and group 18 builds it. Cost: a protocol type change."
+
+## 2026-11-25: Qualify the volatile MATCH sentence in the design
+
+The owner was asked, for pull request #30 (Codex round 2, nit 1): "The carried design text after MATCH(RAND(),A1:A3,"") says 'the same call' warns on unsorted data, but your volatile-argument decision suppresses that warning (the empty-text mark still applies). May Kiro qualify that sentence to describe a call without a volatile argument?" The label they chose:
+
+"Yes, qualify it (Recommended)"
+
+The option text:
+
+"Kiro edits that one sentence in design.md to match the approved volatile-argument rule. No behavior change."
+
+## 2026-11-25: Property 10 exempts any volatile reach
+
+The owner was asked, for pull request #30 (round 1 follow-up): "A cell that reads a volatile cell and also another cannot-test cell carries one upstream reason, which may name the other cell. Your rule exempts only cells with a volatile reason, so it would require that cell's value to stay equal, though RAND can change it. The test currently avoids building that shape. How should the rule read?" The label they chose:
+
+"Exempt any volatile reach (Recommended)"
+
+The option text:
+
+"The value exemption covers any formula cell that reads a cell with a volatile reason through any chain, whatever its own upstream reason names. Kiro updates Property 10 and task 17.8; the generator then builds the two-root shape."
+
 ## 2026-11-25: Sheet-scoped names with OFFSET
 
 The owner was asked, for pull request #30 (found by Kiro in task 17.16): "A formula that uses a sheet-scoped defined name together with OFFSET (for example Rate+OFFSET(A1,1,0), where Rate is local to Sheet1) makes HyperFormula 3.5.0 throw 'There is no AST with such key in the cache'. It throws in addNamedExpression, which our loader calls after the build. Passing the name to buildFromSheets throws too. A workbook-scoped name, INDEX in place of OFFSET, or the two in separate cells all load. Kiro found this in 17.16 and kept it out of its generator without a decision. Sheet-scoped names and OFFSET are both common in real workbooks, so this is more likely than the SORT cycle. One probe shows a workaround: leave that cell empty at build, add the names, then write the formula, and it loads with the right value. What should the rule be?" The label they chose:
