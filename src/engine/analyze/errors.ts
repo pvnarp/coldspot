@@ -46,10 +46,16 @@ function codeOf(errorType: string): ErrorCode {
     : '#ERROR!';
 }
 
+/** Work counters for tests. `cycleProbes` counts the cycle-cell boxes compared with a range. */
+export interface ErrorStats {
+  cycleProbes: number;
+}
+
 export function analyzeErrors(
   loaded: LoadedWorkbook,
   model: WorkbookModel,
   marks: ReadonlyMarks,
+  stats?: ErrorStats,
 ): ErrorAnalysis {
   // Every formula cell of the model, in sheet (tab) order, then row-major order.
   const cells: FormulaCell[] = [];
@@ -169,7 +175,8 @@ export function analyzeErrors(
     }
   }
   const queries = new Map<number, BoxQuery>();
-  for (const [sheet, boxes] of boxesBySheet) queries.set(sheet, indexBoxes(boxes));
+  const onProbe = stats === undefined ? undefined : (): void => void (stats.cycleProbes += 1);
+  for (const [sheet, boxes] of boxesBySheet) queries.set(sheet, indexBoxes(boxes, onProbe));
   // The cycle cells that one range expression touches, computed once for each distinct range, in
   // the order of `cycleCells`.
   const rangeTargets = new Map<string, string[]>();

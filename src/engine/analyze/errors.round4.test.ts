@@ -6,6 +6,7 @@ import type { EngineNode } from '../hyperformulaAdapter';
 import { loadWorkbook } from '../loadWorkbook';
 import type { EngineBuilder } from '../loadWorkbook';
 import { analyzeErrors } from './errors';
+import type { ErrorStats } from './errors';
 import { analyzeMarks } from './marks';
 
 function run(m: WorkbookModel, build?: EngineBuilder, arm?: () => void): Finding[] {
@@ -163,5 +164,25 @@ describe('PR #30 review round 2, should fix 9: copied formulas on the sheet of t
     // Every D cell shows #CYCLE! and reads a range on the same sheet that holds no cycle cell, so
     // a scan of every candidate of the sheet for each distinct range makes copies * copies steps.
     expect(state.starts).toBeLessThanOrEqual(100 * copies);
+  }, 120000);
+});
+
+describe('PR #30 review round 3, should fix 6: count the cycle cells compared, not the range reads', () => {
+  it('compares each range with the cycle cells it can overlap only', () => {
+    const copies = 1500;
+    const cells = [f('A1', 'A1')];
+    for (let i = 1; i <= copies; i += 1) cells.push(f(`D${i}`, `$A$1+SUM(B${i}:C${i})`));
+    const m = model([sheet('Data', cells)]);
+    const loaded = loadWorkbook(m);
+    try {
+      const { marks } = analyzeMarks(loaded, m);
+      const stats: ErrorStats = { cycleProbes: 0 };
+      expect(circles(analyzeErrors(loaded, m, marks, stats).findings)).toEqual([['Data!A1']]);
+      // A scan of every cycle cell for each distinct range compares copies * copies boxes.
+      expect(stats.cycleProbes).toBeGreaterThan(0);
+      expect(stats.cycleProbes).toBeLessThanOrEqual(100 * copies);
+    } finally {
+      loaded.engine.destroy();
+    }
   }, 120000);
 });
