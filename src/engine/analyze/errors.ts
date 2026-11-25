@@ -4,7 +4,7 @@ import type { ErrorCode, Finding } from '../../model/findings';
 import type { WorkbookModel } from '../../model/workbook';
 import { ERROR_TYPE_TO_CODE } from '../cellResult';
 import { findCycles } from '../graph/cycles';
-import type { EngineValue } from '../hyperformulaAdapter';
+import type { EngineArrayExtent, EngineRange, EngineValue } from '../hyperformulaAdapter';
 import type { LoadedWorkbook } from '../loadWorkbook';
 import { rethrowFault } from './faults';
 import { resolvedPrecedents } from './graphReads';
@@ -83,34 +83,46 @@ export function analyzeErrors(
 
   // Cycles: edges among the cells whose value is the cycle error. A named-expression node is
   // followed through to the workbook cells it reads, each node once. A read of a member of an
-  // array (spill) result that is not itself listed is an edge to the formula cell that holds the
-  // array: the engine reports the member address, and the member has the same precedents as its
-  // anchor (observed, HyperFormula 3.5.0).
+  // array (spill) result is an edge to the formula cell that holds the array, and a read of a range
+  // is an edge to every cycle cell whose array footprint the range touches. Both come from the
+  // engine's own extent of the array (`arrayExtent`), not from neighboring cells (PR #29 review
+  // round 2, blocking 1 to 3).
   const cycleCells = cells.filter((c) => errorTypeOf(c.value) === 'CYCLE');
   const byEngineAddress = new Map<string, FormulaCell>();
   for (const c of cycleCells) byEngineAddress.set(`${c.sheetId}:${c.row - 1}:${c.column - 1}`, c);
-  const arrayAt = (sheet: number, row: number, col: number): boolean => {
+  const extentAt = (sheet: number, row: number, col: number): EngineArrayExtent | undefined => {
     try {
-      return loaded.engine.isArrayCell({ sheet, row, col });
+      return loaded.engine.arrayExtent({ sheet, row, col });
     } catch (error) {
       rethrowFault(error);
-      return false;
+      return undefined;
     }
   };
   const anchorOf = (sheet: number, row0: number, col0: number): FormulaCell | undefined => {
-    if (!arrayAt(sheet, row0, col0)) return undefined;
-    const precedentsText = (row: number, col: number): string =>
-      JSON.stringify(loaded.engine.precedents({ kind: 'cell', sheet, row, col }));
-    const wanted = precedentsText(row0, col0);
-    let row = row0;
-    let col = col0;
-    for (;;) {
-      const hit = byEngineAddress.get(`${sheet}:${row}:${col}`);
-      if (hit !== undefined && precedentsText(row, col) === wanted) return hit;
-      if (row > 0 && arrayAt(sheet, row - 1, col)) row -= 1;
-      else if (col > 0 && arrayAt(sheet, row, col - 1)) col -= 1;
-      else return undefined;
+    const extent = extentAt(sheet, row0, col0);
+    if (extent === undefined) return undefined;
+    return byEngineAddress.get(`${extent.anchor.sheet}:${extent.anchor.row}:${extent.anchor.col}`);
+  };
+  const footprints = new Map<string, EngineRange>();
+  for (const c of cycleCells) {
+    const extent = extentAt(c.sheetId, c.row - 1, c.column - 1);
+    if (extent !== undefined) footprints.set(c.key, extent.range);
+  }
+  const touches = (c: FormulaCell, range: EngineRange): boolean => {
+    if (c.sheetId !== range.start.sheet) return false;
+    const row = c.row - 1;
+    const col = c.column - 1;
+    if (row >= range.start.row && row <= range.end.row && col >= range.start.col && col <= range.end.col) {
+      return true;
     }
+    const own = footprints.get(c.key);
+    return (
+      own !== undefined &&
+      own.start.row <= range.end.row &&
+      own.end.row >= range.start.row &&
+      own.start.col <= range.end.col &&
+      own.end.col >= range.start.col
+    );
   };
   const edges = new Map<string, string[]>();
   for (const origin of cycleCells) {
@@ -123,17 +135,7 @@ export function analyzeErrors(
         col: origin.column - 1,
       })) {
         if (next.kind === 'range') {
-          for (const c of cycleCells) {
-            if (
-              c.sheetId === next.start.sheet &&
-              c.row - 1 >= next.start.row &&
-              c.row - 1 <= next.end.row &&
-              c.column - 1 >= next.start.col &&
-              c.column - 1 <= next.end.col
-            ) {
-              targets.add(c.key);
-            }
-          }
+          for (const c of cycleCells) if (touches(c, next)) targets.add(c.key);
           continue;
         }
         const hit =

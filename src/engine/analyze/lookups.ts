@@ -4,6 +4,7 @@ import type { Finding } from '../../model/findings';
 import type { WorkbookModel } from '../../model/workbook';
 import { findFunctionCalls } from '../formula/calls';
 import type { ArgSlot, FormulaCall } from '../formula/calls';
+import { indexDefinitions } from '../formula/names';
 import { toEngineFormula } from '../formula/normalize';
 import { VOLATILE_FUNCTIONS } from '../formula/ownReasons';
 import { tokenizeFormula } from '../formula/tokenize';
@@ -14,7 +15,7 @@ import type { ArgValue, LookupArg } from '../lookup/classify';
 import { isSortedAscending, isSortedDescending } from '../lookup/order';
 import type { SortValue } from '../lookup/order';
 import { selectLookupVector } from '../lookup/vector';
-import { declaredShape, isComputedRange } from './declaredShape';
+import { declaredShapeOf, isComputedRange } from './declaredShape';
 import { createArgEvaluator, evaluationThrew, substituteOrigin } from './evaluateArg';
 import type { ArgEvaluator } from './evaluateArg';
 import { rethrowFault } from './faults';
@@ -77,19 +78,32 @@ function toMatrix(result: EngineResult): SortValue[][] {
   return [[toSortValue(result)]];
 }
 
+// What one call needs for its verdict: the matrix key, the verdict key and what the sort check
+// reads. A call with no plan (a volatile argument, an exact match, a thrown mode) needs no matrix.
+interface Plan {
+  call: FormulaCall;
+  sheet: string;
+  key: string;
+  verdictKey: string;
+  args: LookupArg[];
+  requiredOrder: 'ascending' | 'descending';
+  rangeText: string;
+}
+
 interface FormulaCalls {
   sheet: string;
   at: { row: number; column: number };
   formula: string;
-  calls: FormulaCall[];
+  calls: { name: string; plan: Plan | null }[];
 }
 
 // The analysis reads the values of the range of each call once per distinct sheet and substituted
 // text. The verdict cache is keyed by that text, the function, the vector form and the required
-// order, so it stays small. A matrix is cached only while a later call has the same key: the
-// calls are counted first, a matrix that one call alone uses is judged and dropped, and a shared
-// matrix is dropped after its last call. Copying `=MATCH(2,$A$1:A1,1)` down 10,000 rows therefore
-// holds one prefix at a time and not 50 million entries.
+// order. Every call is planned first, which gives the verdict keys that still need a matrix. A
+// matrix is cached only while a verdict key other than the one being settled still needs it, and
+// is dropped when the last of its verdicts is known. Copying `=MATCH(2,$A$1:A1,1)` down 10,000
+// rows therefore holds one prefix at a time and not 50 million entries, and a second block that
+// repeats the same prefixes finds every verdict cached and keeps nothing.
 export function analyzeLookups(
   loaded: LoadedWorkbook,
   model: WorkbookModel,
@@ -97,9 +111,11 @@ export function analyzeLookups(
   stats?: LookupStats,
 ): LookupAnalysis {
   const matrices = new Map<string, SortValue[][]>();
-  const remaining = new Map<string, number>();
+  // The verdict keys of each matrix key that have no verdict yet.
+  const unresolved = new Map<string, Set<string>>();
   // Sort verdict, keyed by the matrix key, the function, the vector form and the required order.
   const verdicts = new Map<string, boolean>();
+  const definitions = indexDefinitions(loaded.names);
 
   const noteRetained = (): void => {
     if (stats === undefined) return;
@@ -127,20 +143,22 @@ export function analyzeLookups(
     // owner decision 2026-11-25, "Computed lookup ranges"). The key stays the substituted text.
     const text = isComputedRange(substituted) ? `ARRAYFORMULA(${substituted})` : substituted;
     const matrix = toMatrix(loaded.engine.calculateFormula('=' + text, sheetId));
-    if ((remaining.get(key) ?? 0) > 1) {
+    // Kept only when a verdict other than the one being made still needs it.
+    if ((unresolved.get(key)?.size ?? 0) > 1) {
       matrices.set(key, matrix);
       noteRetained();
     }
     return matrix;
   };
 
-  const release = (key: string): void => {
-    const left = (remaining.get(key) ?? 1) - 1;
-    if (left > 0) {
-      remaining.set(key, left);
-      return;
-    }
-    remaining.delete(key);
+  // The verdict key is settled, whether its verdict was made or its read failed. The matrix is
+  // dropped with the last verdict key.
+  const settle = (key: string, verdictKey: string): void => {
+    const pending = unresolved.get(key);
+    if (pending === undefined) return;
+    pending.delete(verdictKey);
+    if (pending.size > 0) return;
+    unresolved.delete(key);
     if (matrices.delete(key)) noteRetained();
   };
 
@@ -159,20 +177,14 @@ export function analyzeLookups(
     return value;
   };
 
-  // True when the call needs a warning.
-  const warns = (
-    call: FormulaCall,
-    key: string,
-    sheet: string,
-    row: number,
-    column: number,
-  ): boolean => {
+  // The plan of a call, or null when it needs no matrix and gets no warning.
+  const planOf = (call: FormulaCall, sheet: string, row: number, column: number): Plan | null => {
     const rangeSlot = call.args[RANGE_SLOT];
-    if (rangeSlot === undefined || rangeSlot.kind === 'empty') return false;
+    if (rangeSlot === undefined || rangeSlot.kind === 'empty') return null;
     // A call with a volatile function in any argument gets no order check: its cell is already
     // marked volatile, and one draw would be shared by the copies (owner decision 2026-11-25,
     // "Volatile lookup arguments"). Nothing in it is evaluated.
-    if (call.args.some(hasVolatileCall)) return false;
+    if (call.args.some(hasVolatileCall)) return null;
     const modes = MODE_SLOTS[call.name] ?? [];
     // Slots the classifier does not read are present but carry no value, so only presence counts
     // (the 3-argument LOOKUP is told apart by a present third slot).
@@ -180,22 +192,45 @@ export function analyzeLookups(
       modes.includes(index) ? slotArg(slot, sheet, row, column) : { type: 'empty' },
     );
     const { approximate, requiredOrder } = classifyLookup(call.name, args);
-    if (!approximate || requiredOrder === 'none') return false;
+    if (!approximate || requiredOrder === 'none') return null;
+    const key = matrixKey(sheet, rangeSlot.text, row, column);
     const form = call.name === 'LOOKUP' && args.length > 2 ? 'vector' : 'array';
-    const verdictKey = `${key}\u0000${call.name}\u0000${form}\u0000${requiredOrder}`;
-    let sorted = verdicts.get(verdictKey);
+    return {
+      call,
+      sheet,
+      key,
+      verdictKey: `${key}\u0000${call.name}\u0000${form}\u0000${requiredOrder}`,
+      args,
+      requiredOrder,
+      rangeText: rangeSlot.text,
+    };
+  };
+
+  // True when the call needs a warning.
+  const warns = (plan: Plan): boolean => {
+    let sorted = verdicts.get(plan.verdictKey);
     if (sorted === undefined) {
-      const matrix = readMatrix(key, sheet);
-      if (matrix === null) return false;
-      const vector = selectLookupVector(call.name, args, matrix, declaredShape(rangeSlot.text));
-      sorted = requiredOrder === 'ascending' ? isSortedAscending(vector) : isSortedDescending(vector);
-      verdicts.set(verdictKey, sorted);
+      try {
+        const matrix = readMatrix(plan.key, plan.sheet);
+        if (matrix === null) return false;
+        const vector = selectLookupVector(
+          plan.call.name,
+          plan.args,
+          matrix,
+          declaredShapeOf(plan.rangeText, plan.sheet, definitions),
+        );
+        sorted =
+          plan.requiredOrder === 'ascending' ? isSortedAscending(vector) : isSortedDescending(vector);
+        verdicts.set(plan.verdictKey, sorted);
+      } finally {
+        settle(plan.key, plan.verdictKey);
+      }
     }
     return !sorted;
   };
 
-  // The lookup calls of every formula cell, in sheet then row-major order, and how many calls
-  // read each matrix.
+  // The lookup calls of every formula cell, in sheet then row-major order, each planned, and the
+  // verdict keys that need each matrix.
   const sheets: FormulaCalls[] = [];
   for (const sheet of model.sheets) {
     const formulas = sheet.cells.flatMap((cell) => {
@@ -209,32 +244,35 @@ export function analyzeLookups(
         LOOKUP_FUNCTIONS.has(call.name),
       );
       if (calls.length === 0) continue;
-      sheets.push({ sheet: sheet.name, at, formula, calls });
-      for (const call of calls) {
-        const rangeSlot = call.args[RANGE_SLOT];
-        if (rangeSlot === undefined || rangeSlot.kind === 'empty') continue;
-        const key = matrixKey(sheet.name, rangeSlot.text, at.row, at.column);
-        remaining.set(key, (remaining.get(key) ?? 0) + 1);
-      }
+      const planned = calls.map((call) => {
+        let plan: Plan | null = null;
+        try {
+          plan = planOf(call, sheet.name, at.row, at.column);
+        } catch (error) {
+          // An ordinary throw gives no warning for this call and the load goes on.
+          rethrowFault(error);
+        }
+        if (plan !== null) {
+          const pending = unresolved.get(plan.key) ?? new Set<string>();
+          pending.add(plan.verdictKey);
+          unresolved.set(plan.key, pending);
+        }
+        return { name: call.name, plan };
+      });
+      sheets.push({ sheet: sheet.name, at, formula, calls: planned });
     }
   }
 
   const findings: Finding[] = [];
   for (const { sheet, at, formula, calls } of sheets) {
     const warned: string[] = [];
-    for (const call of calls) {
-      const rangeSlot = call.args[RANGE_SLOT];
-      const key =
-        rangeSlot === undefined || rangeSlot.kind === 'empty'
-          ? undefined
-          : matrixKey(sheet, rangeSlot.text, at.row, at.column);
+    for (const { name, plan } of calls) {
+      if (plan === null) continue;
       try {
-        if (key !== undefined && warns(call, key, sheet, at.row, at.column)) warned.push(call.name);
+        if (warns(plan)) warned.push(name);
       } catch (error) {
         // An ordinary throw gives no warning for this call and the load goes on.
         rethrowFault(error);
-      } finally {
-        if (key !== undefined) release(key);
       }
     }
     if (warned.length > 0) {

@@ -56,12 +56,12 @@ describe('PR #29 review round 1, blocking 6 (spill discovery and propagation)', 
     'cannotTest S!A3 arrayFormula',
     'errorValue S!E1',
   ];
-  // B1 is probed only by the spill discovery (right of the array anchor A1).
+  // E1 is a listed formula cell, so the mark pass reads its array extent (the spill discovery).
   const probeThrows = (error: unknown): EngineBuilder =>
     patching((engine) => ({
-      isArrayCell: (address) => {
-        if (address.row === 0 && address.col === 1) throw error;
-        return engine.isArrayCell(address);
+      arrayExtent: (address) => {
+        if (address.row === 0 && address.col === 4) throw error;
+        return engine.arrayExtent(address);
       },
     }));
   const volatile = [f('A1', 'NOW()'), f('B1', 'A1+1'), f('C1', '1/0')];

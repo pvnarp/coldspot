@@ -1,11 +1,16 @@
 import { MAX_COLUMN, MAX_ROW, parseCellAddress } from '../../model/address';
+import { namesUsedBy, resolveIn, resolveInDefinition } from '../formula/names';
+import type { DefinitionIndex, NameDefinition } from '../formula/names';
 import type { DeclaredShape } from '../lookup/vector';
 
 // The size of a range argument as it is written, when the whole argument is one plain reference:
 // `A1:C3`, `A:C` (whole columns), `2:5` (whole rows) or one cell, with an optional sheet prefix.
 // Anything else (a name, a call, an operator) gives undefined, and the caller falls back to the
 // size of the matrix that the engine returned.
-const SHEET_PREFIX = /^(?:'(?:[^']|'')+'|[^'!:]+)!/;
+// The prefix is a quoted sheet name or an unquoted one made of letters, digits, `_` and `.`, so an
+// operator before a qualifier (`1*Data!A1:A3`) is not part of the prefix (PR #29 review round 2,
+// blocking 4). An optional `[n]` link index may come first.
+const SHEET_PREFIX = /^(?:\[\d+\])?(?:'(?:[^']|'')+'|[\p{L}\p{M}\p{N}_.]+)!/u;
 const COLUMNS = /^\$?([A-Za-z]{1,3}):\$?([A-Za-z]{1,3})$/;
 const ROWS = /^\$?([1-9][0-9]{0,6}):\$?([1-9][0-9]{0,6})$/;
 
@@ -49,4 +54,39 @@ export function declaredShape(text: string): DeclaredShape | undefined {
     rows: Math.abs(first.row - second.row) + 1,
     columns: Math.abs(first.column - second.column) + 1,
   };
+}
+
+// The declared size of a range argument that is one defined name: the size of what the name's
+// definition says. A name written in the cell resolves local first (the sheet of the formula, or
+// the qualifier), and a name inside a definition resolves at workbook scope, as the engine reads
+// it (2026-11-24 decision; hyperformulaFacts.test.ts, "PR #28 review round 2, blocking 1"). A
+// chain of names is followed, each definition once. Anything else gives undefined, and the caller
+// falls back to the size of the matrix (PR #29 review round 2, blocking 5).
+export function declaredShapeOf(
+  text: string,
+  formulaSheet: string,
+  index: DefinitionIndex,
+): DeclaredShape | undefined {
+  const direct = declaredShape(text);
+  if (direct !== undefined) return direct;
+  const only = oneName(text);
+  if (only === undefined) return undefined;
+  const visited = new Set<NameDefinition>();
+  let def = resolveIn(only, formulaSheet, index);
+  while (def !== undefined && def.usable && !visited.has(def)) {
+    visited.add(def);
+    const shape = declaredShape(def.text);
+    if (shape !== undefined) return shape;
+    const inner = oneName(def.text);
+    if (inner === undefined) return undefined;
+    def = resolveInDefinition(inner, index);
+  }
+  return undefined;
+}
+
+function oneName(text: string): ReturnType<typeof namesUsedBy>[number] | undefined {
+  const body = text.trim().replace(SHEET_PREFIX, '');
+  if (!DEFINED_NAME.test(body)) return undefined;
+  const uses = namesUsedBy(text);
+  return uses.length === 1 ? uses[0] : undefined;
 }

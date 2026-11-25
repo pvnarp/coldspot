@@ -1,9 +1,8 @@
-import { formatCellAddress, MAX_COLUMN, MAX_ROW, parseCellAddress } from '../../model/address';
+import { formatCellAddress, parseCellAddress } from '../../model/address';
 import { cannotTestFinding, compareReasons } from '../../model/findings';
 import type { CannotTestReason, CellRef, Finding } from '../../model/findings';
 import type { WorkbookModel } from '../../model/workbook';
 import type { CoverBox } from '../../import/arrayCover';
-import { inAnnotatedArray } from '../cellKinds';
 import { collectOwnReasons } from '../formula/ownReasons';
 import { propagateMarks } from '../graph/propagate';
 import { registeredFunctionNames } from '../hyperformulaAdapter';
@@ -116,6 +115,17 @@ export class MarkTable implements ReadonlyMarks {
     this.boxReasons = boxReasons;
   }
 
+  // The key as `analyzeMarks` writes it: the sheet name, `!`, the canonical address. Any other
+  // spelling that `parseCellAddress` accepts (`$b$2`, `b2`) is read as that cell, so a caller
+  // that misses the canonical form still gets the full answer, never part of it.
+  private canonical(key: string): string | undefined {
+    const bang = key.lastIndexOf('!');
+    if (bang < 0) return undefined;
+    const at = parseCellAddress(key.slice(bang + 1));
+    if (!at.ok) return undefined;
+    return markKey(key.slice(0, bang), formatCellAddress(at.column, at.row));
+  }
+
   private inBox(key: string): boolean {
     const bang = key.lastIndexOf('!');
     if (bang < 0) return false;
@@ -127,11 +137,14 @@ export class MarkTable implements ReadonlyMarks {
   get(key: string): readonly CannotTestReason[] | undefined {
     const own = this.entries.get(key);
     if (own !== undefined) return own;
+    const canonical = this.canonical(key);
+    const named = canonical === undefined ? undefined : this.entries.get(canonical);
+    if (named !== undefined) return named;
     return this.inBox(key) ? this.boxReasons : undefined;
   }
 
   has(key: string): boolean {
-    return this.entries.has(key) || this.inBox(key);
+    return this.get(key) !== undefined;
   }
 
   // The number of marked cells. Walks the boxes row by row, so it costs a row of work per row.
@@ -254,75 +267,53 @@ export function analyzeMarks(
     }
   });
 
-  // Live spills. The adapter has no read that lists the cells of a spill, so each listed formula
-  // cell that holds an array formula is probed to the right along its row and downward along its
-  // column through the loaded workbook's queries, and the rectangle up to the first cell that is
-  // not an array cell is one box. An annotated range on the way is crossed in one step. A probe
-  // that throws counts as the end of the line (task 16.4).
-  const isArrayFormulaCell = (sheet: string, column: number, row: number): boolean => {
+  // Live spills. The engine reports, for a cell, the rectangle it reserves for the array formula
+  // that holds it and the cell of that formula (`arrayExtent`). Each listed formula cell that is
+  // the anchor of a rectangle of more than one cell gives one box, the engine's own footprint
+  // (requirement 9.8). The cost is one read per listed cell. A read that throws leaves the cell
+  // without a box (task 16.4).
+  const listed = [...cells.values()].sort(byPosition);
+  const knownBoxes = new Set<string>();
+  const boxId = (sheetIndex: number, box: CoverBox): string =>
+    `${sheetIndex}:${box.column1}:${box.row1}:${box.column2}:${box.row2}`;
+  boxesBySheet.forEach((boxes, sheetIndex) => {
+    for (const box of boxes) knownBoxes.add(boxId(sheetIndex, box));
+  });
+  for (const cell of listed) {
     try {
-      const address = formatCellAddress(column, row);
-      return loaded.cellKind(sheet, address) === 'formula' && loaded.holdsArrayFormula(sheet, address);
+      const id = loaded.engine.sheetId(cell.sheet);
+      if (id === undefined) continue;
+      const extent = loaded.engine.arrayExtent({ sheet: id, row: cell.row - 1, col: cell.column - 1 });
+      if (extent === undefined) continue;
+      if (extent.anchor.row !== cell.row - 1 || extent.anchor.col !== cell.column - 1) continue;
+      const box: CoverBox = {
+        column1: extent.range.start.col + 1,
+        row1: extent.range.start.row + 1,
+        column2: extent.range.end.col + 1,
+        row2: extent.range.end.row + 1,
+      };
+      if (box.column1 === box.column2 && box.row1 === box.row2) continue;
+      if (knownBoxes.has(boxId(cell.sheetIndex, box))) continue;
+      knownBoxes.add(boxId(cell.sheetIndex, box));
+      boxesBySheet[cell.sheetIndex]?.push(box);
     } catch (error) {
       rethrowFault(error);
-      return false;
     }
-  };
-  const annotatedBoxAt = (sheet: string, column: number, row: number): CoverBox | undefined => {
-    const kinds = loaded.cellKinds.get(sheet);
-    if (kinds === undefined || !inAnnotatedArray(kinds, formatCellAddress(column, row))) return undefined;
-    return kinds.arrays.find((b) => contains(b, column, row));
-  };
-  const listed = [...cells.values()].sort(byPosition);
-  for (const cell of listed) {
-    if (!isArrayFormulaCell(cell.sheet, cell.column, cell.row)) continue;
-    let right = cell.column;
-    for (;;) {
-      if (right + 1 > MAX_COLUMN) break;
-      const box = annotatedBoxAt(cell.sheet, right + 1, cell.row);
-      if (box !== undefined) {
-        right = box.column2;
-        continue;
-      }
-      if (!isArrayFormulaCell(cell.sheet, right + 1, cell.row)) break;
-      right += 1;
-    }
-    let down = cell.row;
-    for (;;) {
-      if (down + 1 > MAX_ROW) break;
-      const box = annotatedBoxAt(cell.sheet, cell.column, down + 1);
-      if (box !== undefined) {
-        down = box.row2;
-        continue;
-      }
-      if (!isArrayFormulaCell(cell.sheet, cell.column, down + 1)) break;
-      down += 1;
-    }
-    if (right === cell.column && down === cell.row) continue;
-    const own1 = annotatedBoxAt(cell.sheet, cell.column, cell.row);
-    if (own1 !== undefined && own1.column2 >= right && own1.row2 >= down) continue;
-    boxesBySheet[cell.sheetIndex]?.push({
-      column1: cell.column,
-      row1: cell.row,
-      column2: right,
-      row2: down,
-    });
   }
 
   // Own reasons of every listed cell.
   for (const cell of listed) {
     try {
       const isArray = loaded.holdsArrayFormula(cell.sheet, cell.address);
-      // A formula the engine could not read shows as the generic error and has no precedents. A
-      // readable formula that reads such a cell shows the same error but does have precedents, so
-      // it is not unparsable (9.7). Only a cell with its own text can be unreadable.
+      // A formula the engine could not parse is unparsable (9.7). A readable formula that returns
+      // `#ERROR!` (the error literal, or a reader of an unparsable cell) is not. The engine's own
+      // parse failure tells them apart, not the number of precedents. Only a cell with its own
+      // text can be unreadable.
       const id = loaded.engine.sheetId(cell.sheet);
       let isParsable = true;
       if (id !== undefined) {
         const node = { sheet: id, row: cell.row - 1, col: cell.column - 1 };
-        isParsable =
-          !fromValueIsParseError(loaded.engine.cellValue(node)) ||
-          loaded.engine.precedents({ kind: 'cell', ...node }).length > 0;
+        isParsable = !(fromValueIsParseError(loaded.engine.cellValue(node)) && loaded.engine.isParseFailure(node));
       }
       const reasons = collectOwnReasons(
         { text: cell.text, isArray, isParsable },
@@ -396,17 +387,27 @@ export function analyzeMarks(
       : `c${node.sheet}:${node.row}:${node.col}`;
   const dependentsOf = (key: string): string[] => {
     const origin = cells.get(key);
-    const id = origin === undefined ? undefined : loaded.engine.sheetId(origin.sheet);
-    if (origin === undefined || id === undefined) return [];
+    if (origin === undefined) return [];
     const found = new Set<string>();
-    const seen = new Set<string>();
-    const pending: EngineNode[] = [
-      { kind: 'cell', sheet: id, row: origin.row - 1, col: origin.column - 1 },
-    ];
     try {
+      const id = loaded.engine.sheetId(origin.sheet);
+      if (id === undefined) return [];
+      const seen = new Set<string>();
+      const pending: EngineNode[] = [
+        { kind: 'cell', sheet: id, row: origin.row - 1, col: origin.column - 1 },
+      ];
       while (pending.length > 0) {
         const node = pending.pop() as EngineNode;
-        for (const next of loaded.engine.dependents(node)) {
+        let nexts: EngineNode[];
+        try {
+          nexts = loaded.engine.dependents(node);
+        } catch (error) {
+          // A failed read of one range or name loses only what that node leads to; the direct
+          // dependents already found stay (task 16.4).
+          rethrowFault(error);
+          continue;
+        }
+        for (const next of nexts) {
           if (next.kind === 'cell' && next.sheet >= 0) {
             const cell = refOf(next);
             if (cell !== undefined) found.add(cell.key);
@@ -420,7 +421,6 @@ export function analyzeMarks(
       }
     } catch (error) {
       rethrowFault(error);
-      return [];
     }
     return [...found];
   };

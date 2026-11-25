@@ -368,3 +368,58 @@ describe('PR #28 review round 6 (characterization): isCellPartOfArray through th
     expect(engine.cellValue(cell(1, 1))).toBe(8);
   });
 });
+
+describe('PR #29 review round 2, should fix (characterization): isParseFailure through the adapter', () => {
+  it('observed: only a formula the engine could not parse is a parse failure; the error literal and a reader of an error are not', () => {
+    const sheet: EngineContent[][] = [['=#ERROR!', '=SUM(', '=Table1[Amount]', '=A1+1', '=#N/A', '=NOSUCH(1)', '=1+', '=B1']];
+    const engine = buildEngineForTests({ S: sheet }, CONFIG, []);
+    // Column 7 reads the parse failure in column 1: it shows the same error and message, but it is
+    // a readable formula with a precedent.
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map((col) => engine.isParseFailure(cell(0, col)))).toEqual([
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+    ]);
+    expect(engine.isParseFailure(cell(5, 5))).toBe(false);
+  });
+});
+
+describe('PR #29 review round 2, blocking 1 and 3 (characterization): arrayExtent through the adapter', () => {
+  // The engine reports, for any cell of an array, the anchor and the rectangle it reserves.
+  function extent(engine: EngineInstance, row: number, col: number): string {
+    const found = engine.arrayExtent(cell(row, col));
+    if (found === undefined) return 'none';
+    const { anchor, range } = found;
+    return `${anchor.row},${anchor.col} in ${range.start.row},${range.start.col}:${range.end.row},${range.end.col}`;
+  }
+
+  it('observed: adjacent spills each report their own anchor and rectangle, and an unrelated cell reports none', () => {
+    const sheet: EngineContent[][] = [['=SEQUENCE(3)', '=SEQUENCE(1,2)'], [null, '=1/0']];
+    const engine = buildEngineForTests({ S: sheet }, CONFIG, []);
+    expect(extent(engine, 0, 0)).toBe('0,0 in 0,0:2,0');
+    expect(extent(engine, 2, 0)).toBe('0,0 in 0,0:2,0');
+    expect(extent(engine, 0, 1)).toBe('0,1 in 0,1:0,2');
+    expect(extent(engine, 0, 2)).toBe('0,1 in 0,1:0,2');
+    expect(extent(engine, 1, 1)).toBe('none');
+    expect(extent(engine, 5, 5)).toBe('none');
+  });
+
+  it('observed: a blocked spill reports the anchor cell only, and the blocker reports none', () => {
+    const engine = buildEngineForTests({ S: [['=SEQUENCE(3)'], [99]] }, CONFIG, []);
+    expect(extent(engine, 0, 0)).toBe('0,0 in 0,0:0,0');
+    expect(extent(engine, 1, 0)).toBe('none');
+  });
+
+  it('observed: a member of a horizontal spill below a separate horizontal spill reports its own anchor', () => {
+    const sheet: EngineContent[][] = [[null, null, '=SEQUENCE(1,2)'], [null, '=SEQUENCE(1,3)']];
+    const engine = buildEngineForTests({ S: sheet }, CONFIG, []);
+    expect(extent(engine, 1, 3)).toBe('1,1 in 1,1:1,3');
+    expect(extent(engine, 0, 3)).toBe('0,2 in 0,2:0,3');
+    expect(extent(engine, 1, 2)).toBe('1,1 in 1,1:1,3');
+  });
+});
