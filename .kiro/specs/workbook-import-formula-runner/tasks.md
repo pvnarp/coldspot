@@ -395,7 +395,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 7.1, 7.4, 7.5, 7.8**
     - Property-based test: Kiro runs property-based tests only in the IDE. For any workbook, valid inputs (including an empty list) and outputs, `results` equal those of a freshly built engine with the inputs written into the constants, with `runDurationMs` left out; every outcome carries a finite `runDurationMs` of at least 0.
 
-  - [ ] 17.8 Write property test for restore
+  - [x] 17.8 Write property test for restore
     - **Property 10: A run leaves the workbook as it was**
     - **Validates: Requirements 7.2**
     - Property-based test: Kiro runs property-based tests only in the IDE. The full set of cell values of every sheet is equal before and after any valid run.
