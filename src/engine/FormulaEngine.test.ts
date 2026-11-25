@@ -1,0 +1,205 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Finding } from '../model/findings';
+import { macrosFinding } from '../model/findings';
+import type { CellModel, WorkbookModel } from '../model/workbook';
+import { FormulaEngine } from './FormulaEngine';
+import { analyze as realAnalyze } from './analyze';
+import { EngineFaultError } from './engineFault';
+import { buildEngine } from './hyperformulaAdapter';
+import type { EngineInstance } from './hyperformulaAdapter';
+import type { EngineBuilder } from './loadWorkbook';
+import { ScenarioRejectedError } from './validateRequest';
+
+function num(address: string, value: number): CellModel {
+  return { address, kind: 'constant', value: { type: 'number', value } };
+}
+function f(address: string, formula: string): CellModel {
+  return { address, kind: 'formula', formula };
+}
+function book(fileName: string, cells: CellModel[], sheetName = 'Sheet1'): WorkbookModel {
+  return {
+    fileName,
+    date1904: false,
+    sheets: [{ name: sheetName, visibility: 'visible', cells }],
+    names: [],
+    externalLinks: [],
+  };
+}
+
+// Builds real engines, remembers each one and counts its destroy calls.
+interface Tracked {
+  engine: EngineInstance;
+  destroyed: number;
+}
+const tracked: Tracked[] = [];
+function trackingBuilder(wrap?: (engine: EngineInstance) => EngineInstance): EngineBuilder {
+  return (sheets, config, names) => {
+    const real = buildEngine(sheets, config, names);
+    const entry: Tracked = { engine: real, destroyed: 0 };
+    const original = real.destroy;
+    const counted: EngineInstance = {
+      ...real,
+      destroy: () => {
+        entry.destroyed += 1;
+        original();
+      },
+    };
+    tracked.push(entry);
+    return wrap === undefined ? counted : wrap(counted);
+  };
+}
+afterEach(() => {
+  for (const entry of tracked.splice(0)) {
+    if (entry.destroyed === 0) entry.engine.destroy();
+  }
+});
+
+const A = book('a.xlsx', [num('A1', 1), f('B1', 'A1+1'), f('C1', '_xlfn.XLOOKUP(1,A1:A1,A1:A1)')]);
+const B = book('b.xlsx', [num('A1', 10), f('B1', 'A1*2')], 'Other');
+
+function request(sheet: string, address: string): { inputs: []; outputs: { sheet: string; address: string }[] } {
+  return { inputs: [], outputs: [{ sheet, address }] };
+}
+
+describe('FormulaEngine.load', () => {
+  it('returns the summary and the Findings, with the notices passed in after them', () => {
+    const engine = new FormulaEngine({ build: trackingBuilder() });
+    const notice: Finding = macrosFinding();
+    const outcome = engine.load(book('n.xlsx', [num('A1', 1), f('B1', 'NOW()')]), [notice]);
+    if (outcome.status !== 'loaded') throw new Error('expected loaded');
+    expect(outcome.summary).toEqual({
+      fileName: 'n.xlsx',
+      sheets: [{ name: 'Sheet1', visibility: 'visible', formulaCellCount: 1 }],
+    });
+    expect(outcome.findings.map((x) => x.kind)).toEqual(['cannotTest', 'outOfScope']);
+    expect(outcome.findings[1]).toBe(notice);
+  });
+
+  it('replaces the old workbook and its Findings on a clean load, and destroys the old instance', () => {
+    const engine = new FormulaEngine({ build: trackingBuilder() });
+    const first = engine.load(book('a.xlsx', [num('A1', 1), f('B1', 'NOW()')]));
+    const second = engine.load(B);
+    if (first.status !== 'loaded' || second.status !== 'loaded') throw new Error('expected loaded');
+    expect(first.findings).toHaveLength(1);
+    expect(second.findings).toEqual([]);
+    expect(second.summary.fileName).toBe('b.xlsx');
+    expect(tracked.map((t) => t.destroyed)).toEqual([1, 0]);
+    expect(engine.run(request('Other', 'B1')).results).toEqual([{ kind: 'value', value: 20 }]);
+    expect(() => engine.run(request('Sheet1', 'A1'))).toThrow(ScenarioRejectedError);
+  });
+
+  it('on a partial load keeps the active workbook usable and unchanged, and builds nothing', () => {
+    const engine = new FormulaEngine({ build: trackingBuilder() });
+    engine.load(A);
+    const built = tracked.length;
+    const bad: WorkbookModel = {
+      fileName: 'bad.xlsx',
+      date1904: false,
+      sheets: [
+        { name: 'Data', visibility: 'visible', cells: [num('A1', 1)] },
+        { name: 'DATA', visibility: 'visible', cells: [num('A1', 2)] },
+      ],
+      names: [],
+      externalLinks: [],
+    };
+    const outcome = engine.load(bad);
+    expect(outcome.status).toBe('partial');
+    if (outcome.status !== 'partial') return;
+    expect(outcome.partialLoad.fileName).toBe('bad.xlsx');
+    expect(outcome.partialLoad.failedSheets).toEqual([
+      { name: 'Data', reason: 'duplicate_name' },
+      { name: 'DATA', reason: 'duplicate_name' },
+    ]);
+    expect(tracked).toHaveLength(built);
+    expect(tracked[0]?.destroyed).toBe(0);
+    expect(engine.run(request('Sheet1', 'B1')).results).toEqual([{ kind: 'value', value: 2 }]);
+    expect(engine.formulaTextOf('Sheet1', 'B1')).toBe('A1+1');
+  });
+
+  it('on a throwing analysis destroys the candidate, keeps the active workbook and rethrows', () => {
+    let failNext = false;
+    const engine = new FormulaEngine({
+      build: trackingBuilder(),
+      analyze: (loaded, model) => {
+        if (failNext) throw new Error('analysis broke');
+        return realAnalyze(loaded, model);
+      },
+    });
+    engine.load(A);
+    failNext = true;
+    expect(() => engine.load(B)).toThrow('analysis broke');
+    expect(tracked.map((t) => t.destroyed)).toEqual([0, 1]);
+    expect(engine.run(request('Sheet1', 'B1')).results).toEqual([{ kind: 'value', value: 2 }]);
+    expect(engine.formulaTextOf('Sheet1', 'B1')).toBe('A1+1');
+    expect(engine.formulaTextOf('Other', 'B1')).toBeUndefined();
+  });
+});
+
+describe('FormulaEngine.run', () => {
+  it('with no workbook throws the no_workbook rejection with no entries (8.5)', () => {
+    const engine = new FormulaEngine();
+    let caught: unknown;
+    try {
+      engine.run({ inputs: [{ sheet: 1 as never, address: 'x', value: 1 }], outputs: [] });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ScenarioRejectedError);
+    expect((caught as ScenarioRejectedError).rejection).toEqual({ code: 'no_workbook' });
+  });
+
+  it('runs a scenario and leaves the workbook as loaded', () => {
+    const engine = new FormulaEngine({ build: trackingBuilder() });
+    engine.load(A);
+    const outcome = engine.run({
+      inputs: [{ sheet: 'Sheet1', address: 'A1', value: 5 }],
+      outputs: [{ sheet: 'Sheet1', address: 'B1' }],
+    });
+    expect(outcome.results).toEqual([{ kind: 'value', value: 6 }]);
+    expect(engine.run(request('Sheet1', 'B1')).results).toEqual([{ kind: 'value', value: 2 }]);
+  });
+
+  it('raises the restore_exception fault through the facade and returns nothing (7.9)', () => {
+    // The restore batch is the second setCells call of the run; it throws.
+    let calls = 0;
+    const engine = new FormulaEngine({
+      build: trackingBuilder((real) => ({
+        ...real,
+        setCells: (writes) => {
+          calls += 1;
+          if (calls === 2) throw new Error('restore broke');
+          real.setCells(writes);
+        },
+      })),
+    });
+    engine.load(A);
+    calls = 0;
+    let caught: unknown;
+    let outcome: unknown;
+    try {
+      outcome = engine.run({
+        inputs: [{ sheet: 'Sheet1', address: 'A1', value: 5 }],
+        outputs: [{ sheet: 'Sheet1', address: 'B1' }],
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(outcome).toBeUndefined();
+    expect(caught).toBeInstanceOf(EngineFaultError);
+    expect((caught as EngineFaultError).code).toBe('restore_exception');
+    expect(caught).not.toBeInstanceOf(ScenarioRejectedError);
+  });
+});
+
+describe('FormulaEngine.formulaTextOf', () => {
+  it('answers the model text, not the engine text, and undefined for anything else (4.5)', () => {
+    const engine = new FormulaEngine({ build: trackingBuilder() });
+    expect(engine.formulaTextOf('Sheet1', 'B1')).toBeUndefined();
+    engine.load(A);
+    expect(engine.formulaTextOf('Sheet1', 'C1')).toBe('_xlfn.XLOOKUP(1,A1:A1,A1:A1)');
+    expect(engine.formulaTextOf('sheet1', '$b$1')).toBe('A1+1');
+    expect(engine.formulaTextOf('Sheet1', 'A1')).toBeUndefined();
+    expect(engine.formulaTextOf('Nope', 'B1')).toBeUndefined();
+    expect(engine.formulaTextOf('Sheet1', 'B1:B2')).toBeUndefined();
+  });
+});
