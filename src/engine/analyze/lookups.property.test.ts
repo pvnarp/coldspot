@@ -97,8 +97,11 @@ const MODES: readonly Mode[] = [
 type Fn = 'VLOOKUP' | 'HLOOKUP' | 'MATCH' | 'XLOOKUP' | 'LOOKUP';
 const FNS: readonly Fn[] = ['VLOOKUP', 'HLOOKUP', 'MATCH', 'XLOOKUP', 'LOOKUP'];
 type Form = 'plain' | 'cells' | 'before' | 'after';
+// Where the volatile call goes: the lookup value, the mode, or another argument (the column index
+// of VLOOKUP and HLOOKUP, the if_not_found text of XLOOKUP; MATCH and LOOKUP have none, so it goes
+// in the lookup value). Design: "in any argument" (PR #30 review round 1, should fix 3).
 interface Volatile {
-  where: 'look' | 'mode';
+  where: 'look' | 'mode' | 'other';
   expr: string;
 }
 interface CallSpec {
@@ -179,7 +182,7 @@ const arbVolatile: fc.Arbitrary<Volatile | undefined> = fc.oneof(
   {
     weight: 1,
     arbitrary: fc.record({
-      where: fc.constantFrom<'look' | 'mode'>('look', 'mode'),
+      where: fc.constantFrom<'look' | 'mode' | 'other'>('look', 'mode', 'other'),
       expr: fc.constantFrom('RAND()', 'rand()', 'RANDBETWEEN(0,1)', 'NOW()', 'TODAY()'),
     }),
   },
@@ -257,6 +260,7 @@ interface Built {
   warn: boolean;
   matchEmptyText: boolean;
   volatile: boolean;
+  volatileOther: boolean;
   data: CellModel[];
   orient: 'col' | 'row';
   index: number;
@@ -299,12 +303,18 @@ function buildCall(spec: CallSpec, index: number, dataName: DataName): Built {
   const returns = span([1, 1]);
 
   const vol = spec.volatile;
-  const inLook = vol !== undefined && (vol.where === 'look' || modeSlotCount(spec) === 0);
+  const hasOther = spec.fn === 'VLOOKUP' || spec.fn === 'HLOOKUP' || spec.fn === 'XLOOKUP';
+  const inOther = vol !== undefined && vol.where === 'other' && hasOther;
+  const inLook = vol !== undefined && !inOther && (vol.where !== 'mode' || modeSlotCount(spec) === 0);
   const look = vol !== undefined && inLook ? `${vol.expr}*0+2` : '2';
+  const column = vol !== undefined && inOther ? `2+0*${vol.expr}` : '2';
+  const notFound = vol !== undefined && inOther ? `IF(${vol.expr}*0<2,"nf","nf")` : '"nf"';
+  const volatileMode = (mode: Mode | undefined): boolean =>
+    vol !== undefined && !inLook && !inOther && mode !== undefined && mode.text !== '';
   const wrap = (mode: Mode | undefined): string | undefined => {
     if (mode === undefined) return undefined;
-    if (vol === undefined || inLook || mode.text === '') return mode.text;
-    return `IF(${vol.expr}*0<2,${mode.text},${mode.text})`;
+    if (!volatileMode(mode)) return mode.text;
+    return `IF(${vol?.expr ?? ''}*0<2,${mode.text},${mode.text})`;
   };
   const a = wrap(spec.modeA);
   const b = wrap(spec.modeB);
@@ -313,13 +323,20 @@ function buildCall(spec: CallSpec, index: number, dataName: DataName): Built {
   switch (spec.fn) {
     case 'VLOOKUP':
     case 'HLOOKUP':
-      text = render(spec.fn, [look, operate(table), '2', a]);
+      text = render(spec.fn, [look, operate(table), column, a]);
       break;
     case 'MATCH':
       text = render('MATCH', [look, vector, a]);
       break;
     case 'XLOOKUP':
-      text = render('XLOOKUP', [look, vector, returns, a === undefined && b === undefined ? undefined : '"nf"', a, b]);
+      text = render('XLOOKUP', [
+        look,
+        vector,
+        returns,
+        a === undefined && b === undefined && !inOther ? undefined : notFound,
+        a,
+        b,
+      ]);
       break;
     case 'LOOKUP':
       text = render('LOOKUP', [look, vector, spec.extra ? returns : undefined]);
@@ -335,8 +352,12 @@ function buildCall(spec: CallSpec, index: number, dataName: DataName): Built {
     keys,
     order,
     warn: order !== null && !sortedIn(keys, order),
-    matchEmptyText: spec.fn === 'MATCH' && spec.modeA?.sem.k === 'text' && spec.modeA.sem.v === '',
+    // 11.18: the mark is skipped only when the mode itself holds the volatile call (design, "MATCH
+    // with an empty-text match type"); a volatile lookup value beside an empty-text mode keeps it.
+    matchEmptyText:
+      spec.fn === 'MATCH' && spec.modeA?.sem.k === 'text' && spec.modeA.sem.v === '' && !volatileMode(spec.modeA),
     volatile: vol !== undefined,
+    volatileOther: inOther,
     data,
     orient,
     index,
@@ -435,6 +456,8 @@ describe('Property 23: lookup warnings', () => {
       computedWarned: 0,
       computedClean: 0,
       volatileSkipped: 0,
+      volatileOther: 0,
+      emptyTextBesideVolatile: 0,
       rectWarned: 0,
       xlookupRectSearch: 0,
       lookupFn: 0,
@@ -452,12 +475,11 @@ describe('Property 23: lookup warnings', () => {
       fc.property(arbCase, (c) => {
         const found = analyzeCase(c.m);
         expect(found.lookups).toEqual(expectedFindings(c));
-        const anyVolatile = c.calls.some((x) => x.volatile);
-        if (!anyVolatile) {
-          // 11.18 and the rectangular-mode decision: the mark is for a text value of zero length
-          // only, whatever the top-left cell of a rectangle holds.
-          expect(found.reasonTypes.includes('matchEmptyText')).toBe(c.calls.some((x) => x.matchEmptyText));
-        }
+        // 11.18 and the rectangular-mode decision: the mark is for a text value of zero length
+        // only, whatever the top-left cell of a rectangle holds, and a volatile call elsewhere in the
+        // cell does not remove it (PR #30 review round 1, should fix 3).
+        expect(found.reasonTypes.includes('matchEmptyText')).toBe(c.calls.some((x) => x.matchEmptyText));
+        if (c.calls.some((x) => x.matchEmptyText) && c.calls.some((x) => x.volatile)) tally.emptyTextBesideVolatile += 1;
         for (const call of c.calls) {
           const spec = call;
           if (spec.warn) {
@@ -469,6 +491,7 @@ describe('Property 23: lookup warnings', () => {
             tally.clean += 1;
           }
           if (spec.volatile) tally.volatileSkipped += 1;
+          if (spec.volatileOther) tally.volatileOther += 1;
           if (spec.matchEmptyText && spec.warn) tally.matchEmptyText += 1;
           if (spec.order === null && !spec.volatile && sortedIn(spec.keys, 'asc') === false) tally.sortedButExact += 1;
         }
@@ -491,6 +514,8 @@ describe('Property 23: lookup warnings', () => {
     expect(tally.computedWarned).toBeGreaterThan(5);
     expect(tally.computedClean).toBeGreaterThan(5);
     expect(tally.volatileSkipped).toBeGreaterThan(5);
+    expect(tally.volatileOther).toBeGreaterThan(0);
+    expect(tally.emptyTextBesideVolatile).toBeGreaterThan(0);
     expect(tally.rectWarned).toBeGreaterThan(2);
     expect(tally.xlookupRectSearch).toBeGreaterThan(2);
     expect(tally.lookupFn).toBeGreaterThan(3);
