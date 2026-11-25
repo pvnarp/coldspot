@@ -18,7 +18,7 @@ import { runScenario } from './scenario';
 // Limit: this property runs through Vitest in the container (the session is headless), not in the
 // Kiro IDE. It reads the engine directly through the adapter (serialized content and value of
 // every address in a fixed grid), so it sees the whole workbook and not only the cells a request
-// names. The grid covers columns A to AD and rows 1 to 60, which holds every generated cell and
+// names. The grid covers columns A to AD and rows 1 to 70, which holds every generated cell and
 // array range (cells use rows 1 to 30, ranges end by row 31) and the seeded cells below. The
 // generated formulas are the simple ones of `arbWorkbookModel` plus the seeds, which add lookups,
 // volatile formulas and their dependents (owner decision 2026-11-25, "Property 10 compares content
@@ -28,7 +28,7 @@ import { runScenario } from './scenario';
 // reason may name the other cell, and the decision's wording would then require its value to stay
 // equal although it can change.
 
-const GRID_ROWS = 60;
+const GRID_ROWS = 70;
 const GRID_COLUMNS = 30;
 
 interface CellSnapshot {
@@ -156,7 +156,15 @@ describe('scenario restore', () => {
         const loaded = loadWorkbook(model);
         try {
           const marks = analyze(loaded, model).marks;
-          const before = snapshot(loaded);
+          const control = snapshot(loaded);
+
+          // The grid holds every cell of the model (PR #30 review round 2, should fix 2).
+          for (const sheet of model.sheets) {
+            for (const cell of sheet.cells) {
+              const at = parseCellAddress(cell.address);
+              expect(at.ok && at.row <= GRID_ROWS && at.column <= GRID_COLUMNS, `${sheet.name}!${cell.address}`).toBe(true);
+            }
+          }
 
           // A control that the snapshot can fail: writing a cell changes it, so an unrestored
           // write would be seen. The write is undone before the run.
@@ -169,9 +177,13 @@ describe('scenario restore', () => {
           // Content only: the write recalculates the volatile cells, whose values may move.
           const contents = (s: Map<string, CellSnapshot>): EngineContent[] => [...s.values()].map((c) => c.content);
           loaded.engine.setCells([{ address: probe, content: 'probe' }]);
-          expect(contents(snapshot(loaded))).not.toEqual(contents(before));
+          expect(contents(snapshot(loaded))).not.toEqual(contents(control));
           loaded.engine.setCells([{ address: probe, content: probeBefore }]);
-          expect(contents(snapshot(loaded))).toEqual(contents(before));
+          expect(contents(snapshot(loaded))).toEqual(contents(control));
+
+          // The baseline is taken after the control, whose writes recalculate the volatile cells,
+          // so a value that moves below moved in the run (PR #30 review round 2, should fix 2).
+          const before = snapshot(loaded);
 
           runScenario(loaded, marks, request);
           const after = snapshot(loaded);
@@ -212,6 +224,7 @@ describe('scenario restore', () => {
           volatileCellsExempt += exempt.length;
           if (exempt.length > 0) {
             const reread = runScenario(loaded, marks, { inputs: [], outputs: exempt });
+            expect(reread.results).toHaveLength(exempt.length);
             for (const result of reread.results) expect(result.kind).toBe('cannotTest');
           }
 
