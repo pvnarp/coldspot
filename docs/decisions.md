@@ -3,6 +3,13 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-25: PR #43 review calls
+
+Decided by Claude under the owner's standing go-ahead, Nov 25. Codex round 1 (head `41b27d3`) and Claude Code's own review agree on both. Kiro made the spec text change.
+
+- **Unannotated spill cells: document the limit.** The cell index is built from the model only (Decision R2), so a cell that a dynamic array formula spills into, with no cell of its own and outside every `arrayRange`, reads as `empty`, while spec 1's engine reports a formula. A binding on such a cell is still rejected, with the reason empty cell instead of formula cell. Exact agreement would need data the model does not hold, and option C of Decision R2 (asking the engine) changes the protocol. design.md Decision R2 and task 5.3 now say so; requirements.md is unchanged.
+- **Lists of cells in task 8.3: expand each entry on its own sheet.** Each entry of a Bounds or Totals list names its own sheet, so the validator expands each entry with `expandRange`, keeps which entry each cell came from, gives every bad entry its own issue, and applies the 1,000 cell limit of Requirement 4.5 to the total across one list's entries. `expandList` (one sheet) already counts its whole list after the blocking 1 fix.
+
 ## 2026-11-25: Standing go-ahead for spec 2
 
 The owner's words, while away from the laptop: "Also yes, update them. If you're asking me for permission, I think just keep going using best judgment from all sorts of reviews from all sorts of agents and keep going."

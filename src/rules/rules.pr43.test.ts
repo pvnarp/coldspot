@@ -106,6 +106,22 @@ describe('blocking 2: the cell index reads array ranges as the design gives them
   });
 });
 
+// Should fix 1, documented as a limit in Decision R2 and task 5.3: a cell that a dynamic array
+// spills into, with no cell of its own and outside every arrayRange, reads as empty.
+describe('should fix 1: an unannotated spill cell reads as empty', () => {
+  it('answers empty below a FILTER anchor that has no arrayRange', () => {
+    const index = buildCellIndex({
+      fileName: 'a.xlsx',
+      date1904: false,
+      names: [],
+      externalLinks: [],
+      sheets: [{ name: 'S', visibility: 'visible', cells: [{ address: 'B3', kind: 'formula', formula: 'FILTER(A1:A4,A1:A4>1)' }] }],
+    } as unknown as WorkbookModel);
+    expect(index.entryAt('s', 'B3')).toEqual({ kind: 'formula' });
+    expect(index.entryAt('s', 'B4')).toEqual({ kind: 'empty' });
+  });
+});
+
 describe('should fix 3: sheet names that collide under lower-casing (task 5.3)', () => {
   it('lists both sheets and answers the key with the later sheet', () => {
     const index = buildCellIndex({
