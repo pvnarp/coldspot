@@ -7,6 +7,8 @@ import { arbValidRequest } from '../testing/arbRequest';
 import type { RequestWorld } from '../testing/arbRequest';
 import { arbWorkbookModel } from '../testing/arbWorkbook';
 import { analyze } from './analyze';
+import { markKey } from './analyze/marks';
+import type { ReadonlyMarks } from './analyze/marks';
 import type { EngineContent, EngineValue } from './hyperformulaAdapter';
 import { loadWorkbook } from './loadWorkbook';
 import type { LoadedWorkbook } from './loadWorkbook';
@@ -18,8 +20,13 @@ import { runScenario } from './scenario';
 // every address in a fixed grid), so it sees the whole workbook and not only the cells a request
 // names. The grid covers columns A to AD and rows 1 to 60, which holds every generated cell and
 // array range (cells use rows 1 to 30, ranges end by row 31) and the seeded cells below. The
-// generated formulas are the simple ones of `arbWorkbookModel` plus the seeds, so this does not
-// show the restore of lookup, volatile or dynamic-array formulas.
+// generated formulas are the simple ones of `arbWorkbookModel` plus the seeds, which add lookups,
+// volatile formulas and their dependents (owner decision 2026-11-25, "Property 10 compares content
+// and stable values"). It does not show the restore of dynamic-array formulas. The volatile seeds
+// read only the seeded constant G50, so each dependent's one marked precedent is volatile. A cell
+// that reads a volatile cell and also another cannot-test cell is not generated: its `upstream`
+// reason may name the other cell, and the decision's wording would then require its value to stay
+// equal although it can change.
 
 const GRID_ROWS = 60;
 const GRID_COLUMNS = 30;
@@ -39,7 +46,23 @@ function rowMajor(a: CellModel, b: CellModel): number {
 // Constants that the seeded formulas read, and formulas that read them, so that inputs reach
 // formula cells often. A seed constant is skipped where a cell or an array range already is.
 const SEED_ADDRESSES: readonly string[] = ['A1', 'A2', 'A3', 'B2', 'C3'];
-const SEED_FORMULAS: readonly string[] = ['A1+1', 'SUM(A1:A3)', '"text"&A1', 'B2*C3', 'IF(A1>0,1,2)', 'A1&B2'];
+const SEED_FORMULAS: readonly string[] = [
+  'A1+1',
+  'SUM(A1:A3)',
+  '"text"&A1',
+  'B2*C3',
+  'IF(A1>0,1,2)',
+  'A1&B2',
+  'VLOOKUP(2,A1:B3,2,TRUE)',
+  'MATCH(A2,A1:A3,1)',
+  // Volatile cells and their dependents (F58 to F61), reading G50 only.
+  'G50+RAND()',
+  'F58*2',
+  'IF(NOW()>0,G50,0)',
+  'F59+F60',
+];
+// A constant that only the volatile seeds read, so a run can write it.
+const VOLATILE_INPUT = 'G50';
 
 function covered(cell: CellModel): string[] {
   if (cell.kind !== 'formula' || cell.arrayRange === undefined) return [];
@@ -64,6 +87,7 @@ function withSeeds(model: WorkbookModel): WorkbookModel {
         if (!taken.has(address)) cells.push({ address, kind: 'constant', value: { type: 'number', value: index + 1 } });
       });
       SEED_FORMULAS.forEach((formula, index) => cells.push({ address: `F${50 + index}`, kind: 'formula', formula }));
+      cells.push({ address: VOLATILE_INPUT, kind: 'constant', value: { type: 'number', value: 7 } });
       return { ...sheet, cells: cells.sort(rowMajor) };
     }),
   };
@@ -97,19 +121,34 @@ function snapshot(loaded: LoadedWorkbook): Map<string, CellSnapshot> {
   return out;
 }
 
+// True when the cell carries a volatile reason, its own or through `upstream` (decision above).
+function hasVolatileReason(marks: ReadonlyMarks, sheet: string, address: string, seen = new Set<string>()): boolean {
+  const key = markKey(sheet, address);
+  if (seen.has(key)) return false;
+  seen.add(key);
+  return (marks.get(key) ?? []).some(
+    (r) =>
+      r.type === 'volatile' ||
+      r.type === 'volatileViaName' ||
+      (r.type === 'upstream' && hasVolatileReason(marks, r.upstream.sheet, r.upstream.address, seen)),
+  );
+}
+
 const arbCase: fc.Arbitrary<{ model: WorkbookModel; request: ScenarioRequest }> = arbWorkbookModel
   .map(withSeeds)
   .chain((model) => arbValidRequest(worldOf(model)).map((request) => ({ model, request })));
 
 describe('scenario restore', () => {
   // Feature: workbook-import-formula-runner, Property 10: A run leaves the workbook as it was
-  it('leaves the content and value of every cell of every sheet as they were before the run', () => {
+  it('leaves the content of every cell, and the value of every cell without a volatile reason, as they were before the run', () => {
     let compared = 0;
     let withInputs = 0;
     let inputsChangingAValue = 0;
     let formulaCellsRead = 0;
     let emptiedConstants = 0;
     let multiSheet = 0;
+    let volatileCellsExempt = 0;
+    let volatileValuesMoved = 0;
 
     fc.assert(
       fc.property(arbCase, ({ model, request }) => {
@@ -127,10 +166,12 @@ describe('scenario restore', () => {
           if (firstSheet === undefined) throw new Error('the first sheet has no id');
           const probe = { sheet: firstSheet, row: GRID_ROWS - 1, col: GRID_COLUMNS - 1 };
           const probeBefore = loaded.engine.cellSerialized(probe);
+          // Content only: the write recalculates the volatile cells, whose values may move.
+          const contents = (s: Map<string, CellSnapshot>): EngineContent[] => [...s.values()].map((c) => c.content);
           loaded.engine.setCells([{ address: probe, content: 'probe' }]);
-          expect(snapshot(loaded)).not.toEqual(before);
+          expect(contents(snapshot(loaded))).not.toEqual(contents(before));
           loaded.engine.setCells([{ address: probe, content: probeBefore }]);
-          expect(snapshot(loaded)).toEqual(before);
+          expect(contents(snapshot(loaded))).toEqual(contents(before));
 
           runScenario(loaded, marks, request);
           const after = snapshot(loaded);
@@ -150,9 +191,30 @@ describe('scenario restore', () => {
           }
           formulaCellsRead += model.sheets.reduce((n, s) => n + s.cells.filter((c) => c.kind === 'formula').length, 0);
 
-          // Exact shape: the same set of addresses, each with equal content and equal value.
+          // Exact shape: the same set of addresses, each with equal content. The value is equal too,
+          // except on a formula cell with a volatile reason, whose scenario result stays cannotTest.
           expect([...after.keys()]).toEqual([...before.keys()]);
-          for (const [key, was] of before) expect(after.get(key)).toEqual(was);
+          const exempt: { sheet: string; address: string }[] = [];
+          for (const [key, was] of before) {
+            const now = after.get(key);
+            expect(now?.content, key).toEqual(was.content);
+            const [sheet, row, col] = JSON.parse(key) as [string, number, number];
+            const address = `${formatColumn(col + 1)}${row + 1}`;
+            if (typeof was.content === 'string' && was.content.startsWith('=') && hasVolatileReason(marks, sheet, address)) {
+              exempt.push({ sheet, address });
+              if (!Object.is(now?.value, was.value) && JSON.stringify(now?.value) !== JSON.stringify(was.value)) {
+                volatileValuesMoved += 1;
+              }
+              continue;
+            }
+            expect(now?.value, key).toEqual(was.value);
+          }
+          volatileCellsExempt += exempt.length;
+          if (exempt.length > 0) {
+            const reread = runScenario(loaded, marks, { inputs: [], outputs: exempt });
+            for (const result of reread.results) expect(result.kind).toBe('cannotTest');
+          }
+
         } finally {
           loaded.engine.destroy();
         }
@@ -167,5 +229,7 @@ describe('scenario restore', () => {
     expect(emptiedConstants).toBeGreaterThan(0);
     expect(formulaCellsRead).toBeGreaterThan(0);
     expect(multiSheet).toBeGreaterThan(0);
+    expect(volatileCellsExempt).toBeGreaterThan(0);
+    expect(volatileValuesMoved).toBeGreaterThan(0);
   }, 300_000);
 });
