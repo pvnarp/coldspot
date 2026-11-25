@@ -262,7 +262,17 @@ function loadAndRead(layout: Layout): {
   }
 }
 
-function checkFullPath(layout: Layout, seen: Record<string, number>): void {
+interface Seen {
+  direct: number;
+  viaName: number;
+  viaChain: number;
+  wrapped: number;
+  lookup: number;
+  indirect: number;
+  clean: number;
+}
+
+function checkFullPath(layout: Layout, seen: Seen): void {
   const expected = expectedReasons(layout, () => false);
   const { findings, results } = loadAndRead(layout);
 
@@ -339,7 +349,7 @@ describe('Property 15: unsupported functions', () => {
 
     // The same whole path with a registry that registers LOOKUP: LOOKUP stays unsupported (9.1), so
     // every expectation is the same.
-    const seenWithLookup = { direct: 0, viaName: 0, viaChain: 0, wrapped: 0, lookup: 0, indirect: 0, clean: 0 };
+    const seenWithLookup: Seen = { direct: 0, viaName: 0, viaChain: 0, wrapped: 0, lookup: 0, indirect: 0, clean: 0 };
     registry.addLookup = true;
     fc.assert(
       fc.property(arbLayout, (layout) => checkFullPath(layout, seenWithLookup)),
