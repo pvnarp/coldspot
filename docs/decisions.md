@@ -7,13 +7,13 @@ Research and the reasoning behind each live in the project's Notion page and Lin
 
 The owner's words, while away from the laptop: "Also yes, update them. If you're asking me for permission, I think just keep going using best judgment from all sorts of reviews from all sorts of agents and keep going."
 
-- Claude Code keeps building spec 2 group after group without waiting. For a judgment call that would normally stop for the owner, such as a should-fix item that needs spec text, it takes the option that the Codex review and its own review agree on. Kiro makes any spec text change. Each such call is written below as "decided by Claude under the owner's standing go-ahead, Nov 25".
-- The hard stops stay: any spend, a new dependency, anything installed on the host, a force push or history rewrite, a main commit that is not Verified, and a secret anywhere.
+- Spec 2 continues group after group without waiting for the owner. Kiro still builds every spec task and writes all spec text (AGENTS.md rule 1); Claude Code runs Kiro, reviews, and writes the review fixes. For a judgment call that would normally stop for the owner, such as a should-fix item that needs spec text, it takes the option that the Codex review and its own review agree on. Kiro makes any spec text change. Each such call is written below as "decided by Claude under the owner's standing go-ahead, Nov 25".
+- The hard stops stay: any spend, a new dependency, anything installed on the host, a force push or history rewrite, a main commit that is not Verified, and a secret anywhere. So do the earlier stops for a gate failure that cannot be fixed and a guard block with no obvious fix.
 
 ## 2026-11-25: Spec 2 groups 1 and 2 review calls
 
 - **PR #41 (group 1), `loadDerived`: "Kiro pass on this PR".** `ResolvedBinding`'s `loadDerived` is an optional key, left out when there is no Load_Derived_Amount, because `isPlainData` rejects a key whose value is `undefined`. Task 8.3 also re-exports `BindingReasonCode` and `BindingIssue`. Kiro made the spec text change.
-- **PR #42 (group 2), worker fault codes: "Yes, use worker codes".** Task 3.2 added `rules_exception` to `FAULT_CODES`, and both worker clients checked worker replies against that list. `WORKER_FAULT_CODES` now holds the seven spec 1 codes, and the clients read only those from a worker, as the design's "Worker protocol ... None. As is" requires. Spec 1's Property 27 generator (`src/testing/arbEventSequence.ts`) draws from `WORKER_FAULT_CODES` again, a spec 1 test edit the owner approved (AGENTS.md rule 7).
+- **PR #42 (group 2), worker fault codes: "Yes, use worker codes".** Task 3.2 added `rules_exception` to `FAULT_CODES`, and both worker clients checked worker replies against that list. `WORKER_FAULT_CODES` now holds the seven spec 1 codes, and the clients read only those from a worker, as the design's "Worker protocol ... None. As is" requires. Spec 1's Property 27 generator (`src/testing/arbEventSequence.ts`) drew from `FAULT_CODES`. It now draws from the new `WORKER_FAULT_CODES`, the same seven codes it drew before task 3.2, a spec 1 test edit the owner approved (AGENTS.md rule 7).
 
 ## 2026-11-25: Websockets in the dev policy only to the hot-reload server
 
