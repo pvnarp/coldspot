@@ -3,6 +3,21 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-25: Claude Code writes review fixes
+
+To save Kiro credits, the owner changed who writes fixes, starting during group 17. In the owner's words:
+
+"Kiro CLI still builds every spec task (each tasks.md subtask, one per commit), and any spec text change still goes through Kiro. That stays exactly as it is, including the group 17 run in progress."
+
+"Everything after that is yours to write yourself, directly in the repo, without calling kiro-cli: fixes for Codex review findings (blocking, should-fix and nits, every round, as before), items carried into the next group, gate failures, and small follow-ups. This replaces the earlier rule that you never write app code or tests, for fixes only."
+
+"For each fix: write a failing test first that reproduces the finding, then the fix, then run the gate in the container."
+
+"Don't edit .kiro/specs yourself; if a fix needs spec text to change, stop and ask."
+
+- This narrows AGENTS.md rule 1 and the 2026-11-11 tools decision for fixes only. The Kiro writeup names Claude Code as the author of these fixes.
+- Before this date, every review fix on pull requests #14 to #29 and the carried items commit on the group 17 branch were written by Kiro.
+
 ## 2026-11-25: Computed lookup ranges
 
 The owner was asked, for pull request #29 (nested lookup, confirmed by Kiro): in `=FILTER(B1:B3,B1:B3>=MATCH(2,A1:A3*1,1))` FILTER makes the engine compute `A1:A3*1` as a 3-value array, but the analyzer evaluates `=A1:A3*1` alone and gets the scalar 3, so it judges a 1-value vector and misses the unsorted 3,1,2. What rule should lookup analysis use for a computed (non-reference) range argument? The label they chose:
