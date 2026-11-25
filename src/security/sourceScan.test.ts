@@ -1,168 +1,20 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import {
+  FETCH_SAMPLE,
+  isScannedPath,
+  LOCKDOWN,
+  SAFE_LOG,
+  scanSource,
+  scanTree,
+  stripComments,
+  type RuleName,
+} from '../testing/sourceScan';
 import { DISABLED_NETWORK_APIS } from '../worker/lockdown';
 
-// Task 22.3 (design, "Network and policy tests", source scan test; requirements 5.3, 16.2, 16.4,
-// 16.6). The scan fails when a network API, a dynamic import of a non-relative specifier or a
-// console call appears in production code outside the allowed modules.
-//
-// How this scan reads the design where it is silent (the same reading as eslint.config.js):
-// - Files scanned: every .ts, .tsx, .js, .jsx, .mts and .cts file under src/ except test files
-//   (*.test.* and *.spec.*) and src/testing/. Test files and the test helpers there use console
-//   spies and name the APIs on purpose. eslint.config.js turns the global and property rules off
-//   for test files, and the scan follows that. src/testing/ holds test helpers only.
-// - Comments are removed before matching, so a comment that names console.error or WebSocket is not
-//   a violation. String literals are kept, because the dynamic import check needs the specifier,
-//   and a string that names an API is a real finding to look at.
-// - Each allowed module is allowed only what eslint.config.js allows it: src/log/safeLog.ts the
-//   console, src/net/fetchSample.ts fetch(, src/worker/lockdown.ts the five Disabled_Network_APIs
-//   (it replaces them and may name them). The design lists the first two modules; the lockdown
-//   exception comes from task 22.3. Nothing else is exempt, and sendBeacon is exempt nowhere.
-//
-// Limits: this is a text scan, not a parser. A regular expression literal that holds a quote
-// character, or code assembled from strings at run time, can escape it. The ESLint rules and code
-// review cover those cases. The scan reads source files only; it does not run the app.
-
-type RuleName =
-  | 'fetch('
-  | 'XMLHttpRequest'
-  | 'WebSocket'
-  | 'EventSource'
-  | 'sendBeacon'
-  | 'importScripts'
-  | 'dynamic import('
-  | 'console.';
-
-export interface Violation {
-  readonly file: string;
-  readonly line: number;
-  readonly rule: RuleName;
-}
-
-const FETCH_SAMPLE = 'src/net/fetchSample.ts';
-const SAFE_LOG = 'src/log/safeLog.ts';
-const LOCKDOWN = 'src/worker/lockdown.ts';
-
-// Rules each allowed module is exempt from.
-const EXEMPT: Readonly<Record<string, readonly RuleName[]>> = {
-  [SAFE_LOG]: ['console.'],
-  [FETCH_SAMPLE]: ['fetch('],
-  [LOCKDOWN]: ['fetch(', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'importScripts'],
-};
-
-const WORD_RULES: readonly (readonly [RuleName, RegExp])[] = [
-  ['fetch(', /(?<![\w$])fetch\s*\(/g],
-  ['XMLHttpRequest', /(?<![\w$])XMLHttpRequest(?![\w$])/g],
-  ['WebSocket', /(?<![\w$])WebSocket(?![\w$])/g],
-  ['EventSource', /(?<![\w$])EventSource(?![\w$])/g],
-  ['sendBeacon', /(?<![\w$])sendBeacon(?![\w$])/g],
-  ['importScripts', /(?<![\w$])importScripts(?![\w$])/g],
-  ['console.', /(?<![\w$])console\s*\./g],
-];
-
-// Replaces every comment with spaces (newlines kept, so line numbers stay right). Strings and
-// template literals are copied as they are, so a // inside 'http://x' is not read as a comment.
-export function stripComments(source: string): string {
-  let out = '';
-  let i = 0;
-  const n = source.length;
-  while (i < n) {
-    const c = source[i] as string;
-    const next = source[i + 1];
-    if (c === '/' && next === '/') {
-      while (i < n && source[i] !== '\n') {
-        out += ' ';
-        i += 1;
-      }
-    } else if (c === '/' && next === '*') {
-      out += '  ';
-      i += 2;
-      while (i < n && !(source[i] === '*' && source[i + 1] === '/')) {
-        out += source[i] === '\n' ? '\n' : ' ';
-        i += 1;
-      }
-      if (i < n) {
-        out += '  ';
-        i += 2;
-      }
-    } else if (c === "'" || c === '"' || c === '`') {
-      out += c;
-      i += 1;
-      while (i < n && source[i] !== c) {
-        if (source[i] === '\\' && i + 1 < n) {
-          out += source[i];
-          i += 1;
-        }
-        out += source[i];
-        i += 1;
-      }
-      if (i < n) {
-        out += c;
-        i += 1;
-      }
-    } else {
-      out += c;
-      i += 1;
-    }
-  }
-  return out;
-}
-
-function lineOf(text: string, index: number): number {
-  let line = 1;
-  for (let i = 0; i < index; i += 1) {
-    if (text[i] === '\n') line += 1;
-  }
-  return line;
-}
-
-// A dynamic import is allowed only when its argument is a string literal that starts with ./ or ../.
-const RELATIVE_SPECIFIER = /^\s*(['"])\.{1,2}\/[^'"]*\1\s*[,)]/;
-
-// Scans the text of one file. `file` is the path relative to the repo root with forward slashes.
-export function scanSource(file: string, source: string): readonly Violation[] {
-  const text = stripComments(source);
-  const exempt = EXEMPT[file] ?? [];
-  const found: Violation[] = [];
-  for (const [rule, pattern] of WORD_RULES) {
-    if (exempt.includes(rule)) continue;
-    for (const match of text.matchAll(pattern)) {
-      found.push({ file, line: lineOf(text, match.index), rule });
-    }
-  }
-  for (const match of text.matchAll(/(?<![\w$.])import\s*\(/g)) {
-    const rest = text.slice(match.index + match[0].length);
-    if (!RELATIVE_SPECIFIER.test(rest)) {
-      found.push({ file, line: lineOf(text, match.index), rule: 'dynamic import(' });
-    }
-  }
-  return found.sort((a, b) => a.line - b.line || a.rule.localeCompare(b.rule));
-}
-
-const SOURCE_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
-const TEST_FILE = /\.(?:test|spec)\.[^/]+$/;
-
-export function isScannedPath(file: string): boolean {
-  return SOURCE_FILE.test(file) && !TEST_FILE.test(file) && !file.startsWith('src/testing/');
-}
-
-function listFiles(dir: string): string[] {
-  const names = readdirSync(dir, { withFileTypes: true });
-  return names.flatMap((entry) =>
-    entry.isDirectory() ? listFiles(join(dir, entry.name)) : [join(dir, entry.name)],
-  );
-}
-
-function scanTree(): { scanned: string[]; violations: Violation[] } {
-  const root = process.cwd();
-  const scanned = listFiles(join(root, 'src'))
-    .map((path) => relative(root, path).split(sep).join('/'))
-    .filter(isScannedPath)
-    .sort();
-  const violations = scanned.flatMap((file) => scanSource(file, readFileSync(join(root, file), 'utf8')));
-  return { scanned, violations };
-}
+// Task 22.3. The scanner is in src/testing/sourceScan.ts, which says how it reads the design; the
+// tree test and the self-tests below use that one scanner.
 
 describe('source scan of src/ (5.3, 16.2, 16.4, 16.6)', () => {
   it('finds no network API, non-relative dynamic import or console call outside the allowed modules', () => {

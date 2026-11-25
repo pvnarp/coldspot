@@ -30,20 +30,22 @@ const PRODUCTION_POLICY: Policy = [
 ];
 
 // The React plugin injects an inline preamble script and Vite injects inline
-// styles, and HMR uses a websocket to the dev server. Never asserted against
-// the strict policy.
+// styles, and HMR uses a websocket to the dev server. Nothing else is relaxed:
+// frame-ancestors stays 'none', and images and workers stay 'self' (PR #36
+// review round 1, should fix 1). Never asserted against the strict policy.
 const DEVELOPMENT_POLICY: Policy = [
   { name: 'default-src', sources: ["'none'"] },
   { name: 'script-src', sources: ["'self'", "'unsafe-inline'"] },
   { name: 'style-src', sources: ["'self'", "'unsafe-inline'"] },
-  { name: 'img-src', sources: ["'self'", 'data:'] },
+  { name: 'img-src', sources: ["'self'"] },
   { name: 'font-src', sources: ["'self'"] },
   { name: 'connect-src', sources: ["'self'", 'ws:', 'wss:'] },
-  { name: 'worker-src', sources: ["'self'", 'blob:'] },
+  { name: 'worker-src', sources: ["'self'"] },
   { name: 'manifest-src', sources: ["'self'"] },
   { name: 'object-src', sources: ["'none'"] },
   { name: 'base-uri', sources: ["'none'"] },
   { name: 'form-action', sources: ["'none'"] },
+  { name: 'frame-ancestors', sources: ["'none'"] },
 ];
 
 export function buildPolicy(mode: PolicyMode): Policy {

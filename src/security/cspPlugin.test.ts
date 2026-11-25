@@ -23,9 +23,11 @@ interface Emitted {
 }
 
 // Runs the plugin hooks the way Vite would, with a fake resolved config.
+// `isProduction` is set as Vite sets it by default: NODE_ENV production for a build or preview in
+// production mode (added in PR #36 review round 1, when the plugin started to read it).
 function runPlugin(command: 'build' | 'serve', mode: string): { html: string; emitted: Emitted[] } {
   const plugin: Plugin = cspPlugin();
-  const resolved = { command, mode } as ResolvedConfig;
+  const resolved = { command, mode, isProduction: mode === 'production' } as ResolvedConfig;
   const configResolved = plugin.configResolved as (c: ResolvedConfig) => void;
   configResolved(resolved);
   const transform = plugin.transformIndexHtml as unknown as {

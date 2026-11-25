@@ -44,21 +44,27 @@ export function injectMeta(html: string, isProduction: boolean): string {
   return html.replace(/<head(\s[^>]*)?>/i, (open) => `${open}\n    ${productionMetaTag()}`);
 }
 
+// Two conditions (PR #36 review round 1, blocking 1). Every `vite build` emits `_headers`, whatever
+// its mode, so a deployed build always carries the policy (mechanism 2). The meta tag goes only into
+// a production build, which Vite marks with `isProduction` (NODE_ENV production), not with the mode
+// name: `vite build --mode development` is still a production build (mechanism 4).
 export function cspPlugin(): Plugin {
-  let isProduction = false;
+  let isBuild = false;
+  let isProductionBuild = false;
   return {
     name: 'coldspot-csp',
     configResolved(config): void {
-      isProduction = config.command === 'build' && config.mode !== 'development';
+      isBuild = config.command === 'build';
+      isProductionBuild = isBuild && config.isProduction;
     },
     transformIndexHtml: {
       order: 'pre',
       handler(html: string): string {
-        return injectMeta(html, isProduction);
+        return injectMeta(html, isProductionBuild);
       },
     },
     generateBundle(): void {
-      if (!isProduction) return;
+      if (!isBuild) return;
       this.emitFile({
         type: 'asset',
         fileName: HEADERS_FILE_NAME,
