@@ -3,6 +3,22 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-25: Pace rules for the Dec 4 deadline
+
+In the owner's words, for the rest of spec 1 and all of spec 2:
+
+"1. One Codex round per PR. Fix the blocking and should-fix items from that round, failing test first. Run a second round only if round 1 found a blocking item, and then only on those fixes. Don't fix nits: list them under Follow-ups in the PR description. This starts with PR #32 now."
+
+"2. Checkpoints 23, 26 and 28 have no code. Have Kiro run each one on the same branch right after the group before it (22, 25 and 27), and ship it in that group's PR, with no separate PR or review."
+
+"3. Keep going without waiting for me: overnight, on Thanksgiving, and while I'm at re:Invent from Sunday. Run caffeinate while work is running so the Mac doesn't sleep. The stop list stays the same: a new dependency, spend, missing Verified, a history rewrite, a spec change, or a gate failure you can't fix."
+
+"4. Before spec 2's first task, wait for a demo-path map I'll send you. It will list which spec 2 groups the demo needs (the refund rule, the cannot-test mark, findings in the UI) and the order their dependencies allow. Build those first. Until the map arrives, keep going on spec 1."
+
+"Nothing else changes: Kiro builds spec tasks and spec text, you write the fixes, PRs stay serial, squash merge, Verified check and cleanup as before."
+
+- This replaces the three-round cap for review fixes. Pull requests #14 to #31 had up to three rounds each.
+
 ## 2026-11-25: Correct the reference evaluator lines
 
 During the third Codex round of pull request #31, the owner asked to fold in the Property 9 design fix: the design still says the reference evaluator is used in Property 9, which is wrong after the decision "Property 9 follows requirement 7.4". In the owner's words after the merge: "start group 19 with the Property 9 design text (lines 1632 and 1666) in its first Kiro spec pass. Keep the task 20.1 counter carry."
