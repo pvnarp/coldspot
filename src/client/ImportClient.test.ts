@@ -282,9 +282,12 @@ describe('ImportClient: worker failures are unreadable', () => {
     expect(workers[0]?.terminateCalls).toBe(1);
   });
 
-  it('no Worker in this browser, or a constructor that throws, is unreadable', async () => {
+  // A missing Worker is not a rejection of the file: the page names Web Workers (13.5). Changed from
+  // `unreadable` for PR #34 review round 1, blocking 1 (owner decision 2026-11-25, "Fix the group 20
+  // review, models included").
+  it('no Worker in this browser is unsupported, and a constructor that throws is unreadable', async () => {
     const none = new ImportClient({ createWorker: () => undefined });
-    expect(await none.importBytes(bytes(), 'book.xlsx')).toEqual({ ok: false, rejection: { code: 'unreadable' } });
+    expect(await none.importBytes(bytes(), 'book.xlsx')).toEqual({ ok: false, unsupported: 'Web Workers' });
     const throwing = new ImportClient({
       createWorker: (): WorkerLike => {
         throw new Error(MARKER);

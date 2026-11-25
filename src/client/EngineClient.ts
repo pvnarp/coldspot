@@ -60,6 +60,20 @@ function faultFailure(data: unknown): EngineFailure | undefined {
 
 const UNEXPECTED: EngineFailure = { kind: 'fault', code: 'unexpected_message' };
 
+// The answer types each request may get. Any other type, with the request's id, is an unexpected
+// message, and it fails the channel before a queued request is posted (PR #34 review round 1,
+// should fix 5).
+const ANSWER_TYPES: Record<string, readonly string[]> = { load: ['loaded', 'partial'], run: ['ran', 'rejected'] };
+
+function answerFailure(data: unknown, request: unknown): EngineFailure | undefined {
+  const fault = faultFailure(data);
+  if (fault !== undefined) return fault;
+  const type = (data as { type?: unknown } | null)?.type;
+  const asked = (request as { type?: unknown } | null)?.type;
+  const allowed = typeof asked === 'string' ? ANSWER_TYPES[asked] : undefined;
+  return allowed !== undefined && typeof type === 'string' && allowed.includes(type) ? undefined : UNEXPECTED;
+}
+
 export class EngineClient {
   private readonly createWorker: () => WorkerLike | undefined;
   private readonly timer: Timer;
@@ -108,6 +122,10 @@ export class EngineClient {
   }
 
   async runScenario(request: ScenarioRequest): Promise<ScenarioOutcome> {
+    // After a failure only the next load starts a new worker (design, Client state table: `failed`,
+    // next `load`, new worker, generation + 1). A run before it has no workbook to run on, so it is
+    // the no_workbook rejection and no worker is made (PR #34 review round 1, blocking 2).
+    if (this.currentState === 'failed') throw new ScenarioRejectedError({ code: 'no_workbook' });
     const response = await this.request((id): EngineRequest => ({ id, type: 'run', request }));
     const record = response as Record<string, unknown>;
     if (record['type'] === 'ran') return record['outcome'] as ScenarioOutcome;
@@ -123,23 +141,38 @@ export class EngineClient {
   }
 
   private request(make: (id: number) => EngineRequest): Promise<unknown> {
-    const channel = this.ensureChannel();
-    if (channel === undefined) return Promise.reject(new EngineFailureError({ kind: 'unsupported_browser', missing: 'Web Workers' }));
-    return channel.send(make);
+    const started = this.ensureChannel();
+    if ('failure' in started) return Promise.reject(new EngineFailureError(started.failure));
+    const channel = started.channel;
+    return channel.send(make).then((response) => {
+      // The worker is ready once it has answered a request (design, Client state table: any
+      // state, matching response, `ready`).
+      if (this.channel === channel) this.currentState = 'ready';
+      return response;
+    });
   }
 
-  // `idle` and `failed` start a worker when a request arrives (a `run` after a failure reaches a
-  // new worker with nothing loaded and gets the no_workbook rejection). It answers undefined when
-  // there is no Worker, after reporting that failure.
-  private ensureChannel(): Channel<EngineFailure> | undefined {
-    if (this.channel !== undefined && !this.channel.closed) return this.channel;
+  // `idle` starts a worker for any request; `failed` starts one only for a load (`runScenario`
+  // answers no_workbook before it gets here). The state is `starting` until the first answer. A
+  // missing Worker is `unsupported_browser` (13.5); a constructor that throws is a worker error,
+  // reported once like any other failure (PR #34 review round 1, blocking 5). Its text is not read.
+  private ensureChannel(): { channel: Channel<EngineFailure> } | { failure: EngineFailure } {
+    if (this.channel !== undefined && !this.channel.closed) return { channel: this.channel };
     this.currentState = 'starting';
-    const worker = this.createWorker();
+    let worker: WorkerLike | undefined;
+    let failure: EngineFailure | undefined;
+    try {
+      worker = this.createWorker();
+      if (worker === undefined) failure = { kind: 'unsupported_browser', missing: 'Web Workers' };
+    } catch {
+      failure = { kind: 'worker_error' };
+    }
     if (worker === undefined) {
+      const reported = failure ?? { kind: 'worker_error' };
       this.channel = undefined;
       this.currentState = 'failed';
-      this.report({ kind: 'unsupported_browser', missing: 'Web Workers' });
-      return undefined;
+      this.report(reported);
+      return { failure: reported };
     }
     this.currentGeneration += 1;
     const channel = new Channel<EngineFailure>(worker, {
@@ -152,7 +185,7 @@ export class EngineClient {
         timeout: { kind: 'timeout', afterMs: 10000 },
         send: { kind: 'worker_error' },
       },
-      failureOf: faultFailure,
+      failureOf: answerFailure,
       // A fault that matches no request is a worker that read a message it could not use: both
       // hosts answer a malformed message with id 0. The client never sends one, so the worker is
       // in an unknown state and is replaced. Any other unmatched answer is dropped (design,
@@ -171,8 +204,7 @@ export class EngineClient {
       },
     });
     this.channel = channel;
-    this.currentState = 'ready';
-    return channel;
+    return { channel };
   }
 
   private report(failure: EngineFailure): void {

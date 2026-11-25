@@ -33,18 +33,23 @@ export const initialWorkbookState: WorkbookState = {
   engineFailure: null,
 };
 
-// The reducer of the design table "Workbook state (pure reducer)".
+// The reducer of the design table "Workbook state (pure reducer)", with the Error Handling rule
+// that a worker failure ends with one message (13.6). An engine failure clears an earlier import
+// rejection, and the outcome of an open clears an engine failure that arrived while it was in
+// flight (a run on the previous workbook can fail then), so the state never holds two messages
+// (PR #34 review round 1, blocking 3; owner decision 2026-11-25, "Fix the group 20 review, models
+// included").
 export function workbookReducer(state: WorkbookState, event: WorkbookEvent): WorkbookState {
   switch (event.type) {
     case 'openStarted':
       return { ...state, phase: 'loading', partialLoad: null, rejection: null, engineFailure: null };
     case 'importRejected':
-      return { ...state, rejection: event.rejection, phase: state.current ? 'ready' : 'empty' };
+      return { ...state, rejection: event.rejection, engineFailure: null, phase: state.current ? 'ready' : 'empty' };
     case 'loaded':
-      return { ...state, current: event.workbook, phase: 'ready' };
+      return { ...state, current: event.workbook, engineFailure: null, phase: 'ready' };
     case 'partial':
-      return { ...state, partialLoad: event.partialLoad, phase: state.current ? 'ready' : 'empty' };
+      return { ...state, partialLoad: event.partialLoad, engineFailure: null, phase: state.current ? 'ready' : 'empty' };
     case 'engineFailed':
-      return { ...state, current: null, partialLoad: null, engineFailure: event.failure, phase: 'empty' };
+      return { ...state, current: null, partialLoad: null, rejection: null, engineFailure: event.failure, phase: 'empty' };
   }
 }

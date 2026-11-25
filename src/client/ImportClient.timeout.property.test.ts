@@ -1,7 +1,6 @@
 import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
-import type { ImportRejection } from '../model/rejections';
 import type { WorkbookModel } from '../model/workbook';
 import { CONSOLE_WRITERS } from '../testing/consoleWriters';
 import { arbImportDuration, IMPORT_DURATION_EXAMPLES, IMPORT_LIMIT_MS, READ_LIMIT_MS } from '../testing/arbImportDuration';
@@ -141,8 +140,7 @@ async function playTwoFiles(first: ImportDuration, second: ImportDuration): Prom
   // A failure is a rejection with no model, and the earlier result is unchanged by it.
   if (!again.result.ok) {
     expect('model' in again.result).toBe(false);
-    const rejection: ImportRejection = again.result.rejection;
-    expect(rejection).toEqual({ code: 'import_timeout', limitMs: 30000 });
+    expect(again.result).toEqual({ ok: false, rejection: { code: 'import_timeout', limitMs: 30000 } });
   }
   expect(JSON.stringify(keptByCaller.result)).toBe(snapshot);
 }

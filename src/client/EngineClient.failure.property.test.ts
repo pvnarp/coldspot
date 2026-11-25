@@ -86,29 +86,44 @@ function failureFor(fault: InjectedFault): EngineFailure | undefined {
 interface Plan {
   expectations: Expectation[];
   failedAt: number | undefined;
+  // Whether any request of the round reached a worker.
+  usedWorker: boolean;
 }
 
 // Moves the model through one round and says what each request must do. A restore fault only
 // fires on a run that reaches a loaded workbook; on a load, or a run with nothing loaded, it
-// injects nothing.
+// injects nothing. The fault is injected into the request posted at `faultAt` (the rig counts
+// posted requests).
+//
+// Worker start, from the design's Client state table: before any worker (`idle`) any request
+// starts one; after a failure (`failed`) only a load does, and a run before it is the no_workbook
+// rejection with no worker made. Changed from "any request restarts" for PR #34 review round 1,
+// blocking 2 (owner decision 2026-11-25, "Fix the group 20 review, models included").
 function planRound(model: Model, round: Round): Plan {
-  if (!model.alive) {
-    model.alive = true;
-    model.generation += 1;
-    model.loadedConstant = undefined;
-    model.posted = 0;
-  }
   const expectations: Expectation[] = [];
   let failedAt: number | undefined;
   let failure: EngineFailure | undefined;
+  let postedInRound = 0;
   round.requests.forEach((step: RequestStep, index) => {
     if (failure !== undefined) {
       expectations.push({ type: 'failed', failure });
       return;
     }
+    if (!model.alive) {
+      if (step.kind === 'run' && model.generation > 0) {
+        expectations.push({ type: 'noWorkbook' });
+        return;
+      }
+      model.alive = true;
+      model.generation += 1;
+      model.loadedConstant = undefined;
+      model.posted = 0;
+    }
+    const postedIndex = postedInRound;
+    postedInRound += 1;
     const isRestore = round.fault.kind === 'restoreThrows' || round.fault.kind === 'restoreDiffers';
     const applies =
-      index === round.faultAt &&
+      postedIndex === round.faultAt &&
       round.fault.kind !== 'none' &&
       (!isRestore || (step.kind === 'run' && model.loadedConstant !== undefined));
     model.posted += 1;
@@ -128,7 +143,7 @@ function planRound(model: Model, round: Round): Plan {
       expectations.push({ type: 'ran', value: RUN_INPUT + model.loadedConstant });
     }
   });
-  return { expectations, failedAt };
+  return { expectations, failedAt, usedWorker: postedInRound > 0 };
 }
 
 interface Rig {
@@ -281,7 +296,11 @@ async function playSequence(sequence: EventSequence): Promise<void> {
 
     // One failure, exactly, and only when a fault fired.
     const expectedFailure = plan.expectations.find((e) => e.type === 'failed');
-    if (expectedFailure === undefined || expectedFailure.type !== 'failed') {
+    if ((expectedFailure === undefined || expectedFailure.type !== 'failed') && !plan.usedWorker) {
+      // Only runs after a failure: each was the no_workbook rejection and no worker was made.
+      expect(rig.failures).toHaveLength(failuresBefore);
+      expect(rig.client.state).toBe('failed');
+    } else if (expectedFailure === undefined || expectedFailure.type !== 'failed') {
       expect(rig.failures).toHaveLength(failuresBefore);
       expect(rig.client.state).toBe('ready');
       expect(worker.terminated).toBe(false);
@@ -326,6 +345,12 @@ const EXAMPLES: EventSequence[] = [
   [{ requests: [load(3), run], faultAt: 1, fault: { kind: 'silent' } }],
   [{ requests: [load(4), run], faultAt: 0, fault: { kind: 'terminated' } }],
   [{ requests: [run, load(5)], faultAt: 0, fault: { kind: 'error' } }],
+  // A run after a failure is no_workbook and makes no worker; the next load does (blocking 2).
+  [
+    { requests: [load(8), run], faultAt: 1, fault: { kind: 'error' } },
+    { requests: [run, run], faultAt: 0, fault: { kind: 'error' } },
+    { requests: [run, load(9), run], faultAt: 1, fault: { kind: 'none' } },
+  ],
   [{ requests: [load(6), run], faultAt: 1, fault: { kind: 'messageerror' } }],
   [{ requests: [load(7), run], faultAt: 0, fault: { kind: 'fault', code: 'load_exception', idMatches: false } }],
   [{ requests: [load(8), run], faultAt: 1, fault: { kind: 'fault', code: 'run_exception', idMatches: true } }],

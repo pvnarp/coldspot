@@ -15,9 +15,12 @@ import type { Timer, WorkerLike } from './channel';
 
 export { IMPORT_TIMEOUT_MS };
 
+// `unsupported`: this browser has no Web Workers. It is not a rejection of the file: the page shows
+// the message that names Web Workers (13.5, PR #34 review round 1, blocking 1).
 export type ImportResult =
   | { ok: true; model: WorkbookModel; notices: Finding[] }
-  | { ok: false; rejection: ImportRejection };
+  | { ok: false; rejection: ImportRejection }
+  | { ok: false; unsupported: 'Web Workers' };
 
 export interface ImportClientOptions {
   createWorker?: () => WorkerLike | undefined;
@@ -71,6 +74,39 @@ function unmatchedFailure(data: unknown): ImportFailure | undefined {
   return (data as { id?: unknown }).id === 0 ? faultFailure(data) : undefined;
 }
 
+// The rejection a worker may send, rebuilt from its code so that no other field crosses (design,
+// Decision 7). A code that only the page produces (`import_timeout`, the byte-stage codes,
+// `multiple_files`) or an unknown one is not a rejection from the worker: the answer is unexpected
+// (PR #34 review round 1, should fix 5).
+function workerRejection(value: unknown): WorkerImportRejection | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const record = value as Record<string, unknown>;
+  switch (record['code']) {
+    case 'not_workbook':
+    case 'unreadable':
+    case 'password_protected':
+    case 'empty':
+      return { code: record['code'] };
+    case 'bad_extension':
+      return typeof record['received'] === 'string'
+        ? { code: 'bad_extension', received: record['received'], accepted: ['.xlsx', '.xlsm'] }
+        : undefined;
+    case 'too_large':
+      return typeof record['bytes'] === 'number' ? { code: 'too_large', bytes: record['bytes'], limitBytes: 10485760 } : undefined;
+    default:
+      return undefined;
+  }
+}
+
+// A fault, or an answer that is neither `imported` nor a rejection the worker may send.
+function answerFailure(data: unknown): ImportFailure | undefined {
+  if (isFault(data)) return faultFailure(data);
+  const record = data as Record<string, unknown>;
+  if (record['type'] === 'imported') return undefined;
+  if (record['type'] === 'import_rejected' && workerRejection(record['rejection']) !== undefined) return undefined;
+  return { kind: 'unreadable', code: 'unexpected_message' };
+}
+
 const NO_HANDLERS = { message: (): void => undefined, error: (): void => undefined, messageerror: (): void => undefined };
 
 export class ImportClient {
@@ -101,9 +137,12 @@ export class ImportClient {
     try {
       worker = this.createWorker();
     } catch {
+      // A constructor that throws is a worker failure: it gets its record like the others (PR #34
+      // review round 1, blocking 5). Its text is not read.
+      for (const listener of [...this.listeners]) listener('worker_error');
       return UNREADABLE;
     }
-    if (worker === undefined) return UNREADABLE;
+    if (worker === undefined) return { ok: false, unsupported: 'Web Workers' };
     const live = worker;
     const channel = new Channel<ImportFailure>(live, {
       timer: this.timer,
@@ -117,17 +156,13 @@ export class ImportClient {
         timeout: { kind: 'timeout' },
         send: { kind: 'unreadable', code: 'worker_error' },
       },
-      failureOf: (data): ImportFailure | undefined => (isFault(data) ? faultFailure(data) : undefined),
+      failureOf: answerFailure,
       unmatchedFailureOf: unmatchedFailure,
       toError: (failure) => new ImportFailureError(failure),
       onFailure: (failure): void => {
         if (failure.kind === 'unreadable') for (const listener of [...this.listeners]) listener(failure.code);
-        // Listeners come off so a late answer from the terminated worker is dropped.
-        try {
-          live.connect(NO_HANDLERS);
-        } catch {
-          // Nothing more to detach.
-        }
+        // The channel has already removed the listeners, so a late answer from the terminated
+        // worker is dropped.
       },
     });
     try {
@@ -146,7 +181,8 @@ export class ImportClient {
     if (record['type'] === 'imported') {
       result = { ok: true, model: record['model'] as WorkbookModel, notices: record['notices'] as Finding[] };
     } else if (record['type'] === 'import_rejected') {
-      result = { ok: false, rejection: record['rejection'] as WorkerImportRejection };
+      const rejection = workerRejection(record['rejection']);
+      if (rejection !== undefined) result = { ok: false, rejection };
     }
     if (!channel.closed) {
       try {

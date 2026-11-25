@@ -3,9 +3,14 @@
 // the channel. It knows nothing about the messages: the client that owns it reads the answers.
 
 // Timer that tests replace. The system timer reads the global at call time, so fake timers apply.
+// `now` is a clock in milliseconds. An answer is read against it as well as against the timer,
+// because a timer callback can run after its time: a page in a background tab, or a busy one, can
+// handle an answer that arrived after the limit before the overdue timer fires (PR #34 review
+// round 1, blocking 6). A timer without `now` relies on the callback alone.
 export interface Timer {
   set(callback: () => void, ms: number): unknown;
   clear(handle: unknown): void;
+  now?(): number;
 }
 
 export const systemTimer: Timer = {
@@ -13,7 +18,15 @@ export const systemTimer: Timer = {
   clear: (handle) => {
     clearTimeout(handle as ReturnType<typeof setTimeout>);
   },
+  now: () => performance.now(),
 };
+
+// True when `startedAt` is known and `limitMs` or more has passed on the timer's clock. The limit
+// is the one the timer was set to, so the clock and the timer agree on the edge.
+export function pastLimit(timer: Timer, startedAt: number | undefined, limitMs: number): boolean {
+  if (timer.now === undefined || startedAt === undefined) return false;
+  return timer.now() - startedAt >= limitMs;
+}
 
 export interface WorkerHandlers {
   message(data: unknown): void;
@@ -52,14 +65,22 @@ export interface ChannelOptions<F> {
   ids: RequestIds;
   // The failure for each way a connection can break without an answer.
   failures: { error: F; messageerror: F; timeout: F; send: F };
-  // An answer whose id is the id in flight. A failure here (a fault answer) fails the channel.
-  failureOf(response: unknown): F | undefined;
+  // An answer whose id is the id in flight, with the request it answers. A failure here (a fault
+  // answer, or an answer of the wrong type for the request) fails the channel before the next
+  // request is posted (PR #34 review round 1, should fix 5).
+  failureOf(response: unknown, request: unknown): F | undefined;
   // An answer that matches nothing in flight. A failure here fails the channel; anything else is
   // dropped.
   unmatchedFailureOf(response: unknown): F | undefined;
   toError(failure: F): Error;
   onFailure(failure: F): void;
 }
+
+const NO_HANDLERS: WorkerHandlers = {
+  message: (): void => undefined,
+  error: (): void => undefined,
+  messageerror: (): void => undefined,
+};
 
 interface Waiting {
   make: (id: number) => unknown;
@@ -72,7 +93,7 @@ export class Channel<F> {
   private readonly worker: WorkerLike;
   private readonly options: ChannelOptions<F>;
   private readonly queue: Waiting[] = [];
-  private inFlight: { id: number; waiting: Waiting; handle: unknown } | undefined;
+  private inFlight: { id: number; waiting: Waiting; handle: unknown; request: unknown; startedAt: number | undefined } | undefined;
   private closedWith: Error | undefined;
 
   constructor(worker: WorkerLike, options: ChannelOptions<F>) {
@@ -104,8 +125,9 @@ export class Channel<F> {
     });
   }
 
-  // Fails the channel once: terminates the worker, rejects the request in flight and every queued
-  // request with one error, and reports the failure once. Later calls and later events do nothing.
+  // Fails the channel once: terminates the worker, removes its listeners (design, Decision 7),
+  // rejects the request in flight and every queued request with one error, and reports the failure
+  // once. Later calls and later events do nothing.
   fail(failure: F): void {
     if (this.closedWith !== undefined) return;
     const error = this.options.toError(failure);
@@ -117,6 +139,11 @@ export class Channel<F> {
       this.worker.terminate();
     } catch {
       // A worker that cannot be terminated is already unusable; the failure is reported anyway.
+    }
+    try {
+      this.worker.connect(NO_HANDLERS);
+    } catch {
+      // Nothing more to detach.
     }
     inFlight?.waiting.reject(error);
     for (const waiting of this.queue.splice(0)) waiting.reject(error);
@@ -131,9 +158,10 @@ export class Channel<F> {
     const handle = this.options.timer.set(() => {
       if (this.inFlight?.id === id) this.fail(this.options.failures.timeout);
     }, this.options.timeoutMs);
-    this.inFlight = { id, waiting, handle };
+    const request = waiting.make(id);
+    this.inFlight = { id, waiting, handle, request, startedAt: this.options.timer.now?.() };
     try {
-      this.worker.postMessage(waiting.make(id), waiting.transfer);
+      this.worker.postMessage(request, waiting.transfer);
     } catch {
       // The request could not be copied or posted. The error is not read: its text is the
       // library's, and the request is not delivered.
@@ -145,7 +173,12 @@ export class Channel<F> {
     if (this.closedWith !== undefined) return;
     const inFlight = this.inFlight;
     if (inFlight !== undefined && responseId(data) === inFlight.id) {
-      const failure = this.options.failureOf(data);
+      // An answer read after the limit is a timeout, whichever callback runs first.
+      if (pastLimit(this.options.timer, inFlight.startedAt, this.options.timeoutMs)) {
+        this.fail(this.options.failures.timeout);
+        return;
+      }
+      const failure = this.options.failureOf(data, inFlight.request);
       if (failure !== undefined) {
         this.fail(failure);
         return;
@@ -168,7 +201,10 @@ export function wrapWorker(worker: Worker): WorkerLike {
       worker.onmessage = (event: MessageEvent): void => {
         handlers.message(event.data);
       };
-      worker.onerror = (): void => {
+      // The error event is cancelled, so the browser does not also report the worker's uncaught
+      // error, with its message text, in the page's console (PR #34 review round 1, blocking 4).
+      worker.onerror = (event?: ErrorEvent): void => {
+        event?.preventDefault();
         handlers.error();
       };
       worker.onmessageerror = (): void => {

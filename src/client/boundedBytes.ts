@@ -1,7 +1,7 @@
 import { BYTES_TIMEOUT_MS } from '../import/constraints';
 import type { ImportRejection } from '../model/rejections';
 import type { SampleId } from '../samples/manifest';
-import { systemTimer } from './channel';
+import { pastLimit, systemTimer } from './channel';
 import type { Timer } from './channel';
 
 // Bounded read and fetch (design Decision 14). Turns a File or a bundled sample into bytes within
@@ -43,11 +43,17 @@ export function boundedBytes(source: BytesSource, deps: BoundedBytesDeps): Promi
     };
 
     const isSample = source.kind === 'sample';
+    const stop: BytesOutcome = { status: 'stopped', rejection: isSample ? FETCH_TIMEOUT : READ_TIMEOUT };
     // A timer fires at its time, so it is set one millisecond past the limit: a result at
     // 15 000 ms is kept and one at 15 001 ms is a stop (3.11, 3.12).
+    const limitMs = BYTES_TIMEOUT_MS + 1;
+    const startedAt = timer.now?.();
     const handle = timer.set(() => {
-      settle({ status: 'stopped', rejection: isSample ? FETCH_TIMEOUT : READ_TIMEOUT }, isSample);
-    }, BYTES_TIMEOUT_MS + 1);
+      settle(stop, isSample);
+    }, limitMs);
+    // A result read after the limit is a stop, even when it is handled before the overdue timer
+    // (PR #34 review round 1, blocking 6).
+    const late = (): boolean => pastLimit(timer, startedAt, limitMs);
 
     let pending: Promise<ArrayBuffer>;
     try {
@@ -58,10 +64,12 @@ export function boundedBytes(source: BytesSource, deps: BoundedBytesDeps): Promi
     }
     pending.then(
       (bytes) => {
-        settle({ status: 'bytes', bytes }, false);
+        if (late()) settle(stop, isSample);
+        else settle({ status: 'bytes', bytes }, false);
       },
       () => {
-        settle({ status: 'failed', rejection: isSample ? FETCH_FAILED : UNREADABLE }, isSample);
+        if (late()) settle(stop, isSample);
+        else settle({ status: 'failed', rejection: isSample ? FETCH_FAILED : UNREADABLE }, isSample);
       },
     );
   });

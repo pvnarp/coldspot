@@ -65,6 +65,8 @@ export class WorkbookService {
   private current: WorkbookState = initialWorkbookState;
   private attempt = 0;
   private busy = false;
+  private notifiedWhileBusy = false;
+  private readonly unsubscribes: (() => void)[] = [];
 
   constructor(options: WorkbookServiceOptions = {}) {
     this.engine = options.engine ?? new EngineClient();
@@ -72,14 +74,25 @@ export class WorkbookService {
     this.readBytes = options.readBytes ?? ((source): Promise<BytesOutcome> => boundedBytes(source, { fetchSample }));
     // An Import_Worker failure is an unreadable rejection, and its record is written here (design,
     // Error Handling: `{ category: 'import', code }` for worker failures only).
-    this.importer.onWorkerFailure((code) => {
-      logFault({ category: 'import', code });
-    });
+    this.unsubscribes.push(
+      this.importer.onWorkerFailure((code) => {
+        logFault({ category: 'import', code });
+      }),
+    );
     // One failure event per failure, whatever the phase (load or run): log it and discard.
-    this.engine.onFailure((failure) => {
-      logEngineFailure(failure);
-      this.dispatch({ type: 'engineFailed', failure });
-    });
+    this.unsubscribes.push(
+      this.engine.onFailure((failure) => {
+        logEngineFailure(failure);
+        this.dispatch({ type: 'engineFailed', failure });
+      }),
+    );
+  }
+
+  // Stops listening to the clients, so a client shared with a later service is logged once (PR #34
+  // review round 1, should fix 6).
+  dispose(): void {
+    for (const unsubscribe of this.unsubscribes.splice(0)) unsubscribe();
+    this.listeners.clear();
   }
 
   get state(): WorkbookState {
@@ -113,48 +126,56 @@ export class WorkbookService {
     this.attempt += 1;
     const mine = this.attempt;
     this.dispatch({ type: 'openStarted' });
+    let outcome: WorkbookEvent | undefined;
     try {
-      await this.run(source, mine);
+      outcome = await this.run(source, mine);
     } finally {
       if (this.attempt === mine) this.busy = false;
     }
+    // The open is over before its outcome is published, so a subscriber that reads `loading` sees
+    // false with the last state. When the last state was published during the open (an engine
+    // failure during the load), it is published again with `loading` false (PR #34 review round
+    // 1, blocking 7).
+    if (this.attempt !== mine) return;
+    if (outcome !== undefined) this.dispatch(outcome);
+    else if (this.notifiedWhileBusy) this.notify();
   }
 
-  private async run(source: OpenSource, mine: number): Promise<void> {
+  // The outcome of the open, published by `open` once it is over. Undefined when there is nothing
+  // more to publish: a stale attempt, or an engine failure already published by the failure event.
+  private async run(source: OpenSource, mine: number): Promise<WorkbookEvent | undefined> {
     const prepared = this.prepare(source);
-    if ('rejection' in prepared) {
-      this.reject(prepared.rejection);
-      return;
-    }
+    if ('rejection' in prepared) return this.reject(prepared.rejection);
     const bytes = await this.readBytes(prepared.bytesSource);
-    if (this.attempt !== mine) return;
-    if (bytes.status !== 'bytes') {
-      this.reject(bytes.rejection);
-      return;
-    }
+    if (this.attempt !== mine) return undefined;
+    if (bytes.status !== 'bytes') return this.reject(bytes.rejection);
     // From here the path is the same for a file and a sample.
     const imported = await this.importer.importBytes(bytes.bytes, prepared.fileName);
-    if (this.attempt !== mine) return;
+    if (this.attempt !== mine) return undefined;
     if (!imported.ok) {
-      this.reject(imported.rejection);
-      return;
+      // No Web Workers: the page shows the message that names them (13.5). The import worker is
+      // made first, so the engine client never sees this browser (PR #34 review round 1, blocking 1).
+      if ('unsupported' in imported) return this.engineFailure({ kind: 'unsupported_browser', missing: imported.unsupported });
+      return this.reject(imported.rejection);
     }
     try {
       const outcome = await this.engine.load(imported.model, imported.notices);
-      if (this.attempt !== mine) return;
+      if (this.attempt !== mine) return undefined;
       if (outcome.status === 'loaded') {
-        this.dispatch({ type: 'loaded', workbook: { summary: outcome.summary, findings: outcome.findings } });
-      } else {
-        this.dispatch({ type: 'partial', partialLoad: outcome.partialLoad });
+        return { type: 'loaded', workbook: { summary: outcome.summary, findings: outcome.findings } };
       }
+      return { type: 'partial', partialLoad: outcome.partialLoad };
     } catch (error) {
       // The failure event has already discarded the workbook. A `rejected` answer to a load does
       // not exist, so any other error is an unexpected one and is treated as a worker error.
-      if (error instanceof EngineFailureError) return;
-      const failure: EngineFailure = { kind: 'worker_error' };
-      logEngineFailure(failure);
-      this.dispatch({ type: 'engineFailed', failure });
+      if (error instanceof EngineFailureError) return undefined;
+      return this.engineFailure({ kind: 'worker_error' });
     }
+  }
+
+  private engineFailure(failure: EngineFailure): WorkbookEvent {
+    logEngineFailure(failure);
+    return { type: 'engineFailed', failure };
   }
 
   // Drop, name and size checks on the File (3.7, 3.1, 3.5), before any byte is read.
@@ -176,13 +197,18 @@ export class WorkbookService {
     return { bytesSource: { kind: 'file', file }, fileName: file.name };
   }
 
-  private reject(rejection: ImportRejection): void {
+  private reject(rejection: ImportRejection): WorkbookEvent {
     logImportRejection(rejection);
-    this.dispatch({ type: 'importRejected', rejection });
+    return { type: 'importRejected', rejection };
   }
 
   private dispatch(event: WorkbookEvent): void {
     this.current = workbookReducer(this.current, event);
+    this.notify();
+  }
+
+  private notify(): void {
+    this.notifiedWhileBusy = this.busy;
     for (const listener of [...this.listeners]) listener(this.current);
   }
 }
