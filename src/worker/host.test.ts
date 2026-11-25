@@ -455,3 +455,67 @@ describe('engine host: the port', () => {
     ]);
   });
 });
+
+// PR #31 review round 3, should fix 3: the host catches every exception per request (design,
+// "The worker host catches every exception per request"), including one thrown while posting the
+// reply. A port that refuses the first post and accepts the next gets a fault with the same id.
+describe('engine host: a reply that cannot be posted', () => {
+  function refusingPort(failures: unknown[]): { port: EnginePort; sent: EngineResponse[]; attempts: string[] } {
+    const sent: EngineResponse[] = [];
+    const attempts: string[] = [];
+    const port: EnginePort = {
+      onmessage: null,
+      postMessage: (message): void => {
+        attempts.push(message.type);
+        const failure = failures.shift();
+        if (failure !== undefined) throw failure;
+        sent.push(message);
+      },
+    };
+    return { port, sent, attempts };
+  }
+
+  it('a loaded reply that cannot be posted is answered with load_exception for the same id', () => {
+    const { port, sent, attempts } = refusingPort([new Error(`could not be cloned ${MARKER}`)]);
+    attachEngineHost(port);
+    port.onmessage?.({ data: { id: 31, type: 'load', model: book([num('A1', 1)]), notices: [] } });
+    expect(attempts).toEqual(['loaded', 'fault']);
+    expect(sent).toStrictEqual([{ id: 31, type: 'fault', fault: { category: 'engine', code: 'load_exception' } }]);
+    expect(JSON.stringify(sent)).not.toContain(MARKER);
+  });
+
+  it('a ran reply that fails to allocate is answered with out_of_memory for the same id', () => {
+    const { port, sent, attempts } = refusingPort([undefined, new RangeError('Invalid string length')]);
+    attachEngineHost(port);
+    port.onmessage?.({ data: { id: 32, type: 'load', model: book([num('A1', 1)]), notices: [] } });
+    port.onmessage?.({
+      data: { id: 33, type: 'run', request: { inputs: [], outputs: [{ sheet: 'Sheet1', address: 'A1' }] } },
+    });
+    expect(attempts).toEqual(['loaded', 'ran', 'fault']);
+    expect(sent[1]).toStrictEqual({ id: 33, type: 'fault', fault: { category: 'engine', code: 'out_of_memory' } });
+  });
+
+  it('a ran reply that cannot be posted for another reason is answered with run_exception', () => {
+    const { port, sent } = refusingPort([undefined, new Error('could not be cloned')]);
+    attachEngineHost(port);
+    port.onmessage?.({ data: { id: 34, type: 'load', model: book([num('A1', 1)]), notices: [] } });
+    port.onmessage?.({ data: { id: 35, type: 'run', request: { inputs: [], outputs: [] } } });
+    expect(sent[1]).toStrictEqual({ id: 35, type: 'fault', fault: { category: 'engine', code: 'run_exception' } });
+  });
+
+  it('when the fault cannot be posted either, the error leaves the handler for the worker error event', () => {
+    const second = new Error('port closed');
+    const { port, sent, attempts } = refusingPort([new Error('could not be cloned'), second]);
+    attachEngineHost(port);
+    let escaped: unknown;
+    try {
+      port.onmessage?.({ data: { id: 36, type: 'load', model: book([num('A1', 1)]), notices: [] } });
+    } catch (error) {
+      escaped = error;
+    }
+    expect(escaped).toBe(second);
+    expect(attempts).toEqual(['loaded', 'fault']);
+    expect(sent).toEqual([]);
+  });
+});
+

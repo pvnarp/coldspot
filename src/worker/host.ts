@@ -96,6 +96,18 @@ export function handleEngineRequest(engine: FormulaEngine, data: unknown): Engin
 
 export function attachEngineHost(port: EnginePort, engine: FormulaEngine = new FormulaEngine()): void {
   port.onmessage = (event): void => {
-    port.postMessage(handleEngineRequest(engine, event.data));
+    const answer = handleEngineRequest(engine, event.data);
+    try {
+      port.postMessage(answer);
+    } catch (error) {
+      // The host catches every exception per request (design, Faults), including one thrown while
+      // posting the reply (for example a reply too large to copy). It answers a fault with the same
+      // id, coded like a failure of the request itself. If that post throws too, the error leaves
+      // the handler and reaches the client through the worker `error` event (PR #31 review round 3,
+      // should fix 3).
+      const data = event.data as { type?: unknown } | null;
+      const whileDoing = data?.type === 'run' ? 'run_exception' : 'load_exception';
+      port.postMessage({ id: answer.id, type: 'fault', fault: faultFor(error, whileDoing) });
+    }
   };
 }
