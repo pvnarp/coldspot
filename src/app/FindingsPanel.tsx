@@ -28,11 +28,18 @@ const GROUP_TITLE: Record<FindingsGroupKind, string> = {
   outOfScope: 'out of scope',
 };
 
+const FORMULA_STYLE = { whiteSpace: 'pre-wrap' } as const;
+
 function CellFields({ sheet, address, formula }: { sheet: string; address: string; formula: string }): React.JSX.Element {
   return (
     <>
       <span data-field="sheet">{sheet}</span> <span data-field="address">{address}</span>{' '}
-      <code data-field="formula">{formula}</code>
+      {/* Spaces and line breaks are part of the formula, so they are shown as written (PR #37
+          review round 1, should fix 1). A style set by React is not an inline style attribute in
+          the served HTML, so the page policy allows it. */}
+      <code data-field="formula" style={FORMULA_STYLE}>
+        {formula}
+      </code>
     </>
   );
 }
@@ -108,7 +115,9 @@ function EntryItem({ entry }: { entry: FindingsEntry }): React.JSX.Element {
     // name and the text is the Partial_Load_Message. The design gives no label wording, so none is
     // invented here.
     return (
-      <section data-testid="partial-load-entry">
+      // A status region, so a screen reader announces which file failed while the earlier
+      // workbook stays (PR #37 review round 1, should fix 4).
+      <section data-testid="partial-load-entry" role="status">
         <h3>{entry.message.fileName}</h3>
         <p>{entry.message.text}</p>
       </section>

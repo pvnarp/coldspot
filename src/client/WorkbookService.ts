@@ -35,6 +35,10 @@ export interface WorkbookServiceOptions {
   // The sample names, the manifest by default. A test gives generated names to the manifest ids;
   // what is fetched is still chosen by id (PR #34 review round 1, should fix 4).
   samples?: readonly SampleEntry[];
+  // True when dispose stops the engine's worker. By default the service owns an engine it made
+  // itself and not one it was given, which may be shared with another service (PR #37 review
+  // round 1, blocking 2).
+  ownsEngine?: boolean;
 }
 
 // The console record of each failure (design, Error Handling table). Rejections that the table
@@ -71,6 +75,7 @@ export class WorkbookService {
   private readonly importer: ImportClient;
   private readonly readBytes: (source: BytesSource) => Promise<BytesOutcome>;
   private readonly samples: readonly SampleEntry[];
+  private readonly ownsEngine: boolean;
   private readonly listeners = new Set<(state: WorkbookState) => void>();
   private current: WorkbookState = initialWorkbookState;
   private attempt = 0;
@@ -88,6 +93,7 @@ export class WorkbookService {
     this.importer = options.importer ?? new ImportClient();
     this.readBytes = options.readBytes ?? ((source): Promise<BytesOutcome> => boundedBytes(source, { fetchSample }));
     this.samples = options.samples ?? SAMPLE_WORKBOOKS;
+    this.ownsEngine = options.ownsEngine ?? options.engine === undefined;
     // An Import_Worker failure is an unreadable rejection, and its record is written here (design,
     // Error Handling: `{ category: 'import', code }` for worker failures only).
     this.unsubscribes.push(
@@ -114,6 +120,9 @@ export class WorkbookService {
     this.attempt += 1;
     for (const unsubscribe of this.unsubscribes.splice(0)) unsubscribe();
     this.listeners.clear();
+    // After the listeners are gone, so closing reaches no subscriber (PR #37 review round 1,
+    // blocking 2).
+    if (this.ownsEngine) this.engine.close();
   }
 
   get state(): WorkbookState {

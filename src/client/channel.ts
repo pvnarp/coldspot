@@ -148,7 +148,19 @@ export class Channel<F> {
   // once. Later calls and later events do nothing.
   fail(failure: F): void {
     if (this.closedWith !== undefined) return;
-    const error = this.options.toError(failure);
+    this.shut(this.options.toError(failure));
+    this.options.onFailure(failure);
+  }
+
+  // Closes the channel on purpose, as `fail` does but with no failure to report: the owner no
+  // longer needs the worker (PR #37 review round 1, blocking 2). Requests still waiting are
+  // rejected with `error`.
+  close(error: Error): void {
+    if (this.closedWith !== undefined) return;
+    this.shut(error);
+  }
+
+  private shut(error: Error): void {
     this.closedWith = error;
     const inFlight = this.inFlight;
     this.inFlight = undefined;
@@ -165,7 +177,6 @@ export class Channel<F> {
     }
     inFlight?.waiting.reject(error);
     for (const waiting of this.queue.splice(0)) waiting.reject(error);
-    this.options.onFailure(failure);
   }
 
   private pump(): void {

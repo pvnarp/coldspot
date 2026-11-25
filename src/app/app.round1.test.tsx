@@ -1,0 +1,217 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MockInstance } from 'vitest';
+import type { WorkerHandlers, WorkerLike } from '../client/channel';
+import { EngineClient, EngineFailureError } from '../client/EngineClient';
+import { ImportClient } from '../client/ImportClient';
+import { WorkbookService } from '../client/WorkbookService';
+import { errorValueFinding } from '../model/findings';
+import { describePartialLoad } from '../model/summary';
+import type { CellModel, SheetModel, WorkbookModel } from '../model/workbook';
+import { CONSOLE_WRITERS } from '../testing/consoleWriters';
+import { FakeWorker } from '../testing/fakeWorker';
+import { App } from './App';
+import { FindingsPanel } from './FindingsPanel';
+
+// PR #37 review round 1 (Codex, head 704baaa): one test per finding the code fixes, each shown to
+// fail before its fix.
+
+const PASS_WORDING = /\b(pass|passed|passes|passing|success|successful|ok|okay|verified|all clear)\b/i;
+
+function num(address: string, value: number): CellModel {
+  return { address, kind: 'constant', value: { type: 'number', value } };
+}
+function sheet(name: string, cells: CellModel[]): SheetModel {
+  return { name, visibility: 'visible', cells };
+}
+function book(fileName: string, sheets: SheetModel[]): WorkbookModel {
+  return { fileName, date1904: false, sheets, names: [], externalLinks: [] };
+}
+const OLD = book('old.xlsx', [sheet('Sheet1', [num('A1', 1), { address: 'B1', kind: 'formula', formula: 'NOW()' }])]);
+// Two sheets whose names differ only in case: both fail as duplicate_name, so the load is partial.
+const NEW_PARTIAL = book('new.xlsx', [sheet('Data', [num('A1', 1)]), sheet('DATA', [num('A1', 2)])]);
+const PARTIAL_TEXT = describePartialLoad('new.xlsx', [
+  { name: 'Data', reason: 'duplicate_name' },
+  { name: 'DATA', reason: 'duplicate_name' },
+]).text;
+const THIRD = book('third.xlsx', [sheet('Sheet1', [num('A1', 3)])]);
+
+// An Import_Worker that answers with the next model, at once or when the test releases it.
+class ImportWorker implements WorkerLike {
+  handlers: WorkerHandlers | undefined;
+  private pending: (() => void) | undefined;
+  constructor(
+    private readonly model: WorkbookModel,
+    private readonly hold: boolean,
+  ) {}
+  connect(handlers: WorkerHandlers): void {
+    this.handlers = handlers;
+  }
+  postMessage(message: unknown): void {
+    const id = (message as { id: number }).id;
+    const send = (): void => this.handlers?.message({ id, type: 'imported', model: this.model, notices: [] });
+    if (this.hold) this.pending = send;
+    else queueMicrotask(send);
+  }
+  release(): void {
+    this.pending?.();
+  }
+  terminate(): void {
+    this.pending = undefined;
+  }
+}
+
+interface Rig {
+  createService: () => WorkbookService;
+  engineWorkers: FakeWorker[];
+  importWorkers: ImportWorker[];
+}
+
+// A service that owns its clients, as the default service does, with fake workers.
+function rig(models: WorkbookModel[], holdFrom = Number.POSITIVE_INFINITY): Rig {
+  const engineWorkers: FakeWorker[] = [];
+  const importWorkers: ImportWorker[] = [];
+  const createService = (): WorkbookService =>
+    new WorkbookService({
+      engine: new EngineClient({
+        createWorker: (): WorkerLike => {
+          const worker = new FakeWorker();
+          engineWorkers.push(worker);
+          return worker;
+        },
+      }),
+      importer: new ImportClient({
+        createWorker: (): WorkerLike => {
+          const index = importWorkers.length;
+          const worker = new ImportWorker(models[index] ?? THIRD, index >= holdFrom);
+          importWorkers.push(worker);
+          return worker;
+        },
+      }),
+      ownsEngine: true,
+      readBytes: () => Promise.resolve({ status: 'bytes', bytes: new ArrayBuffer(8) }),
+    });
+  return { createService, engineWorkers, importWorkers };
+}
+
+function drop(name: string): void {
+  const file = { name, size: 8, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) } as unknown as File;
+  fireEvent.drop(screen.getByTestId('drop-zone'), { dataTransfer: { files: [file] } });
+}
+
+let errorSpy: MockInstance;
+let otherSpies: MockInstance[] = [];
+beforeEach(() => {
+  errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  otherSpies = CONSOLE_WRITERS.filter((name) => name !== 'error').map((name) => vi.spyOn(console, name).mockImplementation(() => undefined));
+});
+afterEach(() => {
+  cleanup();
+  for (const spy of otherSpies) {
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  }
+  errorSpy.mockRestore();
+});
+
+describe('blocking 2: unmounting after a load stops the engine worker', () => {
+  it('the app terminates the engine worker of its service on unmount, and writes no record', async () => {
+    const r = rig([OLD]);
+    const view = render(<App createService={r.createService} />);
+    drop('old.xlsx');
+    await screen.findByRole('region', { name: 'Workbook summary' });
+    expect(r.engineWorkers).toHaveLength(1);
+    expect(r.engineWorkers[0]?.terminated).toBe(false);
+    view.unmount();
+    expect(r.engineWorkers[0]?.terminated).toBe(true);
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it('a service given a shared engine does not stop it when disposed', async () => {
+    const worker = new FakeWorker();
+    const engine = new EngineClient({ createWorker: () => worker });
+    const importer = new ImportClient({ createWorker: () => new ImportWorker(OLD, false) });
+    const service = new WorkbookService({ engine, importer, readBytes: () => Promise.resolve({ status: 'bytes', bytes: new ArrayBuffer(8) }) });
+    await service.open({ kind: 'files', files: [{ name: 'old.xlsx', size: 8, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) } as unknown as File] });
+    service.dispose();
+    expect(worker.terminated).toBe(false);
+  });
+
+  it('EngineClient.close terminates the worker, rejects a request in flight, reports nothing, and a later load starts a new worker', async () => {
+    const workers: FakeWorker[] = [];
+    const engine = new EngineClient({
+      createWorker: (): WorkerLike => {
+        const worker = new FakeWorker({ onRequest: (_message, index) => (workers.length === 1 && index === 0 ? 'hold' : 'host') });
+        workers.push(worker);
+        return worker;
+      },
+    });
+    const failures: unknown[] = [];
+    engine.onFailure((failure) => failures.push(failure));
+    const pending = engine.load(OLD, []).then(
+      () => 'resolved',
+      (error: unknown) => (error instanceof EngineFailureError ? 'rejected' : 'other'),
+    );
+    engine.close();
+    expect(await pending).toBe('rejected');
+    expect(workers[0]?.terminated).toBe(true);
+    expect(failures).toEqual([]);
+    expect(engine.state).toBe('idle');
+    expect(await engine.load(OLD, [])).toMatchObject({ status: 'loaded' });
+    expect(workers).toHaveLength(2);
+  });
+});
+
+describe('should fix 1: a formula shows its spaces and line breaks', () => {
+  it('the formula field keeps white space as written', () => {
+    const formula = 'IF("A  B"="A B",1,\n1/0)';
+    render(<FindingsPanel findings={[errorValueFinding({ sheet: 'S', address: 'A1' }, formula, '#DIV/0!')]} partialLoad={null} />);
+    const code = screen.getByText((_content, element) => element?.getAttribute('data-field') === 'formula');
+    expect(code.textContent).toBe(formula);
+    expect(code.style.whiteSpace).toBe('pre-wrap');
+  });
+});
+
+describe('should fix 2 and 4: the partial-load entry in the mounted app', () => {
+  it('shows above the kept Findings, is announced, and goes when the next open starts', async () => {
+    const r = rig([OLD, NEW_PARTIAL, THIRD], 2);
+    render(<App createService={r.createService} />);
+    drop('old.xlsx');
+    await screen.findByRole('region', { name: 'Workbook summary' });
+    drop('new.xlsx');
+    const status = await screen.findByRole('status');
+    const findings = screen.getByRole('region', { name: 'Findings' });
+    const sections = [...findings.querySelectorAll(':scope > section')].map((s) => s.getAttribute('data-testid'));
+    expect(sections).toEqual(['partial-load-entry', 'findings-group-cannotTest']);
+    expect(within(status).getByRole('heading').textContent).toBe('new.xlsx');
+    expect(status.textContent).toBe(`new.xlsx${PARTIAL_TEXT}`);
+    expect(screen.getByRole('region', { name: 'Workbook summary' }).textContent).toContain('old.xlsx');
+    drop('third.xlsx');
+    await waitFor(() => {
+      expect(screen.queryByRole('status')).toBeNull();
+    });
+    expect(screen.queryByTestId('partial-load-entry')).toBeNull();
+    r.importWorkers[2]?.release();
+    await waitFor(() => {
+      expect(screen.getByRole('region', { name: 'Workbook summary' }).textContent).toContain('third.xlsx');
+    });
+  });
+});
+
+describe('should fix 3: no pass wording anywhere in the mounted app', () => {
+  it('after a clean load, a partial load and a rejection', async () => {
+    const r = rig([THIRD, NEW_PARTIAL]);
+    const { container } = render(<App createService={r.createService} />);
+    expect(container.textContent).not.toMatch(PASS_WORDING);
+    drop('third.xlsx');
+    await screen.findByRole('region', { name: 'Workbook summary' });
+    expect(container.textContent).not.toMatch(PASS_WORDING);
+    drop('new.xlsx');
+    await screen.findByRole('status');
+    expect(container.textContent).not.toMatch(PASS_WORDING);
+    drop('notes.txt');
+    await screen.findByRole('alert');
+    expect(container.textContent).not.toMatch(PASS_WORDING);
+  });
+});
