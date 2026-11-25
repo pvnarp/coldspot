@@ -105,6 +105,20 @@ export class EngineClient {
     };
   }
 
+  // Stops the worker because its owner is done with it (the app unmounts): no failure is reported
+  // and nothing is logged. A request still waiting is rejected. The next load starts a new worker,
+  // as from `idle` (PR #37 review round 1, blocking 2). It does nothing while a service still
+  // listens for failures, so no live service is left showing a workbook on a stopped worker, and
+  // nothing after a failure, so only a load restarts the engine (PR #37 review round 2, should fix
+  // 2 and 3).
+  close(): void {
+    const channel = this.channel;
+    if (this.listeners.size > 0 || channel === undefined) return;
+    this.channel = undefined;
+    this.currentState = 'idle';
+    channel.close(new EngineFailureError({ kind: 'worker_error' }));
+  }
+
   async load(model: WorkbookModel, notices: Finding[]): Promise<LoadOutcome> {
     const response = await this.request((id): EngineRequest => ({ id, type: 'load', model, notices }));
     const record = response as Record<string, unknown>;
