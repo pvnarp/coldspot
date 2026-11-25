@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CellResult, ScalarValue, ScenarioOutcome, ScenarioRequest } from '../model/results';
 import type { CellModel, WorkbookModel } from '../model/workbook';
 import { NetworkDisabledError } from '../worker/lockdown';
@@ -340,6 +340,46 @@ describe('runScenario: failed runs (7.9)', () => {
     expect(loaded.engine.cellSerialized({ sheet, row: 0, col: 0 })).toBe(1);
     expect(loaded.engine.cellSerialized({ sheet, row: 1, col: 0 })).toBe(2);
     expect(loaded.engine.cellValue({ sheet, row: 0, col: 1 })).toBe(3);
+  });
+
+  // PR #30 review round 2, should fix 1: the first clock read and the live array query of
+  // validation are inside the fault boundary, and a rejection still passes through as a rejection.
+  it('raises run_exception with no library text when the first clock read throws', () => {
+    const { loaded, marks } = setup();
+    const spy = vi.spyOn(performance, 'now').mockImplementationOnce(() => {
+      throw new Error('LIBRARYTEXT');
+    });
+    try {
+      const fault = faultOf(() => runScenario(loaded, marks, request));
+      expect(fault.code).toBe('run_exception');
+      expect(fault.message).not.toContain('LIBRARYTEXT');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('raises run_exception with no library text when validation reads the engine and it throws', () => {
+    const { loaded, marks } = setup();
+    const target: ScenarioTarget = {
+      ...loaded,
+      cellKind: () => {
+        throw new Error('LIBRARYTEXT');
+      },
+    };
+    const fault = faultOf(() => runScenario(target, marks, request));
+    expect(fault.code).toBe('run_exception');
+    expect(fault.message).not.toContain('LIBRARYTEXT');
+  });
+
+  it('keeps network_disabled when validation reads the engine and a network call is made', () => {
+    const { loaded, marks } = setup();
+    const target: ScenarioTarget = {
+      ...loaded,
+      cellKind: () => {
+        throw new NetworkDisabledError('fetch');
+      },
+    };
+    expect(faultOf(() => runScenario(target, marks, request)).code).toBe('network_disabled');
   });
 
   it('raises run_exception when reading throws', () => {

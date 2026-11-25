@@ -6,7 +6,7 @@ import { toCellResult } from './cellResult';
 import { EngineFaultError, faultCodeOf } from './engineFault';
 import type { EngineAddress, EngineContent } from './hyperformulaAdapter';
 import type { LoadedWorkbook } from './loadWorkbook';
-import { validateRequest } from './validateRequest';
+import { ScenarioRejectedError, validateRequest } from './validateRequest';
 
 // What a run reads from a loaded workbook.
 export type ScenarioTarget = Pick<LoadedWorkbook, 'engine' | 'sheetKeys' | 'loadContent' | 'cellKind'>;
@@ -52,17 +52,25 @@ export function runScenario(
   marks: ReadonlyMarks,
   request: ScenarioRequest,
 ): ScenarioOutcome {
-  validateRequest(request, target);
+  // Validation reads the engine (the live array query), so a throw there other than the rejection
+  // is a fault like any other, with no library text (PR #30 review round 2, should fix 1).
+  try {
+    validateRequest(request, target);
+  } catch (error) {
+    if (error instanceof ScenarioRejectedError) throw error;
+    throw new EngineFaultError(faultCodeOf(error));
+  }
   const { engine } = target;
   // Run step 2: the clock starts right after validation. Resolving the cells is part of the run,
   // so a throw there is a fault like a throw while writing or reading (PR #30 review round 1,
   // should fix 2). `written` lists the inputs from the moment their batch starts, so a batch that
   // throws part way is restored in full.
-  const start = performance.now();
   let written: { cell: ResolvedCell; value: ScalarValue }[] = [];
   let outcome: ScenarioOutcome | undefined;
   let failure: { cause: unknown } | undefined;
   try {
+    // A throw from the first clock read is a timing failure: run_exception (task 17.4).
+    const start = performance.now();
     const inputs = request.inputs.map((input) => ({
       cell: resolve(target, input.sheet, input.address),
       value: input.value,
