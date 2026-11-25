@@ -2,7 +2,8 @@ import { IMPORT_TIMEOUT_MS } from '../import/constraints';
 import type { Finding } from '../model/findings';
 import type { ImportRejection } from '../model/rejections';
 import type { WorkbookModel } from '../model/workbook';
-import type { WorkerImportRejection } from '../worker/protocol';
+import { FAULT_CODES } from '../worker/protocol';
+import type { FaultCode, WorkerImportRejection } from '../worker/protocol';
 import { Channel, RequestIds, systemTimer, wrapWorker } from './channel';
 import type { Timer, WorkerLike } from './channel';
 
@@ -29,7 +30,11 @@ export function createImportWorker(): WorkerLike | undefined {
   return wrapWorker(new Worker(new URL('../worker/import.worker.ts', import.meta.url), { type: 'module' }));
 }
 
-type ImportFailure = 'timeout' | 'unreadable';
+// An unreadable failure carries the code of the console record for a worker failure (design, Error
+// Handling: `{ category: 'import', code }` for worker failures only). The code is a fault code or
+// 'worker_error', never text from the worker.
+export type ImportFailureCode = FaultCode | 'worker_error';
+type ImportFailure = { kind: 'timeout' } | { kind: 'unreadable'; code: ImportFailureCode };
 
 const UNREADABLE: ImportResult = { ok: false, rejection: { code: 'unreadable' } };
 const TIMED_OUT: ImportResult = { ok: false, rejection: { code: 'import_timeout', limitMs: 30000 } };
@@ -38,7 +43,7 @@ const TIMED_OUT: ImportResult = { ok: false, rejection: { code: 'import_timeout'
 class ImportFailureError extends Error {
   readonly failure: ImportFailure;
   constructor(failure: ImportFailure) {
-    super(failure);
+    super(failure.kind);
     this.name = 'ImportFailureError';
     this.failure = failure;
   }
@@ -48,12 +53,22 @@ function isFault(data: unknown): boolean {
   return typeof data === 'object' && data !== null && (data as { type?: unknown }).type === 'fault';
 }
 
+// Only the code is read from a fault, and only when it is a known one. The category is not read:
+// the import host answers a malformed message with a protocol fault, and the failure is still the
+// Import_Worker's, so its record is an import record.
+function faultFailure(data: unknown): ImportFailure {
+  const fault = (data as { fault?: unknown }).fault;
+  const code: unknown = typeof fault === 'object' && fault !== null ? (fault as { code?: unknown }).code : undefined;
+  const known = (FAULT_CODES as readonly unknown[]).includes(code);
+  return { kind: 'unreadable', code: known ? (code as FaultCode) : 'unexpected_message' };
+}
+
 // Reading of the design: a worker answer with a numeric id that matches nothing is dropped, except
 // a fault with id 0. Both hosts answer a malformed message with id 0. The client never sends one,
 // so the worker is in an unknown state and the import is unreadable.
 function unmatchedFailure(data: unknown): ImportFailure | undefined {
   if (!isFault(data)) return undefined;
-  return (data as { id?: unknown }).id === 0 ? 'unreadable' : undefined;
+  return (data as { id?: unknown }).id === 0 ? faultFailure(data) : undefined;
 }
 
 const NO_HANDLERS = { message: (): void => undefined, error: (): void => undefined, messageerror: (): void => undefined };
@@ -62,10 +77,21 @@ export class ImportClient {
   private readonly createWorker: () => WorkerLike | undefined;
   private readonly timer: Timer;
   private readonly ids = new RequestIds();
+  private readonly listeners = new Set<(code: ImportFailureCode) => void>();
 
   constructor(options: ImportClientOptions = {}) {
     this.createWorker = options.createWorker ?? createImportWorker;
     this.timer = options.timer ?? systemTimer;
+  }
+
+  // One call per Import_Worker failure (an error or messageerror event, a failed post or a fault
+  // answer), with the code of its console record. A timeout is not reported here: the service logs
+  // it from the rejection. The rejection stays `unreadable`; this only lets the page write its record.
+  onWorkerFailure(listener: (code: ImportFailureCode) => void): () => void {
+    this.listeners.add(listener);
+    return (): void => {
+      this.listeners.delete(listener);
+    };
   }
 
   // Resolves with the model or a rejection. It never rejects. The bytes are transferred, so the
@@ -85,11 +111,17 @@ export class ImportClient {
       // 30 000 ms succeeds and one at 30 001 ms is a timeout (3.10, Property 32).
       timeoutMs: IMPORT_TIMEOUT_MS + 1,
       ids: this.ids,
-      failures: { error: 'unreadable', messageerror: 'unreadable', timeout: 'timeout', send: 'unreadable' },
-      failureOf: (data): ImportFailure | undefined => (isFault(data) ? 'unreadable' : undefined),
+      failures: {
+        error: { kind: 'unreadable', code: 'worker_error' },
+        messageerror: { kind: 'unreadable', code: 'worker_error' },
+        timeout: { kind: 'timeout' },
+        send: { kind: 'unreadable', code: 'worker_error' },
+      },
+      failureOf: (data): ImportFailure | undefined => (isFault(data) ? faultFailure(data) : undefined),
       unmatchedFailureOf: unmatchedFailure,
       toError: (failure) => new ImportFailureError(failure),
-      onFailure: (): void => {
+      onFailure: (failure): void => {
+        if (failure.kind === 'unreadable') for (const listener of [...this.listeners]) listener(failure.code);
         // Listeners come off so a late answer from the terminated worker is dropped.
         try {
           live.connect(NO_HANDLERS);
@@ -102,7 +134,7 @@ export class ImportClient {
       const response = await channel.send((id) => ({ id, type: 'import', bytes, fileName }), [bytes]);
       return this.finish(live, channel, response);
     } catch (error) {
-      if (error instanceof ImportFailureError && error.failure === 'timeout') return TIMED_OUT;
+      if (error instanceof ImportFailureError && error.failure.kind === 'timeout') return TIMED_OUT;
       return UNREADABLE;
     }
   }

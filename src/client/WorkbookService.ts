@@ -70,6 +70,11 @@ export class WorkbookService {
     this.engine = options.engine ?? new EngineClient();
     this.importer = options.importer ?? new ImportClient();
     this.readBytes = options.readBytes ?? ((source): Promise<BytesOutcome> => boundedBytes(source, { fetchSample }));
+    // An Import_Worker failure is an unreadable rejection, and its record is written here (design,
+    // Error Handling: `{ category: 'import', code }` for worker failures only).
+    this.importer.onWorkerFailure((code) => {
+      logFault({ category: 'import', code });
+    });
     // One failure event per failure, whatever the phase (load or run): log it and discard.
     this.engine.onFailure((failure) => {
       logEngineFailure(failure);
