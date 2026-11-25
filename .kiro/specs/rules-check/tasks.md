@@ -21,7 +21,7 @@ Conventions that apply to every task:
 
 ## Tasks
 
-- [ ] 1. Check the starting point and define the rule types
+- [x] 1. Check the starting point and define the rule types
   - [x] 1.1 Confirm that spec 1 is built and record the facts this plan relies on
     - Read, do not change: `src/client/workbookState.ts`, `src/client/WorkbookService.ts`, `src/client/EngineClient.ts`, `src/log/safeLog.ts`, `src/worker/protocol.ts`, `src/samples/manifest.ts`, `src/app/App.tsx`, `src/app/SampleList.tsx`, `src/model/address.ts`, `src/model/rejections.ts`, `src/engine/lookup/order.ts`, `src/model/isPlainData.ts`, `src/testing/fakeWorker.ts`, `scripts/make-samples.ts`, `src/security/sourceScan.test.ts`, `src/security/importGraph.test.ts` and `src/security/dataStaysInBrowser.property.test.ts` (spec 1 tasks 22.3, 22.4 and 22.5), `src/testing/sourceScan.ts` and `src/testing/importGraph.ts` (the helpers those scans use), and `check_app` in `local-ci/gate.sh`.
     - Run `docker compose run --rm dev npm run typecheck`, `lint`, `test` and `build`, and report exactly what each printed. This plan starts after spec 1 groups 1 to 24 are built. If any task in those groups is not built, stop and name it.
@@ -29,7 +29,7 @@ Conventions that apply to every task:
     - Do not run `bash local-ci/gate.sh quick` here. The owner runs it on a clean committed head.
     - _Requirements: 20.1, 20.3_
 
-  - [ ] 1.2 Define the rule types and constants (`src/rules/types.ts`)
+  - [x] 1.2 Define the rule types and constants (`src/rules/types.ts`)
     - Create `src/rules/types.ts` with the types and constants of the design's "Types and functions" and "Data Models": `CellInput`, `RangeInput`, `ProbeRangeInput`, `InputSpec`, `InputListEntry`, `RuleSpec` (non-empty tuples for the lists of Bounds and Totals), `RuleId`, `Rule` (no Expected_Status field), `PROBE_BUDGET` (2000), `EQUALITY_TOLERANCE` (0.000001), `CheckConfig`, `defaultCheckConfig`, `ResolvedCell`, `ResolvedProbe`, `ResolvedInput`, `ResolvedBlock`, `ResolvedBinding`, `Slot`, `Scenario`, `RuleStatus`, `NotNarrowedNote`, `NOT_NARROWED_TEXT` (the three exact sentences of the glossary), `ExpectedValue`, `BrokenDetail`, `CantTestDetail`, `NotRunDetail`, `RuleResult`.
     - Placement: `Observed`, `BindingReasonCode` and `BindingIssue` are used by these result types. Declare them in `src/rules/types.ts` and re-export them from `src/rules/compare/observed.ts` and `src/rules/binding/validate.ts`, where the design places them, so no import cycle forms. Report this placement.
     - Unit tests: the three note sentences equal the glossary text exactly; `defaultCheckConfig` has `probeBudget` 2000 and `narrowingCap` 2000; sample specs and results pass `isPlainData`; type tests with `@ts-expect-error` lines show that a Bounds or Totals spec with an empty input list does not compile and that `Rule` has no `expectedStatus` key.
