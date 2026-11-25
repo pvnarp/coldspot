@@ -545,32 +545,32 @@ Conventions that apply to every task:
     - **Validates: Requirements 14.2, 14.3, 14.5**
     - Property-based test: Kiro runs property-based tests only in the IDE. Every Finding appears in exactly one group matching its kind, in the fixed group order; a cell with Findings of two kinds appears once in each; a cell with several reasons has one row per reason in the order of 9.2; each cell row has its sheet, address, formula text and message; the partial-load entry comes first; no row carries a pass status or pass wording.
 
-- [ ] 22. Content Security Policy, `_headers` and Node-side network tests
-  - [ ] 22.1 Implement the policy source
+- [x] 22. Content Security Policy, `_headers` and Node-side network tests
+  - [x] 22.1 Implement the policy source
     - Create `src/security/csp.ts`: `buildPolicy(mode)` for `production` and `development`, with renderers for a header value, a meta `content` value (without `frame-ancestors`, `report-uri` and `sandbox`) and the text of a `_headers` file with exactly one rule, `/*`, and one `Content-Security-Policy` line. The production policy is the one in Decision 2 (`default-src 'none'`, `connect-src 'self'`, `worker-src 'self'`, and so on). The development policy allows what the React plugin and HMR need and is never asserted against the strict policy.
     - Unit tests: no `*`, no `http:` or `https:` scheme source, no `unsafe-eval`, no `unsafe-inline` in production, `connect-src` is exactly `'self'`, `worker-src 'self'`, and the meta value and `_headers` text come from the same function. The `_headers` text has exactly one path rule `/*` with exactly one policy line equal to the production header value.
     - _Requirements: 16.9, 16.10_
 
-  - [ ] 22.2 Emit `dist/_headers` and set dev and preview headers
+  - [x] 22.2 Emit `dist/_headers` and set dev and preview headers
     - Create `src/security/cspPlugin.ts` (a Vite plugin with its pure parts exported) and use it in `vite.config.ts`: emit `dist/_headers` from `buildPolicy('production')`, set `preview.headers` from the production policy and `server.headers` from the development policy, and inject the meta tag into `index.html` in production builds only. Keep `build.assetsInlineLimit: 0`.
     - Unit tests on the exported pure parts: the emitted file text, the meta injection happens in production and not in development. Run `docker compose run --rm dev npm run build` and check that `dist/_headers` exists and contains one `/*` rule. Record that nothing was deployed, so the Netlify behavior for the worker script path under `/assets/` is unverified here. The owner checks it with `curl -sI` after the first deploy (not a task).
     - _Requirements: 16.9, 16.10_
 
-  - [ ] 22.3 Write the source scan test
+  - [x] 22.3 Write the source scan test
     - Create `src/security/sourceScan.test.ts`: fail when `fetch(`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`, `importScripts`, a dynamic `import(` of a non-relative specifier, or `console.` appears in `src/` outside `src/net/fetchSample.ts` and `src/log/safeLog.ts`. The lockdown module may name the five disabled APIs to replace them and is the one named exception for that. Include a self-test that the scan catches a planted violation.
     - _Requirements: 5.3, 16.2, 16.4, 16.6_
 
-  - [ ] 22.4 Write the import graph test
+  - [x] 22.4 Write the import graph test
     - Create `src/security/importGraph.test.ts`: `hyperformula` is imported only by `hyperformulaAdapter.ts`, `xlsx` only by `sheetjsAdapter.ts` in production code (test files and `src/testing/` are excluded), and neither is reachable from `src/app` or `src/client`, so every formula is evaluated in the Engine_Worker. Include a self-test with a planted violation.
     - _Requirements: 5.1_
 
-  - [ ] 22.5 Write property test for data staying in the browser
+  - [x] 22.5 Write property test for data staying in the browser
     - **Property 29: Workbook data never reaches the network or the console**
     - **Validates: Requirements 5.3, 5.6, 16.1, 16.2, 16.4, 16.5, 16.6, 16.7, 16.8**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate workbooks whose file name, sheet names, defined names, cell values and formulas contain unique marker strings, with injected faults including library errors whose text holds a marker. Spy on `fetch`, `XMLHttpRequest`, `WebSocket`, `sendBeacon` and the console on the page side while importing, loading and running scenarios. Assert no call carries a marker in its URL, headers or body, and that the console only receives records made of an error category and an error code. Error and Finding text is shown on the page only.
     - Also write the example test for the verification of 5.3 (5.6): this property, the source scan, the import graph test and the per-worker lockdown tests are the automated half of the verification, and code review is the other half. The lockdown is a behavior of the code and not a runtime leak check. A failure of any of them is a defect.
 
-- [ ] 23. Checkpoint - Clients, service and policy
+- [x] 23. Checkpoint - Clients, service and policy
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 
