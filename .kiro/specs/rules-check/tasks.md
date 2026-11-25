@@ -117,7 +117,7 @@ Conventions that apply to every task:
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: format codes from the grammar plus near misses (`;`, `[Red]`, `@`, `0.0000000`), and numbers. Oracle: a reference formatter that uses the Property 3 `bigint` reference. Shrinks to the shortest code. This test covers parsing, applying and the fallback. Which cell's format a displayed value takes (2.15 to 2.17) is also checked in Property 28 (task 20.5).
 
 - [ ] 7. Rule sentences (`src/rules/sentence/ruleSentence.ts`)
-  - [ ] 7.1 Add generators for resolved bindings
+  - [x] 7.1 Add generators for resolved bindings
     - Create `src/testing/arbRules.ts` with `arbProbeRange` (decimals, negatives, large counts, load outside the range), `arbResolvedCell` (names with spaces, quotes, non-ASCII) and `arbBinding` (a `ResolvedBinding` of every kind, with random labels and numbers; an offsetting binding leaves the `loadDerived` key out when it has no derived amount, never sets it to `undefined`, and the generator produces both an absent and a positive derived amount). Later tasks add `arbCellIndex`, `arbRule` and `arbFaultyRule` to this file.
     - Unit tests: generated bindings satisfy the type's invariants (min not above max, resolution above 0, non-empty lists) and pass `isPlainData`.
     - _Requirements: 2.8_
