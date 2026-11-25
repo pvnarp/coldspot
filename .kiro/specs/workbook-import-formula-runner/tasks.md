@@ -369,7 +369,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.8, 8.9, 8.10**
     - Property-based test: Kiro runs property-based tests only in the IDE. Use `arbRequest` and `arbAddress` through the `FormulaEngine` facade: assert exactly one `invalid_request` rejection listing every invalid item and no other, in request order, each once, with positions, request positions, the sheet and address as written, and the reasons from `referenceValidation`; that sheet names differing only in case are accepted; that an Output_Cell can only fail 8.1 and 8.2; that a run with no workbook rejects with `no_workbook` and no entries; and that every cell value is unchanged after a rejection and a later valid run returns the same results as before.
 
-  - [ ] 17.3 Write property test for duplicate assignments
+  - [x] 17.3 Write property test for duplicate assignments
     - **Property 30: Duplicate assignments are listed one by one, whatever the spelling**
     - **Validates: Requirements 8.7, 8.10, 7.6**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate assignments to one cell spelled with different sheet-name case (including `É` and `é`), column case and dollar signs, on sheets in and not in the workbook, with three or more assignments to one cell; assert every assignment after the first has `duplicate_assignment`, the first does not, positions and first positions are 1-based and correct, items with an invalid address or non-text sheet are never a first or a duplicate (`A01` next to `A1`), no cell changes, pairwise different cells give no duplicate reason, and a repeated Output_Cell is never rejected for repeating.
