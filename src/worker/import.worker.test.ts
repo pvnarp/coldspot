@@ -7,7 +7,7 @@ import type { ImportRequest } from './protocol';
 // Per-worker lockdown tests for the Import_Worker entry (Node set). Loading the entry with
 // WorkerGlobalScope present makes the five globals of this test process permanent, so this file
 // holds only this one test, like lockdown.import.test.ts. It proves the code throws as designed in
-// a fake worker scope. It does not prove anything about a real browser worker (task 25.6).
+// a fake worker scope. It does not prove anything about a real browser worker (task 25.4).
 
 const MARKER = 'MARKER-cell-text-5531';
 const NAMES = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'importScripts'];

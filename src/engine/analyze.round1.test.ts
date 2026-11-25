@@ -194,4 +194,3 @@ describe('an allocation failure during analysis', () => {
     expect(thrownBy(() => run(model([sheet('S', spill)]), probeThrows))).toBe(failure);
   });
 });
-
