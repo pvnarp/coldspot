@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 import type { ScenarioRequest } from '../model/results';
+import type { WorkbookModel } from '../model/workbook';
+import type { EngineRequest } from './protocol';
 
 // Per-worker lockdown tests for the Engine_Worker entry (Node set). Loading the entry with
 // WorkerGlobalScope present makes the five globals of this test process permanent, so this file
@@ -44,7 +46,7 @@ const MARKED_MODEL = {
   ],
   names: [{ name: `${MARKER}Name`, scope: null, reference: `'${MARKER}-sheet'!$A$1` }],
   externalLinks: [],
-};
+} satisfies WorkbookModel;
 
 describe('Engine_Worker entry lockdown', () => {
   it('disables the five names, leaks no marker, maps the error to network_disabled and records no request', async () => {
@@ -99,12 +101,17 @@ describe('Engine_Worker entry lockdown', () => {
     // while loading or running a marked workbook becomes a network_disabled fault, nothing more.
     const handler = Reflect.get(globalThis, 'onmessage') as ((event: { data: unknown }) => void) | null;
     expect(typeof handler).toBe('function');
-    handler?.({ data: { id: 7, type: 'load', model: MARKED_MODEL, notices: [] } });
+    // Typed as EngineRequest, so a misspelled field fails typecheck (PR #31 review round 2, nit).
+    handler?.({ data: { id: 7, type: 'load', model: MARKED_MODEL, notices: [] } satisfies EngineRequest });
     handler?.({
-      data: { id: 8, type: 'run', request: { inputs: [], outputs: [{ sheet: `${MARKER}-sheet`, address: 'A2' }] } },
+      data: {
+        id: 8,
+        type: 'run',
+        request: { inputs: [], outputs: [{ sheet: `${MARKER}-sheet`, address: 'A2' }] },
+      } satisfies EngineRequest,
     });
     // An ordinary exception whose text holds the marker is a run_exception fault with no text.
-    handler?.({ data: { id: 9, type: 'run', request: { inputs: [], outputs: [] } } });
+    handler?.({ data: { id: 9, type: 'run', request: { inputs: [], outputs: [] } } satisfies EngineRequest });
     const fault = { category: 'engine', code: 'network_disabled' };
     expect(posted).toEqual([
       { id: 7, type: 'fault', fault },
