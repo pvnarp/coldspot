@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { EngineFaultError } from '../engine/engineFault';
+import { buildEngine } from '../engine/hyperformulaAdapter';
 import { FormulaEngine } from '../engine/FormulaEngine';
 import { ScenarioRejectedError } from '../engine/validateRequest';
 import { pivotTableFinding } from '../model/findings';
@@ -251,6 +252,34 @@ describe('engine host: faults', () => {
     const response = handleEngineRequest(engine, { id: 16, type: 'load', model: book([]), notices: [] });
     expect(response).toStrictEqual({ id: 16, type: 'fault', fault: { category: 'engine', code: 'out_of_memory' } });
     expect(JSON.stringify(response)).not.toContain(MARKER);
+  });
+
+  // PR #31 review round 1, blocking 1: through the real facade, where the run wraps the throw.
+  it('an allocation failure inside a real run answers out_of_memory', () => {
+    const armed = { on: false };
+    const engine = new FormulaEngine({
+      build: (sheets, config, names) => {
+        const real = buildEngine(sheets, config, names);
+        return {
+          ...real,
+          cellValue: (address) => {
+            if (armed.on) throw new RangeError(`Invalid array length ${MARKER}`);
+            return real.cellValue(address);
+          },
+        };
+      },
+    });
+    const loaded = handleEngineRequest(engine, {
+      id: 20,
+      type: 'load',
+      model: book([num('A1', 1), formula('B1', 'A1*2')]),
+      notices: [],
+    });
+    expect(loaded.type).toBe('loaded');
+    armed.on = true;
+    const ran = handleEngineRequest(engine, { id: 21, type: 'run', request: runRequest });
+    expect(ran).toStrictEqual({ id: 21, type: 'fault', fault: { category: 'engine', code: 'out_of_memory' } });
+    expect(JSON.stringify(ran)).not.toContain(MARKER);
   });
 
   it('a RangeError that is not an allocation failure is not out_of_memory', () => {

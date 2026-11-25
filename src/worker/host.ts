@@ -1,4 +1,4 @@
-import { EngineFaultError } from '../engine/engineFault';
+import { EngineFaultError, isAllocationFailure } from '../engine/engineFault';
 import { FormulaEngine } from '../engine/FormulaEngine';
 import { ScenarioRejectedError } from '../engine/validateRequest';
 import type { Finding } from '../model/findings';
@@ -17,16 +17,8 @@ export interface EnginePort {
   postMessage(message: EngineResponse): void;
 }
 
-// Reading of the design: the design names `out_of_memory` for an allocation failure but not how it
-// is recognized. V8 raises a RangeError for a failed array, string or buffer allocation. The
-// message is read here only to tell those from other RangeErrors (a stack overflow is one). It is
-// matched, never copied, and never reaches a Fault.
-const ALLOCATION_FAILURE = /invalid (array|string|typed array) length|allocation failed|out of memory/i;
-
-function isAllocationFailure(error: unknown): boolean {
-  return error instanceof RangeError && ALLOCATION_FAILURE.test(error.message);
-}
-
+// An allocation failure is recognized by `isAllocationFailure` (engineFault.ts), which the run path
+// also uses, so a run that the facade wraps keeps `out_of_memory`.
 function faultFor(error: unknown, whileDoing: 'load_exception' | 'run_exception'): Fault {
   let code: FaultCode;
   if (error instanceof EngineFaultError) code = error.code;
