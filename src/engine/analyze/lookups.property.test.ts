@@ -447,6 +447,45 @@ const arbCase: fc.Arbitrary<Case> = fc
   )
   .map(([specs, dataName, topLeft]) => buildCase(specs, dataName, topLeft));
 
+// Cases that meet every coverage floor of check 1 on their own, so the floors do not depend on the
+// run's seed (PR #30 review round 1, should fix 8: 2 of 20 random runs failed a floor). They are
+// picked from a fixed-seed sample of the same generator and run as fast-check examples beside the
+// random cases. A floor this sample cannot meet throws, so a generator change cannot hide one.
+function guaranteedCases(): [Case][] {
+  const specs = fc.sample(arbCallSpec, { seed: 23, numRuns: 6000 });
+  const single = specs.map((spec) => ({ spec, built: buildCall(spec, 0, 'Data') }));
+  const picked: CallSpec[][] = [];
+  const pick = (what: string, count: number, test: (b: Built) => boolean): CallSpec[] => {
+    const found = single.filter((s) => test(s.built)).slice(0, count).map((s) => s.spec);
+    if (found.length < count) throw new Error(`the fixed sample has too few cases for ${what}`);
+    return found;
+  };
+  for (const name of FNS) for (const spec of pick(name, 1, (b) => b.warn && b.name === name)) picked.push([spec]);
+  const floors: [string, number, (b: Built) => boolean][] = [
+    ['warned', 21, (b) => b.warn],
+    ['clean', 21, (b) => !b.warn],
+    ['computedWarned', 6, (b) => b.text.includes('*') && !b.volatile && b.warn],
+    ['computedClean', 6, (b) => b.text.includes('*') && !b.volatile && !b.warn],
+    ['volatileSkipped', 6, (b) => b.volatile],
+    ['volatileOther', 1, (b) => b.volatileOther],
+    ['rectWarned', 3, (b) => /\$?M\$?5:\$?N\$?6/.test(b.text) && b.warn],
+    ['xlookupRectSearch', 3, (b) => b.name === 'XLOOKUP' && /M\$?5:\$?N\$?6/.test(b.text)],
+    ['lookupFn', 4, (b) => b.warn && b.name === 'LOOKUP'],
+    ['matchEmptyText', 2, (b) => b.matchEmptyText && b.warn],
+    ['descending', 4, (b) => b.warn && b.order === 'desc'],
+    ['sortedButExact', 6, (b) => b.order === null && !b.volatile && sortedIn(b.keys, 'asc') === false],
+  ];
+  for (const [what, count, test] of floors) for (const spec of pick(what, count, test)) picked.push([spec]);
+  // A MATCH with an empty-text mode beside a volatile call, and multi-call cells.
+  const [emptyText] = pick('emptyText', 1, (b) => b.matchEmptyText && !b.volatile);
+  const volatileSpecs = pick('volatile', 21, (b) => b.volatile);
+  picked.push([emptyText as CallSpec, volatileSpecs[0] as CallSpec]);
+  for (let i = 1; i < 21; i += 1) picked.push([specs[i] as CallSpec, volatileSpecs[i] as CallSpec]);
+  return picked.map((group, i) => [buildCase(group, DATA_NAMES[i % 2] as DataName, 'empty')]);
+}
+
+const GUARANTEED = guaranteedCases();
+
 describe('Property 23: lookup warnings', () => {
   // Feature: workbook-import-formula-runner, Property 23: A warning exists exactly for an approximate lookup on a mis-sorted range
   it('a lookupWarning exists exactly for an approximate call whose load-time range is mis-sorted, and runs leave it unchanged', () => {
@@ -505,7 +544,8 @@ describe('Property 23: lookup warnings', () => {
           if (call.name === 'XLOOKUP' && /M\$?5:\$?N\$?6/.test(call.text)) tally.xlookupRectSearch += 1;
         }
       }),
-      { numRuns: 300 },
+      // Examples count toward numRuns, so the random cases keep their 300 runs.
+      { numRuns: GUARANTEED.length + 300, examples: GUARANTEED },
     );
 
     // Coverage of the generator: every case the property claims is reached.
