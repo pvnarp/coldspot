@@ -438,6 +438,9 @@ describe('engine host: the port', () => {
     ['a run with a null output', { id: 26, type: 'run', request: { inputs: [], outputs: [null] } }, 26],
     ['a run with a text input', { id: 27, type: 'run', request: { inputs: ['A1'], outputs: [] } }, 27],
     ['a run with a list as an output', { id: 28, type: 'run', request: { inputs: [], outputs: [['Sheet1', 'A1']] } }, 28],
+    // PR #31 review round 3, should fix 1: a hole in a list is not an item.
+    ['a run with a sparse input list', { id: 29, type: 'run', request: { inputs: new Array(1), outputs: [] } }, 29],
+    ['a run with a sparse output list', { id: 30, type: 'run', request: { inputs: [], outputs: new Array(1) } }, 30],
     ['a message with a non-finite id', { id: Number.NaN, type: 'run', request: runRequest }, 0],
     ['a message with no id', { type: 'run', request: runRequest }, 0],
   ])('%s answers unexpected_message', (_name, data, id) => {

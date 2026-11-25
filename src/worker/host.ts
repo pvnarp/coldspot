@@ -43,12 +43,15 @@ function isLoadRequest(
 // list whose items are all objects (not null, not lists). What the fields of the items hold is
 // checked by `validateRequest`, which answers `rejected` (PR #31 review round 1, should fix 2, and
 // round 2, should fix 2: a request without the lists, or with a null item, failed inside the
-// facade).
+// facade). Every index is read, so a hole in a sparse list counts as a missing item (round 3,
+// should fix 1: `every` skips holes).
 function isItemList(value: unknown): boolean {
-  return (
-    Array.isArray(value) &&
-    value.every((item: unknown) => typeof item === 'object' && item !== null && !Array.isArray(item))
-  );
+  if (!Array.isArray(value)) return false;
+  for (let index = 0; index < value.length; index += 1) {
+    const item: unknown = value[index];
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) return false;
+  }
+  return true;
 }
 
 function isRunRequest(data: Record<string, unknown>): data is Record<string, unknown> & { request: ScenarioRequest } {
