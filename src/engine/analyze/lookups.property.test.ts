@@ -99,9 +99,11 @@ const FNS: readonly Fn[] = ['VLOOKUP', 'HLOOKUP', 'MATCH', 'XLOOKUP', 'LOOKUP'];
 type Form = 'plain' | 'cells' | 'before' | 'after';
 // Where the volatile call goes: the lookup value, the mode, or another argument (the column index
 // of VLOOKUP and HLOOKUP, the if_not_found text of XLOOKUP; MATCH and LOOKUP have none, so it goes
-// in the lookup value). Design: "in any argument" (PR #30 review round 1, should fix 3).
+// in the lookup value). Design: "in any argument" (PR #30 review round 1, should fix 3). `range` is
+// the table or search vector and `returns` the return vector of XLOOKUP, or of LOOKUP when it has
+// one, else the lookup value (PR #30 review round 2, should fix 4).
 interface Volatile {
-  where: 'look' | 'mode' | 'other';
+  where: 'look' | 'mode' | 'other' | 'range' | 'returns';
   expr: string;
 }
 interface CallSpec {
@@ -182,7 +184,7 @@ const arbVolatile: fc.Arbitrary<Volatile | undefined> = fc.oneof(
   {
     weight: 1,
     arbitrary: fc.record({
-      where: fc.constantFrom<'look' | 'mode' | 'other'>('look', 'mode', 'other'),
+      where: fc.constantFrom<Volatile['where']>('look', 'mode', 'other', 'range', 'returns'),
       expr: fc.constantFrom('RAND()', 'rand()', 'RANDBETWEEN(0,1)', 'NOW()', 'TODAY()'),
     }),
   },
@@ -261,6 +263,7 @@ interface Built {
   matchEmptyText: boolean;
   volatile: boolean;
   volatileOther: boolean;
+  volatileRange: boolean;
   data: CellModel[];
   orient: 'col' | 'row';
   index: number;
@@ -305,12 +308,17 @@ function buildCall(spec: CallSpec, index: number, dataName: DataName): Built {
   const vol = spec.volatile;
   const hasOther = spec.fn === 'VLOOKUP' || spec.fn === 'HLOOKUP' || spec.fn === 'XLOOKUP';
   const inOther = vol !== undefined && vol.where === 'other' && hasOther;
-  const inLook = vol !== undefined && !inOther && (vol.where !== 'mode' || modeSlotCount(spec) === 0);
+  const inRange = vol !== undefined && vol.where === 'range';
+  const hasReturns = spec.fn === 'XLOOKUP' || (spec.fn === 'LOOKUP' && spec.extra);
+  const inReturns = vol !== undefined && vol.where === 'returns' && hasReturns;
+  const inLook =
+    vol !== undefined && !inOther && !inRange && !inReturns && (vol.where !== 'mode' || modeSlotCount(spec) === 0);
+  const volatileRef = (ref: string, on: boolean): string => (vol !== undefined && on ? `${ref}+0*${vol.expr}` : ref);
   const look = vol !== undefined && inLook ? `${vol.expr}*0+2` : '2';
   const column = vol !== undefined && inOther ? `2+0*${vol.expr}` : '2';
   const notFound = vol !== undefined && inOther ? `IF(${vol.expr}*0<2,"nf","nf")` : '"nf"';
   const volatileMode = (mode: Mode | undefined): boolean =>
-    vol !== undefined && !inLook && !inOther && mode !== undefined && mode.text !== '';
+    vol !== undefined && !inLook && !inOther && !inRange && !inReturns && mode !== undefined && mode.text !== '';
   const wrap = (mode: Mode | undefined): string | undefined => {
     if (mode === undefined) return undefined;
     if (!volatileMode(mode)) return mode.text;
@@ -323,23 +331,23 @@ function buildCall(spec: CallSpec, index: number, dataName: DataName): Built {
   switch (spec.fn) {
     case 'VLOOKUP':
     case 'HLOOKUP':
-      text = render(spec.fn, [look, operate(table), column, a]);
+      text = render(spec.fn, [look, volatileRef(operate(table), inRange), column, a]);
       break;
     case 'MATCH':
-      text = render('MATCH', [look, vector, a]);
+      text = render('MATCH', [look, volatileRef(vector, inRange), a]);
       break;
     case 'XLOOKUP':
       text = render('XLOOKUP', [
         look,
-        vector,
-        returns,
+        volatileRef(vector, inRange),
+        volatileRef(returns, inReturns),
         a === undefined && b === undefined && !inOther ? undefined : notFound,
         a,
         b,
       ]);
       break;
     case 'LOOKUP':
-      text = render('LOOKUP', [look, vector, spec.extra ? returns : undefined]);
+      text = render('LOOKUP', [look, volatileRef(vector, inRange), spec.extra ? volatileRef(returns, inReturns) : undefined]);
       break;
   }
 
@@ -358,6 +366,7 @@ function buildCall(spec: CallSpec, index: number, dataName: DataName): Built {
       spec.fn === 'MATCH' && spec.modeA?.sem.k === 'text' && spec.modeA.sem.v === '' && !volatileMode(spec.modeA),
     volatile: vol !== undefined,
     volatileOther: inOther,
+    volatileRange: inRange || inReturns,
     data,
     orient,
     index,
@@ -468,6 +477,7 @@ function guaranteedCases(): [Case][] {
     ['computedClean', 6, (b) => b.text.includes('*') && !b.volatile && !b.warn],
     ['volatileSkipped', 6, (b) => b.volatile],
     ['volatileOther', 1, (b) => b.volatileOther],
+    ['volatileRange', 2, (b) => b.volatileRange],
     ['rectWarned', 3, (b) => /\$?M\$?5:\$?N\$?6/.test(b.text) && b.warn],
     ['xlookupRectSearch', 3, (b) => b.name === 'XLOOKUP' && /M\$?5:\$?N\$?6/.test(b.text)],
     ['lookupFn', 4, (b) => b.warn && b.name === 'LOOKUP'],
@@ -496,6 +506,7 @@ describe('Property 23: lookup warnings', () => {
       computedClean: 0,
       volatileSkipped: 0,
       volatileOther: 0,
+      volatileRange: 0,
       emptyTextBesideVolatile: 0,
       rectWarned: 0,
       xlookupRectSearch: 0,
@@ -531,6 +542,7 @@ describe('Property 23: lookup warnings', () => {
           }
           if (spec.volatile) tally.volatileSkipped += 1;
           if (spec.volatileOther) tally.volatileOther += 1;
+          if (spec.volatileRange) tally.volatileRange += 1;
           if (spec.matchEmptyText && spec.warn) tally.matchEmptyText += 1;
           if (spec.order === null && !spec.volatile && sortedIn(spec.keys, 'asc') === false) tally.sortedButExact += 1;
         }
@@ -555,6 +567,7 @@ describe('Property 23: lookup warnings', () => {
     expect(tally.computedClean).toBeGreaterThan(5);
     expect(tally.volatileSkipped).toBeGreaterThan(5);
     expect(tally.volatileOther).toBeGreaterThan(0);
+    expect(tally.volatileRange).toBeGreaterThan(1);
     expect(tally.emptyTextBesideVolatile).toBeGreaterThan(0);
     expect(tally.rectWarned).toBeGreaterThan(2);
     expect(tally.xlookupRectSearch).toBeGreaterThan(2);
@@ -622,6 +635,13 @@ describe('lookup warnings: named examples of the owner decisions', () => {
     ]);
     return analyzeCase(m).lookups.map((x) => (x.kind === 'lookupWarning' ? x.cell.address : ''));
   }
+
+  // Task 17.15, exception (1): a volatile call in a range argument removes the warning too.
+  it('volatile range argument: MATCH(2,A1:A3+0*RAND(),1) over keys 3, 1, 2 has no warning, and the same expression without RAND() warns', () => {
+    const keys = [num('A1', 3), num('A2', 1), num('A3', 2)];
+    expect(analyzeCase(model([sheet('S', [...keys, f('B1', 'MATCH(2,A1:A3+0*RAND(),1)')])]), 'B1').lookups).toEqual([]);
+    expect(analyzeCase(model([sheet('S', [...keys, f('B1', 'MATCH(2,A1:A3+0,1)')])]), 'B1').lookups).toHaveLength(1);
+  });
 
   it('volatile argument: MATCH(RAND()*0+2,$A$1:$A$3,1) over unsorted keys has no warning, and the control warns', () => {
     const m = model([
