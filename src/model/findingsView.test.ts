@@ -11,8 +11,14 @@ import {
   type CellRef,
   type Finding,
 } from './findings';
-import { buildFindingsView, NO_FINDINGS_MESSAGE } from './findingsView';
+import { buildFindingsView, NO_FINDINGS_MESSAGE, type FindingsGroup, type FindingsView } from './findingsView';
 import { describePartialLoad } from './summary';
+
+// The view's entries are one ordered list since PR #35 review round 1; the groups are the entries
+// after the partial-load entry.
+function groupsOf(view: FindingsView): FindingsGroup[] {
+  return view.entries.filter((entry): entry is FindingsGroup => entry.kind !== 'partialLoad');
+}
 
 const A1: CellRef = { sheet: 'Data', address: 'A1' };
 const B2: CellRef = { sheet: 'Data', address: 'B2' };
@@ -22,8 +28,7 @@ const partial = describePartialLoad('book.xlsx', [{ name: 'Big', reason: 'too_la
 describe('buildFindingsView', () => {
   it('gives the fixed empty text and no groups for an empty list', () => {
     expect(buildFindingsView([], null)).toEqual({
-      partialLoad: null,
-      groups: [],
+      entries: [],
       emptyMessage: 'No Findings were found. This does not mean any rule has been tested.',
     });
     expect(NO_FINDINGS_MESSAGE).toBe(
@@ -34,8 +39,7 @@ describe('buildFindingsView', () => {
   it('gives one group with exact rows', () => {
     const finding = errorValueFinding(A1, 'B1/0', '#DIV/0!');
     expect(buildFindingsView([finding], null)).toEqual({
-      partialLoad: null,
-      groups: [
+      entries: [
         {
           kind: 'errorValue',
           rows: [{ sheet: 'Data', address: 'A1', formula: 'B1/0', message: finding.message }],
@@ -58,7 +62,7 @@ describe('buildFindingsView', () => {
       cannotTestFinding(A1, 'NOW()', { type: 'volatile', functions: ['NOW'] }),
     ];
     const view = buildFindingsView(findings, null);
-    expect(view.groups.map((g) => g.kind)).toEqual([
+    expect(groupsOf(view).map((g) => g.kind)).toEqual([
       'cannotTest',
       'lookupWarning',
       'errorValue',
@@ -66,7 +70,7 @@ describe('buildFindingsView', () => {
       'nameConflict',
       'outOfScope',
     ]);
-    const circular = view.groups[3];
+    const circular = groupsOf(view)[3];
     expect(circular).toEqual({
       kind: 'circularReference',
       rows: [
@@ -79,11 +83,11 @@ describe('buildFindingsView', () => {
         },
       ],
     });
-    expect(view.groups[4]).toEqual({
+    expect(groupsOf(view)[4]).toEqual({
       kind: 'nameConflict',
       rows: [{ name: 'TRUE', scope: null, message: findings[1]?.message }],
     });
-    expect(view.groups[5]).toEqual({
+    expect(groupsOf(view)[5]).toEqual({
       kind: 'outOfScope',
       rows: [{ feature: 'macros', message: findings[0]?.message }],
     });
@@ -92,7 +96,7 @@ describe('buildFindingsView', () => {
 
   it('keeps the sheet on a pivot table row and leaves it off when unknown', () => {
     const view = buildFindingsView([pivotTableFinding('Sales'), pivotTableFinding(), externalLinkFinding()], null);
-    expect(view.groups).toEqual([
+    expect(groupsOf(view)).toEqual([
       {
         kind: 'outOfScope',
         rows: [
@@ -111,7 +115,7 @@ describe('buildFindingsView', () => {
     });
     const warn = lookupWarningFinding(A1, 'LOOKUP(1,C1:C3)', ['LOOKUP']);
     const view = buildFindingsView([warn, cannot], null);
-    expect(view.groups).toEqual([
+    expect(groupsOf(view)).toEqual([
       {
         kind: 'cannotTest',
         rows: [
@@ -138,7 +142,7 @@ describe('buildFindingsView', () => {
     });
     const warn = lookupWarningFinding(A1, 'LOOKUP(1,C1:C3)', ['LOOKUP']);
     const view = buildFindingsView([cannot, warn], null);
-    expect(view.groups.map((g) => [g.kind, g.rows.length])).toEqual([
+    expect(groupsOf(view).map((g) => [g.kind, g.rows.length])).toEqual([
       ['cannotTest', 1],
       ['lookupWarning', 1],
     ]);
@@ -151,7 +155,7 @@ describe('buildFindingsView', () => {
     const unsupported = cannotTestFinding(A1, f, { type: 'unsupportedFunction', functions: ['RANK'] });
     const other = cannotTestFinding(B2, 'X', { type: 'unparsable' });
     const view = buildFindingsView([upstream, other, volatile, unsupported], null);
-    const group = view.groups[0];
+    const group = groupsOf(view)[0];
     if (group?.kind !== 'cannotTest') throw new Error('expected the cannot test group');
     expect(group.rows.map((r) => [r.address, r.reason.type])).toEqual([
       ['A1', 'unsupportedFunction'],
@@ -172,7 +176,7 @@ describe('buildFindingsView', () => {
     const zed = cannotTestFinding(A1, f, { type: 'unusableName', name: 'Zed' });
     const alpha = cannotTestFinding(A1, f, { type: 'unusableName', name: 'alpha' });
     const view = buildFindingsView([zed, alpha], null);
-    expect(view.groups[0]?.rows.map((r) => r.message)).toEqual([alpha.message, zed.message]);
+    expect(groupsOf(view)[0]?.rows.map((r) => r.message)).toEqual([alpha.message, zed.message]);
   });
 
   it('does not change its input', () => {
@@ -188,19 +192,17 @@ describe('buildFindingsView', () => {
   it('puts the partial-load entry first with the file name and no Findings', () => {
     const view = buildFindingsView([], partial);
     expect(view).toEqual({
-      partialLoad: partial,
-      groups: [],
+      entries: [{ kind: 'partialLoad', message: partial }],
       emptyMessage: NO_FINDINGS_MESSAGE,
     });
-    expect(view.partialLoad?.fileName).toBe('book.xlsx');
+    expect(view.entries[0]?.kind === 'partialLoad' && view.entries[0].message.fileName).toBe('book.xlsx');
   });
 
   it('keeps the partial-load entry beside Findings from a kept workbook', () => {
     const finding = errorValueFinding(A1, '1/0', '#DIV/0!');
     const view = buildFindingsView([finding], partial);
-    expect(view.partialLoad).toEqual(partial);
-    expect(Object.keys(view)).toEqual(['partialLoad', 'groups', 'emptyMessage']);
-    expect(view.groups.map((g) => g.kind)).toEqual(['errorValue']);
+    expect(view.entries.map((entry) => entry.kind)).toEqual(['partialLoad', 'errorValue']);
+    expect(view.entries[0]).toEqual({ kind: 'partialLoad', message: partial });
     expect(view.emptyMessage).toBeNull();
   });
 

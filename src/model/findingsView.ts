@@ -63,11 +63,19 @@ export type FindingsGroup =
   | { kind: 'nameConflict'; rows: NameConflictRow[] }
   | { kind: 'outOfScope'; rows: OutOfScopeRow[] };
 
+/** The partial-load entry, about the file that failed to load fully. */
+export interface PartialLoadEntry {
+  kind: 'partialLoad';
+  message: PartialLoadMessage;
+}
+
+export type FindingsEntry = PartialLoadEntry | FindingsGroup;
+
+// The entries are in display order, so the order is data and not left to the renderer (PR #35
+// review round 1, blocking).
 export interface FindingsView {
-  /** The partial-load entry, about the file that failed to load fully. Shown above every group. */
-  partialLoad: PartialLoadMessage | null;
-  /** Only groups that have rows, in the fixed order. */
-  groups: FindingsGroup[];
+  /** The partial-load entry first when there is one, then only groups that have rows, in the fixed order. */
+  entries: FindingsEntry[];
   /** Set exactly when there are no Findings. */
   emptyMessage: string | null;
 }
@@ -164,18 +172,19 @@ export function buildFindingsView(
     }
   }
 
-  const candidates: FindingsGroup[] = [
-    { kind: 'cannotTest', rows: cannotTestRows(cannotTest) },
-    { kind: 'lookupWarning', rows: lookupWarning },
-    { kind: 'errorValue', rows: errorValue },
-    { kind: 'circularReference', rows: circularReference },
-    { kind: 'nameConflict', rows: nameConflict },
-    { kind: 'outOfScope', rows: outOfScope },
-  ];
+  const byKind: { [K in FindingsGroupKind]: Extract<FindingsGroup, { kind: K }> } = {
+    cannotTest: { kind: 'cannotTest', rows: cannotTestRows(cannotTest) },
+    lookupWarning: { kind: 'lookupWarning', rows: lookupWarning },
+    errorValue: { kind: 'errorValue', rows: errorValue },
+    circularReference: { kind: 'circularReference', rows: circularReference },
+    nameConflict: { kind: 'nameConflict', rows: nameConflict },
+    outOfScope: { kind: 'outOfScope', rows: outOfScope },
+  };
+  // The one group order, the exported constant (PR #35 review round 1, nit).
+  const groups: FindingsGroup[] = FINDINGS_GROUP_ORDER.map((kind) => byKind[kind]).filter((group) => group.rows.length > 0);
 
   return {
-    partialLoad,
-    groups: candidates.filter((group) => group.rows.length > 0),
+    entries: partialLoad === null ? groups : [{ kind: 'partialLoad', message: partialLoad }, ...groups],
     emptyMessage: findings.length === 0 ? NO_FINDINGS_MESSAGE : null,
   };
 }
