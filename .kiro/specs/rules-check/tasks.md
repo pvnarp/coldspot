@@ -83,7 +83,7 @@ Conventions that apply to every task:
     - Report: whether `sheetKey` here agrees with the sheet keys of spec 1. Spec 1's own `sheetKey` is private to `src/engine/planLoad.ts` and is not exported, so do not compare against it. Instead compare with the `sheetKeys` map that `loadWorkbook(model)` in `src/engine/loadWorkbook.ts` returns on its `LoadedWorkbook` (lower-cased sheet name to model sheet name): for generated models whose sheet names are pairwise distinct under `toLowerCase()`, the key set of `sheetKeys` equals the set of `sheetKey(name)` values of `buildCellIndex`, and each key maps back to the same model name through `sheetNameOf`. Names that collide under `toLowerCase()` are left out, since `planLoad` fails those sheets before `loadWorkbook` sees them.
     - _Requirements: 4.1, 4.6, 4.7, 4.8_
 
-  - [ ] 5.4 Implement Cell_Label (`src/rules/sentence/cellLabel.ts`)
+  - [x] 5.4 Implement Cell_Label (`src/rules/sentence/cellLabel.ts`)
     - Create `cellLabel(cell: ResolvedCell): string`, `parseCellLabel(label: string): ResolvedCell | undefined` and `joinLabels(labels: readonly string[]): string`. A sheet name with any character that is not a letter, digit or underscore is written in single quotes with each apostrophe doubled. `joinLabels` keeps the given order and writes "A", "A and B" or "A, B and C". Do not reuse spec 1's `listNames`, which sorts.
     - Unit tests: `Sheet1!E12`; `'My Sheet'!E12`; a name with an apostrophe; a non-ASCII letter name; an underscore name; join of 1, 2, 3 and 6 labels; order kept when the labels are not alphabetical.
     - _Requirements: 2.2, 2.7_
