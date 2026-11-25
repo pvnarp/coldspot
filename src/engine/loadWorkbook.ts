@@ -5,8 +5,11 @@ import type { CellModel, ConstantValue, SheetModel, WorkbookModel } from '../mod
 import { buildSheetCellKinds, cellKindAt, inAnnotatedArray } from './cellKinds';
 import type { CellKind, SheetCellKinds } from './cellKinds';
 import { buildEngineConfig } from './config';
-import { toEngineFormula } from './formula/normalize';
+import { hasOffsetCall } from './formula/calls';
+import { namesUsedBy } from './formula/names';
 import type { NameDefinition } from './formula/names';
+import { toEngineFormula } from './formula/normalize';
+import { tokenizeFormula } from './formula/tokenize';
 import { buildEngine, EngineNameRefusedError } from './hyperformulaAdapter';
 import type {
   EngineContent,
@@ -73,11 +76,22 @@ function position(text: string): { column: number; row: number } | null {
 }
 
 // The sheet as rows of contents. Rows with no cell are empty arrays and gaps are null.
-function sheetRows(sheet: SheetModel): EngineContent[][] {
+// Owner decision "Sheet-scoped names with OFFSET" (2026-11-25, design `load` step 3): HyperFormula
+// 3.5.0 throws "There is no AST with such key in the cache" while it adds a sheet-scoped name
+// that a built formula with an OFFSET call uses. Such a formula cell is built empty and written
+// after the names (step 5). The rule is wider than the throw: a scoped name on any sheet counts.
+function isDeferred(cell: CellModel, scopedNames: ReadonlySet<string>): boolean {
+  if (cell.kind !== 'formula' || scopedNames.size === 0) return false;
+  if (!hasOffsetCall(tokenizeFormula(cell.formula))) return false;
+  return namesUsedBy(cell.formula).some((use) => scopedNames.has(use.name.toLowerCase()));
+}
+
+function sheetRows(sheet: SheetModel, deferred: (cell: CellModel) => boolean): EngineContent[][] {
   const rows: EngineContent[][] = [];
   for (const cell of sheet.cells) {
     const at = position(cell.address);
     if (at === null) continue;
+    if (deferred(cell)) continue;
     while (rows.length < at.row) rows.push([]);
     const row = rows[at.row - 1];
     if (row === undefined) continue;
@@ -165,6 +179,21 @@ function resetArrayFormulas(engine: EngineInstance, model: WorkbookModel, sheetI
   if (writes.length > 0) engine.setCells(writes);
 }
 
+function writeDeferredCells(
+  engine: EngineInstance,
+  deferred: readonly { sheet: string; cell: CellModel }[],
+  sheetIds: Map<string, number>,
+): void {
+  const writes: { address: { sheet: number; row: number; col: number }; content: EngineContent }[] = [];
+  for (const { sheet, cell } of deferred) {
+    const id = sheetIds.get(sheet);
+    const at = position(cell.address);
+    if (id === undefined || at === null) continue;
+    writes.push({ address: { sheet: id, row: at.row - 1, col: at.column - 1 }, content: cellContent(cell) });
+  }
+  if (writes.length > 0) engine.setCells(writes);
+}
+
 // Builds a candidate engine from the sheets of `model` (the caller passes only the sheets that
 // `planLoad` found loadable). Only TRUE and FALSE are passed at build time, as the boolean values
 // true and false. A workbook definition of either, in any letter case and scope, is skipped and
@@ -176,8 +205,14 @@ export function loadWorkbook(model: WorkbookModel, build: EngineBuilder = buildE
   const sheetKeys = new Map<string, string>();
   const cellKinds = new Map<string, SheetCellKinds>();
   const loadContent = new Map<string, Map<string, EngineContent>>();
+  const scopedNames = new Set(model.names.filter((n) => n.scope !== null).map((n) => n.name.toLowerCase()));
+  const deferredCells: { sheet: string; cell: CellModel }[] = [];
   for (const sheet of model.sheets) {
-    sheets[sheet.name] = sheetRows(sheet);
+    sheets[sheet.name] = sheetRows(sheet, (cell) => {
+      if (!isDeferred(cell, scopedNames)) return false;
+      deferredCells.push({ sheet: sheet.name, cell });
+      return true;
+    });
     sheetKeys.set(sheet.name.toLowerCase(), sheet.name);
     cellKinds.set(sheet.name, buildSheetCellKinds(sheet));
     loadContent.set(sheet.name, constantContents(sheet));
@@ -205,6 +240,9 @@ export function loadWorkbook(model: WorkbookModel, build: EngineBuilder = buildE
       }
       names.push(addWorkbookName(engine, sheetKeys, sheetIds, name));
     }
+    // Step 5: the deferred cells of step 3 in one batch, after every name (also when a scoped name
+    // was refused or skipped), then the array re-set.
+    writeDeferredCells(engine, deferredCells, sheetIds);
     if (names.length > 0) resetArrayFormulas(engine, model, sheetIds);
   } catch (error) {
     engine.destroy();

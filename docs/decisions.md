@@ -3,6 +3,113 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-25: Lookup arguments that use volatile names
+
+The owner was asked, for pull request #30 (Codex round 2, blocking 1 follow-up): "A gap Kiro found in today's 'Lookup arguments that read volatile cells' decision: the design still says 'A volatile function reached only through a defined name is not looked for.' So MATCH(2,A1:A3,M) with a name M = IF(RAND()<0.5,"",0) is still evaluated at load, and fresh loads can disagree on matchEmptyText, the same 7.4 break as blocking 1. Should a lookup argument that uses a name whose definition calls a volatile function, directly or through other names, also count as volatile?" The label they chose:
+
+"Yes, count it (Recommended)"
+
+The option text:
+
+"An argument that uses a name whose definition chain calls RAND, RANDBETWEEN, NOW or TODAY is treated like a volatile argument: no matchEmptyText mark and no order check. The cell already gets volatileViaName, so it stays cannotTest. 7.4 then holds for names too. Kiro updates the design sentence and tasks 16.1, 16.3 and 17.15. Cost: the name expansion result is read per argument, not only per cell."
+
+## 2026-11-25: Lookup arguments that read volatile cells
+
+The owner was asked, for pull request #30 (Codex round 2, blocking 1): "MATCH(2,A1:A3,H1) with H1 = IF(RAND()<0.5,"",0). The analyzer evaluates H1 at load, so one fresh load adds the matchEmptyText reason and another does not. The cell is cannotTest either way, through its volatile precedent; only the reason list differs. The same holds for a lookup warning over keys computed from RAND. This breaks 7.4 exactly, but needs a random value choosing a lookup mode or keys. What rule?" The label they chose:
+
+"Skip like volatile args (Recommended)"
+
+The option text:
+
+"An argument that reads a cell with a volatile reason (own or upstream) is treated like a volatile argument: no matchEmptyText mark and no order check. 7.4 then holds exactly. Cost: the volatile marks must be known before own reasons are collected, so analysis gains a pass, and Kiro writes the spec text."
+
+## 2026-11-25: Import notices travel in the load message
+
+The owner was asked, for pull request #30 (Codex round 2, blocking 2): "The worker load message in the design and src/worker/protocol.ts carries only model, but task 17.5 has the facade take the import notices (pivot, macro, link) passed in with the model. As specified, group 18's host would load a workbook without its notices. Where should notices travel?" The label they chose:
+
+"In the load message (Recommended)"
+
+The option text:
+
+"The load message becomes { type: 'load', model, notices }, and the host passes the notices to facade.load, which already orders them with the engine Findings. Kiro updates the design protocol and task 18.1, and group 18 builds it. Cost: a protocol type change."
+
+## 2026-11-25: Qualify the volatile MATCH sentence in the design
+
+The owner was asked, for pull request #30 (Codex round 2, nit 1): "The carried design text after MATCH(RAND(),A1:A3,"") says 'the same call' warns on unsorted data, but your volatile-argument decision suppresses that warning (the empty-text mark still applies). May Kiro qualify that sentence to describe a call without a volatile argument?" The label they chose:
+
+"Yes, qualify it (Recommended)"
+
+The option text:
+
+"Kiro edits that one sentence in design.md to match the approved volatile-argument rule. No behavior change."
+
+## 2026-11-25: Property 10 exempts any volatile reach
+
+The owner was asked, for pull request #30 (round 1 follow-up): "A cell that reads a volatile cell and also another cannot-test cell carries one upstream reason, which may name the other cell. Your rule exempts only cells with a volatile reason, so it would require that cell's value to stay equal, though RAND can change it. The test currently avoids building that shape. How should the rule read?" The label they chose:
+
+"Exempt any volatile reach (Recommended)"
+
+The option text:
+
+"The value exemption covers any formula cell that reads a cell with a volatile reason through any chain, whatever its own upstream reason names. Kiro updates Property 10 and task 17.8; the generator then builds the two-root shape."
+
+## 2026-11-25: Sheet-scoped names with OFFSET
+
+The owner was asked, for pull request #30 (found by Kiro in task 17.16): "A formula that uses a sheet-scoped defined name together with OFFSET (for example Rate+OFFSET(A1,1,0), where Rate is local to Sheet1) makes HyperFormula 3.5.0 throw 'There is no AST with such key in the cache'. It throws in addNamedExpression, which our loader calls after the build. Passing the name to buildFromSheets throws too. A workbook-scoped name, INDEX in place of OFFSET, or the two in separate cells all load. Kiro found this in 17.16 and kept it out of its generator without a decision. Sheet-scoped names and OFFSET are both common in real workbooks, so this is more likely than the SORT cycle. One probe shows a workaround: leave that cell empty at build, add the names, then write the formula, and it loads with the right value. What should the rule be?" The label they chose:
+
+"Write them after names (Recommended)"
+
+The option text:
+
+"Kiro adds a design load step: a formula cell whose text uses a sheet-scoped name and calls OFFSET is built empty, then written in one batch after every name is added, before the spill re-set of step 5. I implement it with a failing test first, pin the throw and the workaround through the adapter, and drop the generator exclusion. Cost: a spec change and a new load path tested by one probe so far; if more shapes turn up, they would come back to you."
+
+## 2026-11-25: Property 9 follows requirement 7.4
+
+The owner was asked, for pull request #30 (Codex round 1, blocking 2): "Requirement 7.4 says a run's results equal those of loading the workbook again and running the same request. Design Property 9 and task 17.7 instead use a fresh load with the inputs already written into the constants. The two differ when a mark depends on load-time values. Example: B1 = MATCH(2,A1:A3,H1), where H1 = IF(C1=0,"",0) and C1 is 0 at load, so B1 carries the matchEmptyText mark (11.18). A run that assigns C1 = 1 keeps that mark and returns cannotTest, but the pre-written model loads with C1 = 1, so B1 has no mark and returns 2. The test's generator has no lookups, so it never sees this. Which reference should Property 9 use?" The label they chose:
+
+"Follow 7.4 (Recommended)"
+
+The option text:
+
+"Kiro rewrites Property 9 and task 17.7: the reference is a fresh load of the original model, then the same request. I change the test to match and add lookups to its generator, with a named example of the MATCH case. Cost: the property no longer checks recalculation against a model with the inputs built in; Property 10 and the run unit tests still cover writes."
+
+## 2026-11-25: Property 10 compares content and stable values
+
+The owner was asked, for pull request #30 (Codex round 1, blocking 3): "Property 10 says the full set of cell values of every sheet is equal before and after any valid run. Volatile formulas break that: B1 = A1+RAND() recalculates when a run writes and restores A1, so its raw value changes even though the restore is correct. The test excludes volatile formulas from its generator, which the property text does not allow. What should Property 10 compare?" The label they chose:
+
+"Content, plus stable values (Recommended)"
+
+The option text:
+
+"Kiro qualifies Property 10 and task 17.8: the serialized content of every cell is equal, and the value of every cell is equal except formula cells carrying a volatile mark (own or upstream), whose public result stays cannotTest. I add volatile formulas to the generator and test exactly that. Cost: a volatile cell's raw value is not checked, because it cannot be."
+
+## 2026-11-25: Cyclic spill read as an array
+
+The owner was asked, for group 17 (found by Property 4 on the gate of 0c354d0): HyperFormula 3.5.0's buildFromSheets throws an internal 'Error: Unknown array' when one formula spills over its own range (A1 = SORT(A1:A3), a cycle) and another formula reads that range as an array (B15 = A1:A3). SUM(A1:A3) in that spot loads fine. Today that load becomes load_exception, and the user sees 'The engine stopped because of an internal fault. Open the file again', which fails the same way every time. Property 4 says 'for any workbook model'. What should the rule be? The label they chose:
+
+"Accept as load fault (Recommended)"
+
+The option text:
+
+"Keep the load_exception behavior. Kiro adds one design sentence and a Property 4 qualifier naming this library limit. I pin the throw through the adapter in hyperformulaFacts.test.ts, add a named example test (the load throws and the old workbook stays active), keep the shape out of the shared generator, and file a Linear issue. Cost: a rare cyclic-spill workbook cannot be opened, with a generic message."
+
+- The generator that makes this shape is Property 4's own formula pool in `src/engine/formulaText.property.test.ts`, not the shared `arbWorkbookModel`, so the exclusion goes there.
+
+## 2026-11-25: Claude Code writes review fixes
+
+To save Kiro credits, the owner changed who writes fixes, starting during group 17. In the owner's words:
+
+"Kiro CLI still builds every spec task (each tasks.md subtask, one per commit), and any spec text change still goes through Kiro. That stays exactly as it is, including the group 17 run in progress."
+
+"Everything after that is yours to write yourself, directly in the repo, without calling kiro-cli: fixes for Codex review findings (blocking, should-fix and nits, every round, as before), items carried into the next group, gate failures, and small follow-ups. This replaces the earlier rule that you never write app code or tests, for fixes only."
+
+"For each fix: write a failing test first that reproduces the finding, then the fix, then run the gate in the container."
+
+"Don't edit .kiro/specs yourself; if a fix needs spec text to change, stop and ask."
+
+- This narrows AGENTS.md rule 1 and the 2026-11-11 tools decision for fixes only. The Kiro writeup names Claude Code as the author of these fixes.
+- Before this date, every review fix on pull requests #14 to #29 and the carried items commit on the group 17 branch were written by Kiro.
+
 ## 2026-11-25: Computed lookup ranges
 
 The owner was asked, for pull request #29 (nested lookup, confirmed by Kiro): in `=FILTER(B1:B3,B1:B3>=MATCH(2,A1:A3*1,1))` FILTER makes the engine compute `A1:A3*1` as a 3-value array, but the analyzer evaluates `=A1:A3*1` alone and gets the scalar 3, so it judges a 1-value vector and misses the unsorted 3,1,2. What rule should lookup analysis use for a computed (non-reference) range argument? The label they chose:

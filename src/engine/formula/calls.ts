@@ -101,11 +101,23 @@ export function findFunctionCalls(tokens: readonly FormulaToken[]): FormulaCall[
 // Text inside strings, quoted sheet names and brackets is never a call (those are single
 // tokens), and a name `Index` with no opening parenthesis after it is not a call.
 export function hasIndexOrOffsetCall(tokens: readonly FormulaToken[]): boolean {
+  return hasCallTo(tokens, INDEX_OR_OFFSET);
+}
+
+// True for a call to OFFSET at any depth, read the same way as `hasIndexOrOffsetCall` (owner
+// decision "Sheet-scoped names with OFFSET", design `load` step 3).
+export function hasOffsetCall(tokens: readonly FormulaToken[]): boolean {
+  return hasCallTo(tokens, OFFSET_ONLY);
+}
+
+const INDEX_OR_OFFSET: ReadonlySet<string> = new Set(['INDEX', 'OFFSET']);
+const OFFSET_ONLY: ReadonlySet<string> = new Set(['OFFSET']);
+
+function hasCallTo(tokens: readonly FormulaToken[], names: ReadonlySet<string>): boolean {
   for (let i = 0; i < tokens.length; i += 1) {
     const t = tokens[i] as FormulaToken;
     if (t.kind !== 'name') continue;
-    const name = normalizeFunctionName(t.text);
-    if (name !== 'INDEX' && name !== 'OFFSET') continue;
+    if (!names.has(normalizeFunctionName(t.text))) continue;
     let j = i + 1;
     while (tokens[j]?.kind === 'whitespace') j += 1;
     const next = tokens[j];

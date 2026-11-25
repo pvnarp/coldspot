@@ -10,6 +10,10 @@ import { rethrowFault } from './faults';
 import { resolvedPrecedents } from './graphReads';
 import { markKey } from './marks';
 import type { ReadonlyMarks } from './marks';
+import type { CoverBox } from '../../import/arrayCover';
+import { indexBoxes } from './boxIndex';
+import type { BoxQuery } from './boxIndex';
+import { spillBounds } from './spillBounds';
 
 // Error-value and cycle Findings (design, "analyze steps" 3 and 4; requirements 10.1, 10.3, 10.5
 // to 10.8). It reads values only. Marks come from `analyzeMarks`.
@@ -42,10 +46,16 @@ function codeOf(errorType: string): ErrorCode {
     : '#ERROR!';
 }
 
+/** Work counters for tests. `cycleProbes` counts the cycle-cell boxes compared with a range. */
+export interface ErrorStats {
+  cycleProbes: number;
+}
+
 export function analyzeErrors(
   loaded: LoadedWorkbook,
   model: WorkbookModel,
   marks: ReadonlyMarks,
+  stats?: ErrorStats,
 ): ErrorAnalysis {
   // Every formula cell of the model, in sheet (tab) order, then row-major order.
   const cells: FormulaCell[] = [];
@@ -91,45 +101,98 @@ export function analyzeErrors(
   // Cycles: edges among the cells whose value is the cycle error. A named-expression node is
   // followed through to the workbook cells it reads, each node once. A read of a member of an
   // array (spill) result is an edge to the formula cell that holds the array, and a read of a range
-  // is an edge to every cycle cell whose array footprint the range touches. Both come from the
-  // engine's own extent of the array (`arrayExtent`), not from neighboring cells (PR #29 review
-  // round 2, blocking 1 to 3).
+  // is an edge to every cycle cell whose array footprint the range touches. Both use the finite
+  // bounds of the array (`spillBounds`, shared with the mark pass): the anchor and the run of
+  // members the engine reports, never the extent's own range, which an errored array keeps at its
+  // predicted size, possibly infinite (PR #29 review round 4, blocking 1).
   const cycleCells = cells.filter((c) => errorTypeOf(c.value) === 'CYCLE');
   const byEngineAddress = new Map<string, FormulaCell>();
   for (const c of cycleCells) byEngineAddress.set(`${c.sheetId}:${c.row - 1}:${c.column - 1}`, c);
-  const extentAt = (sheet: number, row: number, col: number): EngineArrayExtent | undefined => {
+  const footprints = new Map<string, EngineRange>();
+  for (const c of cycleCells) {
     try {
-      return loaded.engine.arrayExtent({ sheet, row, col });
+      const bounds = spillBounds(loaded.engine, c.sheetId, c.row - 1, c.column - 1);
+      if (bounds !== undefined) {
+        footprints.set(c.key, {
+          start: { sheet: c.sheetId, row: bounds.firstRow, col: bounds.firstColumn },
+          end: { sheet: c.sheetId, row: bounds.lastRow, col: bounds.lastColumn },
+        });
+      }
+    } catch (error) {
+      // An ordinary throw leaves this cell without a footprint (task 16.4).
+      rethrowFault(error);
+    }
+  }
+  const insideFootprint = (key: string, sheet: number, row: number, col: number): boolean => {
+    const own = footprints.get(key);
+    return (
+      own !== undefined &&
+      own.start.sheet === sheet &&
+      row >= own.start.row &&
+      row <= own.end.row &&
+      col >= own.start.col &&
+      col <= own.end.col
+    );
+  };
+  const anchorOf = (sheet: number, row0: number, col0: number): FormulaCell | undefined => {
+    let extent: EngineArrayExtent | undefined;
+    try {
+      extent = loaded.engine.arrayExtent({ sheet, row: row0, col: col0 });
     } catch (error) {
       rethrowFault(error);
       return undefined;
     }
-  };
-  const anchorOf = (sheet: number, row0: number, col0: number): FormulaCell | undefined => {
-    const extent = extentAt(sheet, row0, col0);
     if (extent === undefined) return undefined;
-    return byEngineAddress.get(`${extent.anchor.sheet}:${extent.anchor.row}:${extent.anchor.col}`);
+    const anchor = byEngineAddress.get(`${extent.anchor.sheet}:${extent.anchor.row}:${extent.anchor.col}`);
+    return anchor !== undefined && insideFootprint(anchor.key, sheet, row0, col0) ? anchor : undefined;
   };
-  const footprints = new Map<string, EngineRange>();
-  for (const c of cycleCells) {
-    const extent = extentAt(c.sheetId, c.row - 1, c.column - 1);
-    if (extent !== undefined) footprints.set(c.key, extent.range);
-  }
-  const touches = (c: FormulaCell, range: EngineRange): boolean => {
-    if (c.sheetId !== range.start.sheet) return false;
-    const row = c.row - 1;
-    const col = c.column - 1;
-    if (row >= range.start.row && row <= range.end.row && col >= range.start.col && col <= range.end.col) {
-      return true;
+  // Each cycle cell as boxes, its own cell and its array footprint, indexed per sheet, so a range
+  // is compared only with the boxes it can overlap and not with every cycle cell of its sheet (PR
+  // #30 review round 2, should fix 9; round 1 split the scan by sheet). A range touches a cell
+  // when it holds the cell or overlaps its footprint, as before.
+  const ordinal = new Map<string, number>();
+  cycleCells.forEach((c, i) => ordinal.set(c.key, i));
+  const boxOwners = new Map<string, string[]>();
+  const boxesBySheet = new Map<number, CoverBox[]>();
+  const boxKey = (sheet: number, b: CoverBox): string => `${sheet}:${b.column1}:${b.row1}:${b.column2}:${b.row2}`;
+  const addBox = (c: FormulaCell, box: CoverBox): void => {
+    const key = boxKey(c.sheetId, box);
+    const owners = boxOwners.get(key);
+    if (owners !== undefined) {
+      owners.push(c.key);
+      return;
     }
+    boxOwners.set(key, [c.key]);
+    const list = boxesBySheet.get(c.sheetId);
+    if (list === undefined) boxesBySheet.set(c.sheetId, [box]);
+    else list.push(box);
+  };
+  for (const c of cycleCells) {
+    addBox(c, { column1: c.column - 1, row1: c.row - 1, column2: c.column - 1, row2: c.row - 1 });
     const own = footprints.get(c.key);
-    return (
-      own !== undefined &&
-      own.start.row <= range.end.row &&
-      own.end.row >= range.start.row &&
-      own.start.col <= range.end.col &&
-      own.end.col >= range.start.col
-    );
+    if (own !== undefined) {
+      addBox(c, { column1: own.start.col, row1: own.start.row, column2: own.end.col, row2: own.end.row });
+    }
+  }
+  const queries = new Map<number, BoxQuery>();
+  const onProbe = stats === undefined ? undefined : (): void => void (stats.cycleProbes += 1);
+  for (const [sheet, boxes] of boxesBySheet) queries.set(sheet, indexBoxes(boxes, onProbe));
+  // The cycle cells that one range expression touches, computed once for each distinct range, in
+  // the order of `cycleCells`.
+  const rangeTargets = new Map<string, string[]>();
+  const targetsOfRange = (range: EngineRange): string[] => {
+    const { start, end } = range;
+    const id = `${start.sheet}:${start.row}:${start.col}:${end.row}:${end.col}`;
+    let found = rangeTargets.get(id);
+    if (found === undefined) {
+      const hits = new Set<string>();
+      queries.get(start.sheet)?.(start.col, start.row, end.col, end.row, (box) => {
+        for (const key of boxOwners.get(boxKey(start.sheet, box)) ?? []) hits.add(key);
+      });
+      found = [...hits].sort((a, b) => (ordinal.get(a) ?? 0) - (ordinal.get(b) ?? 0));
+      rangeTargets.set(id, found);
+    }
+    return found;
   };
   const edges = new Map<string, string[]>();
   for (const origin of cycleCells) {
@@ -142,7 +205,7 @@ export function analyzeErrors(
         col: origin.column - 1,
       })) {
         if (next.kind === 'range') {
-          for (const c of cycleCells) if (touches(c, next)) targets.add(c.key);
+          for (const key of targetsOfRange(next)) targets.add(key);
           continue;
         }
         const hit =

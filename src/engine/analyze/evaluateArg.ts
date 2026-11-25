@@ -1,11 +1,11 @@
-import { findFunctionCalls, normalizeFunctionName } from '../formula/calls';
-import { VOLATILE_FUNCTIONS } from '../formula/ownReasons';
+import { normalizeFunctionName } from '../formula/calls';
 import { tokenizeFormula } from '../formula/tokenize';
 import type { FormulaToken } from '../formula/tokenize';
 import type { EngineResult, EngineValue } from '../hyperformulaAdapter';
 import type { LoadedWorkbook } from '../loadWorkbook';
 import type { ArgValue } from '../lookup/classify';
 import { rethrowFault } from './faults';
+import { hasVolatileCall } from './volatileReach';
 
 // Origin-aware argument evaluation, shared by the mark analysis (task 16.1) and the lookup
 // warning analysis (task 16.3), so the mark and the warning read the same value (design, "Lookup
@@ -85,10 +85,6 @@ export type ArgEvaluator = (expression: string, origin: ArgOrigin) => ArgValue;
 // The evaluator makes a fresh object for each throw.
 const thrownValues = new WeakSet<object>();
 
-// True when an expression holds a call to a function of 9.9 (the set the volatile mark uses).
-function hasVolatileCall(expression: string): boolean {
-  return findFunctionCalls(tokenizeFormula(expression)).some((call) => VOLATILE_FUNCTIONS.has(call.name));
-}
 
 // True when the value came from an evaluation that threw. A caller that must skip the call in that
 // case (task 16.3) asks here; the mark analysis still reads it as an error value.

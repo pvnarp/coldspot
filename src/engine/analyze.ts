@@ -60,13 +60,11 @@ function cellOf(finding: Finding): CellRef | undefined {
   }
 }
 
-export function analyze(loaded: LoadedWorkbook, model: WorkbookModel): AnalysisResult {
-  // One evaluator for the marks and the warnings, so both read the same argument value.
-  const evaluate = createArgEvaluator(loaded);
-  const marked = analyzeMarks(loaded, model, evaluate);
-  const errors = analyzeErrors(loaded, model, marked.marks);
-  const lookups = analyzeLookups(loaded, model, evaluate);
-
+// Puts Findings in the order of the design (analyze step 6): by kind (KIND_ORDER), then by
+// position in tab order, row and column, then `compareReasons` for marks of one cell. The facade
+// uses it again to place the importer's notices among the engine Findings (PR #30 review round 1,
+// blocking 1). Findings that tie keep the order of `lists`.
+export function orderFindings(model: WorkbookModel, lists: readonly (readonly Finding[])[]): Finding[] {
   const sheetIndex = new Map<string, number>();
   model.sheets.forEach((sheet, index) => sheetIndex.set(sheet.name, index));
   const sheetIndexByKey = new Map<string, number>();
@@ -110,7 +108,7 @@ export function analyze(loaded: LoadedWorkbook, model: WorkbookModel): AnalysisR
   // definition order). Array.prototype.sort is stable, so Findings that tie keep the order they
   // were produced in (the reasons of one cell were produced in the order of 9.2).
   const groups: Finding[][] = Object.keys(KIND_ORDER).map(() => []);
-  for (const list of [marked.findings, lookups.findings, errors.findings, loaded.findings]) {
+  for (const list of lists) {
     for (const finding of list) groups[KIND_ORDER[finding.kind]]?.push(finding);
   }
   const findings: Finding[] = [];
@@ -127,6 +125,18 @@ export function analyze(loaded: LoadedWorkbook, model: WorkbookModel): AnalysisR
           .map((entry) => entry.finding);
     for (const finding of placed) findings.push(finding);
   }
+
+  return findings;
+}
+
+export function analyze(loaded: LoadedWorkbook, model: WorkbookModel): AnalysisResult {
+  // One evaluator for the marks and the warnings, so both read the same argument value.
+  const evaluate = createArgEvaluator(loaded);
+  const marked = analyzeMarks(loaded, model, evaluate);
+  const errors = analyzeErrors(loaded, model, marked.marks);
+  const lookups = analyzeLookups(loaded, model, evaluate, undefined, marked.volatileReach);
+
+  const findings = orderFindings(model, [marked.findings, lookups.findings, errors.findings, loaded.findings]);
 
   return {
     findings,
