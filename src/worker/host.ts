@@ -40,14 +40,23 @@ function isLoadRequest(
 }
 
 // A run is well formed when its request is an object that holds an `inputs` list and an `outputs`
-// list. What the items of the lists hold is checked by `validateRequest`, which answers `rejected`
-// (PR #31 review round 1, should fix 2: a request without the lists failed inside the facade).
+// list whose items are all objects (not null, not lists). What the fields of the items hold is
+// checked by `validateRequest`, which answers `rejected` (PR #31 review round 1, should fix 2, and
+// round 2, should fix 2: a request without the lists, or with a null item, failed inside the
+// facade).
+function isItemList(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every((item: unknown) => typeof item === 'object' && item !== null && !Array.isArray(item))
+  );
+}
+
 function isRunRequest(data: Record<string, unknown>): data is Record<string, unknown> & { request: ScenarioRequest } {
   if (data['type'] !== 'run') return false;
   const request = data['request'];
   if (typeof request !== 'object' || request === null) return false;
   const fields = request as Record<string, unknown>;
-  return Array.isArray(fields['inputs']) && Array.isArray(fields['outputs']);
+  return isItemList(fields['inputs']) && isItemList(fields['outputs']);
 }
 
 function readId(data: unknown): number {

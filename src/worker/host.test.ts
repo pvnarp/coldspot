@@ -434,6 +434,10 @@ describe('engine host: the port', () => {
     ['a run whose request has no outputs', { id: 22, type: 'run', request: { inputs: [] } }, 22],
     ['a run whose inputs is not a list', { id: 23, type: 'run', request: { inputs: {}, outputs: [] } }, 23],
     ['a run with the old assignments field', { id: 24, type: 'run', request: { assignments: [], outputs: [] } }, 24],
+    // PR #31 review round 2, should fix 2: an item that is not an object is malformed too.
+    ['a run with a null output', { id: 26, type: 'run', request: { inputs: [], outputs: [null] } }, 26],
+    ['a run with a text input', { id: 27, type: 'run', request: { inputs: ['A1'], outputs: [] } }, 27],
+    ['a run with a list as an output', { id: 28, type: 'run', request: { inputs: [], outputs: [['Sheet1', 'A1']] } }, 28],
     ['a message with a non-finite id', { id: Number.NaN, type: 'run', request: runRequest }, 0],
     ['a message with no id', { type: 'run', request: runRequest }, 0],
   ])('%s answers unexpected_message', (_name, data, id) => {
