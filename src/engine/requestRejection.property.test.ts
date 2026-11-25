@@ -73,12 +73,22 @@ interface Loaded {
   engine: EngineInstance;
 }
 const engines: EngineInstance[] = [];
+// Calls to `setCells` on the engines this file builds, so a rejected request can be shown to write
+// nothing at all, not only to leave the cells as they were (PR #30 review round 2, should fix 3).
+const writes = { count: 0 };
 function load(): Loaded {
   let built: EngineInstance | undefined;
   const facade = new FormulaEngine({
     build: (sheets, config, names) => {
-      built = buildEngine(sheets, config, names);
-      engines.push(built);
+      const real = buildEngine(sheets, config, names);
+      engines.push(real);
+      built = {
+        ...real,
+        setCells: (cells) => {
+          writes.count += 1;
+          real.setCells(cells);
+        },
+      };
       return built;
     },
   });
@@ -233,5 +243,30 @@ describe('request rejection', () => {
       }),
       { numRuns: 100 },
     );
+
+    // 5. A request whose inputs are all valid and whose one bad item is an output is rejected
+    // before any write (8.6): no call to setCells at all, so a write followed by a rollback fails.
+    let mixed = 0;
+    fc.assert(
+      fc.property(
+        arbValidRequest(WORLD).filter((request) => request.inputs.length > 0),
+        fc.constantFrom({ sheet: 'Nope', address: 'A1' }, { sheet: 'Sheet1', address: 'A0' }, { sheet: 'Sheet1', address: 'ZZZZ1' }),
+        fc.nat(),
+        (good, badOutput, at) => {
+          const outputs = [...good.outputs];
+          outputs.splice(at % (outputs.length + 1), 0, badOutput);
+          const request: ScenarioRequest = { inputs: good.inputs, outputs };
+          const writesBefore = writes.count;
+          const rejection = rejectionOf(request, facade);
+          expect(rejection).not.toBeNull();
+          expect(rejection).toEqual(referenceValidation(request, REFERENCE_WORLD));
+          expect(writes.count).toBe(writesBefore);
+          expect(snapshot(loaded)).toEqual(before);
+          mixed += 1;
+        },
+      ),
+      { numRuns: 100 },
+    );
+    expect(mixed).toBeGreaterThanOrEqual(100);
   });
 });
