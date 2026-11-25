@@ -41,9 +41,10 @@ const arbText = fc.oneof(
 // keeps the model out. That excludes more than the limit needs, and no fewer.
 const SPILL_OVER_ITS_OWN_RANGE = '_xlfn._xlws.SORT(A1:A3)';
 const MENTIONS_A1_TO_A3 = /\$?a\$?[123](?![0-9])/i;
-// The anchor in any spelling: with or without the prefix, any letter case, any dollar signs (PR #30
-// review round 2, should fix 6).
-const SPILL_ANCHOR = /^(_xlfn\._xlws\.)?sort\(\$?a\$?1:\$?a\$?3\)$/i;
+// The anchor in any spelling: any run of the prefixes production strips (`FUTURE_PREFIX` in
+// `normalize.ts`), any letter case, any dollar signs (PR #30 review round 2, should fix 6, and
+// round 3, should fix 5).
+const SPILL_ANCHOR = /^(?:_xlfn\.|_xlws\.)*sort\(\$?a\$?1:\$?a\$?3\)$/i;
 
 function hasCyclicSpillReadAsArray(model: WorkbookModel): boolean {
   return model.sheets.some((sheet) => {
@@ -83,7 +84,17 @@ const arbModel: fc.Arbitrary<WorkbookModel> = arbWorkbookModel.chain((model) => 
 describe('Property 4 generator', () => {
   it('keeps out the spill at A1 beside each pinned reader of A1:A3', () => {
     // PR #30 review round 2, should fix 6: the anchor in any spelling the engine reads as SORT.
-    const anchors = [SPILL_OVER_ITS_OWN_RANGE, 'SORT(A1:A3)', 'sort(a1:a3)', '_xlfn._xlws.sort($A$1:$A$3)'];
+    const anchors = [
+      SPILL_OVER_ITS_OWN_RANGE,
+      'SORT(A1:A3)',
+      'sort(a1:a3)',
+      '_xlfn._xlws.sort($A$1:$A$3)',
+      // One prefix, or the two in the other order: production strips any run of them (PR #30
+      // review round 3, should fix 5).
+      '_xlfn.SORT(A1:A3)',
+      '_xlws.SORT(A1:A3)',
+      '_XLWS._xlfn.sort(a1:a3)',
+    ];
     for (const [i, reader] of ['A1:A3', 'A1:A3*1', 'A1:OFFSET(A1,2,0)', '_xlfn._xlws.SORT(A1:A3)', '_xlfn.XLOOKUP(1,A1:A3,A1:A3)', '$a$1:a3'].entries()) {
       for (const anchor of anchors) {
       const model: WorkbookModel = {
