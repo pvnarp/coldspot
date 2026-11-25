@@ -3,14 +3,15 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { RejectedItem, ScenarioRejection } from '../model/rejections';
 import type { ScenarioRequest } from '../model/results';
 import type { CellModel, WorkbookModel } from '../model/workbook';
-import type { EngineContent, EngineValue } from './hyperformulaAdapter';
-import { loadWorkbook } from './loadWorkbook';
-import type { LoadedWorkbook } from './loadWorkbook';
-import { ScenarioRejectedError, validateRequest } from './validateRequest';
+import { FormulaEngine } from './FormulaEngine';
+import { buildEngine } from './hyperformulaAdapter';
+import type { EngineContent, EngineInstance, EngineValue } from './hyperformulaAdapter';
+import { ScenarioRejectedError } from './validateRequest';
 
-// Limit: the FormulaEngine facade (task 17.5) does not exist yet, so this test drives
-// `validateRequest` against a loaded workbook, which is what the facade's `run` calls first. It runs
-// through Vitest in the container (headless session), not in the IDE.
+// Every request goes through the `FormulaEngine` facade (PR #30 review round 1, blocking 4): a
+// rejection is the error its `run` throws, a valid request runs, and the engine the facade built is
+// read directly to check that no cell changes. It runs through Vitest in the container (headless
+// session), not in the IDE.
 
 function num(address: string, value: number): CellModel {
   return { address, kind: 'constant', value: { type: 'number', value } };
@@ -27,19 +28,32 @@ const MODEL: WorkbookModel = {
   externalLinks: [],
 };
 
-const loadedList: LoadedWorkbook[] = [];
-function load(): LoadedWorkbook {
-  const loaded = loadWorkbook(MODEL);
-  loadedList.push(loaded);
-  return loaded;
+interface Loaded {
+  facade: FormulaEngine;
+  engine: EngineInstance;
+}
+const engines: EngineInstance[] = [];
+function load(): Loaded {
+  let built: EngineInstance | undefined;
+  const facade = new FormulaEngine({
+    build: (sheets, config, names) => {
+      built = buildEngine(sheets, config, names);
+      engines.push(built);
+      return built;
+    },
+  });
+  expect(facade.load(MODEL).status).toBe('loaded');
+  if (built === undefined) throw new Error('no engine built');
+  return { facade, engine: built };
 }
 afterEach(() => {
-  for (const loaded of loadedList.splice(0)) loaded.engine.destroy();
+  for (const engine of engines.splice(0)) engine.destroy();
 });
 
-function rejectionOf(request: ScenarioRequest, loaded: LoadedWorkbook): ScenarioRejection | null {
+// The rejection that `run` throws, or null when the request ran.
+function rejectionOf(request: ScenarioRequest, loaded: Loaded): ScenarioRejection | null {
   try {
-    validateRequest(request, loaded);
+    loaded.facade.run(request);
   } catch (error) {
     if (error instanceof ScenarioRejectedError) return error.rejection;
     throw error;
@@ -55,7 +69,7 @@ interface CellState {
   serialized: EngineContent;
   value: EngineValue;
 }
-function snapshot(loaded: LoadedWorkbook): CellState[] {
+function snapshot(loaded: Loaded): CellState[] {
   const states: CellState[] = [];
   for (const name of ['Sheet1', '\u00c9a']) {
     const sheet = loaded.engine.sheetId(name);
@@ -177,6 +191,8 @@ describe('duplicate assignments', () => {
         (inputs, outputs) => {
           const firsts = expectedFirsts(inputs);
           const rejection = rejectionOf(request(inputs, outputs), loaded);
+          // No cell changes, whether the request was rejected or ran (task 17.3).
+          expect(snapshot(loaded)).toEqual(before);
           const items = itemsOf(rejection);
           const sizes = new Map<string, number>();
           inputs.forEach((input, index) => {

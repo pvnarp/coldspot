@@ -7,15 +7,15 @@ import { arbRequest, arbValidRequest } from '../testing/arbRequest';
 import type { RequestWorld } from '../testing/arbRequest';
 import { referenceValidation } from '../testing/referenceValidation';
 import type { ReferenceWorld } from '../testing/referenceValidation';
-import type { EngineContent, EngineValue } from './hyperformulaAdapter';
-import { loadWorkbook } from './loadWorkbook';
-import type { LoadedWorkbook } from './loadWorkbook';
-import { ScenarioRejectedError, validateRequest } from './validateRequest';
+import { FormulaEngine } from './FormulaEngine';
+import { buildEngine } from './hyperformulaAdapter';
+import type { EngineContent, EngineInstance, EngineValue } from './hyperformulaAdapter';
+import { ScenarioRejectedError } from './validateRequest';
 
-// Limit: the FormulaEngine facade (task 17.5) and runScenario (task 17.4) do not exist yet. This
-// test drives `validateRequest` against a loaded workbook, which is what the facade's `run` calls
-// first. "A later valid run returns the same results" is checked here as "a later valid request is
-// still accepted and every cell is unchanged"; the comparison of run results waits for task 17.4.
+// Every request goes through the `FormulaEngine` facade, as task 17.2 says (PR #30 review round 1,
+// blocking 4): a rejection is the error its `run` throws, and the engine the facade built is read
+// directly for the cell snapshot. A valid request runs, and its results are compared before and
+// after rejections.
 
 function num(address: string, value: number): CellModel {
   return { address, kind: 'constant', value: { type: 'number', value } };
@@ -68,19 +68,32 @@ const REFERENCE_WORLD: ReferenceWorld = {
     WORLD.cells.find((cell) => cell.sheet.toLowerCase() === sheetKey && cell.address === address)?.kind,
 };
 
-const loadedList: LoadedWorkbook[] = [];
-function load(): LoadedWorkbook {
-  const loaded = loadWorkbook(MODEL);
-  loadedList.push(loaded);
-  return loaded;
+interface Loaded {
+  facade: FormulaEngine;
+  engine: EngineInstance;
+}
+const engines: EngineInstance[] = [];
+function load(): Loaded {
+  let built: EngineInstance | undefined;
+  const facade = new FormulaEngine({
+    build: (sheets, config, names) => {
+      built = buildEngine(sheets, config, names);
+      engines.push(built);
+      return built;
+    },
+  });
+  expect(facade.load(MODEL).status).toBe('loaded');
+  if (built === undefined) throw new Error('no engine built');
+  return { facade, engine: built };
 }
 afterEach(() => {
-  for (const loaded of loadedList.splice(0)) loaded.engine.destroy();
+  for (const engine of engines.splice(0)) engine.destroy();
 });
 
-function rejectionOf(request: ScenarioRequest, loaded: LoadedWorkbook | undefined): ScenarioRejection | null {
+// The rejection that `run` throws, or null when the request ran.
+function rejectionOf(request: ScenarioRequest, facade: FormulaEngine): ScenarioRejection | null {
   try {
-    validateRequest(request, loaded);
+    facade.run(request);
   } catch (error) {
     if (error instanceof ScenarioRejectedError) return error.rejection;
     throw error;
@@ -94,7 +107,7 @@ interface CellState {
 }
 
 // Every cell in a block that covers all listed cells and some empty ones, on every sheet.
-function snapshot(loaded: LoadedWorkbook): CellState[] {
+function snapshot(loaded: Loaded): CellState[] {
   const states: CellState[] = [];
   for (const name of WORLD.sheetNames) {
     const sheet = loaded.engine.sheetId(name);
@@ -122,6 +135,7 @@ describe('request rejection', () => {
   // Feature: workbook-import-formula-runner, Property 14: Invalid requests are rejected once, with every failed check listed for each invalid item, and change nothing
   it('rejects an invalid request once, lists every invalid item with every reason, and changes nothing', () => {
     const loaded = load();
+    const { facade } = loaded;
     const before = snapshot(loaded);
     const seen = new Set<ItemReasonCode>();
     let rejected = 0;
@@ -133,7 +147,7 @@ describe('request rejection', () => {
     fc.assert(
       fc.property(fc.oneof(arbRequest(WORLD), arbValidRequest(WORLD)), (request) => {
         const expected = referenceValidation(request, REFERENCE_WORLD);
-        const actual = rejectionOf(request, loaded);
+        const actual = rejectionOf(request, facade);
         expect(actual).toEqual(expected);
         if (actual === null) {
           accepted += 1;
@@ -192,7 +206,7 @@ describe('request rejection', () => {
     fc.assert(
       fc.property(arbValidRequest(WORLD), fc.boolean(), (request, upper) => {
         recasedRuns += request.inputs.length + request.outputs.length;
-        expect(rejectionOf(recased(request, upper), loaded)).toBeNull();
+        expect(rejectionOf(recased(request, upper), facade)).toBeNull();
       }),
       { numRuns: 200 },
     );
@@ -201,18 +215,20 @@ describe('request rejection', () => {
     // 3. With no workbook, any request gives no_workbook with no entries.
     fc.assert(
       fc.property(arbRequest(WORLD), (request) => {
-        expect(rejectionOf(request, undefined)).toEqual({ code: 'no_workbook' });
+        expect(rejectionOf(request, new FormulaEngine())).toEqual({ code: 'no_workbook' });
       }),
       { numRuns: 100 },
     );
 
-    // 4. After any number of rejections, every cell is unchanged and a valid request is still
-    // accepted.
+    // 4. After any number of rejections, every cell is unchanged and a valid run returns the same
+    // results as the same run before them.
     fc.assert(
       fc.property(arbRequest(WORLD), arbValidRequest(WORLD), (bad, good) => {
-        rejectionOf(bad, loaded);
+        const baseline = facade.run(good).results;
         expect(snapshot(loaded)).toEqual(before);
-        expect(rejectionOf(good, loaded)).toBeNull();
+        rejectionOf(bad, facade);
+        expect(snapshot(loaded)).toEqual(before);
+        expect(facade.run(good).results).toEqual(baseline);
         expect(snapshot(loaded)).toEqual(before);
       }),
       { numRuns: 100 },
