@@ -134,6 +134,12 @@ describe('error values', () => {
           ),
         );
         expect(found).toEqual(expected);
+        // The cell, formula and code read from the Findings themselves and compared with the plan
+        // (10.1, 10.2), not only through the constructor that the analysis also uses (PR #30 review
+        // round 1, should fix 7).
+        expect(found.map((x) => (x.kind === 'errorValue' ? [x.cell.sheet, x.cell.address, x.formula, x.code] : []))).toEqual(
+          plan.unmarked.map((spec, index) => ['Sheet1', `A${index + 2}`, unmarkedFormulas[index], spec.base.code]),
+        );
         unmarkedSeen += expected.length;
         for (const spec of plan.unmarked) codes.add(spec.base.code);
 

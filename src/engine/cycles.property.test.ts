@@ -180,6 +180,11 @@ describe('cycles', () => {
         });
         const circular = outcome.findings.filter((x) => x.kind === 'circularReference');
         expect(circular).toEqual(expectedCircular);
+        // The members read from the Findings themselves and compared with the plan (10.3), not only
+        // through the constructor that the analysis also uses (PR #30 review round 1, should fix 7).
+        expect(
+          circular.map((x) => (x.kind === 'circularReference' ? x.cells.map((c) => `${c.cell.sheet}!${c.cell.address}`) : [])),
+        ).toEqual(plan.groups.map((g, gi) => Array.from({ length: g.size }, (_, m) => `Data!${cycleAddress(gi, m)}`)));
 
         const groupMarked = plan.groups.map((g) => g.markedMember !== undefined);
 
@@ -193,6 +198,15 @@ describe('cycles', () => {
           if (d.kind === 'iferrorNA') expectedErrors.push(errorValueFinding(cell, dependentFormula(plan, d), '#N/A'));
         });
         expect(outcome.findings.filter((x) => x.kind === 'errorValue')).toEqual(expectedErrors);
+        const expectedCodes: [string, string][] = [];
+        plan.dependents.forEach((d, i) => {
+          if (groupMarked[d.group] === true) return;
+          if (d.kind === 'plain') expectedCodes.push([`H${i + 1}`, '#CYCLE!']);
+          if (d.kind === 'iferrorNA') expectedCodes.push([`H${i + 1}`, '#N/A']);
+        });
+        expect(outcome.findings.flatMap((x) => (x.kind === 'errorValue' ? [[x.cell.address, x.code]] : []))).toEqual(
+          expectedCodes,
+        );
 
         // 10.4: scenario results. Outputs: every cycle cell, every dependent, every free cell.
         const outputs: { sheet: string; address: string }[] = [];
