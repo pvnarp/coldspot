@@ -94,7 +94,7 @@ Conventions that apply to every task:
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: random names and addresses, lists of 1 to 6 labels. Oracle: the round trip `parseCellLabel(cellLabel(c))` equals `c`, and a string reference for joining. Shrinks to the shortest name or list.
 
 - [ ] 6. Number display (`src/rules/number`)
-  - [ ] 6.1 Implement Plain_Number (`src/rules/number/plain.ts`)
+  - [x] 6.1 Implement Plain_Number (`src/rules/number/plain.ts`)
     - Create `formatPlainNumber(n: number): string` and `roundDecimalString(text: string, decimals: number): string` by the six steps of the design's "Plain_Number": shortest decimal text of the magnitude, exponent forms expanded by string moves, round half away from zero at six decimals, at least two decimals with trailing zeros beyond the second removed, thousands grouping, hyphen-minus only when the rounded text is not all zeros.
     - Unit tests: 10052.89 reads `10,052.89`; 2.5 reads `2.50`; 0.1234567 reads `0.123457`; 1.2300004 reads `1.23`; -5000000 reads `-5,000,000.00`; -0.0000004 reads `0.00`; 1e-7; 1.5e21; a tie at the seventh decimal; 999999.9999995 carries into the integer part; 0 and -0.
     - Limit to state in the test header: rounding works on the shortest decimal text of the double, not on its exact binary value.
