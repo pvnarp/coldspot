@@ -127,6 +127,18 @@ function reached(layout: Layout, index: number): Set<Fn> {
   return found;
 }
 
+// The functions the cell reaches: its own calls and those of the names it uses, at any depth. A
+// call held only by a name the cell does not use is not reached (PR #30 review round 3, should
+// fix 7).
+function reachedFromCell(layout: Layout): Set<Fn> {
+  const found = new Set<Fn>();
+  for (const part of layout.cell) {
+    if ('call' in part.what) found.add(part.what.call);
+    else for (const fn of reached(layout, part.what.name)) found.add(fn);
+  }
+  return found;
+}
+
 // True when name `index` reaches a function only held by another name it uses, directly or
 // further down: the cell reaches it through a chain.
 function reachesThroughChain(layout: Layout, index: number): boolean {
@@ -314,11 +326,22 @@ function checkFullPath(layout: Layout, seen: Seen): void {
   if (usedNames.some((n) => reachesThroughChain(layout, n))) seen.viaChain += 1;
   const text = [cellFormula(layout), ...nameDefinitions(layout).map((n) => n.reference)].join(' ');
   if (/IFERROR\(/.test(text) && expected.length > 0) seen.wrapped += 1;
-  if (/LOOKUP\(/i.test(text)) seen.lookup += 1;
-  if (/INDIRECT\(/i.test(text)) seen.indirect += 1;
+  const reachable = reachedFromCell(layout);
+  if (reachable.has('LOOKUP')) seen.lookup += 1;
+  if (reachable.has('INDIRECT')) seen.indirect += 1;
 }
 
 describe('Property 15: unsupported functions', () => {
+  it('counts a LOOKUP only when the cell reaches it', () => {
+    const lookup: Part = { what: { call: 'LOOKUP', lower: false }, wrap: [] };
+    const indirect: Part = { what: { call: 'INDIRECT', lower: false }, wrap: [] };
+    // RateA holds LOOKUP but the cell uses only INDIRECT.
+    expect(reachedFromCell({ names: [[lookup]], cell: [indirect] })).toEqual(new Set(['INDIRECT']));
+    // RateB uses RateA, and the cell uses RateB.
+    const viaB: Layout = { names: [[lookup], [{ what: { name: 0 }, wrap: [] }]], cell: [{ what: { name: 1 }, wrap: [] }] };
+    expect(reachedFromCell(viaB)).toEqual(new Set(['LOOKUP']));
+  });
+
   it('pins the engine registry facts the test relies on', () => {
     const names = new Set(registeredFunctionNames().map((n) => n.toUpperCase()));
     expect(names.has('INDIRECT')).toBe(false);
