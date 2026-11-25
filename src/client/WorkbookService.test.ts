@@ -151,6 +151,14 @@ describe('WorkbookService: one path for files and samples', () => {
     expect(service.loading).toBe(false);
   });
 
+  it('CR-1: the loaded workbook holds the model the engine was given', async () => {
+    const { service, engineWorkers } = rig();
+    await service.open(files(fakeFile('model.xlsx')));
+    const sent = engineWorkers[0]?.received[0] as { model: WorkbookModel } | undefined;
+    expect(service.state.current?.model).toEqual(sent?.model);
+    expect(service.state.current?.model).toEqual(book());
+  });
+
   it('a sample takes the manifest file name and the same import and load path as a file', async () => {
     const { service, reads, importWorkers, engineWorkers } = rig();
     await service.open({ kind: 'sample', id: 'commission-basic' });

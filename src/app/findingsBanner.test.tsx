@@ -213,7 +213,11 @@ describe('FindingsPanel', () => {
     const partial = describePartialLoad('new.xlsx', [{ name: 'Big', reason: 'too_large' }]);
     const loaded = workbookReducer(initialWorkbookState, {
       type: 'loaded',
-      workbook: { summary: { fileName: 'old.xlsx', sheets: [] }, findings: [macrosFinding()] },
+      workbook: {
+        summary: { fileName: 'old.xlsx', sheets: [] },
+        findings: [macrosFinding()],
+        model: { fileName: 'old.xlsx', date1904: false, sheets: [], names: [], externalLinks: [] },
+      },
     });
     const withPartial = workbookReducer(loaded, { type: 'partial', partialLoad: partial });
     const view = (state: WorkbookState): React.JSX.Element => (

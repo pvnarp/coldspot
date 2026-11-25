@@ -201,7 +201,7 @@ export class WorkbookService {
       if (this.attempt !== mine) return undefined;
       if (this.engineFailures !== failuresBefore) return undefined;
       if (outcome.status === 'loaded') {
-        return { type: 'loaded', workbook: { summary: outcome.summary, findings: outcome.findings } };
+        return { type: 'loaded', workbook: { summary: outcome.summary, findings: outcome.findings, model: imported.model } };
       }
       return { type: 'partial', partialLoad: outcome.partialLoad };
     } catch (error) {

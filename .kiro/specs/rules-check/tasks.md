@@ -36,7 +36,7 @@ Conventions that apply to every task:
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 5.6, 9.1_
 
 - [ ] 2. Spec 1 code changes: the loaded workbook (CR-1, CR-2)
-  - [ ] 2.1 Keep the Workbook_Model on the loaded workbook (CR-1)
+  - [x] 2.1 Keep the Workbook_Model on the loaded workbook (CR-1)
     - In `src/client/workbookState.ts`, add `model: WorkbookModel` to `LoadedWorkbook`, set by the `loaded(w)` event from the model that `WorkbookService` already passed to `EngineClient.load`. Do not touch the other `LoadedWorkbook` in `src/engine/loadWorkbook.ts`. Make `importRejected` and `partial(m)` leave `current` unchanged, so the same object and the same model stay.
     - Update `WorkbookService` only as far as it must to pass the model to the `loaded` event (the `imported.model` it already hands to `EngineClient.load`).
     - Unit tests: `loaded` stores the model; a rejected open and a partial open keep the same `LoadedWorkbook` object with the same `model` (identity, not equality); an engine failure drops it; the model is plain data (`isPlainData`).
