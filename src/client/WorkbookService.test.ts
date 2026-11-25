@@ -152,11 +152,28 @@ describe('WorkbookService: one path for files and samples', () => {
   });
 
   it('CR-1: the loaded workbook holds the model the engine was given', async () => {
-    const { service, engineWorkers } = rig();
+    const { service, engineClient, engineWorkers } = rig();
+    // PR #42 review round 1, should fix 1: the worker receives a clone, so only the argument of
+    // engine.load shows whether the service kept the model or copied it.
+    const load = vi.spyOn(engineClient, 'load');
     await service.open(files(fakeFile('model.xlsx')));
     const sent = engineWorkers[0]?.received[0] as { model: WorkbookModel } | undefined;
     expect(service.state.current?.model).toEqual(sent?.model);
     expect(service.state.current?.model).toEqual(book());
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(service.state.current?.model).toBe(load.mock.calls[0]?.[0]);
+  });
+
+  // PR #42 review round 1, should fix 2: the recorded sample id is the one whose bytes were
+  // fetched, even if the caller changes its source object while the open is pending.
+  it('CR-2: records the id of the sample that was fetched, not a later value of the source', async () => {
+    const { service, reads } = rig();
+    const source: { kind: 'sample'; id: 'commission-basic' | 'findings-tour' } = { kind: 'sample', id: 'commission-basic' };
+    const opening = service.open(source);
+    source.id = 'findings-tour';
+    await opening;
+    expect(reads).toEqual([{ kind: 'sample', id: 'commission-basic' }]);
+    expect(service.state.current?.sampleId).toBe('commission-basic');
   });
 
   it('a sample takes the manifest file name and the same import and load path as a file', async () => {
@@ -581,11 +598,17 @@ describe('WorkbookService: runScenario uses the one engine client (rules-check C
   it('a run reaches the client that open loaded into: one worker, one load, one run', async () => {
     const { service, engineClient, engineWorkers } = rig();
     await service.open(files(fakeFile('a.xlsx')));
+    const runB2: ScenarioRequest = { inputs: [{ sheet: 'Sheet1', address: 'A1', value: 7 }], outputs: runB1.outputs };
     await service.runScenario(runB1);
-    await service.runScenario(runB1);
+    await service.runScenario(runB2);
     expect(engineWorkers).toHaveLength(1);
     expect(engineClient.generation).toBe(1);
     expect(service.state.phase).toBe('ready');
+    // PR #42 review round 1, should fix 3: each run reaches the one worker with its own request,
+    // so a cached or dropped run would fail here.
+    const sent = (engineWorkers[0]?.received ?? []) as { type: string; request?: ScenarioRequest }[];
+    expect(sent.map((m) => m.type)).toEqual(['load', 'run', 'run']);
+    expect(sent.slice(1).map((m) => m.request)).toEqual([runB1, runB2]);
   });
 
   it('a scenario the engine rejects rejects with ScenarioRejectedError and keeps the workbook', async () => {

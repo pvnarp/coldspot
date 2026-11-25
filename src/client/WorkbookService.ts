@@ -202,8 +202,10 @@ export class WorkbookService {
       if (this.engineFailures !== failuresBefore) return undefined;
       if (outcome.status === 'loaded') {
         const workbook: LoadedWorkbook = { summary: outcome.summary, findings: outcome.findings, model: imported.model };
-        // Set from the source the caller gave, never from the bytes or the name (CR-2).
-        if (source.kind === 'sample') workbook.sampleId = source.id;
+        // Set from the sample whose bytes were fetched, never from the bytes or the name (CR-2). It
+        // is read from what prepare captured, so a caller that changes its source object during the
+        // open cannot relabel the workbook (PR #42 review round 1, should fix 2).
+        if (prepared.bytesSource.kind === 'sample') workbook.sampleId = prepared.bytesSource.id;
         return { type: 'loaded', workbook };
       }
       return { type: 'partial', partialLoad: outcome.partialLoad };
