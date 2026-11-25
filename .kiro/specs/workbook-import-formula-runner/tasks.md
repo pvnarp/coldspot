@@ -518,7 +518,7 @@ Conventions that apply to every task:
     - Unit tests: a dropped file and a picked file reach one `open` function, a stopped read or fetch starts no import and no load, a stale result is dropped after a second open, a second open during a load is ignored, an import rejection keeps the loaded workbook, a partial load keeps it and sets the partial-load entry, an engine failure discards everything, and an engine failure that happens during a Scenario_Run (a worker error, a 10 000 ms no-answer timeout, a worker termination, a `fault` with `run_exception` and a `fault` with `restore_exception`) discards the workbook and its Findings, so the workbook state is empty with no Findings, and records the failure that the banner of task 24.2 shows (13.6). The same cases run for a failure during a load. Both also check the failed restore example of task 20.2 end to end (the empty state, no Findings).
     - _Requirements: 1.1, 1.2, 1.5, 1.6, 2.3, 2.4, 3.7, 3.8, 3.9, 3.13, 3.16, 7.9, 13.1, 13.6_
 
-  - [ ] 20.11 Write property test for samples and files taking one path, with the example
+  - [x] 20.11 Write property test for samples and files taking one path, with the example
     - **Property 36: A sample loads exactly as the same bytes opened as a file**
     - **Validates: Requirements 2.4**
     - Property-based test: Kiro runs property-based tests only in the IDE. For any workbook bytes (valid generated workbooks, and damaged or non-workbook bytes) and any file name, opening them as a bundled sample (fake fetch returning the bytes, the manifest file name equal to the name) gives the same model, summary, Findings, loaded or partial result, import rejection and reducer state as opening them as a file. Only the byte-stage steps differ.
