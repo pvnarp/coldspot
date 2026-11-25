@@ -81,7 +81,7 @@ describe('PR #29 review round 1, should fix: volatile arguments (characterizatio
   // volatile argument gets no order check. The mark analysis no longer draws the mode either (PR #29
   // review round 3, should fix "volatile MATCH mode"): old draw count 1, new 0, because one draw
   // shared by the copies could give some copy the wrong empty-text reason.
-  it('draws the volatile mode once for the copied cells and gives no lookup warning on any copy', () => {
+  it('draws the volatile mode zero times for the copied cells and gives no lookup warning on any copy', () => {
     const seen: string[] = [];
     const build = patching((engine) => ({
       calculateFormula: (formula, sheetId) => {

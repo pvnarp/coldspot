@@ -1,4 +1,4 @@
-import { MAX_COLUMN, MAX_ROW, formatCellAddress, parseCellAddress } from '../../model/address';
+import { formatCellAddress, parseCellAddress } from '../../model/address';
 import { cannotTestFinding, compareReasons } from '../../model/findings';
 import type { CannotTestReason, CellRef, Finding } from '../../model/findings';
 import type { WorkbookModel } from '../../model/workbook';
@@ -14,6 +14,7 @@ import { createArgEvaluator } from './evaluateArg';
 import type { ArgEvaluator } from './evaluateArg';
 import { rethrowFault } from './faults';
 import { resolvedPrecedents } from './graphReads';
+import { spillBounds } from './spillBounds';
 
 // Mark analysis (design, "analyze steps" 1 and 2; requirements 9.1, 9.2, 9.3, 9.8, 9.13). It
 // collects the own reasons of every formula cell, finds the cells of live spills through the
@@ -310,31 +311,13 @@ export function analyzeMarks(
     try {
       const id = loaded.engine.sheetId(cell.sheet);
       if (id === undefined) continue;
-      const row0 = cell.row - 1;
-      const col0 = cell.column - 1;
-      const ownedBy = (row: number, col: number): boolean => {
-        const at = { sheet: id, row, col };
-        const extent = loaded.engine.arrayExtent(at);
-        if (
-          extent === undefined ||
-          extent.anchor.sheet !== id ||
-          extent.anchor.row !== row0 ||
-          extent.anchor.col !== col0
-        ) {
-          return false;
-        }
-        return loaded.engine.isArrayCell(at);
-      };
-      if (!ownedBy(row0, col0)) continue;
-      let lastRow = row0;
-      while (lastRow + 1 < MAX_ROW && ownedBy(lastRow + 1, col0)) lastRow += 1;
-      let lastColumn = col0;
-      while (lastColumn + 1 < MAX_COLUMN && ownedBy(row0, lastColumn + 1)) lastColumn += 1;
+      const bounds = spillBounds(loaded.engine, id, cell.row - 1, cell.column - 1);
+      if (bounds === undefined) continue;
       const box: CoverBox = {
         column1: cell.column,
         row1: cell.row,
-        column2: lastColumn + 1,
-        row2: lastRow + 1,
+        column2: bounds.lastColumn + 1,
+        row2: bounds.lastRow + 1,
       };
       if (box.column1 === box.column2 && box.row1 === box.row2) continue;
       if (knownBoxes.has(boxId(cell.sheetIndex, box))) continue;
