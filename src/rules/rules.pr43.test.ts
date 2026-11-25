@@ -1,6 +1,9 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, normalize, relative } from 'node:path';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { moduleRefs, parseSource } from '../testing/sourceSyntax';
+import { loadWorkbook } from '../engine/loadWorkbook';
 import type { WorkbookModel } from '../model/workbook';
 import { expandList } from './address/expand';
 import { buildCellIndex } from './cellIndex';
@@ -34,9 +37,69 @@ describe('blocking 1: a list counts every cell before it reports too many cells 
   });
 });
 
-// design.md, "Tests sit next to the code": src/rules imports only src/model/**,
-// src/engine/lookup/order.ts, the SampleId type from src/samples/manifest.ts, and itself; only
-// src/rules/wiring/ imports spec 1's client error classes. Task 24.1 adds the full scan later.
+// design.md, "Tests sit next to the code" and the import test of its Testing Strategy: src/rules
+// outside wiring/ imports only src/model/**, compareValues from src/engine/lookup/order.ts, the
+// SampleId type from src/samples/manifest.ts, and itself. Only wiring/ imports spec 1's client error
+// classes. Task 24.1 adds the full scan later. Round 2 should fix 1: read with the TypeScript parser,
+// so double quotes, comments and multi-line forms are seen, and check the imported names and
+// type-only status of the narrow exceptions.
+type Ref = { specifier: string; typeOnly: boolean; names: readonly string[] | 'all' };
+
+function refsOf(fileName: string, source: string): Ref[] {
+  const file = parseSource(fileName, source);
+  const refs: Ref[] = [];
+  const walk = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      const clause = node.importClause;
+      const bindings = clause?.namedBindings;
+      const named = clause !== undefined && clause.name === undefined && bindings !== undefined && ts.isNamedImports(bindings);
+      refs.push({
+        specifier: node.moduleSpecifier.text,
+        typeOnly: clause?.isTypeOnly === true,
+        names: named ? bindings.elements.map((e) => (e.propertyName ?? e.name).text) : 'all',
+      });
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier !== undefined && ts.isStringLiteral(node.moduleSpecifier)) {
+      const clause = node.exportClause;
+      refs.push({
+        specifier: node.moduleSpecifier.text,
+        typeOnly: node.isTypeOnly,
+        names: clause !== undefined && ts.isNamedExports(clause) ? clause.elements.map((e) => (e.propertyName ?? e.name).text) : 'all',
+      });
+    }
+    ts.forEachChild(node, walk);
+  };
+  walk(file);
+  // Any other module reference (import(), require, import types) is checked by specifier alone.
+  const declared = new Set(refs.map((r) => r.specifier));
+  for (const ref of moduleRefs(fileName, source)) {
+    if (!declared.has(ref.specifier)) refs.push({ specifier: ref.specifier, typeOnly: ref.typeOnly, names: 'all' });
+  }
+  return refs;
+}
+
+const ERROR_CLASSES: Readonly<Record<string, string>> = {
+  'src/engine/validateRequest': 'ScenarioRejectedError',
+  'src/client/EngineClient': 'EngineFailureError',
+};
+
+// Why a reference breaks the rule, or undefined when it is allowed.
+function breach(fromFile: string, ref: Ref): string | undefined {
+  if (!ref.specifier.startsWith('.')) return 'a package or absolute import';
+  const target = relative(process.cwd(), normalize(join(dirname(fromFile), ref.specifier)))
+    .replace(/\\/g, '/')
+    .replace(/\.tsx?$/, '');
+  if (target.startsWith('src/rules/') || target.startsWith('src/model/')) return undefined;
+  const only = (names: readonly string[]): boolean => ref.names !== 'all' && ref.names.every((n) => names.includes(n));
+  if (target === 'src/engine/lookup/order') return only(['compareValues']) ? undefined : 'more than compareValues';
+  if (target === 'src/samples/manifest') return ref.typeOnly && only(['SampleId']) ? undefined : 'more than the SampleId type';
+  if (relative(join(process.cwd(), 'src/rules'), fromFile).startsWith('wiring')) {
+    const errorClass = ERROR_CLASSES[target];
+    if (errorClass !== undefined && only([errorClass])) return undefined;
+    if (target.startsWith('src/client/') && ref.typeOnly) return undefined;
+  }
+  return 'outside the allowed modules';
+}
+
 describe('blocking 2: src/rules imports only what the design allows', () => {
   const root = join(process.cwd(), 'src/rules');
   const sources = (dir: string): string[] =>
@@ -45,12 +108,6 @@ describe('blocking 2: src/rules imports only what the design allows', () => {
       if (statSync(path).isDirectory()) return sources(path);
       return /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];
     });
-  const allowed = (file: string, target: string): boolean => {
-    const fromRepo = relative(process.cwd(), target).replace(/\\/g, '/').replace(/\.tsx?$/, '');
-    if (fromRepo.startsWith('src/rules/') || fromRepo.startsWith('src/model/')) return true;
-    if (fromRepo === 'src/engine/lookup/order' || fromRepo === 'src/samples/manifest') return true;
-    return relative(root, file).startsWith('wiring/') && fromRepo.startsWith('src/client/');
-  };
 
   it('has production files to check', () => {
     expect(sources(root).length).toBeGreaterThan(5);
@@ -59,14 +116,43 @@ describe('blocking 2: src/rules imports only what the design allows', () => {
   it('every import of a production file is allowed', () => {
     const bad: string[] = [];
     for (const file of sources(root)) {
-      const text = readFileSync(file, 'utf8');
-      for (const match of text.matchAll(/(?:from|import)\s*\(?\s*'([^']+)'/g)) {
-        const spec = match[1] ?? '';
-        const ok = spec.startsWith('.') && allowed(file, normalize(join(dirname(file), spec)));
-        if (!ok) bad.push(`${relative(process.cwd(), file)} -> ${spec}`);
+      for (const ref of refsOf(file, readFileSync(file, 'utf8'))) {
+        const why = breach(file, ref);
+        if (why !== undefined) bad.push(`${relative(process.cwd(), file)} -> ${ref.specifier}: ${why}`);
       }
     }
     expect(bad).toEqual([]);
+  });
+
+  // Planted sources, each read as if it were in src/rules/x.ts or src/rules/wiring/x.ts.
+  const at = (dir: string, code: string): string[] => {
+    const file = join(process.cwd(), 'src/rules', dir, 'x.ts');
+    return refsOf(file, code).flatMap((ref) => breach(file, ref) ?? []);
+  };
+
+  it.each([
+    ['a double-quoted re-export', 'export { cellKindAt } from "../engine/cellKinds";'],
+    ['a comment between from and the path', "import type { SheetCellKinds } from /* x */ '../engine/cellKinds';"],
+    ['a multi-line import', "import {\n  coverIndex,\n} from '../import/arrayCover';"],
+    ['the runtime sample list', "import { SAMPLE_WORKBOOKS } from '../samples/manifest';"],
+    ['SampleId as an inline type, which keeps a runtime import', "import { type SampleId } from '../samples/manifest';"],
+    ['another export of the order module', "import { compareValues, other } from '../engine/lookup/order';"],
+    ['a namespace import of the order module', "import * as order from '../engine/lookup/order';"],
+    ['a package', "import ts from 'typescript';"],
+    ['a dynamic import outside the rules', "const m = await import('../client/EngineClient');"],
+    ['an error class outside wiring', "import { EngineFailureError } from '../client/EngineClient';"],
+  ])('reports %s', (_name, code) => {
+    expect(at('', code)).not.toEqual([]);
+  });
+
+  it('allows the narrow exceptions', () => {
+    expect(at('', "import { compareValues } from '../engine/lookup/order';")).toEqual([]);
+    expect(at('', "import type { SampleId } from '../samples/manifest';")).toEqual([]);
+    expect(at('', "export type { Observed } from './types';\nimport type { WorkbookModel } from '../model/workbook';")).toEqual([]);
+    expect(at('wiring', "import { EngineFailureError } from '../../client/EngineClient';")).toEqual([]);
+    expect(at('wiring', "import { ScenarioRejectedError } from '../../engine/validateRequest';")).toEqual([]);
+    expect(at('wiring', "import type { WorkbookService } from '../../client/WorkbookService';")).toEqual([]);
+    expect(at('wiring', "import { WorkbookService } from '../../client/WorkbookService';")).not.toEqual([]);
   });
 });
 
@@ -106,19 +192,40 @@ describe('blocking 2: the cell index reads array ranges as the design gives them
   });
 });
 
-// Should fix 1, documented as a limit in Decision R2 and task 5.3: a cell that a dynamic array
-// spills into, with no cell of its own and outside every arrayRange, reads as empty.
-describe('should fix 1: an unannotated spill cell reads as empty', () => {
-  it('answers empty below a FILTER anchor that has no arrayRange', () => {
-    const index = buildCellIndex({
-      fileName: 'a.xlsx',
+// Should fix 1, documented as a limit in Decision R2, task 5.3 and Requirement 4, criteria 6 and 8:
+// a cell that a dynamic array spills into, with no cell of its own and outside every arrayRange,
+// reads as empty on the page, while spec 1's engine calls it a formula. Round 2 should fix 3: both
+// halves on spec 1's own FILTER fixture (src/engine/loadWorkbook.test.ts, PR #28 review round 4).
+describe('should fix 1: an unannotated spill cell reads as empty on the page and as a formula in the engine', () => {
+  it('disagrees on B3 and B4 under a FILTER anchor in B2, and agrees elsewhere', () => {
+    const num = (address: string, value: number) => ({ address, kind: 'constant', value: { type: 'number', value } }) as const;
+    const model: WorkbookModel = {
+      fileName: 'x.xlsx',
       date1904: false,
       names: [],
       externalLinks: [],
-      sheets: [{ name: 'S', visibility: 'visible', cells: [{ address: 'B3', kind: 'formula', formula: 'FILTER(A1:A4,A1:A4>1)' }] }],
-    } as unknown as WorkbookModel);
-    expect(index.entryAt('s', 'B3')).toEqual({ kind: 'formula' });
-    expect(index.entryAt('s', 'B4')).toEqual({ kind: 'empty' });
+      sheets: [
+        {
+          name: 'S',
+          visibility: 'visible',
+          cells: [num('C1', 2), num('A2', 1), num('A3', 3), num('A4', 5), { address: 'B2', kind: 'formula', formula: 'FILTER(A2:A4,A2:A4>2)' }],
+        },
+      ],
+    };
+    const index = buildCellIndex(model);
+    const loaded = loadWorkbook(model);
+    try {
+      for (const cell of ['B3', 'B4']) {
+        expect(loaded.cellKind('S', cell)).toBe('formula');
+        expect(index.entryAt('s', cell)).toEqual({ kind: 'empty' });
+      }
+      expect(loaded.cellKind('S', 'B2')).toBe('formula');
+      expect(index.entryAt('s', 'B2')).toEqual({ kind: 'formula' });
+      expect(loaded.cellKind('S', 'B5')).toBeUndefined();
+      expect(index.entryAt('s', 'B5')).toEqual({ kind: 'empty' });
+    } finally {
+      loaded.engine.destroy();
+    }
   });
 });
 
