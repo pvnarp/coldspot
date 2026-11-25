@@ -3,6 +3,36 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-25: Sheet-scoped names with OFFSET
+
+The owner was asked, for pull request #30 (found by Kiro in task 17.16): "A formula that uses a sheet-scoped defined name together with OFFSET (for example Rate+OFFSET(A1,1,0), where Rate is local to Sheet1) makes HyperFormula 3.5.0 throw 'There is no AST with such key in the cache'. It throws in addNamedExpression, which our loader calls after the build. Passing the name to buildFromSheets throws too. A workbook-scoped name, INDEX in place of OFFSET, or the two in separate cells all load. Kiro found this in 17.16 and kept it out of its generator without a decision. Sheet-scoped names and OFFSET are both common in real workbooks, so this is more likely than the SORT cycle. One probe shows a workaround: leave that cell empty at build, add the names, then write the formula, and it loads with the right value. What should the rule be?" The label they chose:
+
+"Write them after names (Recommended)"
+
+The option text:
+
+"Kiro adds a design load step: a formula cell whose text uses a sheet-scoped name and calls OFFSET is built empty, then written in one batch after every name is added, before the spill re-set of step 5. I implement it with a failing test first, pin the throw and the workaround through the adapter, and drop the generator exclusion. Cost: a spec change and a new load path tested by one probe so far; if more shapes turn up, they would come back to you."
+
+## 2026-11-25: Property 9 follows requirement 7.4
+
+The owner was asked, for pull request #30 (Codex round 1, blocking 2): "Requirement 7.4 says a run's results equal those of loading the workbook again and running the same request. Design Property 9 and task 17.7 instead use a fresh load with the inputs already written into the constants. The two differ when a mark depends on load-time values. Example: B1 = MATCH(2,A1:A3,H1), where H1 = IF(C1=0,"",0) and C1 is 0 at load, so B1 carries the matchEmptyText mark (11.18). A run that assigns C1 = 1 keeps that mark and returns cannotTest, but the pre-written model loads with C1 = 1, so B1 has no mark and returns 2. The test's generator has no lookups, so it never sees this. Which reference should Property 9 use?" The label they chose:
+
+"Follow 7.4 (Recommended)"
+
+The option text:
+
+"Kiro rewrites Property 9 and task 17.7: the reference is a fresh load of the original model, then the same request. I change the test to match and add lookups to its generator, with a named example of the MATCH case. Cost: the property no longer checks recalculation against a model with the inputs built in; Property 10 and the run unit tests still cover writes."
+
+## 2026-11-25: Property 10 compares content and stable values
+
+The owner was asked, for pull request #30 (Codex round 1, blocking 3): "Property 10 says the full set of cell values of every sheet is equal before and after any valid run. Volatile formulas break that: B1 = A1+RAND() recalculates when a run writes and restores A1, so its raw value changes even though the restore is correct. The test excludes volatile formulas from its generator, which the property text does not allow. What should Property 10 compare?" The label they chose:
+
+"Content, plus stable values (Recommended)"
+
+The option text:
+
+"Kiro qualifies Property 10 and task 17.8: the serialized content of every cell is equal, and the value of every cell is equal except formula cells carrying a volatile mark (own or upstream), whose public result stays cannotTest. I add volatile formulas to the generator and test exactly that. Cost: a volatile cell's raw value is not checked, because it cannot be."
+
 ## 2026-11-25: Cyclic spill read as an array
 
 The owner was asked, for group 17 (found by Property 4 on the gate of 0c354d0): HyperFormula 3.5.0's buildFromSheets throws an internal 'Error: Unknown array' when one formula spills over its own range (A1 = SORT(A1:A3), a cycle) and another formula reads that range as an array (B15 = A1:A3). SUM(A1:A3) in that spot loads fine. Today that load becomes load_exception, and the user sees 'The engine stopped because of an internal fault. Open the file again', which fails the same way every time. Property 4 says 'for any workbook model'. What should the rule be? The label they chose:
