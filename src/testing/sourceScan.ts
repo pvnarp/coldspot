@@ -47,7 +47,8 @@ export const LOCKDOWN = 'src/worker/lockdown.ts';
 
 // Rules each allowed module is exempt from. In the lockdown the exemption covers naming and
 // replacing the APIs only: a call to one is reported there too (owner decision 2026-11-25,
-// "Tighten to name only").
+// "Tighten to name only"). Any read of an API's value is reported there, since a scan cannot follow
+// an alias (PR #37 review round 2, blocking).
 const EXEMPT: Readonly<Record<string, readonly RuleName[]>> = {
   [SAFE_LOG]: ['console.'],
   [FETCH_SAMPLE]: ['fetch('],
@@ -103,23 +104,23 @@ function isDeclaredName(node: ts.Identifier): boolean {
   );
 }
 
-// True when the name is called: `fetch(u)`, `new WebSocket(u)`, `self.fetch(u)`,
-// `globalThis['fetch'](u)`, `(fetch)(u)` or `fetch.call(self, u)` (also .apply and .bind).
-const INDIRECT_CALLS = new Set(['call', 'apply', 'bind']);
-function isCalled(node: ts.Node): boolean {
+// True when a use of an API name only names or replaces it: a string that is not a property key
+// read (`'fetch'`), the target of an assignment (`self.fetch = x`, `self['fetch'] = x`) or the
+// operand of typeof. Every other use reads the API's value, which is how a call starts:
+// `fetch(u)`, `Reflect.apply(fetch, ...)`, `const f = self.fetch` and a tagged template.
+// Limit: `self[name]` with a computed key is not seen.
+function namesOrReplaces(node: ts.Node): boolean {
   let target: ts.Node = node;
   const parent = target.parent;
-  if ((ts.isPropertyAccessExpression(parent) && parent.name === target) || (ts.isElementAccessExpression(parent) && parent.argumentExpression === target)) {
-    target = parent;
-  }
+  const isKey =
+    (ts.isPropertyAccessExpression(parent) && parent.name === target) ||
+    (ts.isElementAccessExpression(parent) && parent.argumentExpression === target);
+  if (isKey) target = parent;
+  else if (ts.isStringLiteralLike(node)) return true;
   while (ts.isParenthesizedExpression(target.parent)) target = target.parent;
   const outer = target.parent;
-  if ((ts.isCallExpression(outer) || ts.isNewExpression(outer)) && outer.expression === target) return true;
-  if (ts.isPropertyAccessExpression(outer) && outer.expression === target && INDIRECT_CALLS.has(outer.name.text)) {
-    const call = outer.parent;
-    return ts.isCallExpression(call) && call.expression === outer;
-  }
-  return false;
+  if (ts.isTypeOfExpression(outer)) return true;
+  return ts.isBinaryExpression(outer) && outer.operatorToken.kind === ts.SyntaxKind.EqualsToken && outer.left === target;
 }
 
 // Replaces every comment with spaces (newlines kept, so line numbers stay right), as the compiler
@@ -152,7 +153,7 @@ export function scanSource(file: string, source: string): readonly Violation[] {
   const scanText = (node: ts.Node, text: string, exactName: string): void => {
     const rule = NAME_RULES.get(exactName);
     if (rule !== undefined) {
-      report(node, rule, callsCount && isCalled(node));
+      report(node, rule, callsCount && !namesOrReplaces(node));
       return;
     }
     for (const [textRule, pattern] of WORD_RULES) {
@@ -166,7 +167,7 @@ export function scanSource(file: string, source: string): readonly Violation[] {
   const visit = (node: ts.Node): void => {
     if (ts.isIdentifier(node)) {
       const rule = NAME_RULES.get(node.text);
-      if (rule !== undefined && !isDeclaredName(node)) report(node, rule, callsCount && isCalled(node));
+      if (rule !== undefined && !isDeclaredName(node)) report(node, rule, callsCount && !namesOrReplaces(node));
     } else if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) {
       scanText(node, node.text, node.text);
     } else if (ts.isRegularExpressionLiteral(node)) {

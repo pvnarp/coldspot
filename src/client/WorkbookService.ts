@@ -146,7 +146,9 @@ export class WorkbookService {
   runScenario(request: ScenarioRequest): Promise<ScenarioOutcome> {
     // With no Web Workers nothing is loaded, and the engine is not tried again: one failure, one
     // record (PR #34 review round 2, blocking 3).
-    if (this.current.engineFailure?.kind === 'unsupported_browser') {
+    // A disposed service has no workbook, and it starts no worker (PR #37 review round 2, should
+    // fix 1).
+    if (this.disposed || this.current.engineFailure?.kind === 'unsupported_browser') {
       return Promise.reject(new ScenarioRejectedError({ code: 'no_workbook' }));
     }
     return this.engine.runScenario(request);

@@ -103,8 +103,22 @@ describe('source scan self-test: planted violations are caught', () => {
   it('lets the lockdown module name and replace the five Disabled_Network_APIs, but not call them', () => {
     const rule = (api: string): string => (api === 'fetch' ? 'fetch(' : api);
     for (const api of DISABLED_NETWORK_APIS) {
-      expect(scanSource(LOCKDOWN, `const a = '${api}';\nself.${api} = blocked;\nconst b = self[a];\nconst c = typeof ${api};`)).toEqual([]);
-      for (const call of [`${api}(u);`, `new ${api}(u);`, `self.${api}(u);`, `${api}.call(self, u);`, `globalThis['${api}'](u);`]) {
+      expect(
+        scanSource(LOCKDOWN, `const a = '${api}';\nself.${api} = blocked;\nself['${api}'] = blocked;\nconst b = self[a];\nconst c = typeof ${api};`),
+      ).toEqual([]);
+      // PR #37 review round 2, blocking: any read of the API's value is reported there, so a call
+      // through Reflect.apply, an alias or a tagged template is caught too.
+      for (const call of [
+        `${api}(u);`,
+        `new ${api}(u);`,
+        `self.${api}(u);`,
+        `${api}.call(self, u);`,
+        `globalThis['${api}'](u);`,
+        `Reflect.apply(${api}, self, [u]);`,
+        `const f = self.${api};`,
+        `const g = self['${api}'];`,
+        `${api}\`u\`;`,
+      ]) {
         expect(scanSource(LOCKDOWN, call).map((v) => v.rule)).toEqual([rule(api)]);
       }
       expect(scanSource('src/app/x.ts', `${api}(u);`).map((v) => v.rule)).toEqual([

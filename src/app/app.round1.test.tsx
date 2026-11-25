@@ -147,12 +147,15 @@ describe('blocking 2: unmounting after a load stops the engine worker', () => {
         return worker;
       },
     });
+    // The service unsubscribes before it closes the engine; close does nothing while one listens
+    // (round 2, should fix 2), so the listener is removed first, as dispose does.
     const failures: unknown[] = [];
-    engine.onFailure((failure) => failures.push(failure));
+    const off = engine.onFailure((failure) => failures.push(failure));
     const pending = engine.load(OLD, []).then(
       () => 'resolved',
       (error: unknown) => (error instanceof EngineFailureError ? 'rejected' : 'other'),
     );
+    off();
     engine.close();
     expect(await pending).toBe('rejected');
     expect(workers[0]?.terminated).toBe(true);
@@ -213,5 +216,59 @@ describe('should fix 3: no pass wording anywhere in the mounted app', () => {
     drop('notes.txt');
     await screen.findByRole('alert');
     expect(container.textContent).not.toMatch(PASS_WORDING);
+  });
+});
+
+// PR #37 review round 2 (Codex, head 37b6895, scoped to the blocking 2 fix and the lockdown scan).
+describe('round 2: closing the engine', () => {
+  const bytes = (): Promise<{ status: 'bytes'; bytes: ArrayBuffer }> => Promise.resolve({ status: 'bytes', bytes: new ArrayBuffer(8) });
+  const file = { name: 'old.xlsx', size: 8, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) } as unknown as File;
+  const run = { inputs: [], outputs: [{ sheet: 'Sheet1', address: 'B1' }] };
+
+  it('should fix 1: a disposed service answers a run with no_workbook and starts no worker', async () => {
+    const workers: FakeWorker[] = [];
+    const engine = new EngineClient({
+      createWorker: (): WorkerLike => {
+        const worker = new FakeWorker();
+        workers.push(worker);
+        return worker;
+      },
+    });
+    const service = new WorkbookService({ engine, ownsEngine: true, importer: new ImportClient({ createWorker: () => new ImportWorker(OLD, false) }), readBytes: bytes });
+    await service.open({ kind: 'files', files: [file] });
+    service.dispose();
+    const error: unknown = await service.runScenario(run).catch((caught: unknown) => caught);
+    expect((error as { rejection?: unknown }).rejection).toEqual({ code: 'no_workbook' });
+    expect(workers).toHaveLength(1);
+    expect(workers[0]?.terminated).toBe(true);
+  });
+
+  it('should fix 2: close does not stop an engine that a live service still listens to', async () => {
+    const worker = new FakeWorker();
+    const engine = new EngineClient({ createWorker: () => worker });
+    const service = new WorkbookService({ engine, importer: new ImportClient({ createWorker: () => new ImportWorker(OLD, false) }), readBytes: bytes });
+    await service.open({ kind: 'files', files: [file] });
+    engine.close();
+    expect(worker.terminated).toBe(false);
+    expect(service.state.phase).toBe('ready');
+    await expect(service.runScenario(run)).resolves.toBeDefined();
+  });
+
+  it('should fix 3: close after a failure keeps the failed state, so a run starts no worker', async () => {
+    const workers: FakeWorker[] = [];
+    const engine = new EngineClient({
+      createWorker: (): WorkerLike => {
+        const worker = new FakeWorker({ onRequest: () => 'error' });
+        workers.push(worker);
+        return worker;
+      },
+    });
+    await engine.load(OLD, []).catch(() => undefined);
+    expect(engine.state).toBe('failed');
+    engine.close();
+    expect(engine.state).toBe('failed');
+    const error: unknown = await engine.runScenario(run).catch((caught: unknown) => caught);
+    expect((error as { rejection?: unknown }).rejection).toEqual({ code: 'no_workbook' });
+    expect(workers).toHaveLength(1);
   });
 });
