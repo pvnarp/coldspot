@@ -39,7 +39,7 @@ export interface Fault {
 }
 
 export type EngineRequest =
-  | { id: number; type: 'load'; model: WorkbookModel }
+  | { id: number; type: 'load'; model: WorkbookModel; notices: Finding[] }
   | { id: number; type: 'run'; request: ScenarioRequest };
 
 // A branch that carries no run result. The three fields are declared as optional never, so a value
