@@ -6,8 +6,10 @@ export default defineConfig({
   test: {
     environment: 'node',
     // Property tests take 4 to 11 seconds each when the whole suite runs in parallel, and the
-    // gate runs it beside other work. The 5 second default failed the gate once on 9319c34 with
-    // one test over it (PR #30). A test that needs more still sets its own timeout.
+    // gate runs it beside other work. The gate failed once on 9319c34 with one unnamed test, and
+    // 22 reruns did not repeat it; the 5 second default is the suspected cause, because Property
+    // 15 took 5.1 seconds under full load (PR #30). Not confirmed. A test that needs more still
+    // sets its own timeout.
     testTimeout: 60_000,
     include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.ts'],
     exclude: ['e2e/**', 'node_modules/**', 'dist/**'],
