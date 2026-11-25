@@ -8,8 +8,12 @@ import type { MockInstance } from 'vitest';
 
 const MARKER = 'MARKER-cell-text-5531';
 const NAMES = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'importScripts'];
+// The form of each call the design names (Testing Strategy, "Lockdown tests"): XMLHttpRequest,
+// WebSocket and EventSource are called with `new` (PR #31 review round 2, should fix 3).
+const WITH_NEW = new Set(['XMLHttpRequest', 'WebSocket', 'EventSource']);
 
 type Callable = (...args: unknown[]) => unknown;
+type Constructable = new (...args: unknown[]) => unknown;
 
 function capture(run: () => unknown): unknown {
   try {
@@ -25,10 +29,17 @@ describe('Import_Worker entry lockdown', () => {
     const consoleSpies: MockInstance[] = (['error', 'log', 'warn', 'info', 'debug'] as const).map((name) =>
       vi.spyOn(console, name).mockImplementation(() => undefined),
     );
-    const requestSpy = vi.fn();
+    // A recording stand-in for each of the five names, in place before the entry loads: a call
+    // that reached one would be a request (PR #31 review round 2, should fix 3).
+    const recorded: string[] = [];
+    const stand = (name: string): Callable =>
+      function standIn(): void {
+        recorded.push(name);
+      };
+    const standIns = new Map(NAMES.map((name) => [name, stand(name)]));
     const posted: unknown[] = [];
     vi.stubGlobal('WorkerGlobalScope', class {});
-    vi.stubGlobal('fetch', requestSpy);
+    for (const [name, standIn] of standIns) vi.stubGlobal(name, standIn);
     vi.stubGlobal('postMessage', (message: unknown): void => {
       posted.push(message);
     });
@@ -39,13 +50,15 @@ describe('Import_Worker entry lockdown', () => {
 
     for (const name of NAMES) {
       const replaced: unknown = Reflect.get(globalThis, name);
-      expect(replaced).not.toBe(requestSpy);
-      const error = capture(() => (replaced as Callable)(MARKER, { body: MARKER }));
+      expect(replaced).not.toBe(standIns.get(name));
+      const error = WITH_NEW.has(name)
+        ? capture(() => new (replaced as Constructable)(MARKER, { body: MARKER }))
+        : capture(() => (replaced as Callable)(MARKER, { body: MARKER }));
       expect(isNetworkDisabledError(error)).toBe(true);
       expect((error as Error).message).toBe(`${name} is disabled in this worker.`);
       expect((error as Error).message).not.toContain(MARKER);
     }
-    expect(requestSpy).not.toHaveBeenCalled();
+    expect(recorded).toEqual([]);
 
     // The entry attached the handler to the global scope, which answers bad input with a fault.
     const handler = Reflect.get(globalThis, 'onmessage') as ((event: { data: unknown }) => void) | null;
