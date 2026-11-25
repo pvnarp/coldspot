@@ -575,7 +575,7 @@ Conventions that apply to every task:
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 24. React UI (`src/app`)
-  - [ ] 24.1 Implement the drop zone, sample list and workbook summary
+  - [x] 24.1 Implement the drop zone, sample list and workbook summary
     - Create `src/app/DropZone.tsx` (accepts a drop and a file picker selection and passes `File[]` to the service; resets the file input value after each selection so the same file can be chosen again), `src/app/SampleList.tsx` (lists the manifest and labels each entry "Invented test material") and `src/app/WorkbookSummary.tsx` (file name, sheet names with hidden sheets marked, the formula count per sheet). The drop zone and sample list are disabled while a load is in flight.
     - Component tests (Testing Library, jsdom): a drop and a picker selection each call one open function with the files; two dropped files are passed on as two; the sample label appears for every sample; the summary shows hidden sheets and counts an array formula once.
     - _Requirements: 1.1, 1.2, 1.4, 2.1, 2.2, 3.7_
