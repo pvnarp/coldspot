@@ -2,16 +2,16 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { formatColumn, parseCellAddress } from '../model/address';
 import type { CellResult, ScalarValue, ScenarioRequest } from '../model/results';
-import type { CellModel, ConstantValue, WorkbookModel } from '../model/workbook';
+import type { CellModel, WorkbookModel } from '../model/workbook';
 import { arbWorkbookModel } from '../testing/arbWorkbook';
 import { FormulaEngine } from './FormulaEngine';
 
 // Limit: this property runs through Vitest in the container (the session is headless), not in the
-// Kiro IDE. It compares the engine with itself (a run against a fresh load of the same model with
-// the inputs written into the constants), as the design's "Limits of the tests" says. It does not
-// compare HyperFormula with any other implementation. The generated formulas are the simple ones
-// of `arbWorkbookModel`, which hold no lookup function, so load-time lookup warnings (which read
-// the constants at load time) are not part of what this test compares.
+// Kiro IDE. It compares the engine with itself: a run on an engine that has already run up to two
+// other requests against the same request on a fresh load of the original model (requirement 7.4;
+// owner decision 2026-11-25, "Property 9 follows requirement 7.4"). It does not compare HyperFormula
+// with any other implementation, and it does not check recalculation against a model with the
+// inputs built in (the decision names that cost; Property 10 and the run unit tests cover writes).
 
 interface Target {
   sheet: string; // as spelled in the request
@@ -68,6 +68,7 @@ const arbValue: fc.Arbitrary<ScalarValue> = fc.oneof(
 
 interface Scenario {
   model: WorkbookModel;
+  earlier: ScenarioRequest[];
   request: ScenarioRequest;
 }
 
@@ -75,7 +76,24 @@ interface Scenario {
 // results often. A seed constant is added only where the sheet holds no cell and no array range
 // covers the address.
 const SEED_ADDRESSES: readonly string[] = ['A1', 'A2', 'A3', 'B2', 'C3'];
-const SEED_FORMULAS: readonly string[] = ['A1+1', 'SUM(A1:A3)', '"text"&A1', 'B2*C3', 'IF(A1>0,1,2)', 'A1&B2'];
+// The lookups (PR #30 review round 1, blocking 2) include a MATCH whose mode reads F56, a cell that
+// holds empty text when C3 holds its seed value 5 at load (11.18), so a run that writes C3 keeps a
+// mark that a model with the input built in would not carry.
+const SEED_FORMULAS: readonly string[] = [
+  'A1+1',
+  'SUM(A1:A3)',
+  '"text"&A1',
+  'B2*C3',
+  'IF(A1>0,1,2)',
+  'A1&B2',
+  'IF(C3=5,"",0)',
+  'MATCH(2,A1:A3,F56)',
+  'VLOOKUP(2,A1:B3,2,TRUE)',
+  'MATCH(A2,A1:A3,1)',
+  'HLOOKUP(2,A1:C1,1)',
+  '_xlfn.XLOOKUP(A1,A1:A3,B1:B3,"nf",-1)',
+];
+const LOOKUP_FORMULA = /LOOKUP\(|MATCH\(/;
 
 function coveredBy(cell: CellModel): string[] {
   if (cell.kind !== 'formula' || cell.arrayRange === undefined) return [];
@@ -110,7 +128,7 @@ function withSeeds(model: WorkbookModel): WorkbookModel {
 // A valid request for the model: inputs on constant cells only, each cell once (by sheet
 // in lower case and canonical address), any spelling of the sheet and address; outputs on any cell,
 // repeats allowed.
-const arbScenario: fc.Arbitrary<Scenario> = arbWorkbookModel.map(withSeeds).chain((model) => {
+function arbRequestFor(model: WorkbookModel): fc.Arbitrary<ScenarioRequest> {
   const targets = targetsOf(model);
   // 8.x: an input on a formula cell or on an empty cell is rejected, so inputs go to constants only.
   const assignable = targets.filter((target) => target.kind === 'constant');
@@ -139,7 +157,7 @@ const arbScenario: fc.Arbitrary<Scenario> = arbWorkbookModel.map(withSeeds).chai
     arbOutputTarget.chain((target) => spelled(target).map((where) => ({ target, where }))),
     { maxLength: 8 },
   );
-  return fc.tuple(arbInputs, arbOutputs).map(([inputs, outputs]): Scenario => {
+  return fc.tuple(arbInputs, arbOutputs).map(([inputs, outputs]): ScenarioRequest => {
     const seen = new Set<string>();
     const request: ScenarioRequest = { inputs: [], outputs: [] };
     for (const input of inputs) {
@@ -150,16 +168,16 @@ const arbScenario: fc.Arbitrary<Scenario> = arbWorkbookModel.map(withSeeds).chai
       request.inputs.push({ sheet: input.where.sheet, address: input.where.address, value: input.value });
     }
     for (const output of outputs) request.outputs.push({ sheet: output.where.sheet, address: output.where.address });
-    return { model, request };
+    return request;
   });
-});
-
-function constantOf(value: ScalarValue): ConstantValue | null {
-  if (value === null) return null;
-  if (typeof value === 'number') return { type: 'number', value };
-  if (typeof value === 'boolean') return { type: 'boolean', value };
-  return { type: 'text', value };
 }
+
+// The request under test, after up to two other requests run on the same engine.
+const arbScenario: fc.Arbitrary<Scenario> = arbWorkbookModel.map(withSeeds).chain((model) =>
+  fc
+    .record({ earlier: fc.array(arbRequestFor(model), { maxLength: 2 }), request: arbRequestFor(model) })
+    .map(({ earlier, request }): Scenario => ({ model, earlier, request })),
+);
 
 function rowMajor(a: CellModel, b: CellModel): number {
   const left = parseCellAddress(a.address);
@@ -168,29 +186,9 @@ function rowMajor(a: CellModel, b: CellModel): number {
   return left.row - right.row || left.column - right.column;
 }
 
-// The model with every input written into its constant cell: null empties the cell, any other value
-// becomes a constant of its own type.
-function withInputsWritten(model: WorkbookModel, request: ScenarioRequest): WorkbookModel {
-  return {
-    ...model,
-    sheets: model.sheets.map((sheet) => {
-      const written = new Map<string, ScalarValue>();
-      for (const input of request.inputs) {
-        if (input.sheet.toLowerCase() === sheet.name.toLowerCase()) written.set(canonicalOf(input.address), input.value);
-      }
-      const cells: CellModel[] = sheet.cells.filter((cell) => !written.has(cell.address));
-      for (const [address, value] of written) {
-        const constant = constantOf(value);
-        if (constant !== null) cells.push({ address, kind: 'constant', value: constant });
-      }
-      return { ...sheet, cells: cells.sort(rowMajor) };
-    }),
-  };
-}
-
 describe('scenario run against a fresh load', () => {
-  // Feature: workbook-import-formula-runner, Property 9: A scenario run equals a fresh load with the inputs written in
-  it('returns the results of a fresh engine with the inputs written into the constants, in a finite non-negative duration', () => {
+  // Feature: workbook-import-formula-runner, Property 9: A scenario run equals the same run on a fresh load
+  it('returns the results of the same request on a fresh load of the original model, in a finite non-negative duration', () => {
     let compared = 0;
     let skippedPartial = 0;
     let withInputs = 0;
@@ -201,21 +199,27 @@ describe('scenario run against a fresh load', () => {
     let errorOutputs = 0;
     let valueOutputs = 0;
     let outputsOnInputCells = 0;
+    let afterEarlierRuns = 0;
+    let lookupOutputs = 0;
+    let matchEmptyTextOutputs = 0;
 
     fc.assert(
-      fc.property(arbScenario, ({ model, request }) => {
+      fc.property(arbScenario, ({ model, earlier, request }) => {
         const active = new FormulaEngine();
         if (active.load(model).status !== 'loaded') {
           skippedPartial += 1;
           return;
         }
+        for (const before of earlier) active.run(before);
+        if (earlier.length > 0) afterEarlierRuns += 1;
         const outcome = active.run(request);
 
-        // The fresh engine: a new facade, a new load, nothing run on it before.
+        // The fresh engine: a new facade, a load of the original model, nothing run on it before,
+        // then the same request (7.4).
         const fresh = new FormulaEngine();
-        const freshModel = withInputsWritten(model, request);
-        expect(fresh.load(freshModel).status).toBe('loaded');
-        const reference = fresh.run({ inputs: [], outputs: request.outputs });
+        expect(fresh.load(model).status).toBe('loaded');
+        const reference = fresh.run(request);
+        expect(outcome.results).toEqual(reference.results);
 
         compared += 1;
         if (request.inputs.length > 0) withInputs += 1;
@@ -244,7 +248,12 @@ describe('scenario run against a fresh load', () => {
             return;
           }
           readOutputs += 1;
-          expect(actual).toEqual(reference.results[index]);
+          const sheet = model.sheets.find((s) => s.name.toLowerCase() === output.sheet.toLowerCase());
+          const cell = sheet?.cells.find((c) => c.address === canonicalOf(output.address));
+          if (cell?.kind === 'formula' && LOOKUP_FORMULA.test(cell.formula)) lookupOutputs += 1;
+          if (actual?.kind === 'cannotTest' && actual.reasons.some((r) => r.type === 'matchEmptyText')) {
+            matchEmptyTextOutputs += 1;
+          }
           if (actual?.kind === 'cannotTest') cannotTestOutputs += 1;
           else if (actual?.kind === 'error') errorOutputs += 1;
           else if (actual?.kind === 'value') valueOutputs += 1;
@@ -264,5 +273,47 @@ describe('scenario run against a fresh load', () => {
     expect(errorOutputs).toBeGreaterThan(0);
     expect(valueOutputs).toBeGreaterThan(0);
     expect(skippedPartial).toBeLessThan(compared);
+    expect(afterEarlierRuns).toBeGreaterThan(0);
+    expect(lookupOutputs).toBeGreaterThan(0);
+    expect(matchEmptyTextOutputs).toBeGreaterThan(0);
   }, 120_000);
+
+  // The named example of the design (Property 9): the mark depends on a load-time value, so the run
+  // keeps it, the same as the run on a fresh load, while a model with the input built in loses it.
+  it('keeps a load-time matchEmptyText mark when a run changes the cell the mode reads', () => {
+    const modelWith = (c1: number): WorkbookModel => ({
+      fileName: 'p9.xlsx',
+      date1904: false,
+      sheets: [
+        {
+          name: 'S',
+          visibility: 'visible',
+          cells: [
+            { address: 'A1', kind: 'constant', value: { type: 'number', value: 1 } },
+            { address: 'B1', kind: 'formula', formula: 'MATCH(2,A1:A3,H1)' },
+            { address: 'C1', kind: 'constant', value: { type: 'number', value: c1 } },
+            { address: 'H1', kind: 'formula', formula: 'IF(C1=0,"",0)' },
+            { address: 'A2', kind: 'constant', value: { type: 'number', value: 2 } },
+            { address: 'A3', kind: 'constant', value: { type: 'number', value: 3 } },
+          ],
+        },
+      ],
+      names: [],
+      externalLinks: [],
+    });
+    const request: ScenarioRequest = { inputs: [{ sheet: 'S', address: 'C1', value: 1 }], outputs: [{ sheet: 'S', address: 'B1' }] };
+
+    const active = new FormulaEngine();
+    expect(active.load(modelWith(0)).status).toBe('loaded');
+    const outcome = active.run(request);
+    expect(outcome.results).toEqual([{ kind: 'cannotTest', reasons: [{ type: 'matchEmptyText' }] }]);
+
+    const fresh = new FormulaEngine();
+    expect(fresh.load(modelWith(0)).status).toBe('loaded');
+    expect(fresh.run(request).results).toEqual(outcome.results);
+
+    const builtIn = new FormulaEngine();
+    expect(builtIn.load(modelWith(1)).status).toBe('loaded');
+    expect(builtIn.run({ inputs: [], outputs: request.outputs }).results).toEqual([{ kind: 'value', value: 2 }]);
+  });
 });
