@@ -132,3 +132,36 @@ describe('PR #30 review round 1, should fix 9: a circular input beside a differe
     expect(state.starts).toBeLessThanOrEqual(100 * copies);
   }, 120000);
 });
+
+describe('PR #30 review round 2, should fix 9: copied formulas on the sheet of the circular cell', () => {
+  it('tests a range only against the cycle cells it can overlap', () => {
+    const copies = 1500;
+    const cells = [f('A1', 'A1')];
+    for (let i = 1; i <= copies; i += 1) cells.push(f(`D${i}`, `$A$1+SUM(B${i}:C${i})`));
+    const m = model([sheet('Data', cells)]);
+    const state = { armed: false, starts: 0 };
+    const build = patching((engine) => ({
+      precedents: (node): EngineNode[] =>
+        engine.precedents(node).map((next): EngineNode => {
+          if (!state.armed || next.kind !== 'range') return next;
+          const end = next.end;
+          const start = next.start;
+          return {
+            kind: 'range',
+            end,
+            get start() {
+              state.starts += 1;
+              return start;
+            },
+          };
+        }),
+    }));
+    const findings = run(m, build, () => {
+      state.armed = true;
+    });
+    expect(circles(findings)).toEqual([['Data!A1']]);
+    // Every D cell shows #CYCLE! and reads a range on the same sheet that holds no cycle cell, so
+    // a scan of every candidate of the sheet for each distinct range makes copies * copies steps.
+    expect(state.starts).toBeLessThanOrEqual(100 * copies);
+  }, 120000);
+});

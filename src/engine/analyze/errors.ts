@@ -10,6 +10,9 @@ import { rethrowFault } from './faults';
 import { resolvedPrecedents } from './graphReads';
 import { markKey } from './marks';
 import type { ReadonlyMarks } from './marks';
+import type { CoverBox } from '../../import/arrayCover';
+import { indexBoxes } from './boxIndex';
+import type { BoxQuery } from './boxIndex';
 import { spillBounds } from './spillBounds';
 
 // Error-value and cycle Findings (design, "analyze steps" 3 and 4; requirements 10.1, 10.3, 10.5
@@ -137,39 +140,49 @@ export function analyzeErrors(
     const anchor = byEngineAddress.get(`${extent.anchor.sheet}:${extent.anchor.row}:${extent.anchor.col}`);
     return anchor !== undefined && insideFootprint(anchor.key, sheet, row0, col0) ? anchor : undefined;
   };
-  const touches = (c: FormulaCell, range: EngineRange): boolean => {
-    if (c.sheetId !== range.start.sheet) return false;
-    const row = c.row - 1;
-    const col = c.column - 1;
-    if (row >= range.start.row && row <= range.end.row && col >= range.start.col && col <= range.end.col) {
-      return true;
+  // Each cycle cell as boxes, its own cell and its array footprint, indexed per sheet, so a range
+  // is compared only with the boxes it can overlap and not with every cycle cell of its sheet (PR
+  // #30 review round 2, should fix 9; round 1 split the scan by sheet). A range touches a cell
+  // when it holds the cell or overlaps its footprint, as before.
+  const ordinal = new Map<string, number>();
+  cycleCells.forEach((c, i) => ordinal.set(c.key, i));
+  const boxOwners = new Map<string, string[]>();
+  const boxesBySheet = new Map<number, CoverBox[]>();
+  const boxKey = (sheet: number, b: CoverBox): string => `${sheet}:${b.column1}:${b.row1}:${b.column2}:${b.row2}`;
+  const addBox = (c: FormulaCell, box: CoverBox): void => {
+    const key = boxKey(c.sheetId, box);
+    const owners = boxOwners.get(key);
+    if (owners !== undefined) {
+      owners.push(c.key);
+      return;
     }
-    const own = footprints.get(c.key);
-    return (
-      own !== undefined &&
-      own.start.row <= range.end.row &&
-      own.end.row >= range.start.row &&
-      own.start.col <= range.end.col &&
-      own.end.col >= range.start.col
-    );
+    boxOwners.set(key, [c.key]);
+    const list = boxesBySheet.get(c.sheetId);
+    if (list === undefined) boxesBySheet.set(c.sheetId, [box]);
+    else list.push(box);
   };
-  // The cycle cells of each sheet, so a range is tested only against the cells of its own sheet
-  // (PR #30 review round 1, should fix 9).
-  const cycleCellsBySheet = new Map<number, FormulaCell[]>();
   for (const c of cycleCells) {
-    const list = cycleCellsBySheet.get(c.sheetId);
-    if (list === undefined) cycleCellsBySheet.set(c.sheetId, [c]);
-    else list.push(c);
+    addBox(c, { column1: c.column - 1, row1: c.row - 1, column2: c.column - 1, row2: c.row - 1 });
+    const own = footprints.get(c.key);
+    if (own !== undefined) {
+      addBox(c, { column1: own.start.col, row1: own.start.row, column2: own.end.col, row2: own.end.row });
+    }
   }
-  // The cycle cells that one range expression touches, computed once for each distinct range.
+  const queries = new Map<number, BoxQuery>();
+  for (const [sheet, boxes] of boxesBySheet) queries.set(sheet, indexBoxes(boxes));
+  // The cycle cells that one range expression touches, computed once for each distinct range, in
+  // the order of `cycleCells`.
   const rangeTargets = new Map<string, string[]>();
   const targetsOfRange = (range: EngineRange): string[] => {
     const { start, end } = range;
     const id = `${start.sheet}:${start.row}:${start.col}:${end.row}:${end.col}`;
     let found = rangeTargets.get(id);
     if (found === undefined) {
-      found = [];
-      for (const c of cycleCellsBySheet.get(start.sheet) ?? []) if (touches(c, range)) found.push(c.key);
+      const hits = new Set<string>();
+      queries.get(start.sheet)?.(start.col, start.row, end.col, end.row, (box) => {
+        for (const key of boxOwners.get(boxKey(start.sheet, box)) ?? []) hits.add(key);
+      });
+      found = [...hits].sort((a, b) => (ordinal.get(a) ?? 0) - (ordinal.get(b) ?? 0));
       rangeTargets.set(id, found);
     }
     return found;
