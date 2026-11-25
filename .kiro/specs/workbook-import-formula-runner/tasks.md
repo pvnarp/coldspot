@@ -546,7 +546,7 @@ Conventions that apply to every task:
     - Property-based test: Kiro runs property-based tests only in the IDE. Every Finding appears in exactly one group matching its kind, in the fixed group order; a cell with Findings of two kinds appears once in each; a cell with several reasons has one row per reason in the order of 9.2; each cell row has its sheet, address, formula text and message; the partial-load entry comes first; no row carries a pass status or pass wording.
 
 - [ ] 22. Content Security Policy, `_headers` and Node-side network tests
-  - [ ] 22.1 Implement the policy source
+  - [x] 22.1 Implement the policy source
     - Create `src/security/csp.ts`: `buildPolicy(mode)` for `production` and `development`, with renderers for a header value, a meta `content` value (without `frame-ancestors`, `report-uri` and `sandbox`) and the text of a `_headers` file with exactly one rule, `/*`, and one `Content-Security-Policy` line. The production policy is the one in Decision 2 (`default-src 'none'`, `connect-src 'self'`, `worker-src 'self'`, and so on). The development policy allows what the React plugin and HMR need and is never asserted against the strict policy.
     - Unit tests: no `*`, no `http:` or `https:` scheme source, no `unsafe-eval`, no `unsafe-inline` in production, `connect-src` is exactly `'self'`, `worker-src 'self'`, and the meta value and `_headers` text come from the same function. The `_headers` text has exactly one path rule `/*` with exactly one policy line equal to the production header value.
     - _Requirements: 16.9, 16.10_
