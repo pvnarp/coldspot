@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
+import { CONSOLE_WRITERS } from '../testing/consoleWriters';
 import type { ScenarioRequest } from '../model/results';
 import type { WorkbookModel } from '../model/workbook';
 import type { EngineRequest } from './protocol';
@@ -50,9 +51,7 @@ const MARKED_MODEL = {
 
 describe('Engine_Worker entry lockdown', () => {
   it('disables the five names, leaks no marker, maps the error to network_disabled and records no request', async () => {
-    const consoleSpies: MockInstance[] = (['error', 'log', 'warn', 'info', 'debug'] as const).map((name) =>
-      vi.spyOn(console, name).mockImplementation(() => undefined),
-    );
+    const consoleSpies: MockInstance[] = CONSOLE_WRITERS.map((name) => vi.spyOn(console, name).mockImplementation(() => undefined));
     // A recording stand-in for each of the five names, in place before the entry loads: a call
     // that reached one would be a request (PR #31 review round 1, should fix 1).
     const recorded: string[] = [];

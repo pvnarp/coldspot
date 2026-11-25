@@ -5,6 +5,7 @@ import type { Finding } from '../../model/findings';
 import type { CellModel, ConstantValue, DefinedNameModel, ErrorLiteral, WorkbookModel } from '../../model/workbook';
 import { f, model, num, sheet } from '../../testing/analysisFixtures';
 import { analyze } from '../analyze';
+import { FormulaEngine } from '../FormulaEngine';
 import { loadWorkbook } from '../loadWorkbook';
 import { runScenario } from '../scenario';
 import { markKey } from './marks';
@@ -868,6 +869,58 @@ describe('computed lookup range (11.9, 11.8)', () => {
       reference.engine.destroy();
     }
   }
+
+  // Through the facade, the way the worker host loads and runs (PR #32 review round 1, should
+  // fix 2): the Findings come only from the load, and a run must not analyze the workbook again.
+  function facadeRunAfter(
+    inputs: number[],
+    assigned: number[],
+  ): { findings: Finding[]; unchanged: boolean; analyses: number; values: unknown } {
+    let analyses = 0;
+    const engine = new FormulaEngine({
+      analyze: (loaded, m) => {
+        analyses += 1;
+        return analyze(loaded, m);
+      },
+    });
+    const outcome = engine.load(build(inputs));
+    if (outcome.status !== 'loaded') throw new Error('expected loaded');
+    const before = structuredClone(outcome.findings);
+    const ran = engine.run({
+      inputs: assigned.map((value, i) => ({ sheet: 'S', address: `B${i + 1}`, value })),
+      outputs: [1, 2, 3].map((row) => ({ sheet: 'S', address: `A${row}` })),
+    });
+    return {
+      findings: before,
+      unchanged: JSON.stringify(outcome.findings) === JSON.stringify(before),
+      analyses,
+      values: ran.results,
+    };
+  }
+
+  it('through the facade, a run that unsorts a sorted range analyzes nothing again and changes no Finding', () => {
+    const r = facadeRunAfter([1, 2, 3], [9, 0, -5]);
+    expect(r.values).toEqual([
+      { kind: 'value', value: 18 },
+      { kind: 'value', value: 0 },
+      { kind: 'value', value: -10 },
+    ]);
+    expect(r.findings).toEqual([]);
+    expect(r.unchanged).toBe(true);
+    expect(r.analyses).toBe(1);
+  });
+
+  it('through the facade, a run that sorts an unsorted range keeps the load-time warning and analyzes nothing again', () => {
+    const r = facadeRunAfter([3, 1, 2], [1, 2, 3]);
+    expect(r.values).toEqual([
+      { kind: 'value', value: 2 },
+      { kind: 'value', value: 4 },
+      { kind: 'value', value: 6 },
+    ]);
+    expect(r.findings).toEqual([warning('VLOOKUP(4,A1:C3,3)')]);
+    expect(r.unchanged).toBe(true);
+    expect(r.analyses).toBe(1);
+  });
 
   it('case one: sorted at load gives no warning, and a run that unsorts the range leaves the Findings unchanged', () => {
     const r = runAfter([1, 2, 3], [9, 0, -5]);

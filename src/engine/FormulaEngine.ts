@@ -40,6 +40,16 @@ function formulaTexts(model: WorkbookModel): Map<string, Map<string, string>> {
 
 // The facade of the formula engine (design, "Engine facade"): load, run and the model's formula
 // text. It holds one active workbook at a time.
+// A cheap read of the old instance after its destroy threw: the id of its first sheet.
+function stillAnswers(active: ActiveWorkbook): boolean {
+  try {
+    const first = active.loaded.sheetKeys.values().next();
+    return first.done === true || active.loaded.engine.sheetId(first.value) !== undefined;
+  } catch {
+    return false;
+  }
+}
+
 export class FormulaEngine {
   private active: ActiveWorkbook | undefined;
   private readonly parts: FormulaEngineParts;
@@ -66,6 +76,7 @@ export class FormulaEngine {
     // as it was (PR #30 review round 1, should fix 1).
     let next: ActiveWorkbook;
     let outcome: LoadOutcome;
+    let destroyingOld = false;
     try {
       const analysis = (this.parts.analyze ?? analyzeWorkbook)(loaded, model);
       next = { loaded, analysis, formulas: formulaTexts(model) };
@@ -74,6 +85,7 @@ export class FormulaEngine {
         summary: summarize(model),
         findings: orderFindings(model, [analysis.findings, notices]),
       };
+      destroyingOld = true;
       this.active?.loaded.engine.destroy();
     } catch (error) {
       // The failure is what the host reports (step 7), so a destroy that also throws does not
@@ -83,6 +95,11 @@ export class FormulaEngine {
       } catch {
         // Ignored: the original failure is rethrown below.
       }
+      // A destroy of the old instance that threw may have released it first. The old workbook is
+      // kept only while its engine still answers; otherwise there is no workbook, and a run is the
+      // no_workbook rejection rather than a call into a destroyed engine (PR #32 review round 1,
+      // should fix 4).
+      if (destroyingOld && this.active !== undefined && !stillAnswers(this.active)) this.active = undefined;
       throw error;
     }
     this.active = next;

@@ -1,4 +1,4 @@
-import { parseCellAddress } from '../../model/address';
+import { formulaCellCanonical } from './formulaCell';
 import { hasIndexOrOffsetCall, type FormulaCall } from './calls';
 import {
   expandNames,
@@ -39,12 +39,12 @@ function skipWhitespace(tokens: readonly FormulaToken[], from: number): number {
   return i;
 }
 
-// Canonical address of a cell token. The address parser decides where `$` may stand, so `A$$1`
-// and `A1$` are not cells.
+// Canonical address of a cell token, read as formula text writes a cell (`references.ts`): `$` may
+// stand once before the column and once before the row, so `A$$1` and `A1$` are not cells, and the
+// row may have leading zeros, so `H01` is `H1` (PR #32 review round 1, blocking 1).
 function canonicalOf(token: FormulaToken | undefined): string | null {
   if (token === undefined || token.kind !== 'name') return null;
-  const parsed = parseCellAddress(token.text);
-  return parsed.ok ? parsed.canonical : null;
+  return formulaCellCanonical(token.text);
 }
 
 interface Corner {

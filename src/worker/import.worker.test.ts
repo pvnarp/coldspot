@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
+import { CONSOLE_WRITERS } from '../testing/consoleWriters';
 import { buildZip } from '../testing/packageBuilder';
 import { worksheetXml, xlsxParts } from '../testing/xlsxParts';
 import type { ImportRequest } from './protocol';
@@ -29,9 +30,7 @@ function capture(run: () => unknown): unknown {
 
 describe('Import_Worker entry lockdown', () => {
   it('disables the five names, leaks no marker and records no request', async () => {
-    const consoleSpies: MockInstance[] = (['error', 'log', 'warn', 'info', 'debug'] as const).map((name) =>
-      vi.spyOn(console, name).mockImplementation(() => undefined),
-    );
+    const consoleSpies: MockInstance[] = CONSOLE_WRITERS.map((name) => vi.spyOn(console, name).mockImplementation(() => undefined));
     // A recording stand-in for each of the five names, in place before the entry loads: a call
     // that reached one would be a request (PR #31 review round 2, should fix 3).
     const recorded: string[] = [];

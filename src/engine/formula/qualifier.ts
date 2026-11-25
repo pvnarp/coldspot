@@ -1,4 +1,4 @@
-import { parseCellAddress } from '../../model/address';
+import { formulaCell } from './formulaCell';
 import type { FormulaToken } from './tokenize';
 
 // Shared reader for the front of a reference operand (design, "Name expansion" and "Table shape").
@@ -42,8 +42,10 @@ function unquote(text: string): string {
   return text.slice(1, closed ? -1 : undefined).replace(/''/g, "'");
 }
 
+// A cell as formula text writes it (`formulaCell.ts`), so a padded row (`H01`) is a cell here too
+// (PR #32 review round 2, blocking).
 function isCellAddress(text: string): boolean {
-  return parseCellAddress(text).ok;
+  return formulaCell(text) !== null;
 }
 
 // A column such as `A` or `$XFD`. The address parser decides whether letters and dollar signs

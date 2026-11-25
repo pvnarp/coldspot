@@ -462,7 +462,7 @@ Conventions that apply to every task:
     - Test: each of the eight files passes when its fast-check seed is fixed to each of at least 20 different values, so no floor depends on the seed. Report the seeds used.
     - _Requirements: Testing Strategy, "Coverage floors"_
 
-- [ ] 19. Checkpoint - Engine and workers
+- [x] 19. Checkpoint - Engine and workers
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 

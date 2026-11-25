@@ -1629,7 +1629,7 @@ Unit tests and property-based tests are both needed. Property tests cover the un
 
 - A fake `Worker` that runs `host.ts` in-process (through a fake port) for client and service tests. It can be told to drop a response, throw, emit `error`, stay silent, or fail the restore after a run (the restore batch throws, or leaves a cell at a different value), with fake timers for the 10 000 ms boundary (9 999 ms must not fail).
 - A fake Import_Worker with a controllable answer delay, a fake File reader (an object whose `arrayBuffer()` settles when the test says so) and a fake sample fetch (honors an `AbortSignal` or ignores it, as the test chooses) with their own delays, and a fake clock, for the 30 000 ms import limit (Property 32) and the 15 000 ms read and fetch limits (Property 35). The check that the timer excludes the engine load uses a fake Engine_Worker with its own delay. A counting fake `Worker` constructor checks that no Import_Worker is created after a read or fetch stop.
-- A reference evaluator for a small arithmetic grammar, used only in Property 5 and 9. It is independent of HyperFormula, so those tests compare two implementations.
+- A reference evaluator for a small arithmetic grammar, used only in Property 5. It is independent of HyperFormula, so that test compares two implementations.
 - A SheetJS-shaped object builder for Property 2, so the pure `toModel` is tested without zip bytes. Handcrafted real zips (built with SheetJS `CFB.write` as in the experiments) cover end-to-end examples.
 
 ### Unit and example tests
@@ -1663,7 +1663,7 @@ Unit tests and property-based tests are both needed. Property tests cover the un
 
 ### Limits of the tests
 
-- Property 9 and 13 compare the engine with itself or with a small reference evaluator. They do not check HyperFormula against any other implementation.
+- Property 5 compares the engine with a small reference evaluator. Property 9 compares the engine with itself (a run against the same request on a fresh load of the original model). Property 13 compares an output with the value assigned to it. Only Property 5 compares HyperFormula with another implementation, and only for the small arithmetic grammar of the reference evaluator.
 - Nothing here compares results with Excel or LibreOffice.
 - The tests use handcrafted and SheetJS-written files. Files written by spreadsheet programs were not available to this design pass.
 - The browser tests run Chromium only, behind a test server that applies the `/*` rule of `_headers`. They do not run Firefox or Safari, and they do not reproduce Netlify's own rule matching.
