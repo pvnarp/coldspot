@@ -1,4 +1,4 @@
-import { formulaCellCanonical } from './references';
+import { formulaCellCanonical } from './formulaCell';
 import { hasIndexOrOffsetCall, type FormulaCall } from './calls';
 import {
   expandNames,

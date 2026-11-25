@@ -156,3 +156,20 @@ describe('readQualifier (PR #22 review round 3)', () => {
     expect(read("'Jan Plan':Dec!B4")).toMatchObject({ link: false, sheets: ['Jan Plan', 'Dec'] });
   });
 });
+
+// PR #32 review round 2, blocking: a cell written with a padded row (`H01`, which HyperFormula reads
+// as `H1`) is a range end, not the first sheet of a 3D pair.
+describe('readQualifier: a padded cell before a qualified corner', () => {
+  it.each(['H01:Data!$H$1', '$H$001:Data!H1', 'a01:Data!A1'])('%s has no qualifier at the first corner', (text) => {
+    expect(read(text)).toBeNull();
+  });
+
+  it('the second corner keeps its own qualifier', () => {
+    const tokens = tokenizeFormula('H01:Data!$H$1');
+    expect(readQualifier(tokens, 2)).toMatchObject({ sheets: ['Data'], itemStart: 4 });
+  });
+
+  it('a sheet name that is not a cell still starts a 3D pair', () => {
+    expect(read('H0:Data!A1')).toMatchObject({ sheets: ['H0', 'Data'] });
+  });
+});

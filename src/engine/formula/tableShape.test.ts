@@ -33,6 +33,11 @@ describe('tableShape: one cell', () => {
     expect(shape(text)).toBe('oneCell');
   });
 
+  // PR #32 review round 2, blocking: only the second corner is qualified.
+  it.each(['H01:Sheet1!$H$1', '$H$01:Sheet1!H1'])('%s, a padded first corner, is oneCell', (text) => {
+    expect(shape(text)).toBe('oneCell');
+  });
+
   it('a name whose definition pads the row is a name for one cell', () => {
     expect(shape('Pad', [def('Pad', 'Sheet1!$H$01')])).toBe('oneCell');
   });
