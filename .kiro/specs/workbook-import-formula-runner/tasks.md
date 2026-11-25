@@ -457,6 +457,11 @@ Conventions that apply to every task:
     - The part that the console receives exactly one record and that the UI shows only the generic failure message is tested end to end in task 20.12, and the same set runs in a real worker in task 25.4.
     - _Requirements: 5.6, 16.5, 16.8_
 
+  - [ ] 18.3 Make the property coverage floors independent of the random seed
+    - Properties 4, 11, 12, 13, 14, 15, 18 and 31 assert coverage counts that the random sample alone meets (PR #30 review round 3, nit 2; owner decision 2026-11-25, "Carry PR #30 round 3 items into the next spec pass"). Examples are an empty output list, more than ten numeric-text assignments, and every rejection reason. For each of those tests, list the floors it asserts, and meet each through `examples` or a fixed-seed sample of the same generator, per the Testing Strategy bullet "Coverage floors". No floor is lowered or removed, and no property is weakened.
+    - Test: each of the eight files passes when its fast-check seed is fixed to each of at least 20 different values, so no floor depends on the seed. Report the seeds used.
+    - _Requirements: Testing Strategy, "Coverage floors"_
+
 - [ ] 19. Checkpoint - Engine and workers
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
