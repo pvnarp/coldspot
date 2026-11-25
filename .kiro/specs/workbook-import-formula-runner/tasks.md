@@ -388,7 +388,7 @@ Conventions that apply to every task:
   - [x] 17.6 Write property test for reported formula text
     - **Property 4: The engine reports the model's formula text**
     - **Validates: Requirements 4.5**
-    - Property-based test: Kiro runs property-based tests only in the IDE. For any model, `formulaTextOf` returns exactly the model's text for every formula cell, including formulas that the engine rewrites (for example `A1:OFFSET(A1,2,0)`) and formulas with `_xlfn.` prefixes.
+    - Property-based test: Kiro runs property-based tests only in the IDE. For any model, except one that triggers a library limit (a formula that spills over its own range, where another formula reads that range as an array, which makes HyperFormula 3.5.0's `buildFromSheets` throw "Unknown array"; owner decision "Cyclic spill read as an array", 2026-11-25), `formulaTextOf` returns exactly the model's text for every formula cell, including formulas that the engine rewrites (for example `A1:OFFSET(A1,2,0)`) and formulas with `_xlfn.` prefixes. The generator keeps that shape out, and a named example test shows that loading it throws and leaves the active workbook unchanged.
 
   - [x] 17.7 Write property test for run equals fresh load
     - **Property 9: A scenario run equals a fresh load with the inputs written in**

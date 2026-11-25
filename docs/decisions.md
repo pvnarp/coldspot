@@ -3,6 +3,18 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-25: Cyclic spill read as an array
+
+The owner was asked, for group 17 (found by Property 4 on the gate of 0c354d0): HyperFormula 3.5.0's buildFromSheets throws an internal 'Error: Unknown array' when one formula spills over its own range (A1 = SORT(A1:A3), a cycle) and another formula reads that range as an array (B15 = A1:A3). SUM(A1:A3) in that spot loads fine. Today that load becomes load_exception, and the user sees 'The engine stopped because of an internal fault. Open the file again', which fails the same way every time. Property 4 says 'for any workbook model'. What should the rule be? The label they chose:
+
+"Accept as load fault (Recommended)"
+
+The option text:
+
+"Keep the load_exception behavior. Kiro adds one design sentence and a Property 4 qualifier naming this library limit. I pin the throw through the adapter in hyperformulaFacts.test.ts, add a named example test (the load throws and the old workbook stays active), keep the shape out of the shared generator, and file a Linear issue. Cost: a rare cyclic-spill workbook cannot be opened, with a generic message."
+
+- The generator that makes this shape is Property 4's own formula pool in `src/engine/formulaText.property.test.ts`, not the shared `arbWorkbookModel`, so the exclusion goes there.
+
 ## 2026-11-25: Claude Code writes review fixes
 
 To save Kiro credits, the owner changed who writes fixes, starting during group 17. In the owner's words:
