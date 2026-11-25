@@ -149,4 +149,3 @@ export function scanTree(): { scanned: string[]; violations: Violation[] } {
   const violations = scanned.flatMap((file) => scanSource(file, readFileSync(join(root, file), 'utf8')));
   return { scanned, violations };
 }
-
