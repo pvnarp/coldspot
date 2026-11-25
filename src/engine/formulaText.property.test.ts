@@ -41,11 +41,14 @@ const arbText = fc.oneof(
 // keeps the model out. That excludes more than the limit needs, and no fewer.
 const SPILL_OVER_ITS_OWN_RANGE = '_xlfn._xlws.SORT(A1:A3)';
 const MENTIONS_A1_TO_A3 = /\$?a\$?[123](?![0-9])/i;
+// The anchor in any spelling: with or without the prefix, any letter case, any dollar signs (PR #30
+// review round 2, should fix 6).
+const SPILL_ANCHOR = /^(_xlfn\._xlws\.)?sort\(\$?a\$?1:\$?a\$?3\)$/i;
 
 function hasCyclicSpillReadAsArray(model: WorkbookModel): boolean {
   return model.sheets.some((sheet) => {
     const formulas = sheet.cells.filter((cell) => cell.kind === 'formula');
-    const spill = formulas.find((cell) => cell.address === 'A1' && cell.formula === SPILL_OVER_ITS_OWN_RANGE);
+    const spill = formulas.find((cell) => cell.address === 'A1' && SPILL_ANCHOR.test(cell.formula));
     if (spill === undefined) return false;
     return formulas.some((cell) => cell !== spill && MENTIONS_A1_TO_A3.test(cell.formula));
   });
@@ -79,7 +82,10 @@ const arbModel: fc.Arbitrary<WorkbookModel> = arbWorkbookModel.chain((model) => 
 // hyperformulaFacts.test.ts pins as throwing, beside the spill at A1.
 describe('Property 4 generator', () => {
   it('keeps out the spill at A1 beside each pinned reader of A1:A3', () => {
-    for (const reader of ['A1:A3', 'A1:A3*1', 'A1:OFFSET(A1,2,0)', '_xlfn._xlws.SORT(A1:A3)', '_xlfn.XLOOKUP(1,A1:A3,A1:A3)', '$a$1:a3']) {
+    // PR #30 review round 2, should fix 6: the anchor in any spelling the engine reads as SORT.
+    const anchors = [SPILL_OVER_ITS_OWN_RANGE, 'SORT(A1:A3)', 'sort(a1:a3)', '_xlfn._xlws.sort($A$1:$A$3)'];
+    for (const [i, reader] of ['A1:A3', 'A1:A3*1', 'A1:OFFSET(A1,2,0)', '_xlfn._xlws.SORT(A1:A3)', '_xlfn.XLOOKUP(1,A1:A3,A1:A3)', '$a$1:a3'].entries()) {
+      for (const anchor of anchors) {
       const model: WorkbookModel = {
         fileName: 'p4.xlsx',
         date1904: false,
@@ -88,7 +94,7 @@ describe('Property 4 generator', () => {
             name: 'S',
             visibility: 'visible',
             cells: [
-              { address: 'A1', kind: 'formula', formula: SPILL_OVER_ITS_OWN_RANGE },
+              { address: 'A1', kind: 'formula', formula: anchor },
               { address: 'B4', kind: 'formula', formula: reader },
             ],
           },
@@ -96,7 +102,8 @@ describe('Property 4 generator', () => {
         names: [],
         externalLinks: [],
       };
-      expect(hasCyclicSpillReadAsArray(model), reader).toBe(true);
+      expect(hasCyclicSpillReadAsArray(model), `${anchor} beside ${reader} (${i})`).toBe(true);
+      }
     }
   });
 });
