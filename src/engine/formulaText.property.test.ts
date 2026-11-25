@@ -32,7 +32,29 @@ const arbText = fc.oneof(
   fc.string({ maxLength: 20 }).filter((text) => text.length > 0),
 );
 
-// A model whose every formula cell takes a drawn text, other fields as arbWorkbookModel made them.
+// The library limit that Property 4 excludes (owner decision "Cyclic spill read as an array",
+// 2026-11-25; hyperformulaFacts.test.ts pins it): SORT(A1:A3) at A1 spills over its own range, and
+// these texts read that range as an array, so the build throws. Measured over this pool with
+// every placement in A1:A4 and B1, annotated or not: no other pair throws.
+const SPILL_OVER_ITS_OWN_RANGE = '_xlfn._xlws.SORT(A1:A3)';
+const READS_A1_A3_AS_ARRAY: readonly string[] = [
+  'A1:OFFSET(A1,2,0)',
+  '_xlfn.XLOOKUP(1,A1:A3,B1:B3)',
+  '_xlfn._xlws.SORT(A1:A3)',
+  'A1:A3*1',
+];
+
+function hasCyclicSpillReadAsArray(model: WorkbookModel): boolean {
+  return model.sheets.some((sheet) => {
+    const formulas = sheet.cells.filter((cell) => cell.kind === 'formula');
+    const spill = formulas.find((cell) => cell.address === 'A1' && cell.formula === SPILL_OVER_ITS_OWN_RANGE);
+    if (spill === undefined) return false;
+    return formulas.some((cell) => cell !== spill && READS_A1_A3_AS_ARRAY.includes(cell.formula));
+  });
+}
+
+// A model whose every formula cell takes a drawn text, other fields as arbWorkbookModel made them,
+// without the excluded library limit.
 const arbModel: fc.Arbitrary<WorkbookModel> = arbWorkbookModel.chain((model) => {
   const count = model.sheets.reduce(
     (sum, sheet) => sum + sheet.cells.filter((cell) => cell.kind === 'formula').length,
@@ -53,7 +75,7 @@ const arbModel: fc.Arbitrary<WorkbookModel> = arbWorkbookModel.chain((model) => 
       })),
     };
   });
-});
+}).filter((model) => !hasCyclicSpillReadAsArray(model));
 
 describe('formulaTextOf', () => {
   // Feature: workbook-import-formula-runner, Property 4: The engine reports the model's formula text

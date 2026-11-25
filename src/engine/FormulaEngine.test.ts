@@ -133,6 +133,20 @@ describe('FormulaEngine.load', () => {
     expect(engine.formulaTextOf('Sheet1', 'B1')).toBe('A1+1');
     expect(engine.formulaTextOf('Other', 'B1')).toBeUndefined();
   });
+
+  // Owner decision "Cyclic spill read as an array" (2026-11-25), task 17.6: the library throws while
+  // building, so the load throws for the host to map to load_exception, and nothing changes.
+  it('a spill over its own range read as an array throws on load and keeps the active workbook', () => {
+    const engine = new FormulaEngine({ build: trackingBuilder() });
+    engine.load(A);
+    const cyclic = book('cyclic.xlsx', [f('A1', '_xlfn._xlws.SORT(A1:A3)'), f('B15', 'A1:OFFSET(A1,2,0)')], 'Other');
+    expect(() => engine.load(cyclic)).toThrow();
+    expect(tracked).toHaveLength(1);
+    expect(tracked[0]?.destroyed).toBe(0);
+    expect(engine.run(request('Sheet1', 'B1')).results).toEqual([{ kind: 'value', value: 2 }]);
+    expect(engine.formulaTextOf('Sheet1', 'B1')).toBe('A1+1');
+    expect(engine.formulaTextOf('Other', 'A1')).toBeUndefined();
+  });
 });
 
 describe('FormulaEngine.run', () => {

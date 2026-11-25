@@ -423,3 +423,26 @@ describe('PR #29 review round 2, blocking 1 and 3 (characterization): arrayExten
     expect(extent(engine, 1, 2)).toBe('1,1 in 1,1:1,3');
   });
 });
+
+// Owner decision "Cyclic spill read as an array" (docs/decisions.md, 2026-11-25): a formula that
+// spills over its own range, read as an array by another formula, makes buildFromSheets throw. The
+// load then fails with load_exception, like any build exception. Found by Property 4.
+describe('HyperFormula 3.5.0: a spill over its own range, read as an array', () => {
+  const sortAtA1: EngineContent[][] = [['=SORT(A1:A3)']];
+  const withReader = (reader: string): EngineContent[][] => [['=SORT(A1:A3)'], [null], [null], [null, reader]];
+
+  it('observed: the build throws "Unknown array" for each reader that takes the range as an array', () => {
+    for (const reader of ['=A1:A3', '=A1:A3*1', '=A1:OFFSET(A1,2,0)', '=SORT(A1:A3)', '=XLOOKUP(1,A1:A3,A1:A3)']) {
+      expect(() => buildEngineForTests({ S: withReader(reader) }, CONFIG, []), reader).toThrow('Unknown array');
+    }
+  });
+
+  it('observed: the spill alone, and a reader that takes a scalar, both build', () => {
+    const alone = buildEngineForTests({ S: sortAtA1 }, CONFIG, []);
+    alone.destroy();
+    const summed = buildEngineForTests({ S: withReader('=SUM(A1:A3)') }, CONFIG, []);
+    summed.destroy();
+    const readerAlone = buildEngineForTests({ S: [[null], [null], [null], [null, '=A1:A3']] }, CONFIG, []);
+    readerAlone.destroy();
+  });
+});
