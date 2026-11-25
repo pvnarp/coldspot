@@ -202,4 +202,3 @@ describe('a one-cell lookup table with a padded row', () => {
     expect(brief(run(model([sheet('S', cells)])).findings)).toEqual(['cannotTest S!A1 oneCellLookup']);
   });
 });
-
