@@ -3,6 +3,15 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-25: Worker termination, IAC-620 calls and the lockdown scan
+
+Four calls asked together after the PR #37 round 1 review (group 24, head `704baaa`).
+
+- **Worker termination: "Merge, fix spec later".** A browser `Worker` gives no termination signal, so `worker_terminated` and its banner text cannot occur, though design 13.6 and spec 1 task 24.2 require them. A silent worker already shows the 10-second timeout text, and one that errors shows the generic fault text; requirement 13.1 is met either way. PR #37 merges with this open. A Kiro spec pass on spec 1 removes the termination text from 13.6 and task 24.2, with requirements.md unchanged. Until it lands, the spec on main is wrong on this point.
+- **IAC-620 item 1: "Compare without sampleId".** Spec 1's 20.11 example "sample and file are one path" compares the two `WorkbookState` values with `sampleId` left out, and also asserts that `sampleId` is set for the sample and absent for the file.
+- **IAC-620 item 4: "Own folder and script".** Spec 2's four `rules-*.spec.ts` browser tests go in their own folder (for example `e2e-rules/`) with their own npm script, so the gate's Playwright run never sees them (Requirements 20.4 and 20.5). The gate and the existing Playwright config stay unchanged.
+- **Lockdown scan (PR #36 follow-up): "Tighten to name only".** `src/worker/lockdown.ts` may name and replace the five Disabled_Network_APIs, but a call to one fails the source scan. The owner allows changing the existing assertion in `src/security/sourceScan.test.ts` that let the lockdown call them (AGENTS.md rule 7).
+
 ## 2026-11-25: Fix the group 20 review, models included
 
 The Codex review of PR #34 (group 20, head `a113651`) found two defects that Kiro's own tests encode: after an engine failure, a run started a new worker, though the design's client state table lets only the next load do that (Property 27's model expected the restart); and an engine failure kept a leftover import rejection while a later load kept the failure, so the banner could hold two messages against the Error Handling rule "one message built by `describeEngineFailure`" (Property 26's model followed the reducer table, which is silent on both). AGENTS.md rule 7 says to stop when a test looks wrong, so the question went to the owner. The owner's call: "Fix all, edit models".

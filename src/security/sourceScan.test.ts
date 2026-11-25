@@ -90,16 +90,23 @@ describe('source scan self-test: planted violations are caught', () => {
     // safeLog may write to the console but not fetch; fetchSample may fetch but not log.
     expect(scanSource(SAFE_LOG, 'console.error(1); fetch(u);').map((v) => v.rule)).toEqual(['fetch(']);
     expect(scanSource(FETCH_SAMPLE, 'fetch(u); console.error(1);').map((v) => v.rule)).toEqual(['console.']);
-    // The lockdown may name the five disabled APIs but not sendBeacon, the console or a bad import.
+    // The lockdown may name the five disabled APIs but not sendBeacon, the console or a bad import,
+    // and since the owner decision of 2026-11-25 ("Tighten to name only") not call one either.
     const rules = scanSource(LOCKDOWN, 'sendBeacon(u); console.log(1); import(x); new WebSocket(u);').map(
       (v) => v.rule,
     );
-    expect(rules).toEqual(['console.', 'dynamic import(', 'sendBeacon']);
+    expect(rules).toEqual(['console.', 'dynamic import(', 'sendBeacon', 'WebSocket']);
   });
 
-  it('exempts exactly the five Disabled_Network_APIs in the lockdown module', () => {
+  // Owner decision 2026-11-25, "Tighten to name only": the lockdown may name and replace the five
+  // APIs, and a call to one fails the scan there too.
+  it('lets the lockdown module name and replace the five Disabled_Network_APIs, but not call them', () => {
+    const rule = (api: string): string => (api === 'fetch' ? 'fetch(' : api);
     for (const api of DISABLED_NETWORK_APIS) {
-      expect(scanSource(LOCKDOWN, `${api}(u);\nconst a = '${api}';`)).toEqual([]);
+      expect(scanSource(LOCKDOWN, `const a = '${api}';\nself.${api} = blocked;\nconst b = self[a];\nconst c = typeof ${api};`)).toEqual([]);
+      for (const call of [`${api}(u);`, `new ${api}(u);`, `self.${api}(u);`, `${api}.call(self, u);`, `globalThis['${api}'](u);`]) {
+        expect(scanSource(LOCKDOWN, call).map((v) => v.rule)).toEqual([rule(api)]);
+      }
       expect(scanSource('src/app/x.ts', `${api}(u);`).map((v) => v.rule)).toEqual([
         api === 'fetch' ? 'fetch(' : api,
       ]);

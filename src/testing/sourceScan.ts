@@ -45,7 +45,9 @@ export const FETCH_SAMPLE = 'src/net/fetchSample.ts';
 export const SAFE_LOG = 'src/log/safeLog.ts';
 export const LOCKDOWN = 'src/worker/lockdown.ts';
 
-// Rules each allowed module is exempt from.
+// Rules each allowed module is exempt from. In the lockdown the exemption covers naming and
+// replacing the APIs only: a call to one is reported there too (owner decision 2026-11-25,
+// "Tighten to name only").
 const EXEMPT: Readonly<Record<string, readonly RuleName[]>> = {
   [SAFE_LOG]: ['console.'],
   [FETCH_SAMPLE]: ['fetch('],
@@ -101,6 +103,25 @@ function isDeclaredName(node: ts.Identifier): boolean {
   );
 }
 
+// True when the name is called: `fetch(u)`, `new WebSocket(u)`, `self.fetch(u)`,
+// `globalThis['fetch'](u)`, `(fetch)(u)` or `fetch.call(self, u)` (also .apply and .bind).
+const INDIRECT_CALLS = new Set(['call', 'apply', 'bind']);
+function isCalled(node: ts.Node): boolean {
+  let target: ts.Node = node;
+  const parent = target.parent;
+  if ((ts.isPropertyAccessExpression(parent) && parent.name === target) || (ts.isElementAccessExpression(parent) && parent.argumentExpression === target)) {
+    target = parent;
+  }
+  while (ts.isParenthesizedExpression(target.parent)) target = target.parent;
+  const outer = target.parent;
+  if ((ts.isCallExpression(outer) || ts.isNewExpression(outer)) && outer.expression === target) return true;
+  if (ts.isPropertyAccessExpression(outer) && outer.expression === target && INDIRECT_CALLS.has(outer.name.text)) {
+    const call = outer.parent;
+    return ts.isCallExpression(call) && call.expression === outer;
+  }
+  return false;
+}
+
 // Replaces every comment with spaces (newlines kept, so line numbers stay right), as the compiler
 // reads comments: a regular expression or a string that holds // or /* is not a comment.
 export function stripComments(source: string): string {
@@ -121,15 +142,17 @@ export function scanSource(file: string, source: string): readonly Violation[] {
   const parsed = parseSource(file, source);
   const exempt = EXEMPT[file] ?? [];
   const found: Violation[] = [];
-  const report = (node: ts.Node, rule: RuleName): void => {
-    if (!exempt.includes(rule)) found.push({ file, line: lineOfNode(parsed, node), rule });
+  const report = (node: ts.Node, rule: RuleName, called = false): void => {
+    if (called || !exempt.includes(rule)) found.push({ file, line: lineOfNode(parsed, node), rule });
   };
+  // Only the lockdown's exemption is for naming alone; the other allowed modules use their API.
+  const callsCount = file === LOCKDOWN;
   // Literal text: a whole API name, or text that matches a rule, or `import(` before a
   // non-relative specifier.
   const scanText = (node: ts.Node, text: string, exactName: string): void => {
     const rule = NAME_RULES.get(exactName);
     if (rule !== undefined) {
-      report(node, rule);
+      report(node, rule, callsCount && isCalled(node));
       return;
     }
     for (const [textRule, pattern] of WORD_RULES) {
@@ -143,7 +166,7 @@ export function scanSource(file: string, source: string): readonly Violation[] {
   const visit = (node: ts.Node): void => {
     if (ts.isIdentifier(node)) {
       const rule = NAME_RULES.get(node.text);
-      if (rule !== undefined && !isDeclaredName(node)) report(node, rule);
+      if (rule !== undefined && !isDeclaredName(node)) report(node, rule, callsCount && isCalled(node));
     } else if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) {
       scanText(node, node.text, node.text);
     } else if (ts.isRegularExpressionLiteral(node)) {
