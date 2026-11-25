@@ -13,7 +13,7 @@ What is new: everything under `src/rules/`, a Rules_Panel under `src/app/`, four
 Each claim carries one of these labels where it matters.
 
 - **[R]** from the requirements of this spec.
-- **[S1]** from spec 1's design or requirements. Spec 1 is also a design: no spec 1 app code is assumed to exist.
+- **[S1]** from spec 1's design or requirements. Spec 1 groups 1 to 24 are built on main, so where this document names spec 1 code it was read there. Spec 1 group 25 (the browser harness) is the one outstanding prerequisite.
 - **[D]** a design choice of this document, not run.
 
 ### Verification posture
@@ -22,7 +22,7 @@ Nothing was run for this design. No command, test, script or browser was used, a
 
 - Rests on spec 1's design [S1]: the `EngineClient` queue (one request at a time, 10 000 ms timer per request, failure and restart), the worker protocol, the `FormulaEngine.run` steps and validation order, `CellResult`, `ScenarioRejection`, the `workbookState` events and `phase` field, `Finding` types, the sample manifest and `SampleList`, `safeLog`, the source scan, import graph test and network tests, and the `check_app` gate wiring.
 - New in this design [D]: the page-side check controller, the probe planner and its seeded generator, the Resolution_Grid and its index arithmetic, the bisection and shrinking algorithms, number display, the Rules_Panel state machine, the bundled-rule table and the Probe_Range values.
-- Limits: throughput of 2,000 scenarios per rule is not known. The 100 ms responsiveness bound (Requirement 6, criterion 6) can only be checked in a real browser, and the browser test image does not exist yet (spec 1 Decision 13). The sample workbooks do not exist, so every figure of Requirement 18 is untested here. Where this design names an arithmetic consequence of a chosen range (for example a count of scenarios), it is arithmetic on the chosen values, not a result.
+- Limits: throughput of 2,000 scenarios per rule is not known. The 100 ms responsiveness bound (Requirement 6, criterion 6) can only be checked in a real browser. Chromium is in the dev image and spec 1's `e2e/smoke.spec.ts` exists, but spec 1's harness (group 25) is not built, so no rules browser test can run yet. The sample workbooks do not exist, so every figure of Requirement 18 is untested here. Where this design names an arithmetic consequence of a chosen range (for example a count of scenarios), it is arithmetic on the chosen values, not a result.
 
 ## Architecture
 
@@ -106,7 +106,7 @@ How the new code stays inside spec 1's rules [D]:
 | --- | --- | --- |
 | `workbookState` `LoadedWorkbook` (summary, findings) | Reads `findings` for the Lookup_Warning note and for cannot-test reason text. Reads the identity of the loaded workbook to know when it was replaced. | Additive: `model: WorkbookModel` (CR-1) and `sampleId?: SampleId` (CR-2) |
 | `workbookState` `phase` | Reads it. The Check sends no run while `phase` is `loading` and resumes when it is not. | As is |
-| `WorkbookService`, `useWorkbookService` | Reads state only. Needs a handle on the one `EngineClient`. | Additive: expose `runScenario` or the client (CR-3) |
+| `WorkbookService`, `useWorkbookService` | Reads state only. Needs a handle on the one `EngineClient`. | Verify that `runScenario` is exposed and the one client is shared (CR-3) |
 | `EngineClient.runScenario`, `ScenarioRejectedError`, `EngineFailureError` | One call per scenario, one at a time. An adapter turns the two errors into a plain result. | As is |
 | `FormulaEngine.run` and its validation | Used through the client. The rules check never calls the facade directly. | As is |
 | Worker protocol, `engine.worker.ts`, `import.worker.ts`, `lockdown` | None. | As is |
@@ -116,7 +116,7 @@ How the new code stays inside spec 1's rules [D]:
 | `compareValues` (`src/engine/lookup/order.ts`) | Orders Sort_Block rows (Requirement 7, criterion 8). | As is |
 | `isPlainData` | Used in tests to check rule specs and results are plain data. | As is |
 | `safeLog.logFault` | Writes an error category and code. | Additive: one category and one code (CR-5) |
-| `SAMPLE_WORKBOOKS` manifest, `SampleList`, `public/samples/`, `scripts/make-samples.ts` | Reads sample ids. Four samples are added. | Additive: entries and files (CR-4) |
+| `SAMPLE_WORKBOOKS` manifest, `SampleList`, `public/samples/`, `scripts/make-samples.ts` | Reads sample ids. Four samples are added. `SampleList` already shows the description. | Additive: entries and files (CR-4) |
 | `src/app/App.tsx` | Mounts the Rules_Panel. | Additive: one mount (CR-3) |
 | `Findings_Panel`, `buildFindingsView` | None. | As is |
 | `local-ci/gate.sh` `check_app` | The rule tests run inside `npm test`. | As is |
@@ -142,7 +142,7 @@ How the new code stays inside spec 1's rules [D]:
 
 ### Decision R2: reading cell kind and load-time constants on the page
 
-[S1] The Import_Worker returns `{ model, notices }`. `WorkbookService` passes `model` to `EngineClient.load(model)`, so the page already holds the `WorkbookModel` for a moment. `LoadedWorkbook` keeps only the summary and the Findings, so the model is dropped after the load.
+[S1] The Import_Worker returns `{ model, notices }`. `WorkbookService` passes both to `EngineClient.load(model, notices)`, so the page already holds the `WorkbookModel` for a moment. `LoadedWorkbook` keeps only the summary and the Findings, so the model is dropped after the load.
 
 | Option | Verdict |
 | --- | --- |
@@ -173,7 +173,7 @@ Building: per sheet, a map from canonical address to a constant or `formula`, fr
 
 ### Decision R3: which sample is loaded
 
-[S1] `WorkbookService.open(source)` receives `{ kind: 'sample', id }` or `{ kind: 'file', file }`. The state keeps the file name only, in the summary.
+[S1] `WorkbookService.open(source)` receives `{ kind: 'sample', id }` or `{ kind: 'files', files }`. The state keeps the file name only, in the summary.
 
 Matching by file name is rejected: a user file called like a sample would match, against Requirement 5, criterion 4, and the same bytes opened as a file must never match. Matching by content hash is rejected for the same reason. **Chosen:** the service sets `LoadedWorkbook.sampleId` from the `source` it was called with (CR-2). The id is absent for a file, whatever its bytes. The rules store adds Bundled_Rules only when `sampleId` is present on a newly loaded workbook.
 
@@ -257,7 +257,7 @@ All rule specs, addresses, values, formats and Breaking_Inputs live in the page 
 
 ### Decision R13: the Gate
 
-The rule tests are ordinary Vitest and fast-check tests under `src/rules/` and `src/app/`. They run inside the `npm test` that spec 1's `check_app` runs [S1]. The Gate is not changed. Browser_Rule_Tests are kept out of it (Testing Strategy): they live in their own folder `e2e-rules/` with their own Playwright config and npm script `test:e2e-rules`, because the gate's `npm run test:e2e` is `playwright test` with `testDir: 'e2e'` and would otherwise run them. Playwright and Chromium are not built yet (spec 1 Decision 13), so no browser test can run today.
+The rule tests are ordinary Vitest and fast-check tests under `src/rules/` and `src/app/`. They run inside the `npm test` that spec 1's `check_app` runs [S1]. The Gate is not changed. Browser_Rule_Tests are kept out of it (Testing Strategy): they live in their own folder `e2e-rules/` with their own Playwright config and npm script `test:e2e-rules`, because the gate's `npm run test:e2e` is `playwright test` with `testDir: 'e2e'` and would otherwise run them. Chromium is in the dev image and spec 1 has `e2e/smoke.spec.ts`, but the harness of spec 1 group 25 is not built, so no rules browser test can run until it is.
 
 ### Decision R14: validation inside the Check
 
@@ -300,10 +300,10 @@ Open Points are numbered as in the requirements' Open Points section. Drafting a
 Spec 1's merged spec files are not edited. Spec 1 groups 1 to 24 are built (main at 9286d67), so these additive changes are made to existing spec 1 code by tasks of this spec, which start after spec 1 group 24. Spec 2 group 28 waits for spec 1 group 25 (the browser harness), and spec 2 task 29.1 waits for spec 1 task 27.2. The owner approved the changes on 2026-11-23.
 
 - **CR-1.** `LoadedWorkbook` (`workbookState.ts`) gets `model: WorkbookModel`, set by the `loaded(w)` event from the model the service already passed to `EngineClient.load`. This changes the `LoadedWorkbook` of `workbookState.ts` only. Spec 1's other `LoadedWorkbook`, in `engine/loadWorkbook.ts`, is not touched. `importRejected` and `partial(m)` leave `current` unchanged, so the same object and the same model stay.
-- **CR-2.** `LoadedWorkbook` gets `sampleId?: SampleId`, set by `WorkbookService.open` from its `source` and left absent for a file. A sample and a file with the same bytes and name therefore no longer give equal `WorkbookState` values, which spec 1's built example test "sample and file are one path" (spec 1 task 20.11) expects. Task 2.2 changes that existing test (spec 1's 20.11 test) to compare the two states with `sampleId` left out and to assert that `sampleId` is set for the sample and absent for the file. The owner approved changing that test on 2026-11-25 ("Compare without sampleId", IAC-620 item 1; AGENTS.md rule 7).
-- **CR-3.** `WorkbookService` creates and owns the one `EngineClient` and exposes `runScenario(request)`. The rules check tells workbooks apart by the workbook key of Decision R10 and does not read the client's generation. The rules check never creates a second client. `App.tsx` mounts `<RulesPanel/>` with a `useRules` hook. Spec 1's design does not say who creates the client, so this change settles it.
-- **CR-4.** `SAMPLE_WORKBOOKS` gets four entries (ids below), `public/samples/` gets four files, `scripts/make-samples.ts` builds the planted pair, and `SampleList` shows each entry's `description` (spec 1's `SampleList` shows only the label "Invented test material", spec 1 Requirement 2, criterion 2; this change adds each entry's description under the label).
-- **CR-5.** This widens spec 1's `Fault` type in `protocol.ts`, whose category is `'engine' | 'import' | 'protocol'`, with `'rules'`, and adds `'rules_exception'` to `FaultCode`. `safeLog.logFault` then accepts the category `'rules'` and the code `'rules_exception'`.
+- **CR-2.** `LoadedWorkbook` gets `sampleId?: SampleId`, set by `WorkbookService.open` from its `source` and left absent for a file. A sample and a file with the same bytes and name therefore no longer give equal `WorkbookState` values, which spec 1's built tests in `src/client/WorkbookService.samePath.property.test.ts` expect: the 20.11 example "sample and file are one path", Property 36, the shared helper `expectOnePath` (which the fixed-seed coverage test also uses) and the partial-load and damaged-bytes examples. Task 2.2 changes every sample-versus-file state comparison in that file the same way: `sampleId` is left out of the comparison, and `sampleId` is asserted set for the sample and absent for the file. The checks on load messages, records and call counts stay. The owner approved this on 2026-11-25 ("Compare without sampleId", IAC-620 item 1, and "Yes, same rule", round 1; AGENTS.md rule 7).
+- **CR-3.** On main, `WorkbookService` already creates the one `EngineClient` (an injected one, or `new EngineClient()` by default) and already exposes `runScenario(request)`, which forwards to the client and rejects with `no_workbook` once disposed. Task 3.1 verifies this and adds only what is missing. The rules check tells workbooks apart by the workbook key of Decision R10 and does not read the client's generation. The rules check never creates a second client. The part that remains is `App.tsx` mounting `<RulesPanel/>` with a `useRules` hook.
+- **CR-4.** `SAMPLE_WORKBOOKS` gets four entries (ids below), `public/samples/` gets four files, and `scripts/make-samples.ts` builds the planted pair. On main, `SampleList` already renders each entry's `description` under the label, so task 22.1 verifies that and changes the component only if the check fails.
+- **CR-5.** This widens spec 1's `Fault` type in `src/worker/protocol.ts`, whose category is `'engine' | 'import' | 'protocol'`, with `'rules'`, and adds `'rules_exception'` to `FaultCode`. `FaultCode` is defined in `src/model/rejections.ts` and re-exported by `protocol.ts`, so the code is added in the defining file, and `FAULT_CODES` and `FAULT_CATEGORIES` in `protocol.ts` follow. `safeLog.logFault` then accepts the category `'rules'` and the code `'rules_exception'`.
 
 Deferred, not requested now:
 
@@ -492,7 +492,7 @@ export interface ResolvedBlock {
 ```ts
 export interface ResolutionGrid {
   readonly size: bigint;
-  at(index: bigint): number;                    // 0 <= index < size, strictly ascending in index
+  at(index: bigint): number;                    // 0 <= index < size, strictly ascending when the series points are distinct doubles, else non-decreasing
   indexOf(value: number): bigint | undefined;   // undefined when not a member
 }
 export function buildGrid(range: ResolvedProbe, load: number): ResolutionGrid;
@@ -502,7 +502,7 @@ export function buildRefundGrid(range: ResolvedProbe, loadDerived: number | unde
 - Series: the numbers nearest to the decimal values `min + k x resolution`, for whole `k` from 0 while the value is not above `max`. They are computed on decimal strings: each of `min`, `resolution` is written with `String(n)`, scaled to a common power of ten as `bigint`, and the value of `k` is turned back into the nearest double with `Number("...")`. No float sum is accumulated, so `0.1 + 0.2` style error does not enter the series. The series count is `floor((max - min) / resolution) + 1`, computed in `bigint`.
 - Extra members for `buildGrid`: `max`, the cell's load value (even outside min to max), and zero when `min <= 0 <= max`. For `buildRefundGrid`: `max` and `loadDerived` when it exists, never the load of any cell, and never 0.
 - `at(i)` and `indexOf(v)` use the series position and at most four sorted extras not already in the series (an extra is a series member when `Number(series[rank]) === extra`). Rank of an extra in the series comes from decimal arithmetic. Lookup walks the extras in ascending order, adding one to the index for each extra below.
-- Limit: if the resolution is finer than the spacing of doubles at the magnitude of `min`, two series points can be the same double. The grid then holds that value more than once at neighbouring indices. Equal outputs there never break a rule, so narrowing stops with the "not narrowed to neighbouring values" note. No new rejection is added.
+- Limit: if the resolution is finer than the spacing of doubles at the magnitude of `min`, two series points can be the same double. The grid then holds that value more than once at neighbouring indices. Equal outputs there never break a rule, so narrowing stops with the "not narrowed to neighbouring values" note. No new rejection is added. Strict ascent of `at` and `indexOf(at(i)) = i` therefore hold only for ranges whose series points are distinct doubles. In the degenerate case `at` is non-decreasing, no call throws, and `indexOf(v)` returns an index whose `at` equals `v`, or `undefined` for a non-member.
 
 ### Scenarios and requests
 
@@ -568,7 +568,7 @@ export type RulesEvent =
   | { type: 'checkPaused'; checkId: number; paused: boolean } | { type: 'checkEnded'; checkId: number };
 ```
 
-The reducer ignores `ruleStarted`, `ruleChecked` and `checkPaused` whose `checkId` is not the current one, or whose `revision` is not the rule's current revision. It ignores `ruleAdded` when no workbook is loaded (Requirement 3, criterion 8). `checkStarted` clears every result before any run (Requirement 6, criterion 4) and is ignored while a Check runs.
+The reducer ignores a `ruleStarted`, `ruleChecked` or `checkPaused` whose `checkId` is not the current one. It applies one more check to two of them, and no event gains a field. `ruleStarted` carries no revision, so it is also ignored when its rule is no longer in `rules`; a rule changed after it started has a raised revision, so that rule's later `ruleChecked` is dropped by the revision check. `ruleChecked` is ignored when its `revision` is not the rule's current revision, or its rule is gone. `checkPaused` is a Check-level state, with no rule id and no revision, so only the check id applies. It ignores `ruleAdded` when no workbook is loaded (Requirement 3, criterion 8). `checkStarted` clears every result before any run (Requirement 6, criterion 4) and is ignored while a Check runs.
 
 Until task 22.2 adds the four ids to `SampleId`, the event's `sampleId` and `BundledRuleEntry.sampleId` are typed `WidenedSampleId`, which `bundled/bundledRules.ts` exports with the temporary `NEW_SAMPLE_IDS` constant (`SampleId | (typeof NEW_SAMPLE_IDS)[number]`), so tests can name a new id before the manifest has it. Task 22.2 removes the constant and the type together and types both fields as `SampleId` again. No other mechanism is added.
 
@@ -789,9 +789,9 @@ FOR ALL rules whose binding fails, the check sends no run, the status is Not_Run
 Generator: rules with faults, and a port that rejects at a random run. Oracle: port call counter. Shrinks to the earliest rejecting run.
 
 ### Property 9: Resolution_Grid contents
-FOR ALL probe ranges, load values and `loadDerived`, `buildGrid` and `buildRefundGrid` have the members of the glossary (series, max, load even outside min to max, zero when in range for the cell grid, never zero and never a cell load for the refund grid), `at` is strictly ascending, `indexOf(at(i)) = i`, `size` is right, and a non-member gives `undefined`.
+FOR ALL probe ranges, load values and `loadDerived`, `buildGrid` and `buildRefundGrid` have the members of the glossary (series, max, load even outside min to max, zero when in range for the cell grid, never zero and never a cell load for the refund grid), `size` is right, and a non-member gives `undefined`. When the series points are distinct doubles, `at` is strictly ascending and `indexOf(at(i)) = i`. When two series points are the same double (resolution finer than the spacing of doubles at `min`), `at` is non-decreasing, no call throws, and `indexOf` of a member returns an index whose `at` equals it.
 **Validates: Requirements 7.6, 7.7, 7.9**
-Generator: decimal ranges (0.1 steps, negative min, huge counts, load outside the range). Oracle: a list built with exact `bigint` decimals for small sizes. Shrinks to the smallest range.
+Generator: decimal ranges (0.1 steps, negative min, huge counts, load outside the range), plus degenerate ranges where two series points are the same double (for example min near 2^53 with a resolution below the double spacing). Oracle: a list built with exact `bigint` decimals for small sizes. Strict ascent and the `indexOf(at(i)) = i` check apply only to distinct-point ranges; degenerate ranges check non-decreasing order and no throw. Shrinks to the smallest range.
 
 ### Property 10: The seeded generator is deterministic and in range
 FOR ALL rules, `seedFromRule` is the same for the same resolved rule and changes with any parameter (collisions aside), `makeRng` gives the same sequence for the same seed, and `nextBelow(n)` is in `[0, n)` for every `n` up to 2^200.
@@ -881,7 +881,7 @@ Generator: lists of 1 to 6 rules, random permutations and subsets. Oracle: per-r
 ### Property 27: The workbook is unchanged by a Check
 FOR ALL workbooks and rule lists, with the real `FormulaEngine` in a Node test, the `CellResult` of every cell read through an empty-assignment run is equal before and after a Check, including after a Check cut short by a stale result or a rejection. This relies on spec 1's restore after each run (its criterion 7.2).
 **Validates: Requirements 8.4, 19.6**
-Generator: small workbooks and rules. Oracle: full read before and after. Shrinks to the smallest workbook. Needs spec 1's engine code, so it cannot run until that exists.
+Generator: small workbooks and rules. Oracle: full read before and after. Shrinks to the smallest workbook. Needs spec 1's engine code, which is built (groups 1 to 24); the property has not been run.
 
 ### Property 28: Result views are exact
 FOR ALL results, `buildRuleView` writes the Holds sentence with `N` grouped (singular for 1), the Broken lines in the forms of Requirement 13 with Display_Numbers in the right cell's format, the sentence of Requirement 13, criterion 10, the load values when the break is in the Baseline_Run, the cannot-test cells with reasons, the Not_Run reasons in plain words, and the three note texts exactly. A Broken result states that the Breaking_Input is the smallest the search found within the scenarios and range tried and is not a proof. A Not_Run rule shows the reasons of Requirement 4 in plain words and never shows as holding. It states only what was tried.
@@ -950,7 +950,7 @@ No error text from a library or from workbook content is shown or logged, as in 
 
 - `arbRule`, `arbBinding`, `arbCellIndex` (constants, formulas, empties, array ranges), `arbFaultyRule` (faults at random positions), `arbProbeRange` (decimals, negatives, huge counts, load outside range), `arbSheetFunction` (a piecewise table over the input slots giving numbers, errors, text or cannot-test, as data), `arbEventSequence`, `arbFormatCode`, `arbNumber`.
 - `FakeScenarioPort`: answers from an `arbSheetFunction`, logs every request, and can reject, fail the engine or return cannot-test at a chosen run, or answer late.
-- In-process engine port: spec 1's `FormulaEngine` behind its fake worker host, for Properties 5, 25, 27 and the sample tests [S1]. These need spec 1 code and cannot run before it exists.
+- In-process engine port: spec 1's `FormulaEngine` behind its fake worker host, for Properties 5, 25, 27 and the sample tests [S1]. They use spec 1's built engine code and have not been run.
 - Independent oracles are written in the test files and do not import the code under test: the `bigint` decimal formatter, the judge, the validator, the bisection, the reducer model, and the text builder.
 
 ### Unit and example tests
@@ -972,7 +972,7 @@ No error text from a library or from workbook content is shown or logged, as in 
 ### Gate and Browser_Rule_Tests
 
 - The rule tests run in the existing `check_app`, and the Gate and `local-ci/gate.sh` are unchanged (Requirement 20, criteria 1 to 3).
-- Browser_Rule_Tests are kept out of the Gate and nothing reports their result: the request-observing test with rule markers, the 100 ms responsiveness check during a long Check, the throughput measurement on a sample, and a full click-through of "Check rules" on a sample with the real workers. They are the four `rules-*.spec.ts` files in `e2e-rules/`, run by their own script `test:e2e-rules` with their own config `playwright.rules.config.ts` (`testDir: 'e2e-rules'`). The gate's `check_app` runs `npm run test:e2e`, which is `playwright test` with `testDir: 'e2e'` in `playwright.config.ts`, so that run never sees them. `e2e-rules/` is also outside the Vitest include, and `check_app` never runs the new script. `local-ci/`, `playwright.config.ts` and the `test:e2e` script are not changed (owner decision 2026-11-25, "Own folder and script"). The Gate does not read any result of them (Requirement 20, criteria 4 and 5). They cannot run until the Playwright image of spec 1 Decision 13 is built.
+- Browser_Rule_Tests are kept out of the Gate and nothing reports their result: the request-observing test with rule markers, the 100 ms responsiveness check during a long Check, the throughput measurement on a sample, and a full click-through of "Check rules" on a sample with the real workers. They are the four `rules-*.spec.ts` files in `e2e-rules/`, run by their own script `test:e2e-rules` with their own config `playwright.rules.config.ts` (`testDir: 'e2e-rules'`). The gate's `check_app` runs `npm run test:e2e`, which is `playwright test` with `testDir: 'e2e'` in `playwright.config.ts`, so that run never sees them. `e2e-rules/` is also outside the Vitest include, and `check_app` never runs the new script. `local-ci/`, `playwright.config.ts` and the `test:e2e` script are not changed (owner decision 2026-11-25, "Own folder and script"). The Gate does not read any result of them (Requirement 20, criteria 4 and 5). They cannot run until the harness of spec 1 group 25 is built (Chromium is already in the image).
 
 ### Limits of the tests
 
@@ -1007,12 +1007,12 @@ No error text from a library or from workbook content is shown or logged, as in 
 
 ### Gaps and open items
 
-- **Requirement 6, criterion 6** (100 ms) cannot be shown by a unit test. It is a Browser_Rule_Test and cannot run until the image exists.
+- **Requirement 6, criterion 6** (100 ms) cannot be shown by a unit test. It is a Browser_Rule_Test and cannot run until the harness of spec 1 group 25 is built.
 - **Requirement 5, criterion 2 and Requirement 4, criteria 6 to 8 and 19** are met once the tasks for CR-1 to CR-3 are built.
-- **Requirement 18** facts and Property 34 cannot run until the sample sheets exist. The validation part of Property 32 waits for the sheets, and Property 27 waits for spec 1's engine code.
+- **Requirement 18** facts and Property 34 cannot run until the sample sheets exist. The validation part of Property 32 waits for the sheets.
 - **Requirement 17, criterion 4** is met by CR-5.
 - **Requirement 20, criteria 4 and 5** are met by omission: there is no Gate code that reads a browser result. A test of that is not planned, since spec 1's gate tests cover the Gate and this spec changes nothing in it.
 - **An internal exception** has no status in the requirements. The design uses Not_Run, which the owner approved on 2026-11-23.
 - **Pause while a file opens** is not in the requirements. The owner approved it on 2026-11-23.
-- `describeRejection` is pure and returns the user text, one plain line per invalid entry, as spec 1's design states. `SampleList` shows only the label today, and CR-4 adds the description. Spec 1 does not say who creates the `EngineClient`, and CR-3 settles it. A rejected or partial open keeps the same `LoadedWorkbook` object, because `importRejected` and `partial(m)` leave `current` unchanged.
+- `describeRejection` is pure and returns the user text, one plain line per invalid entry, as spec 1's design states. On main, `SampleList` already renders each description and `WorkbookService` already creates the `EngineClient` and exposes `runScenario` (CR-3 and CR-4 verify this). A rejected or partial open keeps the same `LoadedWorkbook` object, because `importRejected` and `partial(m)` leave `current` unchanged.
 - Spec 1's `sheetKey` is a private function of `src/engine/planLoad.ts` and is not exported. The rules check uses `name.toLowerCase()` in `cellIndex.ts`, and a test compares it with the `sheetKeys` map (lower-cased sheet name to model sheet name) that `loadWorkbook` in `src/engine/loadWorkbook.ts` returns.
