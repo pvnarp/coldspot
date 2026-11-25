@@ -496,6 +496,39 @@ function guaranteedCases(): [Case][] {
 
 const GUARANTEED = guaranteedCases();
 
+// Check 2 of Property 23: one scenario run that writes a cell under a computed range.
+type Run = [CallSpec, DataName, number, number];
+const arbRun: fc.Arbitrary<Run> = fc.tuple(
+  arbCallSpec.filter((s) => s.form === 'cells' && s.volatile === undefined && s.keys.some((k) => k.t === 'num')),
+  fc.constantFrom<DataName>(...DATA_NAMES),
+  fc.nat(),
+  fc.integer({ min: -3, max: 9 }),
+);
+
+// The index of the key the run writes: one of the numeric keys.
+function runKey([spec, , pick]: Run): number {
+  const numeric = spec.keys.flatMap((k, i) => (k.t === 'num' ? [i] : []));
+  return numeric[pick % numeric.length] as number;
+}
+
+// True when the run's write would change the sorted verdict of an approximate call.
+function flipsVerdict(run: Run): boolean {
+  const built = buildCase([run[0]], run[1], 'zero').calls[0] as Built;
+  const k = runKey(run);
+  const changed = built.keys.map((key, i) => (i === k ? ({ t: 'num', v: 2 * run[3] } as Key) : key));
+  return built.order !== null && sortedIn(changed, built.order) !== sortedIn(built.keys, built.order);
+}
+
+// Runs that change the verdict, so the `flipped` floor of check 2 does not depend on the seed (PR
+// #30 review round 2, should fix 5). Picked from a fixed-seed sample of `arbRun`; too few throws.
+function guaranteedRuns(): [Run][] {
+  const found = fc.sample(arbRun, { seed: 23, numRuns: 2000 }).filter(flipsVerdict).slice(0, 6);
+  if (found.length < 6) throw new Error('the fixed sample has too few runs that change the verdict');
+  return found.map((run) => [run]);
+}
+
+const GUARANTEED_RUNS = guaranteedRuns();
+
 describe('Property 23: lookup warnings', () => {
   // Feature: workbook-import-formula-runner, Property 23: A warning exists exactly for an approximate lookup on a mis-sorted range
   it('a lookupWarning exists exactly for an approximate call whose load-time range is mis-sorted, and runs leave it unchanged', () => {
@@ -580,20 +613,12 @@ describe('Property 23: lookup warnings', () => {
 
     // Check 2: a scenario run that changes a computed range leaves the Findings as they were, and
     // a fresh load is the reference for them.
-    const arbRun = fc.tuple(
-      arbCallSpec.filter(
-        (s) => s.form === 'cells' && s.volatile === undefined && s.keys.some((k) => k.t === 'num'),
-      ),
-      fc.constantFrom<DataName>(...DATA_NAMES),
-      fc.nat(),
-      fc.integer({ min: -3, max: 9 }),
-    );
     fc.assert(
-      fc.property(arbRun, ([spec, dataName, pick, value]) => {
+      fc.property(arbRun, (run) => {
+        const [spec, dataName, , value] = run;
         const c = buildCase([spec], dataName, 'zero');
         const built = c.calls[0] as Built;
-        const numeric = spec.keys.flatMap((k, i) => (k.t === 'num' ? [i] : []));
-        const k = numeric[pick % numeric.length] as number;
+        const k = runKey(run);
         const loaded = loadWorkbook(c.m);
         const fresh = loadWorkbook(c.m);
         try {
@@ -608,17 +633,15 @@ describe('Property 23: lookup warnings', () => {
           expect(outcome.results).toEqual([{ kind: 'value', value: 2 * value }]);
           expect(analysis.findings).toEqual(before);
           expect(analyze(fresh, c.m).findings).toEqual(before);
-          const changed = built.keys.map((key, i) => (i === k ? ({ t: 'num', v: 2 * value } as Key) : key));
-          if (built.order !== null && sortedIn(changed, built.order) !== sortedIn(built.keys, built.order)) {
-            tally.flipped += 1;
-          }
+          if (flipsVerdict(run)) tally.flipped += 1;
           tally.ran += 1;
         } finally {
           loaded.engine.destroy();
           fresh.engine.destroy();
         }
       }),
-      { numRuns: 150 },
+      // Examples count toward numRuns, so the random runs keep their 150.
+      { numRuns: GUARANTEED_RUNS.length + 150, examples: GUARANTEED_RUNS },
     );
     expect(tally.ran).toBeGreaterThan(50);
     // Runs whose inputs would change the verdict were reached, and the Findings stayed as at load.
