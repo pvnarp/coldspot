@@ -488,7 +488,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 3.10, 3.8, 3.9, 3.14**
     - Property-based test: Kiro runs property-based tests only in the IDE. Use `arbImportDuration` (worker durations around 30 000 ms, paired with independent read or fetch durations of up to 15 000 ms and any engine load duration). The outcome is `import_timeout` exactly when the worker duration is above 30 000 ms, the time before the post and the engine load time do not change it, the worker is terminated and a late answer ignored on timeout, a loaded workbook is kept, the fake worker never sends a timeout code, and a file opened again starts a new 30 second timer from its own bytes.
 
-  - [ ] 20.5 Implement the sample fetch module
+  - [x] 20.5 Implement the sample fetch module
     - Create `src/net/fetchSample.ts`, the only module allowed to call `fetch`: `fetchSample(id, signal)` builds `import.meta.env.BASE_URL + 'samples/' + fileName` from a manifest entry only, takes no free text, and calls `fetch` with `credentials: 'omit'`, `referrerPolicy: 'no-referrer'`, `mode: 'same-origin'` and the signal. A response whose `ok` is false is a failure, including a missing bundled file.
     - Unit tests with a stubbed `fetch`: the URL is built from the manifest only, the options are set, a 404 and a network error both fail, the signal is passed.
     - _Requirements: 2.3, 2.5, 16.2, 16.3_
