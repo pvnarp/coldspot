@@ -28,6 +28,9 @@ export interface AnalysisResult {
   /** Lower-cased sheet name to the model's sheet name. */
   sheetKeys: Map<string, string>;
   cellKinds: Map<string, SheetCellKinds>;
+  /** The content that load handed to the engine for each constant cell, by reference from the
+   * loaded workbook (design, `analyze` step 6). Nothing is copied. */
+  loadContent: LoadedWorkbook['loadContent'];
   cellKind(sheet: string, address: string): CellKind | undefined;
   holdsArrayFormula(sheet: string, address: string): boolean;
 }
@@ -123,6 +126,7 @@ export function analyze(loaded: LoadedWorkbook, model: WorkbookModel): AnalysisR
     marks: marked.marks,
     sheetKeys: loaded.sheetKeys,
     cellKinds: loaded.cellKinds,
+    loadContent: loaded.loadContent,
     cellKind: loaded.cellKind,
     holdsArrayFormula: loaded.holdsArrayFormula,
   };

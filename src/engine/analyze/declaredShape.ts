@@ -14,6 +14,16 @@ function columnNumber(letters: string): number | undefined {
   return parsed.ok ? parsed.column : undefined;
 }
 
+const DEFINED_NAME = /^[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*$/u;
+
+// True when a range argument is neither one plain reference (see `declaredShape`) nor one defined
+// name, so the engine computes it (`A1:A3*1`, `INDEX(...)`, `(A1:A3)`). PR #29 review round 1,
+// owner decision 2026-11-25, "Computed lookup ranges".
+export function isComputedRange(text: string): boolean {
+  if (declaredShape(text) !== undefined) return false;
+  return !DEFINED_NAME.test(text.trim().replace(SHEET_PREFIX, ''));
+}
+
 export function declaredShape(text: string): DeclaredShape | undefined {
   const body = text.trim().replace(SHEET_PREFIX, '');
   const columns = COLUMNS.exec(body);

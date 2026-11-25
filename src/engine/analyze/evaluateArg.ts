@@ -65,9 +65,13 @@ function toArgValue(value: EngineValue | undefined): ArgValue {
   return { type: 'error' };
 }
 
-// A scalar is the value. A matrix (a formula that gives a range) reads as its top-left element.
+// A scalar is the value. A matrix of one cell reads as that cell. A matrix of more than one cell
+// is an error value, as the engine gives #VALUE! for it as a lookup mode (PR #29 review round 1,
+// owner decision 2026-11-25, "Rectangular lookup modes").
 function toArg(result: EngineResult): ArgValue {
   if (typeof result === 'object' && result !== null && 'matrix' in result) {
+    const cells = result.matrix.reduce((count, row) => count + row.length, 0);
+    if (cells > 1) return { type: 'error' };
     return toArgValue(result.matrix[0]?.[0]);
   }
   return toArgValue(result);

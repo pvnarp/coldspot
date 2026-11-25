@@ -5,6 +5,7 @@ import type { WorkbookModel } from '../../model/workbook';
 import { findFunctionCalls } from '../formula/calls';
 import type { ArgSlot, FormulaCall } from '../formula/calls';
 import { toEngineFormula } from '../formula/normalize';
+import { VOLATILE_FUNCTIONS } from '../formula/ownReasons';
 import { tokenizeFormula } from '../formula/tokenize';
 import type { EngineResult, EngineValue } from '../hyperformulaAdapter';
 import type { LoadedWorkbook } from '../loadWorkbook';
@@ -13,7 +14,7 @@ import type { ArgValue, LookupArg } from '../lookup/classify';
 import { isSortedAscending, isSortedDescending } from '../lookup/order';
 import type { SortValue } from '../lookup/order';
 import { selectLookupVector } from '../lookup/vector';
-import { declaredShape } from './declaredShape';
+import { declaredShape, isComputedRange } from './declaredShape';
 import { createArgEvaluator, evaluationThrew, substituteOrigin } from './evaluateArg';
 import type { ArgEvaluator } from './evaluateArg';
 import { rethrowFault } from './faults';
@@ -53,6 +54,12 @@ export interface LookupAnalysis {
 export interface LookupStats {
   retainedMatrices: number;
   peakRetainedMatrices: number;
+}
+
+// True when an argument holds a call to a function of 9.9 (the set the volatile mark uses).
+function hasVolatileCall(slot: ArgSlot): boolean {
+  if (slot.kind === 'empty') return false;
+  return findFunctionCalls(tokenizeFormula(slot.text)).some((call) => VOLATILE_FUNCTIONS.has(call.name));
 }
 
 function toSortValue(value: EngineValue | undefined): SortValue {
@@ -115,7 +122,11 @@ export function analyzeLookups(
     const sheetId = loaded.engine.sheetId(sheet);
     if (sheetId === undefined) return null;
     const substituted = key.slice(sheet.length + 1);
-    const matrix = toMatrix(loaded.engine.calculateFormula('=' + substituted, sheetId));
+    // A computed range is wrapped in ARRAYFORMULA so that it yields the array the engine uses
+    // when it computes the argument inside a function such as FILTER (PR #29 review round 1,
+    // owner decision 2026-11-25, "Computed lookup ranges"). The key stays the substituted text.
+    const text = isComputedRange(substituted) ? `ARRAYFORMULA(${substituted})` : substituted;
+    const matrix = toMatrix(loaded.engine.calculateFormula('=' + text, sheetId));
     if ((remaining.get(key) ?? 0) > 1) {
       matrices.set(key, matrix);
       noteRetained();
@@ -158,6 +169,10 @@ export function analyzeLookups(
   ): boolean => {
     const rangeSlot = call.args[RANGE_SLOT];
     if (rangeSlot === undefined || rangeSlot.kind === 'empty') return false;
+    // A call with a volatile function in any argument gets no order check: its cell is already
+    // marked volatile, and one draw would be shared by the copies (owner decision 2026-11-25,
+    // "Volatile lookup arguments"). Nothing in it is evaluated.
+    if (call.args.some(hasVolatileCall)) return false;
     const modes = MODE_SLOTS[call.name] ?? [];
     // Slots the classifier does not read are present but carry no value, so only presence counts
     // (the 3-argument LOOKUP is told apart by a present third slot).

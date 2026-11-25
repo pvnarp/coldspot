@@ -51,9 +51,14 @@ describe('PR #29 review round 1, blocking 5 (characterization): array arithmetic
     });
   });
 
-  it('the analyzer judges the vector as the single value 3, so the unsorted array gets no warning at D1 or G1', () => {
+  // Changed by decision A (2026-11-25, "Computed lookup ranges"). Old: the analyzer judged the
+  // vector as the single value 3 and gave no lookup warning at D1 or G1. New: a computed range is
+  // evaluated through ARRAYFORMULA, so the 3,1,2 array is judged and D1 and G1 both warn. Why: the
+  // engine computes A1:A3*1 as an array inside FILTER, so the unsorted keys must be seen. G1 also
+  // warns although the engine reads one value there; the analysis does not tell the two apart.
+  it('the analyzer judges the vector as the array 3,1,2, so D1 and G1 warn', () => {
     withAnalysis(m, (_loaded, findings) => {
-      expect(lookupCells(findings)).toEqual([]);
+      expect(lookupCells(findings)).toEqual(['D1', 'G1']);
       expect(
         findings.flatMap((x) => (x.kind === 'cannotTest' ? [`${x.cell.address}:${x.reason.type}`] : [])),
       ).toEqual(['D1:arrayFormula', 'D2:arrayFormula', 'D3:arrayFormula']);
@@ -71,7 +76,10 @@ describe('PR #29 review round 1, should fix: volatile arguments (characterizatio
     ]),
   ]);
 
-  it('draws the volatile mode once for the copied cells and gives all three the same verdict', () => {
+  // Changed by decision B (2026-11-25, "Volatile lookup arguments"). Old: the lookup verdict was
+  // none or all three copies, from one shared draw. New: none, because a lookup call with a
+  // volatile argument gets no order check. The draw count is the mark analysis's one draw.
+  it('draws the volatile mode once for the copied cells and gives no lookup warning on any copy', () => {
     const seen: string[] = [];
     const build = patching((engine) => ({
       calculateFormula: (formula, sheetId) => {
@@ -83,9 +91,8 @@ describe('PR #29 review round 1, should fix: volatile arguments (characterizatio
       m,
       (_loaded, findings) => {
         expect(seen.filter((x) => x.includes('RANDBETWEEN'))).toHaveLength(1);
-        // Mode 1 (approximate over unsorted keys) warns every copy, mode 0 (exact) warns none.
-        const warned = lookupCells(findings);
-        expect(warned.length === 0 || warned.join() === 'C1,C2,C3').toBe(true);
+        // Mode 1 (approximate over unsorted keys) warned every copy, mode 0 (exact) none; now none.
+        expect(lookupCells(findings)).toEqual([]);
         // The volatile mark does not switch the lookup analysis off.
         expect(
           findings.flatMap((x) => (x.kind === 'cannotTest' ? [`${x.cell.address}:${x.reason.type}`] : [])),
@@ -123,14 +130,20 @@ describe('PR #29 review round 1, should fix: matrix-valued mode (characterizatio
     }
   });
 
-  it('the analyzer reads the top-left value: 0 is exact (no warning), 1 is approximate (warning)', () => {
-    expect(withAnalysis(build(0), (_l, findings) => lookupCells(findings))).toEqual([]);
+  // Changed by decision C (2026-11-25, "Rectangular lookup modes"). Old: the analyzer read the
+  // top-left value, so H2 = 0 gave no warning and H2 = 1 gave one. New: a rectangular mode counts
+  // as an error-valued mode, as the engine's #VALUE!, so both warn on the unsorted keys 1,3,2.
+  it('the analyzer reads a rectangular mode as an error value: H2 = 0 and H2 = 1 both warn', () => {
+    expect(withAnalysis(build(0), (_l, findings) => lookupCells(findings))).toEqual(['C1']);
     expect(withAnalysis(build(1), (_l, findings) => lookupCells(findings))).toEqual(['C1']);
   });
 });
 
 describe('PR #29 review round 1, should fix: AnalysisResult omits loadContent (characterization)', () => {
-  it('analyze returns no loadContent, and the loaded workbook holds it', () => {
+  // Changed by decision D (2026-11-25, "analyze returns loadContent"). Old: analyze returned six
+  // keys and no loadContent. New: seven keys, loadContent included, the same Map as the loaded
+  // workbook's. Why: design load step 6 says analyze returns it.
+  it('analyze returns loadContent, the same map the loaded workbook holds', () => {
     const m = model([sheet('S', [num('A1', 3), f('B1', 'A1+1')])]);
     const loaded = loadWorkbook(m);
     try {
@@ -140,10 +153,11 @@ describe('PR #29 review round 1, should fix: AnalysisResult omits loadContent (c
         'cellKinds',
         'findings',
         'holdsArrayFormula',
+        'loadContent',
         'marks',
         'sheetKeys',
       ]);
-      expect('loadContent' in result).toBe(false);
+      expect(result.loadContent).toBe(loaded.loadContent);
       expect(loaded.loadContent.get('S')?.get('A1')).toBe(3);
       expect(loaded.loadContent.get('S')?.has('B1')).toBe(false);
     } finally {
