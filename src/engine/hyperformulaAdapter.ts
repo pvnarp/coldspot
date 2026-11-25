@@ -52,8 +52,22 @@ export interface EngineNamedExpression {
   scope?: number;
 }
 
+// The engine's own footprint of an array (spill) formula: the cell that holds the formula and the
+// rectangle the engine reserves for its result. A blocked spill has the anchor cell only.
+export interface EngineArrayExtent {
+  anchor: EngineAddress;
+  range: EngineRange;
+}
+
 export interface EngineInstance {
   sheetId(name: string): number | undefined;
+  // The array footprint that a cell belongs to, as the engine reports it (the anchor or any
+  // member), or undefined when the cell is not part of an array.
+  arrayExtent(address: EngineAddress): EngineArrayExtent | undefined;
+  // True when the engine could not parse the formula at the cell. A readable formula that returns
+  // `#ERROR!` (the error literal, or a reader of such a cell) is not a parse failure: the engine
+  // gives only a parse failure a message that starts with "Parsing error".
+  isParseFailure(address: EngineAddress): boolean;
   cellValue(address: EngineAddress): EngineValue;
   cellSerialized(address: EngineAddress): EngineContent;
   // True when the cell is part of an array (spill) formula, as the engine reports it.
@@ -171,8 +185,49 @@ function toNode(node: EngineNode): SimpleCellAddress | SimpleCellRange {
   return toAddress(node);
 }
 
+// The library's array vertex class is not exported, so its type comes from the array mapping and
+// a vertex is recognized by the methods only an array vertex has.
+type ArrayVertex = NonNullable<ReturnType<HyperFormula['arrayMapping']['getArrayByCorner']>>;
+
+function isArrayVertex(vertex: unknown): vertex is ArrayVertex {
+  return (
+    typeof vertex === 'object' &&
+    vertex !== null &&
+    'getRangeOrUndef' in vertex &&
+    typeof vertex.getRangeOrUndef === 'function' &&
+    'leftCorner' in vertex
+  );
+}
+
+function readArrayExtent(hf: HyperFormula, address: EngineAddress): EngineArrayExtent | undefined {
+  const vertex: unknown = hf.dependencyGraph.getCell(toAddress(address));
+  if (!isArrayVertex(vertex)) return undefined;
+  const corner = vertex.leftCorner;
+  const anchor: EngineAddress = { sheet: corner.sheet, row: corner.row, col: corner.col };
+  const range = vertex.getRangeOrUndef();
+  if (range === undefined) return { anchor, range: { start: anchor, end: anchor } };
+  return {
+    anchor,
+    range: {
+      start: { sheet: range.start.sheet, row: range.start.row, col: range.start.col },
+      end: { sheet: range.end.sheet, row: range.end.row, col: range.end.col },
+    },
+  };
+}
+
 function wrap(hf: HyperFormula): EngineInstance {
   return {
+    arrayExtent: (address) => readArrayExtent(hf, address),
+    isParseFailure: (address) => {
+      const raw: unknown = hf.getCellValue(toAddress(address));
+      return (
+        raw instanceof DetailedCellError &&
+        raw.type === ErrorType.ERROR &&
+        raw.message.startsWith('Parsing error') &&
+        // A readable formula that reads a parse failure inherits its message, and it has precedents.
+        hf.getCellPrecedents(toAddress(address)).length === 0
+      );
+    },
     sheetId: (name) => hf.getSheetId(name),
     cellValue: (address) => convertRawValue(hf.getCellValue(toAddress(address))),
     cellSerialized: (address) => toContent(hf.getCellSerialized(toAddress(address))),

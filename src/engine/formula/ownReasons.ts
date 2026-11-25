@@ -16,7 +16,7 @@ import { tokenizeFormula } from './tokenize';
 export const ALWAYS_UNSUPPORTED: readonly string[] = ['LOOKUP'];
 
 // The functions of 9.9. OFFSET is not one of them.
-const VOLATILE_FUNCTIONS: ReadonlySet<string> = new Set(['RAND', 'RANDBETWEEN', 'NOW', 'TODAY']);
+export const VOLATILE_FUNCTIONS: ReadonlySet<string> = new Set(['RAND', 'RANDBETWEEN', 'NOW', 'TODAY']);
 
 // Index of the third slot of MATCH, the match type (11.18).
 const MATCH_TYPE_SLOT = 2;

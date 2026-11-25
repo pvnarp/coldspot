@@ -4,6 +4,11 @@ import {
   cannotTestFinding,
   cannotTestMessage,
   compareReasons,
+  circularReferenceFinding,
+  circularReferenceMessage,
+  errorValueFinding,
+  errorValueMessage,
+  type ErrorCode,
   externalLinkFinding,
   lookupWarningFinding,
   macrosFinding,
@@ -259,5 +264,133 @@ describe('name conflict (6.3)', () => {
     expect(nameConflictFinding('FALSE', 'Data').message).toBe(
       'This file defines the name FALSE on sheet "Data". Coldspot uses its own boolean meaning of FALSE instead.',
     );
+  });
+});
+
+const ERROR_TEXTS: [ErrorCode, string][] = [
+  [
+    '#NULL!',
+    'This cell shows #NULL!, which means this cell or a cell it depends on has a null error, such as asking for the cells that two ranges have in common when they have none.',
+  ],
+  [
+    '#DIV/0!',
+    'This cell shows #DIV/0!, which means this cell or a cell it depends on has a division by zero error.',
+  ],
+  [
+    '#VALUE!',
+    'This cell shows #VALUE!, which means this cell or a cell it depends on has a value error, such as text where a number is needed.',
+  ],
+  [
+    '#REF!',
+    'This cell shows #REF!, which means this cell or a cell it depends on has a reference error, such as a reference to a cell that does not exist.',
+  ],
+  [
+    '#NAME?',
+    'This cell shows #NAME?, which means this cell or a cell it depends on has a name error, such as a name that is not defined.',
+  ],
+  [
+    '#NUM!',
+    'This cell shows #NUM!, which means this cell or a cell it depends on has a number error, such as a number that a calculation cannot accept or a calculation that does not reach a result.',
+  ],
+  [
+    '#N/A',
+    'This cell shows #N/A, which means a value is not available in this cell or in a cell it depends on, for example because a search found nothing.',
+  ],
+  [
+    '#SPILL!',
+    'This cell shows #SPILL!, which means this cell or a cell it depends on has a spill error, such as a result that does not fit in the cells around it.',
+  ],
+  [
+    '#ERROR!',
+    'This cell shows #ERROR!, which means this cell or a cell it depends on could not be calculated.',
+  ],
+  [
+    '#CYCLE!',
+    'This cell shows #CYCLE!, which means this cell or a cell it depends on has a cycle error, such as a formula that uses its own result, directly or through other cells.',
+  ],
+];
+
+describe('errorValueMessage (10.7)', () => {
+  it.each(ERROR_TEXTS)('the message of %s equals its template', (code, text) => {
+    expect(errorValueMessage(code)).toBe(text);
+  });
+
+  it('the table covers every code once and the Finding has the exact shape', () => {
+    expect(new Set(ERROR_TEXTS.map(([code]) => code)).size).toBe(10);
+    expect(errorValueFinding({ sheet: 'S', address: 'B2' }, '1/0', '#DIV/0!')).toEqual({
+      kind: 'errorValue',
+      cell: { sheet: 'S', address: 'B2' },
+      formula: '1/0',
+      code: '#DIV/0!',
+      message:
+        'This cell shows #DIV/0!, which means this cell or a cell it depends on has a division by zero error.',
+    });
+  });
+
+  it('the fixed words name no spreadsheet program and hold no dash', () => {
+    for (const [code] of ERROR_TEXTS) {
+      const message = errorValueMessage(code);
+      expect(message).not.toMatch(/excel|sheets|libreoffice|google/i);
+      expect(message).not.toMatch(/[\u2013\u2014]/);
+    }
+  });
+});
+
+describe('circularReferenceMessage (10.8)', () => {
+  const ref = (sheet: string, address: string): { sheet: string; address: string } => ({
+    sheet,
+    address,
+  });
+  const TAIL =
+    'Change their formulas until none of these cells uses its own result, directly or through the others.';
+
+  it('one cell', () => {
+    expect(circularReferenceMessage([ref('Sheet1', 'B4')])).toBe(
+      'Sheet1!B4 refers to itself. Change its formula so that it no longer uses its own result.',
+    );
+  });
+  it('two cells', () => {
+    expect(circularReferenceMessage([ref('Sheet1', 'B4'), ref('Sheet1', 'C4')])).toBe(
+      `These cells refer to each other in a circle: Sheet1!B4 and Sheet1!C4. ${TAIL}`,
+    );
+  });
+  it('three cells', () => {
+    expect(
+      circularReferenceMessage([ref('Sheet1', 'B4'), ref('Sheet1', 'C4'), ref('Sheet1', 'D4')]),
+    ).toBe(
+      `These cells refer to each other in a circle: Sheet1!B4, Sheet1!C4 and Sheet1!D4. ${TAIL}`,
+    );
+  });
+  it('a sheet name with a space and an apostrophe is written as the workbook has it', () => {
+    expect(circularReferenceMessage([ref("Ops' Q1", 'A1'), ref('My Sheet', 'B2')])).toBe(
+      `These cells refer to each other in a circle: Ops' Q1!A1 and My Sheet!B2. ${TAIL}`,
+    );
+  });
+  it('workbook-supplied names appear verbatim: a sheet named Excel gives Excel!A1', () => {
+    expect(circularReferenceMessage([ref('Excel', 'A1')])).toBe(
+      'Excel!A1 refers to itself. Change its formula so that it no longer uses its own result.',
+    );
+  });
+  it('the fixed words name no spreadsheet program and hold no dash', () => {
+    const one = circularReferenceMessage([ref('X', 'A1')]).replace('X!A1', '');
+    const many = circularReferenceMessage([ref('X', 'A1'), ref('X', 'A2')]).replace(/X!A\d/g, '');
+    for (const text of [one, many]) {
+      expect(text).not.toMatch(/excel|sheets|libreoffice|google/i);
+      expect(text).not.toMatch(/[\u2013\u2014]/);
+    }
+  });
+  it('the Finding carries cells and formulas in the order given', () => {
+    const cells = [
+      { cell: ref("Ops' Q1", 'B4'), formula: 'Z4' },
+      { cell: ref("Ops' Q1", 'Z4'), formula: 'AA4' },
+      { cell: ref("Ops' Q1", 'AA4'), formula: 'B10' },
+      { cell: ref("Ops' Q1", 'B10'), formula: '2026!A1' },
+      { cell: ref('2026', 'A1'), formula: 'B4' },
+    ];
+    expect(circularReferenceFinding(cells)).toEqual({
+      kind: 'circularReference',
+      cells,
+      message: `These cells refer to each other in a circle: Ops' Q1!B4, Ops' Q1!Z4, Ops' Q1!AA4, Ops' Q1!B10 and 2026!A1. ${TAIL}`,
+    });
   });
 });

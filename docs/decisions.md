@@ -3,6 +3,54 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-25: Computed lookup ranges
+
+The owner was asked, for pull request #29 (nested lookup, confirmed by Kiro): in `=FILTER(B1:B3,B1:B3>=MATCH(2,A1:A3*1,1))` FILTER makes the engine compute `A1:A3*1` as a 3-value array, but the analyzer evaluates `=A1:A3*1` alone and gets the scalar 3, so it judges a 1-value vector and misses the unsorted 3,1,2. What rule should lookup analysis use for a computed (non-reference) range argument? The label they chose:
+
+"ARRAYFORMULA, else skip (Recommended)"
+
+The option text:
+
+"Evaluate a computed range argument wrapped in ARRAYFORMULA(...) so it yields the array; Kiro first pins whether that matches FILTER's array mode in HyperFormula 3.5.0. If it does not, fall back to skipping the order check for computed ranges and say so in the design. Design and task 16.3 text change; requirements.md unchanged. Cost: one more engine fact to rely on; the fallback misses warnings on computed vectors."
+
+- A computed range argument is evaluated as `ARRAYFORMULA(...)`. The pin held (`calculateFormula('=ARRAYFORMULA(A1:A3*1)')` returns the same three values), so the fallback is not used. Design "Lookup analysis" and task 16.3 say so, and `lookups.round1b.test.ts` ("decision A") tests it.
+
+## 2026-11-25: Volatile lookup arguments
+
+The owner was asked, for pull request #29 (confirmed): for `MATCH(2,$A$1:$A$3,RANDBETWEEN(0,1))` copied down, the analyzer draws `RANDBETWEEN` once and shares that draw across all copies, so a cell's warning may not match the mode its own load used. The cells already carry the volatile mark. What should lookup analysis do? The label they chose:
+
+"Skip volatile calls (Recommended)"
+
+The option text:
+
+"Skip the order check for a lookup call whose arguments contain a volatile function; the cell is already marked volatile, so it is unprovable anyway. Design and task 16.3 text change; requirements.md unchanged. Cost: no lookup warning on those calls."
+
+- A lookup call with `RAND`, `RANDBETWEEN`, `NOW` or `TODAY` in any argument gets no order check and its arguments are not evaluated by the lookup analysis. The volatile marks are unchanged. Test: `lookups.round1b.test.ts` ("decision B").
+
+## 2026-11-25: Rectangular lookup modes
+
+The owner was asked, for pull request #29 (matrix-valued mode, confirmed): for `MATCH(2,A1:A3,$H$2:$I$3)` HyperFormula returns `#VALUE!` whatever H2 holds, but the analyzer reads H2 (0 = exact, no warning; 1 = warning). What rule? The label they chose:
+
+"Follow the engine (Recommended)"
+
+The option text:
+
+"A rectangular mode argument counts as an error-valued mode, like the engine's #VALUE!, so the existing 11.12 rule applies (warn when the keys are unsorted). Design and task 16.3 text change. Cost: a cell already showing #VALUE! can also get a lookup warning."
+
+- An argument that evaluates to a matrix of more than one cell reads as an error value in the shared evaluator, so H2 = 0 and H2 = 1 give the same outcome. Test: `lookups.round1b.test.ts` ("decision C").
+
+## 2026-11-25: analyze returns loadContent
+
+The owner was asked, for pull request #29 (analyze result): design load step 6 says `analyze` returns `loadContent` with its metadata, but `analyze` returns six keys without it (the map is on `LoadedWorkbook`, where the run design's restore step reads it). Which way? The label they chose:
+
+"Return it (Recommended)"
+
+The option text:
+
+"analyze returns loaded.loadContent by reference, as design step 6 says. One line, no copy, no spec edit."
+
+- `analyze` returns `loaded.loadContent` itself, not a copy. Test: `lookups.round1b.test.ts` ("decision D"). No spec edit.
+
 ## 2026-11-24: Spill cells come from the engine
 
 The owner was asked how to proceed after pull request #28 review round 5 found that guessing each spill's size by evaluating its formula alone at A1 gives wrong answers for a blocked spill, a `ROW()`-dependent spill, a spill under a one-cell array reference, and a spill with one match or none. The label they chose:
