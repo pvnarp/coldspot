@@ -85,9 +85,18 @@ function covered(cell: CellModel): string[] {
   return out;
 }
 
+// A workbook name that points at the first sheet's volatile seed F58, and a seed that reads it, so
+// a cell reaches a volatile cell through a name (PR #30 review round 3, should fix 1).
+const NAME_SEED = { address: 'E63', formula: 'SeedDraw+1' };
+
 function withSeeds(model: WorkbookModel): WorkbookModel {
+  const first = model.sheets[0]?.name ?? '';
   return {
     ...model,
+    names: [
+      ...model.names.filter((n) => n.name.toLowerCase() !== 'seeddraw'),
+      { name: 'SeedDraw', scope: null, reference: `'${first.replace(/'/g, "''")}'!$F$58` },
+    ],
     sheets: model.sheets.map((sheet) => {
       const taken = new Set(sheet.cells.flatMap((cell) => [cell.address, ...covered(cell)]));
       const cells: CellModel[] = [...sheet.cells];
@@ -96,7 +105,9 @@ function withSeeds(model: WorkbookModel): WorkbookModel {
       });
       SEED_FORMULAS.forEach((formula, index) => cells.push({ address: `F${50 + index}`, kind: 'formula', formula }));
       cells.push({ address: VOLATILE_INPUT, kind: 'constant', value: { type: 'number', value: 7 } });
-      for (const seed of TWO_ROOT_SEEDS) cells.push({ address: seed.address, kind: 'formula', formula: seed.formula });
+      for (const seed of [...TWO_ROOT_SEEDS, NAME_SEED]) {
+        cells.push({ address: seed.address, kind: 'formula', formula: seed.formula });
+      }
       return { ...sheet, cells: cells.sort(rowMajor) };
     }),
   };
@@ -133,7 +144,7 @@ function snapshot(loaded: LoadedWorkbook): Map<string, CellSnapshot> {
 // The cells with volatile reach (design, Components, "Volatile reach"; owner decision 2026-11-25,
 // "Property 10 exempts any volatile reach"): every cell with a `volatile` or `volatileViaName`
 // reason, and every cell that reads one through any chain, found through the engine's dependents
-// with ranges and names followed. Keys as in `snapshot`.
+// with ranges and names followed (PR #30 review round 3, should fix 1). Keys as in `snapshot`.
 function volatileReach(loaded: LoadedWorkbook, marks: MarkTable): Set<string> {
   const names = new Map<number, string>();
   for (const name of loaded.sheetKeys.values()) {
@@ -147,10 +158,11 @@ function volatileReach(loaded: LoadedWorkbook, marks: MarkTable): Set<string> {
     const id = JSON.stringify(node);
     if (seen.has(id)) return;
     seen.add(id);
+    // A cell on a negative sheet is a defined name: it is followed but is not a workbook cell.
     if (node.kind === 'cell') {
       const sheet = names.get(node.sheet);
-      if (sheet === undefined) return;
-      reach.add(JSON.stringify([sheet, node.row, node.col]));
+      if (sheet !== undefined) reach.add(JSON.stringify([sheet, node.row, node.col]));
+      else if (node.sheet >= 0) return;
     }
     pending.push(node);
   };
