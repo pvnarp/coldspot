@@ -1,6 +1,7 @@
 import { parseCellAddress } from '../model/address';
 import type { FailedSheet } from '../model/summary';
 import type { SheetModel, WorkbookModel } from '../model/workbook';
+import { readArrayRange } from './cellKinds';
 
 // Most array slots one sheet may need (design, "Load limits").
 export const MAX_ALLOCATION = 2_000_000;
@@ -15,8 +16,8 @@ function sheetKey(name: string): string {
   return name.toLowerCase();
 }
 
-// Reads an address, or an array range such as `F1:F2`, and returns the corner cells.
-// Returns null when any corner is not a cell inside the limits of 8.2.
+// Reads an address and returns its corner cell. Returns null when it is not a cell inside the
+// limits of 8.2.
 function readCorners(text: string): { column: number; row: number }[] | null {
   const corners: { column: number; row: number }[] = [];
   for (const part of text.split(':')) {
@@ -37,7 +38,9 @@ function allocationOf(sheet: SheetModel): number | null {
     if (corners === null || corners.length !== 1) return null;
     const corner = corners[0];
     if (corner === undefined) return null;
-    if (cell.kind === 'formula' && cell.arrayRange !== undefined && readCorners(cell.arrayRange) === null) {
+    if (cell.kind === 'formula' && cell.arrayRange !== undefined && readArrayRange(cell.arrayRange) === null) {
+      // The design gives one reason for an unreadable array range, out_of_range. A range of three
+      // endpoints is unreadable in the same way. (PR #28 review round 5, should fix.)
       return null;
     }
     lastRow = Math.max(lastRow, corner.row);

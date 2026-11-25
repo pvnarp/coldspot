@@ -641,17 +641,22 @@ describe('PR #28 review round 4', () => {
     };
   }
 
-  it('PR #28 review round 4, blocking 1: an unannotated spill is a formula on every cell it covers, and nowhere else', () => {
+  it('PR #28 review round 4, blocking 1: an unannotated spill is a formula on every cell the engine reports, and nowhere else', () => {
+    // Old form: `cellKindAt` on `loaded.cellKinds` gave formula for B2 and B3, undefined for B4,
+    // and the loader added one box (`arrays.length` 1), sized by evaluating the formula alone.
+    // New form: `loaded.cellKind` gives formula for B2, B3 and B4, and the model keeps no box
+    // (`arrays.length` 0). Why: the owner decision of 2026-11-24 ("Spill cells come from the
+    // engine"). The engine reports the whole three-row footprint of the FILTER (observed in
+    // hyperformulaFacts.test.ts, round 6), so the empty B4 inside it reads as a formula.
     for (const names of [cutoff, []]) {
       const loaded = loadWorkbook(model([fixture('FILTER(A2:A4,A2:A4>2)', undefined)], names));
-      const kinds = loaded.cellKinds.get('S');
-      if (kinds === undefined) throw new Error('no kinds');
-      expect(cellKindAt(kinds, 'B2')).toBe('formula');
-      expect(cellKindAt(kinds, 'B3')).toBe('formula');
-      expect(cellKindAt(kinds, 'B4')).toBeUndefined();
-      expect(cellKindAt(kinds, 'C2')).toBeUndefined();
-      expect(cellKindAt(kinds, 'A2')).toBe('constant');
-      expect(kinds.arrays.length).toBe(1);
+      expect(loaded.cellKind('S', 'B2')).toBe('formula');
+      expect(loaded.cellKind('S', 'B3')).toBe('formula');
+      expect(loaded.cellKind('S', 'B4')).toBe('formula');
+      expect(loaded.cellKind('S', 'B5')).toBeUndefined();
+      expect(loaded.cellKind('S', 'C2')).toBeUndefined();
+      expect(loaded.cellKind('S', 'A2')).toBe('constant');
+      expect(loaded.cellKinds.get('S')?.arrays).toEqual([]);
       loaded.engine.destroy();
     }
   });
@@ -681,6 +686,99 @@ describe('PR #28 review round 4', () => {
       recorder(written),
     );
     expect(written).toEqual([{ sheet: 0, row: 1, col: 1 }]);
+    loaded.engine.destroy();
+  });
+});
+
+describe('PR #28 review round 5', () => {
+  // A2:A4 = 1, 3, 5 and an unannotated or annotated array formula in B2.
+  function sheetOf(formula: string, extra: CellModel[] = [], arrayRange?: string): SheetModel {
+    const anchor: CellModel =
+      arrayRange === undefined ? f('B2', formula) : { address: 'B2', kind: 'formula', formula, arrayRange };
+    return sheet('S', [num('A2', 1), num('A3', 3), num('A4', 5), anchor, ...extra]);
+  }
+  function kindOf(loaded: LoadedWorkbook, address: string): string | undefined {
+    return loaded.cellKind('S', address);
+  }
+  function holdsArray(loaded: LoadedWorkbook, address: string): boolean {
+    return loaded.holdsArrayFormula('S', address);
+  }
+
+  it('PR #28 review round 5, blocking 1: a blocked spill keeps an explicit constant in B3 a constant', () => {
+    const loaded = loadWorkbook(model([sheetOf('FILTER(A2:A4,A2:A4>2)', [num('B3', 99)])]));
+    expect(kindOf(loaded, 'B2')).toBe('formula');
+    expect(kindOf(loaded, 'B3')).toBe('constant');
+    expect(kindOf(loaded, 'B4')).toBeUndefined();
+    expect(holdsArray(loaded, 'B3')).toBe(false);
+    loaded.engine.destroy();
+  });
+
+  it('PR #28 review round 5, blocking 2: a ROW()-dependent spill in D3 covers D4 and D5', () => {
+    const cells = [num('A1', 1), num('A2', 2), num('A3', 3), f('D3', 'FILTER($A$1:$A$3,$A$1:$A$3<=ROW())')];
+    const loaded = loadWorkbook(model([sheet('S', cells)]));
+    expect(['D3', 'D4', 'D5'].map((a) => kindOf(loaded, a))).toEqual(['formula', 'formula', 'formula']);
+    expect(['D3', 'D4', 'D5'].map((a) => holdsArray(loaded, a))).toEqual([true, true, true]);
+    expect(kindOf(loaded, 'D6')).toBeUndefined();
+    expect(kindOf(loaded, 'D2')).toBeUndefined();
+    loaded.engine.destroy();
+  });
+
+  it('PR #28 review round 5, blocking 3: a one-cell array annotation does not hide the rest of the spill', () => {
+    const loaded = loadWorkbook(model([sheetOf('FILTER(A2:A4,A2:A4>2)', [], 'B2')]));
+    expect(value(loaded, 'S', 2, 1)).toBe(5);
+    expect(kindOf(loaded, 'B2')).toBe('formula');
+    expect(kindOf(loaded, 'B3')).toBe('formula');
+    expect(holdsArray(loaded, 'B2')).toBe(true);
+    expect(holdsArray(loaded, 'B3')).toBe(true);
+    loaded.engine.destroy();
+  });
+
+  it('PR #28 review round 5, blocking 4: an unannotated array keeps its array status with one match and with no match', () => {
+    for (const cutoff of [4, 100]) {
+      const loaded = loadWorkbook(model([sheetOf('FILTER(A2:A4,A2:A4>C1)', [num('C1', cutoff)])]));
+      expect(kindOf(loaded, 'B2')).toBe('formula');
+      expect(holdsArray(loaded, 'B2')).toBe(true);
+      expect(holdsArray(loaded, 'C1')).toBe(false);
+      loaded.engine.destroy();
+    }
+  });
+
+  it('PR #28 review round 5, blocking 4: a scalar formula and a constant do not hold an array formula, annotated or not', () => {
+    for (const arrayRange of [undefined, 'B2']) {
+      const loaded = loadWorkbook(model([sheetOf('SUM(FILTER(A2:A4,A2:A4>2))', [], arrayRange)]));
+      expect(holdsArray(loaded, 'B2')).toBe(arrayRange !== undefined);
+      expect(holdsArray(loaded, 'A2')).toBe(false);
+      expect(holdsArray(loaded, 'B3')).toBe(false);
+      loaded.engine.destroy();
+    }
+  });
+
+  it('PR #28 review round 5, blocking 2: after a scenario-style setCells grows, shrinks and empties the result, the queries follow the engine', () => {
+    // The size of the result follows C1. The footprint the engine reports is three rows each time
+    // (hyperformulaFacts.test.ts, round 6, (f)), so B2 to B4 stay formulas and B5 stays empty.
+    const loaded = loadWorkbook(model([sheetOf('FILTER(A2:A4,A2:A4>C1)', [num('C1', 4)])]));
+    const setC1 = (content: number): void =>
+      loaded.engine.setCells([{ address: { sheet: 0, row: 0, col: 2 }, content }]);
+    const kinds = (): (string | undefined)[] => [2, 3, 4, 5].map((r) => kindOf(loaded, `B${r}`));
+    expect(kinds()).toEqual(['formula', 'formula', 'formula', undefined]);
+    setC1(0);
+    expect([1, 2, 3].map((r) => value(loaded, 'S', r, 1))).toEqual([1, 3, 5]);
+    expect(kinds()).toEqual(['formula', 'formula', 'formula', undefined]);
+    expect([2, 3, 4].map((r) => holdsArray(loaded, `B${r}`))).toEqual([true, true, true]);
+    setC1(100);
+    expect(kinds()).toEqual(['formula', 'formula', 'formula', undefined]);
+    expect(holdsArray(loaded, 'B2')).toBe(true);
+    loaded.engine.destroy();
+  });
+
+  it('PR #28 review round 5, blocking 1: the kind of a blocking constant is its load-time kind after a scenario clears it', () => {
+    // Observed: HyperFormula 3.5.0 does not re-spill after the blocking cell is cleared (the anchor
+    // stays #SPILL!), so the query is not asserted against a spill that the engine does not make.
+    const loaded = loadWorkbook(model([sheetOf('FILTER(A2:A4,A2:A4>2)', [num('B3', 99)])]));
+    expect(value(loaded, 'S', 2, 1)).toBe(99);
+    loaded.engine.setCells([{ address: { sheet: 0, row: 2, col: 1 }, content: null }]);
+    expect(kindOf(loaded, 'B3')).toBe('constant');
+    expect(holdsArray(loaded, 'B3')).toBe(false);
     loaded.engine.destroy();
   });
 });

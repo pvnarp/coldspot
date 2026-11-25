@@ -2,9 +2,8 @@ import { parseCellAddress } from '../model/address';
 import { nameConflictFinding } from '../model/findings';
 import type { Finding } from '../model/findings';
 import type { CellModel, ConstantValue, SheetModel, WorkbookModel } from '../model/workbook';
-import { buildSheetCellKinds } from './cellKinds';
-import type { SheetCellKinds } from './cellKinds';
-import type { CoverBox } from '../import/arrayCover';
+import { buildSheetCellKinds, cellKindAt, inAnnotatedArray } from './cellKinds';
+import type { CellKind, SheetCellKinds } from './cellKinds';
 import { buildEngineConfig } from './config';
 import { toEngineFormula } from './formula/normalize';
 import type { NameDefinition } from './formula/names';
@@ -25,9 +24,19 @@ export interface LoadedWorkbook {
   engine: EngineInstance;
   // Lower-cased sheet name (the engine's own comparison) to the model's sheet name.
   sheetKeys: Map<string, string>;
-  // Per model sheet name, the kind at each address. Read it with `cellKindAt`: every cell of an
-  // array range is a formula, and the ranges are kept as boxes, not as one entry per cell.
+  // Per model sheet name, the model's kind at each address, as the model lists it. It is the model
+  // part only. Tasks 16 and 17 read `cellKind` and `holdsArrayFormula` below, which add the cells
+  // that only the live engine knows are part of a spill.
   cellKinds: Map<string, SheetCellKinds>;
+  // The kind at an address, or undefined for an empty cell. The model's kind comes first (a listed
+  // cell, or a cell of an annotated array range). A cell the model does not list is a formula
+  // only when the live engine reports it as part of an array (`isCellPartOfArray`), so the answer
+  // follows a spill that a scenario makes larger or smaller and is right for a blocked spill
+  // (an explicit constant stays a constant). The sheet is matched by lower-cased name.
+  cellKind(sheet: string, address: string): CellKind | undefined;
+  // True when the cell is a formula cell that holds an array formula (9.8): it lies in an
+  // annotated array range, or the live engine reports it as part of an array.
+  holdsArrayFormula(sheet: string, address: string): boolean;
   // Per model sheet name, canonical address to the exact content that load handed to the engine
   // for each constant cell (a number or boolean as it is, a typed error as its code, text as an
   // apostrophe and the text, an empty text as an apostrophe alone). Formula cells are not listed.
@@ -156,42 +165,6 @@ function resetArrayFormulas(engine: EngineInstance, model: WorkbookModel, sheetI
   if (writes.length > 0) engine.setCells(writes);
 }
 
-// Adds to each sheet's kinds one box for every formula cell without array-range metadata that the
-// engine reports as part of an array. The extent is the size of the matrix the formula gives when
-// it is evaluated on its own (the adapter has no spill-range call in HyperFormula 3.5.0). It is
-// fixed here, at load time: a later change to an input that makes the spill larger or smaller is
-// not followed by these boxes. (PR #28 review round 4, blocking 1.)
-function addSpillBoxes(
-  engine: EngineInstance,
-  model: WorkbookModel,
-  sheetIds: Map<string, number>,
-  cellKinds: Map<string, SheetCellKinds>,
-): void {
-  for (const sheet of model.sheets) {
-    const id = sheetIds.get(sheet.name);
-    const kinds = cellKinds.get(sheet.name);
-    if (id === undefined || kinds === undefined) continue;
-    const boxes: CoverBox[] = [];
-    for (const cell of sheet.cells) {
-      if (cell.kind !== 'formula' || cell.arrayRange !== undefined) continue;
-      const at = position(cell.address);
-      if (at === null || !engine.isArrayCell({ sheet: id, row: at.row - 1, col: at.column - 1 })) continue;
-      const result = engine.calculateFormula('=' + toEngineFormula(cell.formula), id);
-      if (typeof result !== 'object' || result === null || !('matrix' in result)) continue;
-      const rows = result.matrix.length;
-      const columns = result.matrix.reduce((widest, row) => Math.max(widest, row.length), 0);
-      if (rows * columns <= 1) continue;
-      boxes.push({
-        column1: at.column,
-        row1: at.row,
-        column2: at.column + columns - 1,
-        row2: at.row + rows - 1,
-      });
-    }
-    if (boxes.length > 0) cellKinds.set(sheet.name, { cells: kinds.cells, arrays: [...kinds.arrays, ...boxes] });
-  }
-}
-
 // Builds a candidate engine from the sheets of `model` (the caller passes only the sheets that
 // `planLoad` found loadable). Only TRUE and FALSE are passed at build time, as the boolean values
 // true and false. A workbook definition of either, in any letter case and scope, is skipped and
@@ -233,10 +206,34 @@ export function loadWorkbook(model: WorkbookModel, build: EngineBuilder = buildE
       names.push(addWorkbookName(engine, sheetKeys, sheetIds, name));
     }
     if (names.length > 0) resetArrayFormulas(engine, model, sheetIds);
-    addSpillBoxes(engine, model, sheetIds, cellKinds);
   } catch (error) {
     engine.destroy();
     throw error;
   }
-  return { engine, sheetKeys, cellKinds, loadContent, names, findings };
+  const sheetNameOf = (sheet: string): string | undefined => sheetKeys.get(sheet.toLowerCase());
+  // The engine's answer for a cell the model does not list. An address that is not a cell, or a
+  // sheet that is not loaded, is not an array cell.
+  const engineSaysArray = (sheet: string, address: string): boolean => {
+    const name = sheetNameOf(sheet);
+    const id = name === undefined ? undefined : sheetIds.get(name);
+    const at = position(address);
+    if (id === undefined || at === null) return false;
+    return engine.isArrayCell({ sheet: id, row: at.row - 1, col: at.column - 1 });
+  };
+  const cellKind = (sheet: string, address: string): CellKind | undefined => {
+    const name = sheetNameOf(sheet);
+    const kinds = name === undefined ? undefined : cellKinds.get(name);
+    if (kinds === undefined) return undefined;
+    const modelKind = cellKindAt(kinds, address);
+    if (modelKind !== undefined) return modelKind;
+    return engineSaysArray(sheet, address) ? 'formula' : undefined;
+  };
+  const holdsArrayFormula = (sheet: string, address: string): boolean => {
+    if (cellKind(sheet, address) !== 'formula') return false;
+    const name = sheetNameOf(sheet);
+    const kinds = name === undefined ? undefined : cellKinds.get(name);
+    if (kinds !== undefined && inAnnotatedArray(kinds, address)) return true;
+    return engineSaysArray(sheet, address);
+  };
+  return { engine, sheetKeys, cellKinds, loadContent, names, findings, cellKind, holdsArrayFormula };
 }

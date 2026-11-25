@@ -117,6 +117,19 @@ describe('planLoad', () => {
     expect(planLoad(workbook([sheet('Arr', [fine])])).failed).toEqual([]);
   });
 
+  it('PR #28 review round 5, should fix: an array range of three endpoints is out_of_range, like a range outside the limits', () => {
+    for (const arrayRange of ['A1:B2:C3', 'A1:A2:', ':A1', 'A1:']) {
+      const anchor: CellModel = { address: 'A1', kind: 'formula', formula: 'B1:B2', arrayRange };
+      expect(planLoad(workbook([sheet('Arr', [anchor])])).failed).toEqual([
+        { name: 'Arr', reason: 'out_of_range' },
+      ]);
+    }
+    for (const arrayRange of ['A1', 'A1:A2', 'A2:A1']) {
+      const anchor: CellModel = { address: 'A1', kind: 'formula', formula: 'B1:B2', arrayRange };
+      expect(planLoad(workbook([sheet('Arr', [anchor])])).failed).toEqual([]);
+    }
+  });
+
   it('lists only the failing sheets of a mixed workbook, in model order', () => {
     const good = sheet('Good', [num('A1')]);
     const plan = planLoad(

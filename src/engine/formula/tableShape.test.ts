@@ -51,12 +51,24 @@ describe('tableShape: one cell', () => {
     // definition resolves at workbook scope, so Top reaches the workbook Inner (A1:B2) and the
     // expectation is 'other'. Why: HyperFormula 3.5.0 reads names inside a definition at
     // workbook scope (PR #28 review round 2, blocking 1, owner decision 2026-11-24).
+    // Round 5, should fix: the definitions are now ones the engine loads (sheet-qualified absolute
+    // references; it refuses a relative `B2` or `A1:B2`, 9.10), and the reverse case is added.
     const defs = [
       def('Top', 'Inner', { scope: 'Sheet1' }),
-      def('Inner', 'B2', { scope: 'Sheet1' }),
-      def('Inner', 'A1:B2'),
+      def('Inner', 'Sheet1!$B$2', { scope: 'Sheet1' }),
+      def('Inner', 'Sheet1!$A$1:$B$2'),
     ];
     expect(shape('Top', defs)).toBe('other');
+  });
+
+  it('reverse: when the workbook definition is one cell and the sheet-local one is a block, following the workbook definition gives oneCell', () => {
+    // A reader that stopped at the sheet-local alias, or read Inner locally, would give 'other'.
+    const defs = [
+      def('Top', 'Inner', { scope: 'Sheet1' }),
+      def('Inner', 'Sheet1!$A$1:$B$2', { scope: 'Sheet1' }),
+      def('Inner', 'Sheet1!$B$2'),
+    ];
+    expect(shape('Top', defs)).toBe('oneCell');
   });
 });
 

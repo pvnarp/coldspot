@@ -3,6 +3,18 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-24: Spill cells come from the engine
+
+The owner was asked how to proceed after pull request #28 review round 5 found that guessing each spill's size by evaluating its formula alone at A1 gives wrong answers for a blocked spill, a `ROW()`-dependent spill, a spill under a one-cell array reference, and a spill with one match or none. The label they chose:
+
+"Round 6: ask the engine (Recommended)"
+
+The option text:
+
+"Drop the size guess. A cell's kind is the model's kind first; a cell the model does not list counts as a formula only if the live engine reports it as part of an array (isCellPartOfArray), and the 9.8 array mark uses the same engine check on anchors. Tasks 15.3, 16.1, 16.4 and 17.1 and the design follow; requirements.md unchanged. Removes the whole class, and stays right when a scenario changes a spill's size. Cost: validation needs the engine instance (the worker has it), plus one more Codex round."
+
+- `LoadedWorkbook` has `cellKind(sheet, address)` and `holdsArrayFormula(sheet, address)`, both reading the live engine for cells the model does not list. The standalone-size spill boxes are removed.
+
 ## 2026-11-24: Name bodies resolve at workbook scope
 
 Owner's words, when asked what should change after the container showed that HyperFormula 3.5.0 computes `=PayRate` as 20 (the body uses the workbook `BaseRate`) with workbook `BaseRate` 10, sheet-local `BaseRate` 1 and sheet-local `PayRate` of `BaseRate*2`, in every load order, while Coldspot's name walk resolved the local `BaseRate` (value 2) and missed `RAND()` if the workbook `BaseRate` is volatile, against requirement 9.17 (pull request #28, review round 2, blocking 1). The label they chose:
@@ -25,7 +37,7 @@ The option text:
 
 "After all names are added, the loader writes each array (spill) formula back into its anchor cell so HyperFormula rebuilds its dependencies; a test checks 3,5 on load and 5 after C1=4. Design load steps and task 15.3 change. Unverified: if re-setting does not fix it, Kiro stops and reports, and I come back to you."
 
-- After every name is added, `loadWorkbook` writes each formula cell that has an `arrayRange` back into its anchor cell with its loaded content. Design load step 5 and task 15.3 say so. `loadContent` and `cellKinds` are not changed by it.
+- After every name is added, `loadWorkbook` writes each formula cell that the engine reports as part of an array (its array check, `isCellPartOfArray`, selects the formulas to re-set, whether or not the model has an `arrayRange`) back into its anchor cell with its loaded content. A scalar formula stored with a one-cell `arrayRange` is not written. Design load step 5 and task 15.3 say so. `loadContent` and `cellKinds` are not changed by it.
 
 ## 2026-11-24: Lookup mode at the formula cell
 

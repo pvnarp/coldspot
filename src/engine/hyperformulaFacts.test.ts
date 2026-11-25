@@ -299,3 +299,72 @@ describe('PR #28 review round 2, blocking 3 (characterization)', () => {
     expect(engine.calculateFormula('=INDEX($H$1:$H$20,ROW(),1)', 0)).toBe(0);
   });
 });
+
+describe('PR #28 review round 6 (characterization): isCellPartOfArray through the adapter', () => {
+  // Rows 2 to 4 of column B are engine rows 1 to 3. `flags` reads the engine's array answer for
+  // B1 to B5 (engine rows 0 to 4). In these cases the footprint is three rows, the size of the
+  // range argument, and it does not change with the number of rows the result has.
+  function flags(engine: EngineInstance, col: number, rows: number[]): boolean[] {
+    return rows.map((row) => engine.isArrayCell(cell(row, col)));
+  }
+  const B1_TO_B5 = [0, 1, 2, 3, 4];
+  function filterSheet(formula: string, b3: EngineContent = null): EngineContent[][] {
+    return [[null, null, 2], [1, '=' + formula], [3, b3], [5]];
+  }
+  const FILTER_FORMULA = 'FILTER(A2:A4,A2:A4>C1)';
+
+  it('observed (a): a two-row unannotated FILTER reports B2, B3 and B4 as array cells, and B1 and B5 not', () => {
+    const engine = buildEngineForTests({ S: filterSheet('FILTER(A2:A4,A2:A4>2)') }, CONFIG, []);
+    expect(flags(engine, 1, B1_TO_B5)).toEqual([false, true, true, true, false]);
+    expect([1, 2, 3].map((row) => engine.cellValue(cell(row, 1)))).toEqual([3, 5, null]);
+  });
+
+  it('observed (b): a blocked spill (99 in B3) reports the anchor B2 as an array with #SPILL!, and B3 and B4 not', () => {
+    const engine = buildEngineForTests({ S: filterSheet('FILTER(A2:A4,A2:A4>2)', 99) }, CONFIG, []);
+    expect(flags(engine, 1, B1_TO_B5)).toEqual([false, true, false, false, false]);
+    expect(engine.cellValue(cell(1, 1))).toEqual({ errorType: 'SPILL' });
+    expect(engine.cellValue(cell(2, 1))).toBe(99);
+  });
+
+  it('observed (c): one match reports the anchor as an array, and the same three cells as (a)', () => {
+    const engine = buildEngineForTests({ S: filterSheet('FILTER(A2:A4,A2:A4>4)') }, CONFIG, []);
+    expect(flags(engine, 1, B1_TO_B5)).toEqual([false, true, true, true, false]);
+    expect(engine.cellValue(cell(1, 1))).toBe(5);
+  });
+
+  it('observed (d): no match (#N/A) reports the anchor as an array, and the same three cells as (a)', () => {
+    const engine = buildEngineForTests({ S: filterSheet('FILTER(A2:A4,A2:A4>100)') }, CONFIG, []);
+    expect(flags(engine, 1, B1_TO_B5)).toEqual([false, true, true, true, false]);
+    expect(engine.cellValue(cell(1, 1))).toEqual({ errorType: 'NA' });
+  });
+
+  it('observed (e): a spill that depends on ROW() in D3 reports D3, D4 and D5, and not D6', () => {
+    const rows: EngineContent[][] = [[1], [2], [3, null, null, '=FILTER($A$1:$A$3,$A$1:$A$3<=ROW())']];
+    const engine = buildEngineForTests({ S: rows }, CONFIG, []);
+    expect(flags(engine, 3, [2, 3, 4, 5])).toEqual([true, true, true, false]);
+    expect([2, 3, 4].map((row) => engine.cellValue(cell(row, 3)))).toEqual([1, 2, 3]);
+  });
+
+  it('observed (f): after setCells makes the result grow, shrink to one row and to no match, the engine still reports the same three cells, and the anchor stays an array', () => {
+    const engine = buildEngineForTests({ S: filterSheet(FILTER_FORMULA) }, CONFIG, []);
+    const values = (): unknown[] => [1, 2, 3].map((row) => engine.cellValue(cell(row, 1)));
+    const setC1 = (content: number): void => engine.setCells([{ address: cell(0, 2), content }]);
+    expect(values()).toEqual([3, 5, null]);
+    setC1(0);
+    expect(values()).toEqual([1, 3, 5]);
+    expect(flags(engine, 1, B1_TO_B5)).toEqual([false, true, true, true, false]);
+    setC1(4);
+    expect(values()).toEqual([5, null, null]);
+    expect(flags(engine, 1, B1_TO_B5)).toEqual([false, true, true, true, false]);
+    setC1(100);
+    expect(flags(engine, 1, B1_TO_B5)).toEqual([false, true, true, true, false]);
+    setC1(2);
+    expect(values()).toEqual([3, 5, null]);
+  });
+
+  it('observed (g): a scalar SUM(FILTER(...)) reports no array cell at all', () => {
+    const engine = buildEngineForTests({ S: filterSheet('SUM(FILTER(A2:A4,A2:A4>2))') }, CONFIG, []);
+    expect(flags(engine, 1, B1_TO_B5)).toEqual([false, false, false, false, false]);
+    expect(engine.cellValue(cell(1, 1))).toBe(8);
+  });
+});
