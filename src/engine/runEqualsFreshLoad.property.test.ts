@@ -138,14 +138,16 @@ function arbRequestFor(model: WorkbookModel): fc.Arbitrary<ScenarioRequest> {
       address: respell(target.address, lower, dollars),
     }));
   const seeded = assignable.filter((target) => SEED_ADDRESSES.includes(target.canonical));
-  const arbTarget: fc.Arbitrary<Target> =
+  // With no constant cell the request has no inputs; `fc.constantFrom` needs at least one value,
+  // so the target arbitrary is built only when there is one.
+  const arbTarget = (): fc.Arbitrary<Target> =>
     seeded.length === 0
       ? fc.constantFrom(...assignable)
       : fc.oneof({ weight: 3, arbitrary: fc.constantFrom(...seeded) }, { weight: 1, arbitrary: fc.constantFrom(...assignable) });
   const arbInputs = fc.array(
     assignable.length === 0
       ? fc.constant(null)
-      : arbTarget.chain((target) => fc.tuple(spelled(target), arbValue).map(([where, value]) => ({ target, where, value }))),
+      : arbTarget().chain((target) => fc.tuple(spelled(target), arbValue).map(([where, value]) => ({ target, where, value }))),
     { maxLength: 6 },
   );
   const seededFormulas = targets.filter((target) => /^F5\d$/.test(target.canonical));
@@ -277,6 +279,27 @@ describe('scenario run against a fresh load', () => {
     expect(lookupOutputs).toBeGreaterThan(0);
     expect(matchEmptyTextOutputs).toBeGreaterThan(0);
   }, 120_000);
+
+  // PR #30 review round 2, should fix 7: a sheet whose seed addresses all hold formulas has no
+  // constant cell, and the generator still builds a request (with no inputs) for it.
+  it('builds a request with no inputs for a workbook with no constant cell', () => {
+    const model = withSeeds({
+      fileName: 'p9.xlsx',
+      date1904: false,
+      sheets: [
+        {
+          name: 'S',
+          visibility: 'visible',
+          cells: SEED_ADDRESSES.map((address) => ({ address, kind: 'formula', formula: '1+1' }) as CellModel),
+        },
+      ],
+      names: [],
+      externalLinks: [],
+    });
+    const requests = fc.sample(arbRequestFor(model), { seed: 9, numRuns: 20 });
+    for (const request of requests) expect(request.inputs).toEqual([]);
+    expect(requests.some((request) => request.outputs.length > 0)).toBe(true);
+  });
 
   // The named example of the design (Property 9): the mark depends on a load-time value, so the run
   // keeps it, the same as the run on a fresh load, while a model with the input built in loses it.
