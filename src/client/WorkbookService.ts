@@ -11,7 +11,7 @@ import type { BytesOutcome, BytesSource } from './boundedBytes';
 import { EngineClient, EngineFailureError, ScenarioRejectedError } from './EngineClient';
 import { ImportClient } from './ImportClient';
 import { initialWorkbookState, workbookReducer } from './workbookState';
-import type { WorkbookEvent, WorkbookState } from './workbookState';
+import type { LoadedWorkbook, WorkbookEvent, WorkbookState } from './workbookState';
 
 // The single entry for a dropped file, a picked file and a bundled sample (design, Data flow in
 // code). It runs the drop, name and size checks on the File, gets the bytes through boundedBytes,
@@ -201,7 +201,10 @@ export class WorkbookService {
       if (this.attempt !== mine) return undefined;
       if (this.engineFailures !== failuresBefore) return undefined;
       if (outcome.status === 'loaded') {
-        return { type: 'loaded', workbook: { summary: outcome.summary, findings: outcome.findings, model: imported.model } };
+        const workbook: LoadedWorkbook = { summary: outcome.summary, findings: outcome.findings, model: imported.model };
+        // Set from the source the caller gave, never from the bytes or the name (CR-2).
+        if (source.kind === 'sample') workbook.sampleId = source.id;
+        return { type: 'loaded', workbook };
       }
       return { type: 'partial', partialLoad: outcome.partialLoad };
     } catch (error) {

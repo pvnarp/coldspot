@@ -573,3 +573,59 @@ describe('WorkbookService: an engine failure during a Scenario_Run discards the 
     expect(records()).toEqual([]);
   });
 });
+
+describe('WorkbookService: the loaded sample id (rules-check CR-2)', () => {
+  const sample = (id: 'commission-basic' | 'findings-tour'): OpenSource => ({ kind: 'sample', id });
+
+  it('a sample open sets the id', async () => {
+    const { service } = rig();
+    await service.open(sample('commission-basic'));
+    expect(service.state.current?.sampleId).toBe('commission-basic');
+  });
+
+  it('a file open leaves the id absent', async () => {
+    const { service } = rig();
+    await service.open(files(fakeFile('a.xlsx')));
+    expect(service.state.current).not.toBeNull();
+    expect(service.state.current !== null && 'sampleId' in service.state.current).toBe(false);
+  });
+
+  it('a file with the same name and bytes as a sample leaves the id absent', async () => {
+    const { service } = rig();
+    await service.open(files(fakeFile('commission-basic.xlsx')));
+    expect(service.state.current).not.toBeNull();
+    expect(service.state.current?.sampleId).toBeUndefined();
+  });
+
+  it('a rejected open keeps the previous id and the same object', async () => {
+    const { service } = rig();
+    await service.open(sample('findings-tour'));
+    const before = service.state.current;
+    await service.open(files(fakeFile('notes.txt')));
+    expect(service.state.rejection).not.toBeNull();
+    expect(service.state.current).toBe(before);
+    expect(service.state.current?.sampleId).toBe('findings-tour');
+  });
+
+  it('a partial open keeps the previous id and the same object', async () => {
+    const { service, ctx } = rig();
+    await service.open(sample('findings-tour'));
+    const before = service.state.current;
+    ctx.model = PARTIAL_MODEL;
+    await service.open(files(fakeFile('big.xlsx')));
+    expect(service.state.partialLoad).not.toBeNull();
+    expect(service.state.current).toBe(before);
+    expect(service.state.current?.sampleId).toBe('findings-tour');
+  });
+
+  it('a new load replaces the id: sample, then another sample, then a file', async () => {
+    const { service } = rig();
+    await service.open(sample('commission-basic'));
+    expect(service.state.current?.sampleId).toBe('commission-basic');
+    await service.open(sample('findings-tour'));
+    expect(service.state.current?.sampleId).toBe('findings-tour');
+    await service.open(files(fakeFile('a.xlsx')));
+    expect(service.state.current).not.toBeNull();
+    expect(service.state.current?.sampleId).toBeUndefined();
+  });
+});

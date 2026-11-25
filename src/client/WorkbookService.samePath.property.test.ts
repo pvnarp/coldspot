@@ -31,7 +31,7 @@ import { EngineClient } from './EngineClient';
 import { ImportClient } from './ImportClient';
 import { WorkbookService } from './WorkbookService';
 import type { OpenSource } from './WorkbookService';
-import type { WorkbookState } from './workbookState';
+import type { LoadedWorkbook, WorkbookState } from './workbookState';
 
 // Property 36 and the example "sample and file are one path" (requirement 2.4). This file runs
 // through Vitest in the container (the session is headless); it is not a run in the Kiro IDE.
@@ -198,12 +198,29 @@ const arbCase: fc.Arbitrary<Case> = fc.record({
   fileName: fc.oneof(arbFileName, arbId.map((id) => SAMPLE_WORKBOOKS.find((sample) => sample.id === id)?.fileName ?? 'x.xlsx')),
 });
 
-// Both paths hold equal state and the same load message (model and notices) and console records;
-// both reach the importer and the engine load the same number of times.
+// The state without `current.sampleId`, which is the one field a sample and a file may differ in
+// (rules-check CR-2, task 2.2).
+function withoutSampleId(state: WorkbookState): WorkbookState {
+  if (state.current === null) return state;
+  const rest: LoadedWorkbook = { ...state.current };
+  delete rest.sampleId;
+  return { ...state, current: rest };
+}
+
+// A loaded workbook knows its sample id; the same bytes opened as a file do not.
+function expectSampleId(sample: PathResult, file: PathResult, id: SampleId): void {
+  if (sample.state.current !== null) expect(sample.state.current.sampleId).toBe(id);
+  if (file.state.current !== null) expect(file.state.current.sampleId).toBeUndefined();
+  if (file.state.current !== null) expect('sampleId' in file.state.current).toBe(false);
+}
+
+// Both paths hold equal state (apart from sampleId) and the same load message (model and notices)
+// and console records; both reach the importer and the engine load the same number of times.
 async function expectOnePath(input: Case): Promise<PathResult> {
   const sample = await openPath('sample', input.id, input.bytes, input.fileName);
   const file = await openPath('file', input.id, input.bytes, input.fileName);
-  expect(sample.state).toEqual(file.state);
+  expect(withoutSampleId(sample.state)).toEqual(withoutSampleId(file.state));
+  expectSampleId(sample, file, input.id);
   expect(sample.loadMessages).toEqual(file.loadMessages);
   expect(sample.records).toEqual(file.records);
   expect(sample.importCalls).toBe(file.importCalls);
@@ -229,7 +246,10 @@ describe('Property 36: samples and files take one path', () => {
     const file = await openPath('file', 'commission-basic', EXAMPLE_BOOK);
     expect(sample.state.phase).toBe('ready');
     expect(sample.state.current?.summary.fileName).toBe('commission-basic.xlsx');
-    expect(sample.state).toEqual(file.state);
+    expect(withoutSampleId(sample.state)).toEqual(withoutSampleId(file.state));
+    expectSampleId(sample, file, 'commission-basic');
+    expect(sample.state.current?.sampleId).toBe('commission-basic');
+    expect(file.state.current?.sampleId).toBeUndefined();
     // One call of importWorkbook and one EngineClient.load for each source.
     expect(sample.importCalls).toBe(1);
     expect(file.importCalls).toBe(1);
@@ -245,7 +265,8 @@ describe('Property 36: samples and files take one path', () => {
     const file = await openPath('file', 'findings-tour', bytes, 'Q3 plan (v2).XLSX');
     expect(sample.state.partialLoad).not.toBeNull();
     expect(sample.state.partialLoad?.fileName).toBe('Q3 plan (v2).XLSX');
-    expect(sample.state).toEqual(file.state);
+    expect(withoutSampleId(sample.state)).toEqual(withoutSampleId(file.state));
+    expectSampleId(sample, file, 'findings-tour');
     expect(sample.loadMessages).toEqual(file.loadMessages);
     expect(sample.records).toEqual(file.records);
   });
@@ -256,7 +277,7 @@ describe('Property 36: samples and files take one path', () => {
     const file = await openPath('file', 'findings-tour', bytes);
     expect(sample.state.phase).toBe('empty');
     expect(sample.state.rejection).not.toBeNull();
-    expect(sample.state).toEqual(file.state);
+    expect(withoutSampleId(sample.state)).toEqual(withoutSampleId(file.state));
     expect(sample.importCalls).toBe(1);
     expect(file.importCalls).toBe(1);
     expect(sample.loadCalls).toBe(0);
