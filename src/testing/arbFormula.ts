@@ -258,12 +258,24 @@ export const FEATURE_NAMES: readonly PlannedName[] = [
     uses: [],
     calls: ['OFFSET'],
   },
+  // PR #30 review round 1, should fix 4: a diamond over a shared name (not circular), a plain-value
+  // name, a name that refers to itself, a name that leads into the CycA and cycB cycle without
+  // being part of it, and a chain that ends in the INDEX name.
+  { name: 'DiaTop', scope: null, reference: 'DiaLeft+DiaRight', refused: false, uses: ['DiaLeft', 'DiaRight'], calls: [] },
+  { name: 'DiaLeft', scope: null, reference: 'DiaBase+1', refused: false, uses: ['DiaBase'], calls: [] },
+  { name: 'DiaRight', scope: null, reference: 'DiaBase*2', refused: false, uses: ['DiaBase'], calls: [] },
+  { name: 'DiaBase', scope: null, reference: 'RANK(1,Sheet1!$A$1:$A$3)', refused: false, uses: [], calls: ['RANK'] },
+  { name: 'Plain', scope: null, reference: '7', refused: false, uses: [], calls: [] },
+  { name: 'Selfie', scope: null, reference: 'Selfie+1', refused: false, uses: ['Selfie'], calls: [] },
+  { name: 'IntoCyc', scope: null, reference: 'CycA*2', refused: false, uses: ['CycA'], calls: [] },
+  { name: 'IdxChain', scope: null, reference: 'IdxName', refused: false, uses: ['IdxName'], calls: [] },
 ];
 
 // Names that a plan may write in a formula as a plain term. Lookup-table names are used only in
 // tables, where `tableName` below decides the effect.
 export const FEATURE_TERM_NAMES: readonly string[] = [
   'VolA', 'volB', 'UnsA', 'zUnsB', 'BadA', 'BadB', 'CycA', 'cycB', 'RefA', 'RefB', 'Scp', 'Wide', 'Ghost',
+  'DiaTop', 'Plain', 'Selfie', 'IntoCyc',
 ];
 
 // External links of the plan. Index 4 has no entry, so a reference to it reads "another file".
@@ -288,6 +300,9 @@ export type TableForm =
   | 'rangeIndex'
   | 'nameIndex'
   | 'nameOffset'
+  | 'nameInIf'
+  | 'offsetNameInIf'
+  | 'nameIndexChain'
   | 'several'
   | 'absSeveral'
   | 'otherSheetSeveral'
@@ -312,6 +327,9 @@ export const TABLE_FORMS: Record<TableForm, { text: string; oneCell: boolean; pa
   rangeIndex: { text: 'A1:INDEX(A1:A3,3)', oneCell: true, parses: false },
   nameIndex: { text: 'IdxName', oneCell: true, parses: true },
   nameOffset: { text: 'OffName', oneCell: true, parses: true },
+  nameInIf: { text: 'IF(TRUE,IdxName,A1:C3)', oneCell: true, parses: true },
+  offsetNameInIf: { text: 'IF(FALSE,A1:C3,OffName)', oneCell: true, parses: true },
+  nameIndexChain: { text: 'IdxChain', oneCell: true, parses: true },
   several: { text: 'A1:B3', oneCell: false, parses: true },
   absSeveral: { text: '$A$1:$B$3', oneCell: false, parses: true },
   otherSheetSeveral: { text: 'Sheet2!A1:B3', oneCell: false, parses: true },

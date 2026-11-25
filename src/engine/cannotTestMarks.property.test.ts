@@ -393,7 +393,21 @@ describe('Property 31: cannot-test marks', () => {
       oneCellLookup: 0,
       upstream: 0,
     };
-    const extra = { severalOfOneRank: 0, ownAndUpstream: 0, circularBesideOthers: 0, refusedInCycle: 0, empty: 0 };
+    const extra = {
+      severalOfOneRank: 0,
+      ownAndUpstream: 0,
+      circularBesideOthers: 0,
+      refusedInCycle: 0,
+      empty: 0,
+      // PR #30 review round 1, should fix 4.
+      diamond: 0,
+      plainValue: 0,
+      selfReference: 0,
+      intoCycle: 0,
+      nameInTableExpression: 0,
+      nameChainToIndex: 0,
+      scopedNameWithOffset: 0,
+    };
 
     // The plan, rendered and loaded. Each cell is checked against the reasons the plan requires.
     fc.assert(
@@ -454,8 +468,32 @@ describe('Property 31: cannot-test marks', () => {
         ) {
           extra.refusedInCycle += 1;
         }
+        const usesName = (name: string): boolean => features.names.some((n) => n.name.toLowerCase() === name.toLowerCase());
+        if (usesName('DiaTop')) extra.diamond += 1;
+        if (usesName('Plain')) extra.plainValue += 1;
+        if (usesName('Selfie')) extra.selfReference += 1;
+        if (usesName('IntoCyc')) extra.intoCycle += 1;
+        if (features.lookups.some((l) => l.table === 'nameInIf' || l.table === 'offsetNameInIf')) {
+          extra.nameInTableExpression += 1;
+        }
+        if (features.lookups.some((l) => l.table === 'nameIndexChain')) extra.nameChainToIndex += 1;
+        if (usesName('Scp') && /offset\(/i.test(text)) extra.scopedNameWithOffset += 1;
       }),
-      { numRuns: RUNS },
+      // Each new shape is run once for certain, beside the random plans (should fix 8).
+      {
+        numRuns: RUNS,
+        examples: [
+          [{ ...emptyPlan(), names: [{ name: 'DiaTop', lower: false }] }],
+          [{ ...emptyPlan(), names: [{ name: 'Plain', lower: true }] }],
+          [{ ...emptyPlan(), names: [{ name: 'Selfie', lower: false }] }],
+          [{ ...emptyPlan(), names: [{ name: 'IntoCyc', lower: false }] }],
+          [{ ...emptyPlan(), lookups: [{ fn: 'VLOOKUP', lower: false, table: 'nameInIf' }] }],
+          [{ ...emptyPlan(), lookups: [{ fn: 'HLOOKUP', lower: true, table: 'offsetNameInIf' }] }],
+          [{ ...emptyPlan(), lookups: [{ fn: 'VLOOKUP', lower: false, table: 'nameIndexChain' }] }],
+          [{ ...emptyPlan(), names: [{ name: 'Scp', lower: false }], neutral: ['offset(A1,1,0)'] }],
+          [{ ...emptyPlan(), names: [{ name: 'Scp', lower: true }], neutral: ['LEN("OFFSET(")'] }],
+        ],
+      },
     );
     // The generator reaches every reason, and the cases the property names.
     for (const [type, count] of Object.entries(seen)) expect(count, type).toBeGreaterThan(0);
