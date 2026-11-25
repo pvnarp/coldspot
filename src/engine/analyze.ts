@@ -1,11 +1,12 @@
-import { parseCellAddress } from '../model/address';
+import { MAX_COLUMN, MAX_ROW, parseCellAddress } from '../model/address';
 import { compareReasons } from '../model/findings';
-import type { CannotTestReason, CellRef, Finding } from '../model/findings';
+import type { CellRef, Finding } from '../model/findings';
 import type { WorkbookModel } from '../model/workbook';
 import { analyzeErrors } from './analyze/errors';
 import { createArgEvaluator } from './analyze/evaluateArg';
 import { analyzeLookups } from './analyze/lookups';
 import { analyzeMarks } from './analyze/marks';
+import type { MarkTable } from './analyze/marks';
 import type { CellKind, LoadedWorkbook, SheetCellKinds } from './loadWorkbook';
 
 // Analysis of a loaded workbook (design, "analyze steps"). It runs the four analyses in order
@@ -21,8 +22,9 @@ import type { CellKind, LoadedWorkbook, SheetCellKinds } from './loadWorkbook';
 export interface AnalysisResult {
   /** Every Finding of the load, in the order of the design (step 6 of `analyze`). */
   findings: Finding[];
-  /** Reasons per marked cell, keyed `Sheet!Address` with the model's sheet name. */
-  marks: Map<string, CannotTestReason[]>;
+  /** Reasons per marked cell, keyed `Sheet!Address` with the model's sheet name. Read it with
+   * `get`, `has` and `keys`; the cells of an array range share one list of reasons. */
+  marks: MarkTable;
   /** Lower-cased sheet name to the model's sheet name. */
   sheetKeys: Map<string, string>;
   cellKinds: Map<string, SheetCellKinds>;
@@ -64,37 +66,57 @@ export function analyze(loaded: LoadedWorkbook, model: WorkbookModel): AnalysisR
 
   const sheetIndex = new Map<string, number>();
   model.sheets.forEach((sheet, index) => sheetIndex.set(sheet.name, index));
-  const position = (finding: Finding): [number, number, number] => {
-    const cell = cellOf(finding);
-    if (cell === undefined) return [0, 0, 0];
-    const at = parseCellAddress(cell.address);
-    return [sheetIndex.get(cell.sheet) ?? 0, at.ok ? at.row : 0, at.ok ? at.column : 0];
+  const sheetIndexByKey = new Map<string, number>();
+  model.sheets.forEach((sheet, index) => sheetIndexByKey.set(sheet.name.toLowerCase(), index));
+  // One number per position: sheet (tab order), then row, then column. A name conflict is placed by
+  // the sheet its scope names, and a workbook-scope conflict comes before every sheet.
+  const position = (finding: Finding): number => {
+    let sheet = 0;
+    let row = 0;
+    let column = 0;
+    if (finding.kind === 'nameConflict') {
+      const scoped = finding.scope === null ? undefined : sheetIndexByKey.get(finding.scope.toLowerCase());
+      sheet = scoped === undefined ? 0 : scoped + 1;
+    } else {
+      const cell = cellOf(finding);
+      if (cell !== undefined) {
+        const at = parseCellAddress(cell.address);
+        sheet = (sheetIndex.get(cell.sheet) ?? 0) + 1;
+        row = at.ok ? at.row : 0;
+        column = at.ok ? at.column : 0;
+      }
+    }
+    return (sheet * (MAX_ROW + 1) + row) * (MAX_COLUMN + 1) + column;
+  };
+  const compare = (a: Finding, b: Finding): number => {
+    const at = position(a) - position(b);
+    if (at !== 0) return at;
+    return a.kind === 'cannotTest' && b.kind === 'cannotTest' ? compareReasons(a.reason, b.reason) : 0;
   };
 
-  const all: Finding[] = [
-    ...marked.findings,
-    ...lookups.findings,
-    ...errors.findings,
-    ...loaded.findings,
-  ];
-  // Array.prototype.sort is stable, so Findings that tie keep the order they were produced in
-  // (the reasons of one cell were produced in the order of 9.2).
-  const findings = all
-    .map((finding, index) => ({ finding, index, at: position(finding) }))
-    .sort((a, b) => {
-      const kind = KIND_ORDER[a.finding.kind] - KIND_ORDER[b.finding.kind];
-      if (kind !== 0) return kind;
-      for (let i = 0; i < 3; i += 1) {
-        const diff = (a.at[i] as number) - (b.at[i] as number);
-        if (diff !== 0) return diff;
-      }
-      if (a.finding.kind === 'cannotTest' && b.finding.kind === 'cannotTest') {
-        const reasons = compareReasons(a.finding.reason, b.finding.reason);
-        if (reasons !== 0) return reasons;
-      }
-      return a.index - b.index;
-    })
-    .map((entry) => entry.finding);
+  // Findings are grouped by kind (the order of KIND_ORDER) and each group is put in position
+  // order. The analyses already produce their Findings in that order, so a group is checked in one
+  // pass and sorted only when it is out of order (a name conflict, which load produces in
+  // definition order). Array.prototype.sort is stable, so Findings that tie keep the order they
+  // were produced in (the reasons of one cell were produced in the order of 9.2).
+  const groups: Finding[][] = Object.keys(KIND_ORDER).map(() => []);
+  for (const list of [marked.findings, lookups.findings, errors.findings, loaded.findings]) {
+    for (const finding of list) groups[KIND_ORDER[finding.kind]]?.push(finding);
+  }
+  const findings: Finding[] = [];
+  for (const group of groups) {
+    let ordered = true;
+    for (let i = 1; i < group.length && ordered; i += 1) {
+      ordered = compare(group[i - 1] as Finding, group[i] as Finding) <= 0;
+    }
+    const placed = ordered
+      ? group
+      : group
+          .map((finding) => ({ finding, key: position(finding) }))
+          .sort((a, b) => a.key - b.key || compare(a.finding, b.finding))
+          .map((entry) => entry.finding);
+    for (const finding of placed) findings.push(finding);
+  }
 
   return {
     findings,

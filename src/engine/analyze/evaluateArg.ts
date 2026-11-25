@@ -1,11 +1,10 @@
-import { EngineFaultError } from '../cellResult';
 import { normalizeFunctionName } from '../formula/calls';
 import { tokenizeFormula } from '../formula/tokenize';
 import type { FormulaToken } from '../formula/tokenize';
 import type { EngineResult, EngineValue } from '../hyperformulaAdapter';
 import type { LoadedWorkbook } from '../loadWorkbook';
 import type { ArgValue } from '../lookup/classify';
-import { isNetworkDisabledError } from '../../worker/lockdown';
+import { rethrowFault } from './faults';
 
 // Origin-aware argument evaluation, shared by the mark analysis (task 16.1) and the lookup
 // warning analysis (task 16.3), so the mark and the warning read the same value (design, "Lookup
@@ -76,11 +75,22 @@ function toArg(result: EngineResult): ArgValue {
 
 export type ArgEvaluator = (expression: string, origin: ArgOrigin) => ArgValue;
 
+// Values that stand for an evaluation that threw, as opposed to an error value that the engine
+// returned (11.12). The evaluator makes a fresh object for each throw and caches that object, so
+// the identity survives the cache.
+const thrownValues = new WeakSet<object>();
+
+// True when the value came from an evaluation that threw. A caller that must skip the call in that
+// case (task 16.3) asks here; the mark analysis still reads it as an error value.
+export function evaluationThrew(value: ArgValue): boolean {
+  return thrownValues.has(value);
+}
+
 // The evaluator keeps one cache per loaded workbook, keyed by the sheet and the substituted
 // expression text, so copied formulas whose substituted text differs never share a value. The
 // cache holds the evaluated value only; a verdict built on it needs its own key (task 16.3).
-// A throw while evaluating gives the error value, except an EngineFaultError and a
-// NetworkDisabledError, which are not caught and reach the worker host.
+// A throw while evaluating gives the error value (marked by `evaluationThrew`), except an
+// EngineFaultError and a NetworkDisabledError, which are not caught and reach the worker host.
 export function createArgEvaluator(loaded: LoadedWorkbook): ArgEvaluator {
   const cache = new Map<string, ArgValue>();
   return (expression, origin) => {
@@ -96,8 +106,9 @@ export function createArgEvaluator(loaded: LoadedWorkbook): ArgEvaluator {
           ? { type: 'error' }
           : toArg(loaded.engine.calculateFormula('=' + substituted, sheetId));
     } catch (error) {
-      if (error instanceof EngineFaultError || isNetworkDisabledError(error)) throw error;
+      rethrowFault(error);
       value = { type: 'error' };
+      thrownValues.add(value);
     }
     cache.set(key, value);
     return value;

@@ -2,8 +2,6 @@ import { formatCellAddress, parseCellAddress } from '../../model/address';
 import { lookupWarningFinding } from '../../model/findings';
 import type { Finding } from '../../model/findings';
 import type { WorkbookModel } from '../../model/workbook';
-import { isNetworkDisabledError } from '../../worker/lockdown';
-import { EngineFaultError } from '../cellResult';
 import { findFunctionCalls } from '../formula/calls';
 import type { ArgSlot, FormulaCall } from '../formula/calls';
 import { toEngineFormula } from '../formula/normalize';
@@ -15,8 +13,10 @@ import type { ArgValue, LookupArg } from '../lookup/classify';
 import { isSortedAscending, isSortedDescending } from '../lookup/order';
 import type { SortValue } from '../lookup/order';
 import { selectLookupVector } from '../lookup/vector';
-import { createArgEvaluator, substituteOrigin } from './evaluateArg';
+import { declaredShape } from './declaredShape';
+import { createArgEvaluator, evaluationThrew, substituteOrigin } from './evaluateArg';
 import type { ArgEvaluator } from './evaluateArg';
+import { rethrowFault } from './faults';
 
 // Lookup warning analysis (design, "Lookup analysis"; requirements 11.1, 11.4 to 11.7, 11.9,
 // 11.16, 11.18). The verdict is made once, at load, from the values the range has with no
@@ -48,6 +48,13 @@ export interface LookupAnalysis {
   findings: Finding[];
 }
 
+// A count of the evaluated matrices that the analysis holds, for tests. A matrix is held only
+// while a later call needs it (see `analyzeLookups`).
+export interface LookupStats {
+  retainedMatrices: number;
+  peakRetainedMatrices: number;
+}
+
 function toSortValue(value: EngineValue | undefined): SortValue {
   if (value === undefined || value === null) return { t: 'empty' };
   if (typeof value === 'number') return { t: 'number', v: value };
@@ -63,33 +70,67 @@ function toMatrix(result: EngineResult): SortValue[][] {
   return [[toSortValue(result)]];
 }
 
-function rethrowFault(error: unknown): void {
-  if (error instanceof EngineFaultError || isNetworkDisabledError(error)) throw error;
+interface FormulaCalls {
+  sheet: string;
+  at: { row: number; column: number };
+  formula: string;
+  calls: FormulaCall[];
 }
 
+// The analysis reads the values of the range of each call once per distinct sheet and substituted
+// text. The verdict cache is keyed by that text, the function, the vector form and the required
+// order, so it stays small. A matrix is cached only while a later call has the same key: the
+// calls are counted first, a matrix that one call alone uses is judged and dropped, and a shared
+// matrix is dropped after its last call. Copying `=MATCH(2,$A$1:A1,1)` down 10,000 rows therefore
+// holds one prefix at a time and not 50 million entries.
 export function analyzeLookups(
   loaded: LoadedWorkbook,
   model: WorkbookModel,
   evaluate: ArgEvaluator = createArgEvaluator(loaded),
+  stats?: LookupStats,
 ): LookupAnalysis {
-  // Evaluated range, keyed by sheet and substituted text. It identifies the matrix only.
   const matrices = new Map<string, SortValue[][]>();
+  const remaining = new Map<string, number>();
   // Sort verdict, keyed by the matrix key, the function, the vector form and the required order.
   const verdicts = new Map<string, boolean>();
 
-  const readMatrix = (sheet: string, text: string, row: number, column: number): {
-    key: string;
-    matrix: SortValue[][];
-  } | null => {
-    const substituted = substituteOrigin(toEngineFormula(text), row, column);
-    const key = `${sheet}\u0000${substituted}`;
+  const noteRetained = (): void => {
+    if (stats === undefined) return;
+    stats.retainedMatrices = matrices.size;
+    stats.peakRetainedMatrices = Number.isNaN(stats.peakRetainedMatrices)
+      ? matrices.size
+      : Math.max(stats.peakRetainedMatrices, matrices.size);
+  };
+  if (stats !== undefined) {
+    stats.retainedMatrices = 0;
+    stats.peakRetainedMatrices = 0;
+  }
+
+  const matrixKey = (sheet: string, text: string, row: number, column: number): string =>
+    `${sheet}\u0000${substituteOrigin(toEngineFormula(text), row, column)}`;
+
+  const readMatrix = (key: string, sheet: string): SortValue[][] | null => {
     const cached = matrices.get(key);
-    if (cached !== undefined) return { key, matrix: cached };
+    if (cached !== undefined) return cached;
     const sheetId = loaded.engine.sheetId(sheet);
     if (sheetId === undefined) return null;
+    const substituted = key.slice(sheet.length + 1);
     const matrix = toMatrix(loaded.engine.calculateFormula('=' + substituted, sheetId));
-    matrices.set(key, matrix);
-    return { key, matrix };
+    if ((remaining.get(key) ?? 0) > 1) {
+      matrices.set(key, matrix);
+      noteRetained();
+    }
+    return matrix;
+  };
+
+  const release = (key: string): void => {
+    const left = (remaining.get(key) ?? 1) - 1;
+    if (left > 0) {
+      remaining.set(key, left);
+      return;
+    }
+    remaining.delete(key);
+    if (matrices.delete(key)) noteRetained();
   };
 
   const slotArg = (
@@ -100,11 +141,21 @@ export function analyzeLookups(
   ): ArgValue | 'omitted' => {
     if (slot === undefined) return 'omitted';
     if (slot.kind === 'empty') return { type: 'empty' };
-    return evaluate(toEngineFormula(slot.text), { sheet, row, column });
+    const value = evaluate(toEngineFormula(slot.text), { sheet, row, column });
+    // A thrown evaluation is not an error value that the engine returned (11.12): the call is
+    // skipped, as for any other throw (task 16.3).
+    if (evaluationThrew(value)) throw new Error('evaluation of an argument threw');
+    return value;
   };
 
   // True when the call needs a warning.
-  const warns = (call: FormulaCall, sheet: string, row: number, column: number): boolean => {
+  const warns = (
+    call: FormulaCall,
+    key: string,
+    sheet: string,
+    row: number,
+    column: number,
+  ): boolean => {
     const rangeSlot = call.args[RANGE_SLOT];
     if (rangeSlot === undefined || rangeSlot.kind === 'empty') return false;
     const modes = MODE_SLOTS[call.name] ?? [];
@@ -115,20 +166,22 @@ export function analyzeLookups(
     );
     const { approximate, requiredOrder } = classifyLookup(call.name, args);
     if (!approximate || requiredOrder === 'none') return false;
-    const read = readMatrix(sheet, rangeSlot.text, row, column);
-    if (read === null) return false;
     const form = call.name === 'LOOKUP' && args.length > 2 ? 'vector' : 'array';
-    const verdictKey = `${read.key}\u0000${call.name}\u0000${form}\u0000${requiredOrder}`;
+    const verdictKey = `${key}\u0000${call.name}\u0000${form}\u0000${requiredOrder}`;
     let sorted = verdicts.get(verdictKey);
     if (sorted === undefined) {
-      const vector = selectLookupVector(call.name, args, read.matrix);
+      const matrix = readMatrix(key, sheet);
+      if (matrix === null) return false;
+      const vector = selectLookupVector(call.name, args, matrix, declaredShape(rangeSlot.text));
       sorted = requiredOrder === 'ascending' ? isSortedAscending(vector) : isSortedDescending(vector);
       verdicts.set(verdictKey, sorted);
     }
     return !sorted;
   };
 
-  const findings: Finding[] = [];
+  // The lookup calls of every formula cell, in sheet then row-major order, and how many calls
+  // read each matrix.
+  const sheets: FormulaCalls[] = [];
   for (const sheet of model.sheets) {
     const formulas = sheet.cells.flatMap((cell) => {
       if (cell.kind !== 'formula') return [];
@@ -137,25 +190,46 @@ export function analyzeLookups(
     });
     formulas.sort((a, b) => a.at.row - b.at.row || a.at.column - b.at.column);
     for (const { at, formula } of formulas) {
-      const warned: string[] = [];
-      for (const call of findFunctionCalls(tokenizeFormula(formula))) {
-        if (!LOOKUP_FUNCTIONS.has(call.name)) continue;
-        try {
-          if (warns(call, sheet.name, at.row, at.column)) warned.push(call.name);
-        } catch (error) {
-          // An ordinary throw gives no warning for this call and the load goes on.
-          rethrowFault(error);
-        }
+      const calls = findFunctionCalls(tokenizeFormula(formula)).filter((call) =>
+        LOOKUP_FUNCTIONS.has(call.name),
+      );
+      if (calls.length === 0) continue;
+      sheets.push({ sheet: sheet.name, at, formula, calls });
+      for (const call of calls) {
+        const rangeSlot = call.args[RANGE_SLOT];
+        if (rangeSlot === undefined || rangeSlot.kind === 'empty') continue;
+        const key = matrixKey(sheet.name, rangeSlot.text, at.row, at.column);
+        remaining.set(key, (remaining.get(key) ?? 0) + 1);
       }
-      if (warned.length > 0) {
-        findings.push(
-          lookupWarningFinding(
-            { sheet: sheet.name, address: formatCellAddress(at.column, at.row) },
-            formula,
-            warned,
-          ),
-        );
+    }
+  }
+
+  const findings: Finding[] = [];
+  for (const { sheet, at, formula, calls } of sheets) {
+    const warned: string[] = [];
+    for (const call of calls) {
+      const rangeSlot = call.args[RANGE_SLOT];
+      const key =
+        rangeSlot === undefined || rangeSlot.kind === 'empty'
+          ? undefined
+          : matrixKey(sheet, rangeSlot.text, at.row, at.column);
+      try {
+        if (key !== undefined && warns(call, key, sheet, at.row, at.column)) warned.push(call.name);
+      } catch (error) {
+        // An ordinary throw gives no warning for this call and the load goes on.
+        rethrowFault(error);
+      } finally {
+        if (key !== undefined) release(key);
       }
+    }
+    if (warned.length > 0) {
+      findings.push(
+        lookupWarningFinding(
+          { sheet, address: formatCellAddress(at.column, at.row) },
+          formula,
+          warned,
+        ),
+      );
     }
   }
   return { findings };

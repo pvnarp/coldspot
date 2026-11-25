@@ -2,37 +2,179 @@ import { formatCellAddress, MAX_COLUMN, MAX_ROW, parseCellAddress } from '../../
 import { cannotTestFinding, compareReasons } from '../../model/findings';
 import type { CannotTestReason, CellRef, Finding } from '../../model/findings';
 import type { WorkbookModel } from '../../model/workbook';
+import type { CoverBox } from '../../import/arrayCover';
+import { inAnnotatedArray } from '../cellKinds';
 import { collectOwnReasons } from '../formula/ownReasons';
 import { propagateMarks } from '../graph/propagate';
 import { registeredFunctionNames } from '../hyperformulaAdapter';
 import type { EngineNode } from '../hyperformulaAdapter';
-import { isNetworkDisabledError } from '../../worker/lockdown';
-import { EngineFaultError } from '../cellResult';
 import type { LoadedWorkbook } from '../loadWorkbook';
 import { createArgEvaluator } from './evaluateArg';
 import type { ArgEvaluator } from './evaluateArg';
+import { rethrowFault } from './faults';
+import { resolvedPrecedents } from './graphReads';
 
 // Mark analysis (design, "analyze steps" 1 and 2; requirements 9.1, 9.2, 9.3, 9.8, 9.13). It
 // collects the own reasons of every formula cell, finds the cells of live spills through the
 // engine, propagates marks to dependents and produces one `cannotTest` Finding per (cell, reason).
+//
+// The work is proportional to the cells the model lists plus the array ranges, and not to the
+// number of cells that the ranges cover: a range is kept as a box (PR #29 review round 1, should
+// fix "sparse workbook"). A cell inside a box that nothing else names has no record of its own.
+// Requirement 9.8 still asks for a Finding on every covered cell, and `analyzeMarks` writes them
+// in row-major order straight from the boxes.
 
 // The key of a cell in `MarkAnalysis.marks`: the model's sheet name, `!`, the canonical address.
 export function markKey(sheet: string, address: string): string {
   return `${sheet}!${address}`;
 }
 
+// What the other analyses read from the marks.
+export interface ReadonlyMarks {
+  get(key: string): readonly CannotTestReason[] | undefined;
+  has(key: string): boolean;
+}
+
+interface Placed {
+  row: number;
+  column: number;
+}
+
+function mergeIntervals(active: readonly CoverBox[]): [number, number][] {
+  if (active.length === 1) {
+    const only = active[0] as CoverBox;
+    return [[only.column1, only.column2]];
+  }
+  const sorted = active
+    .map((b): [number, number] => [b.column1, b.column2])
+    .sort((a, b) => a[0] - b[0]);
+  const merged: [number, number][] = [];
+  for (const interval of sorted) {
+    const last = merged[merged.length - 1];
+    if (last !== undefined && interval[0] <= last[1] + 1) last[1] = Math.max(last[1], interval[1]);
+    else merged.push([interval[0], interval[1]]);
+  }
+  return merged;
+}
+
+// Visits, in row order, every row that a box covers or a placed cell sits in. `visit` gets the row,
+// the column intervals of the boxes on that row (merged, in column order) and the placed cells of
+// that row (`placed` must be in row-major order). The work is proportional to the number of rows
+// visited and the number of boxes, not to the number of cells.
+function sweepRows<M extends Placed>(
+  boxes: readonly CoverBox[],
+  placed: readonly M[],
+  visit: (row: number, intervals: readonly (readonly [number, number])[], inRow: M[]) => void,
+): void {
+  const byStart = [...boxes].sort((a, b) => a.row1 - b.row1);
+  let active: CoverBox[] = [];
+  let next = 0;
+  let at = 0;
+  let row = 0;
+  for (;;) {
+    while (next < byStart.length && (byStart[next] as CoverBox).row1 <= row) {
+      active.push(byStart[next] as CoverBox);
+      next += 1;
+    }
+    if (active.some((b) => b.row2 < row)) active = active.filter((b) => b.row2 >= row);
+    const placedRow = placed[at]?.row ?? Infinity;
+    if (active.length === 0 && placedRow !== row) {
+      const jump = Math.min(placedRow, byStart[next]?.row1 ?? Infinity);
+      if (jump === Infinity) return;
+      row = jump;
+      continue;
+    }
+    const inRow: M[] = [];
+    while (at < placed.length && (placed[at] as M).row === row) {
+      inRow.push(placed[at] as M);
+      at += 1;
+    }
+    visit(row, active.length === 0 ? [] : mergeIntervals(active), inRow);
+    row += 1;
+  }
+}
+
+function contains(box: CoverBox, column: number, row: number): boolean {
+  return column >= box.column1 && column <= box.column2 && row >= box.row1 && row <= box.row2;
+}
+
+// The reasons per marked cell. A cell that a box covers and nothing else names reads as the
+// box's reasons; every other marked cell has an entry of its own. `get`, `has` and `keys` read it
+// like a Map keyed `Sheet!Address`.
+export class MarkTable implements ReadonlyMarks {
+  private readonly entries: ReadonlyMap<string, CannotTestReason[]>;
+  private readonly boxes: ReadonlyMap<string, readonly CoverBox[]>;
+  private readonly boxReasons: readonly CannotTestReason[];
+
+  constructor(
+    entries: ReadonlyMap<string, CannotTestReason[]>,
+    boxes: ReadonlyMap<string, readonly CoverBox[]>,
+    boxReasons: readonly CannotTestReason[],
+  ) {
+    this.entries = entries;
+    this.boxes = boxReasons.length === 0 ? new Map() : boxes;
+    this.boxReasons = boxReasons;
+  }
+
+  private inBox(key: string): boolean {
+    const bang = key.lastIndexOf('!');
+    if (bang < 0) return false;
+    const at = parseCellAddress(key.slice(bang + 1));
+    if (!at.ok) return false;
+    return (this.boxes.get(key.slice(0, bang)) ?? []).some((b) => contains(b, at.column, at.row));
+  }
+
+  get(key: string): readonly CannotTestReason[] | undefined {
+    const own = this.entries.get(key);
+    if (own !== undefined) return own;
+    return this.inBox(key) ? this.boxReasons : undefined;
+  }
+
+  has(key: string): boolean {
+    return this.entries.has(key) || this.inBox(key);
+  }
+
+  // The number of marked cells. Walks the boxes row by row, so it costs a row of work per row.
+  get size(): number {
+    let covered = 0;
+    for (const boxes of this.boxes.values()) {
+      sweepRows(boxes, [] as Placed[], (_row, intervals) => {
+        for (const [a, b] of intervals) covered += b - a + 1;
+      });
+    }
+    let named = 0;
+    for (const key of this.entries.keys()) if (this.inBox(key)) named += 1;
+    return this.entries.size + covered - named;
+  }
+
+  // Every marked key: the cells with an entry first, then the other cells of the boxes. It builds
+  // the whole list, so it is for tests and small workbooks.
+  keys(): string[] {
+    const keys = [...this.entries.keys()];
+    for (const [sheet, boxes] of this.boxes) {
+      sweepRows(boxes, [] as Placed[], (row, intervals) => {
+        for (const [a, b] of intervals) {
+          for (let column = a; column <= b; column += 1) {
+            const key = markKey(sheet, formatCellAddress(column, row));
+            if (!this.entries.has(key)) keys.push(key);
+          }
+        }
+      });
+    }
+    return keys;
+  }
+}
+
 export interface MarkAnalysis {
   /** Every marked cell, with its reasons in the order of 9.2 (own reasons and `upstream`). */
-  marks: Map<string, CannotTestReason[]>;
+  marks: MarkTable;
   /** One Finding per (cell, reason): sheet order, then row-major, then 9.2 order. */
   findings: Finding[];
 }
 
-interface Cell {
+interface Cell extends Placed {
   sheetIndex: number;
   sheet: string;
-  row: number; // 1-based
-  column: number; // 1-based
   address: string;
   key: string;
   /** The model's formula text, or '' for a cell the model does not list as a formula. */
@@ -42,6 +184,10 @@ interface Cell {
 
 function fromValueIsParseError(value: unknown): boolean {
   return typeof value === 'object' && value !== null && 'errorType' in value && value.errorType === 'ERROR';
+}
+
+function byPosition(a: Cell, b: Cell): number {
+  return a.sheetIndex - b.sheetIndex || a.row - b.row || a.column - b.column;
 }
 
 export function analyzeMarks(
@@ -56,6 +202,26 @@ export function analyzeMarks(
     if (id !== undefined) sheetIndexById.set(id, index);
   });
 
+  // The boxes of each sheet: the annotated array ranges, and the rectangles of live spills.
+  const boxesBySheet: CoverBox[][] = model.sheets.map((sheet) => [
+    ...(loaded.cellKinds.get(sheet.name)?.arrays ?? []),
+  ]);
+  const inBoxes = (sheetIndex: number, column: number, row: number): boolean =>
+    (boxesBySheet[sheetIndex] ?? []).some((b) => contains(b, column, row));
+
+  // The reasons of a cell that has no formula text and lies in a box: the array reason (9.8).
+  const boxReasons = collectOwnReasons(
+    { text: '', isArray: true, isParsable: true },
+    {
+      sheet: '',
+      isSupported: (name) => supported.has(name),
+      names: loaded.names,
+      links: model.externalLinks,
+      evaluateArg: () => ({ type: 'empty' }),
+    },
+  );
+
+  const own = new Map<string, CannotTestReason[]>();
   const cells = new Map<string, Cell>();
   const addCell = (sheetIndex: number, column: number, row: number, text: string | null): Cell => {
     const sheet = model.sheets[sheetIndex]?.name ?? '';
@@ -74,69 +240,90 @@ export function analyzeMarks(
       listed: text !== null,
     };
     cells.set(key, cell);
+    if (text === null && inBoxes(sheetIndex, column, row)) own.set(key, [...boxReasons]);
     return cell;
   };
 
-  // The cells to analyze: every formula cell of the model, and every cell of an annotated array
-  // range (it has no formula text of its own).
+  // The cells to analyze: every formula cell of the model. The cells of an annotated array range
+  // that the model does not list have no formula text of their own and are not given records.
   model.sheets.forEach((sheet, sheetIndex) => {
     for (const cell of sheet.cells) {
       if (cell.kind !== 'formula') continue;
       const at = parseCellAddress(cell.address);
       if (at.ok) addCell(sheetIndex, at.column, at.row, cell.formula);
     }
-    const kinds = loaded.cellKinds.get(sheet.name);
-    for (const box of kinds?.arrays ?? []) {
-      for (let row = box.row1; row <= box.row2; row += 1) {
-        for (let column = box.column1; column <= box.column2; column += 1) {
-          addCell(sheetIndex, column, row, null);
-        }
-      }
-    }
   });
 
-  // Live spills. The adapter has no read that lists the cells of a spill, so each cell that holds
-  // an array formula is probed to the right and downward through the loaded workbook's queries,
-  // and every neighbour that is a formula cell holding an array formula is visited in turn. A line
-  // stops at the first cell that is not one, or at the sheet limit.
+  // Live spills. The adapter has no read that lists the cells of a spill, so each listed formula
+  // cell that holds an array formula is probed to the right along its row and downward along its
+  // column through the loaded workbook's queries, and the rectangle up to the first cell that is
+  // not an array cell is one box. An annotated range on the way is crossed in one step. A probe
+  // that throws counts as the end of the line (task 16.4).
   const isArrayFormulaCell = (sheet: string, column: number, row: number): boolean => {
-    const address = formatCellAddress(column, row);
-    return loaded.cellKind(sheet, address) === 'formula' && loaded.holdsArrayFormula(sheet, address);
-  };
-  const queue: Cell[] = [...cells.values()].filter((c) =>
-    isArrayFormulaCell(c.sheet, c.column, c.row),
-  );
-  for (let head = 0; head < queue.length; head += 1) {
-    const from = queue[head] as Cell;
-    const neighbours: [number, number][] = [
-      [from.column + 1, from.row],
-      [from.column, from.row + 1],
-    ];
-    for (const [column, row] of neighbours) {
-      if (column > MAX_COLUMN || row > MAX_ROW) continue;
-      if (cells.has(markKey(from.sheet, formatCellAddress(column, row)))) continue;
-      if (!isArrayFormulaCell(from.sheet, column, row)) continue;
-      queue.push(addCell(from.sheetIndex, column, row, null));
+    try {
+      const address = formatCellAddress(column, row);
+      return loaded.cellKind(sheet, address) === 'formula' && loaded.holdsArrayFormula(sheet, address);
+    } catch (error) {
+      rethrowFault(error);
+      return false;
     }
+  };
+  const annotatedBoxAt = (sheet: string, column: number, row: number): CoverBox | undefined => {
+    const kinds = loaded.cellKinds.get(sheet);
+    if (kinds === undefined || !inAnnotatedArray(kinds, formatCellAddress(column, row))) return undefined;
+    return kinds.arrays.find((b) => contains(b, column, row));
+  };
+  const listed = [...cells.values()].sort(byPosition);
+  for (const cell of listed) {
+    if (!isArrayFormulaCell(cell.sheet, cell.column, cell.row)) continue;
+    let right = cell.column;
+    for (;;) {
+      if (right + 1 > MAX_COLUMN) break;
+      const box = annotatedBoxAt(cell.sheet, right + 1, cell.row);
+      if (box !== undefined) {
+        right = box.column2;
+        continue;
+      }
+      if (!isArrayFormulaCell(cell.sheet, right + 1, cell.row)) break;
+      right += 1;
+    }
+    let down = cell.row;
+    for (;;) {
+      if (down + 1 > MAX_ROW) break;
+      const box = annotatedBoxAt(cell.sheet, cell.column, down + 1);
+      if (box !== undefined) {
+        down = box.row2;
+        continue;
+      }
+      if (!isArrayFormulaCell(cell.sheet, cell.column, down + 1)) break;
+      down += 1;
+    }
+    if (right === cell.column && down === cell.row) continue;
+    const own1 = annotatedBoxAt(cell.sheet, cell.column, cell.row);
+    if (own1 !== undefined && own1.column2 >= right && own1.row2 >= down) continue;
+    boxesBySheet[cell.sheetIndex]?.push({
+      column1: cell.column,
+      row1: cell.row,
+      column2: right,
+      row2: down,
+    });
   }
 
-  const ordered = [...cells.values()].sort(
-    (a, b) => a.sheetIndex - b.sheetIndex || a.row - b.row || a.column - b.column,
-  );
-
-  const own = new Map<string, CannotTestReason[]>();
-  for (const cell of ordered) {
+  // Own reasons of every listed cell.
+  for (const cell of listed) {
     try {
       const isArray = loaded.holdsArrayFormula(cell.sheet, cell.address);
-      // A formula the engine could not read shows as the generic error. Only a cell with its own
-      // text can be unreadable.
+      // A formula the engine could not read shows as the generic error and has no precedents. A
+      // readable formula that reads such a cell shows the same error but does have precedents, so
+      // it is not unparsable (9.7). Only a cell with its own text can be unreadable.
       const id = loaded.engine.sheetId(cell.sheet);
-      const isParsable =
-        !cell.listed ||
-        id === undefined ||
-        !fromValueIsParseError(
-          loaded.engine.cellValue({ sheet: id, row: cell.row - 1, col: cell.column - 1 }),
-        );
+      let isParsable = true;
+      if (id !== undefined) {
+        const node = { sheet: id, row: cell.row - 1, col: cell.column - 1 };
+        isParsable =
+          !fromValueIsParseError(loaded.engine.cellValue(node)) ||
+          loaded.engine.precedents({ kind: 'cell', ...node }).length > 0;
+      }
       const reasons = collectOwnReasons(
         { text: cell.text, isArray, isParsable },
         {
@@ -152,13 +339,52 @@ export function analyzeMarks(
     } catch (error) {
       // An ordinary throw leaves this cell without its own reasons and the load goes on
       // (task 16.4). A fault or a disabled network call reaches the worker host.
-      if (error instanceof EngineFaultError || isNetworkDisabledError(error)) throw error;
+      rethrowFault(error);
+    }
+  }
+
+  // The cells of a box that a listed formula reads are the roots that can have dependents. The
+  // engine has no vertex for a cell nothing reads, so no other cell of a box has a dependent. Of
+  // the cells of a box that one formula reads, the first in row-major order is the root that
+  // reaches the formula first, so that cell stands for the others (design, "Cycles and
+  // propagation": at equal distance the root listed first wins).
+  const manyCells = boxesBySheet.map((boxes) =>
+    boxes.filter((b) => b.column2 > b.column1 || b.row2 > b.row1),
+  );
+  if (manyCells.some((boxes) => boxes.length > 0)) {
+    for (const cell of listed) {
+      try {
+        const id = loaded.engine.sheetId(cell.sheet);
+        if (id === undefined) continue;
+        const reads = resolvedPrecedents(loaded.engine, {
+          kind: 'cell',
+          sheet: id,
+          row: cell.row - 1,
+          col: cell.column - 1,
+        });
+        for (const node of reads) {
+          const sheetIndex = sheetIndexById.get(node.kind === 'range' ? node.start.sheet : node.sheet);
+          if (sheetIndex === undefined) continue;
+          const first = node.kind === 'range' ? node.start : node;
+          const last = node.kind === 'range' ? node.end : node;
+          for (const box of manyCells[sheetIndex] ?? []) {
+            const column = Math.max(box.column1, first.col + 1);
+            const row = Math.max(box.row1, first.row + 1);
+            if (column > Math.min(box.column2, last.col + 1)) continue;
+            if (row > Math.min(box.row2, last.row + 1)) continue;
+            addCell(sheetIndex, column, row, null);
+          }
+        }
+      } catch (error) {
+        rethrowFault(error);
+      }
     }
   }
 
   // Dependents as workbook cells. The engine reports a range or a named expression where a cell
   // reads through one, so those nodes are followed until cells are reached. Each node is followed
-  // once, so a name that depends on itself ends.
+  // once, so a name that depends on itself ends. A throw while reading one cell's dependents gives
+  // that cell none (task 16.4).
   const refOf = (node: EngineNode & { kind: 'cell' }): Cell | undefined => {
     const sheetIndex = sheetIndexById.get(node.sheet);
     if (sheetIndex === undefined) return undefined;
@@ -177,49 +403,82 @@ export function analyzeMarks(
     const pending: EngineNode[] = [
       { kind: 'cell', sheet: id, row: origin.row - 1, col: origin.column - 1 },
     ];
-    while (pending.length > 0) {
-      const node = pending.pop() as EngineNode;
-      for (const next of loaded.engine.dependents(node)) {
-        if (next.kind === 'cell' && next.sheet >= 0) {
-          const cell = refOf(next);
-          if (cell !== undefined) found.add(cell.key);
-          continue;
+    try {
+      while (pending.length > 0) {
+        const node = pending.pop() as EngineNode;
+        for (const next of loaded.engine.dependents(node)) {
+          if (next.kind === 'cell' && next.sheet >= 0) {
+            const cell = refOf(next);
+            if (cell !== undefined) found.add(cell.key);
+            continue;
+          }
+          const id2 = nodeKey(next);
+          if (seen.has(id2)) continue;
+          seen.add(id2);
+          pending.push(next);
         }
-        const id2 = nodeKey(next);
-        if (seen.has(id2)) continue;
-        seen.add(id2);
-        pending.push(next);
       }
+    } catch (error) {
+      rethrowFault(error);
+      return [];
     }
     return [...found];
   };
 
-  const roots = ordered.filter((c) => own.has(c.key)).map((c) => c.key);
+  const roots = [...cells.values()]
+    .filter((c) => own.has(c.key))
+    .sort(byPosition)
+    .map((c) => c.key);
   const upstream = propagateMarks(roots, dependentsOf);
 
-  const marks = new Map<string, CannotTestReason[]>();
-  for (const [key, reasons] of own) marks.set(key, [...reasons]);
+  const entries = new Map<string, CannotTestReason[]>();
+  for (const [key, reasons] of own) entries.set(key, [...reasons]);
   for (const [key, originKey] of upstream) {
     const origin = cells.get(originKey);
     if (origin === undefined) continue;
     const ref: CellRef = { sheet: origin.sheet, address: origin.address };
-    const reasons = marks.get(key) ?? [];
+    const reasons = entries.get(key) ?? [];
     reasons.push({ type: 'upstream', upstream: ref });
-    marks.set(key, reasons);
+    entries.set(key, reasons);
   }
-  for (const reasons of marks.values()) reasons.sort(compareReasons);
+  for (const reasons of entries.values()) reasons.sort(compareReasons);
 
+  const boxesByName = new Map<string, readonly CoverBox[]>();
+  model.sheets.forEach((sheet, index) => boxesByName.set(sheet.name, boxesBySheet[index] ?? []));
+  const marks = new MarkTable(entries, boxesByName, boxReasons);
+
+  // One Finding per (cell, reason), in sheet then row-major order. The cells with an entry and
+  // the other cells of the boxes are interleaved row by row.
   const findings: Finding[] = [];
-  for (const cell of [...cells.values()].sort(
-    (a, b) => a.sheetIndex - b.sheetIndex || a.row - b.row || a.column - b.column,
-  )) {
-    const reasons = marks.get(cell.key);
-    if (reasons === undefined) continue;
-    for (const reason of reasons) {
-      findings.push(
-        cannotTestFinding({ sheet: cell.sheet, address: cell.address }, cell.text, reason),
-      );
-    }
-  }
+  const named = [...cells.values()].filter((c) => entries.has(c.key)).sort(byPosition);
+  model.sheets.forEach((sheet, sheetIndex) => {
+    const placed = named.filter((c) => c.sheetIndex === sheetIndex);
+    const boxes = boxReasons.length === 0 ? [] : (boxesBySheet[sheetIndex] ?? []);
+    const emitNamed = (cell: Cell): void => {
+      for (const reason of entries.get(cell.key) ?? []) {
+        findings.push(
+          cannotTestFinding({ sheet: cell.sheet, address: cell.address }, cell.text, reason),
+        );
+      }
+    };
+    const emitBox = (column: number, row: number): void => {
+      const ref: CellRef = { sheet: sheet.name, address: formatCellAddress(column, row) };
+      for (const reason of boxReasons) findings.push(cannotTestFinding(ref, '', reason));
+    };
+    sweepRows(boxes, placed, (row, intervals, inRow) => {
+      let next = 0;
+      for (const [a, b] of intervals) {
+        while (next < inRow.length && (inRow[next] as Cell).column < a) emitNamed(inRow[next++] as Cell);
+        for (let column = a; column <= b; column += 1) {
+          if (next < inRow.length && (inRow[next] as Cell).column === column) {
+            emitNamed(inRow[next++] as Cell);
+          } else {
+            emitBox(column, row);
+          }
+        }
+      }
+      while (next < inRow.length) emitNamed(inRow[next++] as Cell);
+    });
+  });
   return { marks, findings };
 }
