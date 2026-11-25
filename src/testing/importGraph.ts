@@ -50,14 +50,26 @@ function isPackage(specifier: string, name: string): boolean {
 
 const EXTENSIONS = ['', '.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '/index.ts', '/index.tsx'];
 
-// Resolves a relative specifier from `from` against the known files; undefined when none matches.
+// A specifier that names a project file: relative (./, ../) or, as Vite reads it, relative to the
+// project root (/src/...; PR #36 review round 2, blocking 1).
+export function isFileSpecifier(specifier: string): boolean {
+  return /^\.{1,2}\//.test(specifier) || specifier.startsWith('/');
+}
+
+// A stylesheet or other asset: the graph holds script sources only, so such an import has no
+// source to resolve to and is not a script edge (PR #36 review round 2, should fix 2).
+const ASSET = /\.(?:css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|json|txt|md|wasm)$/;
+
+// Resolves a relative or root-relative specifier from `from` against the known files, without a
+// Vite query such as ?worker; undefined when none matches.
 export function resolveRelative(
   from: string,
   specifier: string,
   files: ReadonlySet<string>,
 ): string | undefined {
-  if (!specifier.startsWith('./') && !specifier.startsWith('../')) return undefined;
-  const base = posix.normalize(posix.join(posix.dirname(from), specifier));
+  if (!isFileSpecifier(specifier)) return undefined;
+  const path = specifier.replace(/[?#].*$/, '');
+  const base = path.startsWith('/') ? posix.normalize(path.slice(1)) : posix.normalize(posix.join(posix.dirname(from), path));
   for (const extension of EXTENSIONS) {
     if (files.has(base + extension)) return base + extension;
   }
@@ -77,8 +89,8 @@ export interface GraphReport {
   readonly reachedFromPage: readonly string[];
   // Roots that were walked (src/main.tsx and the files under src/app/ and src/client/).
   readonly roots: readonly string[];
-  // Runtime imports from production code that the walk cannot follow: a relative specifier that
-  // resolves to no production file (for example a helper in src/testing/ or a test file), or an
+  // Runtime imports from production code that the walk cannot follow: a relative or root-relative
+  // script specifier that resolves to no production file (for example a helper in src/testing/ or a test file), or an
   // import(...) of a computed specifier. As "file -> specifier", sorted.
   readonly unresolved: readonly string[];
 }
@@ -100,7 +112,11 @@ export function analyzeGraph(sources: Readonly<Record<string, string>>): GraphRe
     for (const ref of importRefs(sources[file] as string, file)) {
       if (ref.typeOnly) continue;
       if (ref.computed === true) unresolved.push(`${file} -> import(${ref.specifier})`);
-      else if (/^\.{1,2}\//.test(ref.specifier) && resolveRelative(file, ref.specifier, files) === undefined) {
+      else if (
+        isFileSpecifier(ref.specifier) &&
+        !ASSET.test(ref.specifier.replace(/[?#].*$/, '')) &&
+        resolveRelative(file, ref.specifier, files) === undefined
+      ) {
         unresolved.push(`${file} -> ${ref.specifier}`);
       }
     }

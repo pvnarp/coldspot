@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import ts from 'typescript';
-import { blankComments, lineOfNode, parseSource } from './sourceSyntax';
+import { blankComments, lineOfNode, parseSource, specifierText } from './sourceSyntax';
 
 // Task 22.3 (design, "Network and policy tests", source scan test; requirements 5.3, 16.2, 16.4,
 // 16.6). The scan fails when a network API, a dynamic import of a non-relative specifier or a
@@ -77,6 +77,30 @@ const NAME_RULES: ReadonlyMap<string, RuleName> = new Map<string, RuleName>([
   ['console', 'console.'],
 ]);
 
+// The text of a string, template, regular expression or JSX text may hold `import(`. As the text
+// scan did, it is a finding unless a relative string specifier follows (PR #36 review round 2,
+// blocking 2).
+const IMPORT_TEXT = /(?<![\w$.])import\s*\(/g;
+const RELATIVE_SPECIFIER = /^\s*(['"`])\.{1,2}\/[^'"`]*\1\s*[,)]/;
+
+// A name that declares a property or member rather than reading a global: `{ fetch: 0 }`,
+// `interface I { console: T }`, a class field or method, an enum member (PR #36 review round 2,
+// should fix 1). A shorthand `{ fetch }` reads the variable and is still reported.
+function isDeclaredName(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  return (
+    (ts.isPropertyAssignment(parent) ||
+      ts.isPropertySignature(parent) ||
+      ts.isPropertyDeclaration(parent) ||
+      ts.isMethodDeclaration(parent) ||
+      ts.isMethodSignature(parent) ||
+      ts.isGetAccessorDeclaration(parent) ||
+      ts.isSetAccessorDeclaration(parent) ||
+      ts.isEnumMember(parent)) &&
+    parent.name === node
+  );
+}
+
 // Replaces every comment with spaces (newlines kept, so line numbers stay right), as the compiler
 // reads comments: a regular expression or a string that holds // or /* is not a comment.
 export function stripComments(source: string): string {
@@ -89,7 +113,9 @@ export function stripComments(source: string): string {
 // - any identifier fetch, XMLHttpRequest, WebSocket, EventSource, sendBeacon, importScripts or
 //   console, however it is used (a call, `fetch?.()`, `const log = console`, a property name), and
 //   a string that is exactly one of those names;
-// - string and template text that matches a rule, as the text scan did;
+// - string, template, regular expression and JSX text that matches a rule, as the text scan did,
+//   including `import(` before a non-relative specifier (PR #36 review round 2, blocking 2);
+// - not a name that declares a property or member, such as `{ fetch: 0 }` (round 2, should fix 1);
 // - an `import(...)` whose argument is not a string literal that starts with ./ or ../.
 export function scanSource(file: string, source: string): readonly Violation[] {
   const parsed = parseSource(file, source);
@@ -98,23 +124,36 @@ export function scanSource(file: string, source: string): readonly Violation[] {
   const report = (node: ts.Node, rule: RuleName): void => {
     if (!exempt.includes(rule)) found.push({ file, line: lineOfNode(parsed, node), rule });
   };
+  // Literal text: a whole API name, or text that matches a rule, or `import(` before a
+  // non-relative specifier.
+  const scanText = (node: ts.Node, text: string, exactName: string): void => {
+    const rule = NAME_RULES.get(exactName);
+    if (rule !== undefined) {
+      report(node, rule);
+      return;
+    }
+    for (const [textRule, pattern] of WORD_RULES) {
+      const count = [...text.matchAll(pattern)].length;
+      for (let i = 0; i < count; i += 1) report(node, textRule);
+    }
+    for (const match of text.matchAll(IMPORT_TEXT)) {
+      if (!RELATIVE_SPECIFIER.test(text.slice(match.index + match[0].length))) report(node, 'dynamic import(');
+    }
+  };
   const visit = (node: ts.Node): void => {
     if (ts.isIdentifier(node)) {
       const rule = NAME_RULES.get(node.text);
-      if (rule !== undefined) report(node, rule);
+      if (rule !== undefined && !isDeclaredName(node)) report(node, rule);
     } else if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) {
-      const rule = NAME_RULES.get(node.text);
-      if (rule !== undefined) report(node, rule);
-      else {
-        for (const [textRule, pattern] of WORD_RULES) {
-          const count = [...node.text.matchAll(pattern)].length;
-          for (let i = 0; i < count; i += 1) report(node, textRule);
-        }
-      }
+      scanText(node, node.text, node.text);
+    } else if (ts.isRegularExpressionLiteral(node)) {
+      // The pattern between the slashes, without the flags (PR #36 review round 2, blocking 2).
+      scanText(node, node.text, node.text.slice(1, node.text.lastIndexOf('/')));
+    } else if (ts.isJsxText(node)) {
+      scanText(node, node.text, node.text.trim());
     } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-      const argument = node.arguments[0];
-      const relative = argument !== undefined && ts.isStringLiteral(argument) && /^\.{1,2}\//.test(argument.text);
-      if (!relative) report(node, 'dynamic import(');
+      const text = specifierText(node.arguments[0]);
+      if (text === undefined || !/^\.{1,2}\//.test(text)) report(node, 'dynamic import(');
     }
     ts.forEachChild(node, visit);
   };

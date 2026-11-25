@@ -5,8 +5,15 @@ import ts from 'typescript';
 // expression literal, a comment inside a call or a string that looks like code is read the way the
 // compiler reads it, not by a text pattern.
 
+function scriptKind(file: string): ts.ScriptKind {
+  if (file.endsWith('.tsx')) return ts.ScriptKind.TSX;
+  if (file.endsWith('.jsx')) return ts.ScriptKind.JSX;
+  if (/\.[cm]?js$/.test(file)) return ts.ScriptKind.JS;
+  return ts.ScriptKind.TS;
+}
+
 export function parseSource(file: string, source: string): ts.SourceFile {
-  const kind = /\.[jt]sx$/.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const kind = scriptKind(file);
   return ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
 }
 
@@ -56,19 +63,29 @@ export interface ModuleRef {
   readonly computed?: true;
 }
 
-function literalText(node: ts.Node | undefined): string | undefined {
-  return node !== undefined && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) ? node.text : undefined;
+// The text of a module specifier written as a literal, also inside parentheses, `as const`,
+// `satisfies` or a type assertion (PR #36 review round 2, should fix 2); undefined otherwise.
+export function specifierText(node: ts.Node | undefined): string | undefined {
+  let at = node;
+  while (at !== undefined && (ts.isParenthesizedExpression(at) || ts.isAsExpression(at) || ts.isSatisfiesExpression(at) || ts.isTypeAssertionExpression(at))) {
+    at = at.expression;
+  }
+  return at !== undefined && (ts.isStringLiteral(at) || ts.isNoSubstitutionTemplateLiteral(at)) ? at.text : undefined;
 }
 
 // Every module reference of a file, in source order: static imports and re-exports, side-effect
-// imports, `import x = require('x')`, dynamic `import(...)`, `require(...)` and import types.
+// imports, `import x = require('x')`, dynamic `import(...)`, `require(...)` and import types, also
+// in JSDoc. Every reference of a declaration file is type-only: the build emits nothing for one
+// (PR #36 review round 2, should fix 3).
 export function moduleRefs(fileName: string, source: string): readonly ModuleRef[] {
   const file = parseSource(fileName, source);
+  const declarationFile = file.isDeclarationFile;
   const found: ModuleRef[] = [];
   const add = (argument: ts.Node | undefined, typeOnly: boolean): void => {
-    const text = literalText(argument);
-    if (text !== undefined) found.push({ specifier: text, typeOnly });
-    else if (argument !== undefined) found.push({ specifier: argument.getText(file), typeOnly, computed: true });
+    const text = specifierText(argument);
+    const erased = typeOnly || declarationFile;
+    if (text !== undefined) found.push({ specifier: text, typeOnly: erased });
+    else if (argument !== undefined) found.push({ specifier: argument.getText(file), typeOnly: erased, computed: true });
   };
   const walk = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node)) {
@@ -85,6 +102,8 @@ export function moduleRefs(fileName: string, source: string): readonly ModuleRef
       const isRequire = ts.isIdentifier(callee) && callee.text === 'require';
       if (isImport || isRequire) add(node.arguments[0], false);
     }
+    // JSDoc is not a child: `/** @typedef {import('x').T} */` is reached only through it.
+    for (const doc of (node as { jsDoc?: readonly ts.Node[] }).jsDoc ?? []) walk(doc);
     ts.forEachChild(node, walk);
   };
   walk(file);
