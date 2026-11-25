@@ -16,6 +16,34 @@ export type ExpandListResult =
       item?: string;
     };
 
+interface Rect {
+  column1: number;
+  row1: number;
+  column2: number;
+  row2: number;
+}
+
+// Reads one cell ("B2") or one rectangular range ("B2:C3") without expanding it. Null when the text
+// is not one valid address or range, or the range is reversed.
+function readRange(range: string): Rect | null {
+  const parts = range.split(':');
+  if (parts.length !== 1 && parts.length !== 2) return null;
+  const first = parseCellAddress(parts[0]);
+  if (!first.ok) return null;
+  const second = parts.length === 2 ? parseCellAddress(parts[1]) : first;
+  if (!second.ok) return null;
+  if (first.column > second.column || first.row > second.row) return null;
+  return { column1: first.column, row1: first.row, column2: second.column, row2: second.row };
+}
+
+const cellCount = (r: Rect): number => (r.column2 - r.column1 + 1) * (r.row2 - r.row1 + 1);
+
+function cellsOf(r: Rect, into: string[]): void {
+  for (let row = r.row1; row <= r.row2; row++) {
+    for (let column = r.column1; column <= r.column2; column++) into.push(formatCellAddress(column, row));
+  }
+}
+
 // Expands one cell ("B2") or one rectangular range ("B2:C3") on one sheet into canonical
 // addresses, row by row, left to right. The sheet key names the sheet the range belongs to; the
 // addresses carry no sheet, so a sheet prefix inside the text is an invalid address. A reversed
@@ -23,45 +51,31 @@ export type ExpandListResult =
 // gives too_many_cells with the count.
 export function expandRange(sheetKey: string, range: string): ExpandResult {
   void sheetKey;
-  const parts = range.split(':');
-  if (parts.length !== 1 && parts.length !== 2) return { ok: false, reason: 'invalid_address' };
-  const first = parseCellAddress(parts[0]);
-  if (!first.ok) return { ok: false, reason: 'invalid_address' };
-  const second = parts.length === 2 ? parseCellAddress(parts[1]) : first;
-  if (!second.ok) return { ok: false, reason: 'invalid_address' };
-  if (first.column > second.column || first.row > second.row) {
-    return { ok: false, reason: 'invalid_address' };
-  }
-  const count = (second.column - first.column + 1) * (second.row - first.row + 1);
+  const rect = readRange(range);
+  if (rect === null) return { ok: false, reason: 'invalid_address' };
+  const count = cellCount(rect);
   if (count > MAX_RANGE_CELLS) return { ok: false, reason: 'too_many_cells', count };
   const cells: string[] = [];
-  for (let row = first.row; row <= second.row; row++) {
-    for (let column = first.column; column <= second.column; column++) {
-      cells.push(formatCellAddress(column, row));
-    }
-  }
+  cellsOf(rect, cells);
   return { ok: true, cells };
 }
 
 // Expands a list of cells and ranges in the given order. The first item that is not a valid
-// address or range stops the expansion and is named. The 1,000 cell limit applies to the whole
-// list, and the count reported is the total.
+// address or range is named. The 1,000 cell limit applies to the whole list: every item is
+// counted first, the count reported is the total of all items, and no address is built unless the
+// total fits (PR #43 review round 1, blocking 1).
 export function expandList(sheetKey: string, items: readonly string[]): ExpandListResult {
-  const cells: string[] = [];
+  void sheetKey;
+  const rects: Rect[] = [];
   let total = 0;
   for (const item of items) {
-    const expanded = expandRange(sheetKey, item);
-    if (!expanded.ok) {
-      if (expanded.reason === 'invalid_address') {
-        return { ok: false, reason: 'invalid_address', item };
-      }
-      total += expanded.count ?? 0;
-      return { ok: false, reason: 'too_many_cells', count: total + cells.length };
-    }
-    cells.push(...expanded.cells);
+    const rect = readRange(item);
+    if (rect === null) return { ok: false, reason: 'invalid_address', item };
+    rects.push(rect);
+    total += cellCount(rect);
   }
-  if (cells.length > MAX_RANGE_CELLS) {
-    return { ok: false, reason: 'too_many_cells', count: cells.length };
-  }
+  if (total > MAX_RANGE_CELLS) return { ok: false, reason: 'too_many_cells', count: total };
+  const cells: string[] = [];
+  for (const rect of rects) cellsOf(rect, cells);
   return { ok: true, cells };
 }

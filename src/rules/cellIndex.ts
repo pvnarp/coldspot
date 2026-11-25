@@ -1,7 +1,5 @@
 import { parseCellAddress } from '../model/address';
 import type { ConstantValue, WorkbookModel } from '../model/workbook';
-import { buildSheetCellKinds, inAnnotatedArray } from '../engine/cellKinds';
-import type { SheetCellKinds } from '../engine/cellKinds';
 
 export type CellEntry =
   | { kind: 'constant'; value: ConstantValue }
@@ -23,24 +21,58 @@ export function sheetKey(name: string): string {
   return name.toLowerCase();
 }
 
-interface SheetIndex {
-  name: string;
-  kinds: SheetCellKinds;
-  constants: Map<string, ConstantValue>;
+// An array formula's range, corners in either order (design Decision R2).
+interface ArrayRect {
+  column1: number;
+  row1: number;
+  column2: number;
+  row2: number;
 }
 
-// Builds a read-only index of the cells of a workbook model. The model is not changed. When two
-// sheet names collide under lower-casing, the later sheet answers for the key.
+interface SheetIndex {
+  name: string;
+  entries: Map<string, CellEntry>;
+  arrays: ArrayRect[];
+}
+
+// Reads an arrayRange the way spec 1 does: one address or two joined by a colon, in either corner
+// order. Null for text it cannot read, which then marks no extra cell.
+function readArrayRange(range: string): ArrayRect | null {
+  const parts = range.split(':');
+  if (parts.length > 2) return null;
+  const a = parseCellAddress(parts[0] ?? '');
+  const b = parseCellAddress(parts[1] ?? parts[0] ?? '');
+  if (!a.ok || !b.ok) return null;
+  return {
+    column1: Math.min(a.column, b.column),
+    row1: Math.min(a.row, b.row),
+    column2: Math.max(a.column, b.column),
+    row2: Math.max(a.row, b.row),
+  };
+}
+
+// Builds a read-only index of the cells of a workbook model, from the model's cells and array
+// ranges only (Decision R2; src/rules does not import the engine, PR #43 review round 1, blocking
+// 2). The model is not changed. When two sheet names collide under lower-casing, the later sheet
+// answers for the key.
 export function buildCellIndex(model: WorkbookModel): CellIndex {
   const sheets = new Map<string, SheetIndex>();
   for (const sheet of model.sheets) {
-    const constants = new Map<string, ConstantValue>();
+    const entries = new Map<string, CellEntry>();
+    const arrays: ArrayRect[] = [];
     for (const cell of sheet.cells) {
-      if (cell.kind !== 'constant') continue;
       const parsed = parseCellAddress(cell.address);
-      if (parsed.ok) constants.set(parsed.canonical, cell.value);
+      if (!parsed.ok) continue;
+      if (cell.kind === 'constant') {
+        entries.set(parsed.canonical, { kind: 'constant', value: cell.value });
+        continue;
+      }
+      entries.set(parsed.canonical, { kind: 'formula' });
+      if (cell.arrayRange === undefined) continue;
+      const rect = readArrayRange(cell.arrayRange);
+      if (rect !== null) arrays.push(rect);
     }
-    sheets.set(sheetKey(sheet.name), { name: sheet.name, kinds: buildSheetCellKinds(sheet), constants });
+    sheets.set(sheetKey(sheet.name), { name: sheet.name, entries, arrays });
   }
   const sheetNames = model.sheets.map((sheet) => sheet.name);
   return {
@@ -53,11 +85,11 @@ export function buildCellIndex(model: WorkbookModel): CellIndex {
       if (sheet === undefined) return undefined;
       const parsed = parseCellAddress(canonical);
       if (!parsed.ok) return { kind: 'empty' };
-      if (inAnnotatedArray(sheet.kinds, parsed.canonical)) return { kind: 'formula' };
-      const kind = sheet.kinds.cells.get(parsed.canonical);
-      if (kind === 'formula') return { kind: 'formula' };
-      const value = sheet.constants.get(parsed.canonical);
-      return value === undefined ? { kind: 'empty' } : { kind: 'constant', value };
+      const inArray = sheet.arrays.some(
+        (r) => parsed.column >= r.column1 && parsed.column <= r.column2 && parsed.row >= r.row1 && parsed.row <= r.row2,
+      );
+      if (inArray) return { kind: 'formula' };
+      return sheet.entries.get(parsed.canonical) ?? { kind: 'empty' };
     },
   };
 }
