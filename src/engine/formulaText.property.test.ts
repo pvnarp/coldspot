@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { CellModel, WorkbookModel } from '../model/workbook';
 import { arbWorkbookModel } from '../testing/arbWorkbook';
 import { FormulaEngine } from './FormulaEngine';
+import { runFixedSample } from '../testing/fixedSample';
 
 // Limit: this property runs through Vitest in the container (the session is headless), not in the
 // Kiro IDE. It shows that the facade answers from the model's text for the formula shapes below.
@@ -127,8 +128,9 @@ interface Tally {
 }
 
 // Coverage floors are counted over a fixed-seed sample of the same generator, so they do not
-// depend on the run's seed (task 18.3). The random cases below still run every check.
-const FLOOR_SAMPLE: WorkbookModel[] = fc.sample(arbModel, { seed: 23, numRuns: 200 });
+// depend on the run's seed (task 18.3). They run through fast-check, so a failure there is shrunk
+// (PR #31 review round 1, should fix 3). The random cases below still run every check.
+const FLOOR_RUNS = 200;
 
 function checkModel(tally: Tally, model: WorkbookModel): void {
   const engine = new FormulaEngine();
@@ -171,7 +173,7 @@ describe('formulaTextOf', () => {
     );
 
     const floor: Tally = { loadedRuns: 0, formulaChecks: 0, prefixedChecks: 0, rewrittenChecks: 0 };
-    for (const model of FLOOR_SAMPLE) checkModel(floor, model);
+    runFixedSample(arbModel, FLOOR_RUNS, (model) => checkModel(floor, model));
     const { loadedRuns, formulaChecks, prefixedChecks, rewrittenChecks } = floor;
 
     expect(loadedRuns).toBeGreaterThanOrEqual(100);

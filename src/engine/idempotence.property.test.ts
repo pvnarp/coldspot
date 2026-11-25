@@ -9,6 +9,7 @@ import { analyze } from './analyze';
 import { loadWorkbook } from './loadWorkbook';
 import { planLoad } from './planLoad';
 import { runScenario } from './scenario';
+import { runFixedSample } from '../testing/fixedSample';
 
 // Limit: this property runs through Vitest in the container (the session is headless), not in the
 // Kiro IDE. It uses the workbooks of `arbWorkbookModel` and the requests of `arbValidRequest`, so
@@ -83,8 +84,9 @@ function checkCase({ model, request, other }: CaseOf): Flags {
 }
 
 // Coverage floors are counted over a fixed-seed sample of the same generator, so they do not
-// depend on the run's seed (task 18.3). The random cases below still run every check.
-const FLOOR_SAMPLE: CaseOf[] = fc.sample(arbCase, { seed: 23, numRuns: 200 });
+// depend on the run's seed (task 18.3). They run through fast-check, so a failure there is shrunk
+// (PR #31 review round 1, should fix 3). The random cases below still run every check.
+const FLOOR_RUNS = 200;
 
 describe('scenario idempotence', () => {
   // Feature: workbook-import-formula-runner, Property 11: Runs are idempotent
@@ -97,7 +99,10 @@ describe('scenario idempotence', () => {
     );
 
     // The fixed-seed sample reaches every case the property claims.
-    const flags = FLOOR_SAMPLE.map(checkCase);
+    const flags: Flags[] = [];
+    runFixedSample(arbCase, FLOOR_RUNS, (c) => {
+      flags.push(checkCase(c));
+    });
     const count = (pick: (f: Flags) => boolean): number => flags.filter(pick).length;
     expect(count((f) => f.compared)).toBeGreaterThanOrEqual(100);
     expect(count((f) => f.withInputs)).toBeGreaterThan(0);

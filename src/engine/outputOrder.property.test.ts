@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { CellResult, ScenarioRequest } from '../model/results';
 import type { CellModel, WorkbookModel } from '../model/workbook';
 import { FormulaEngine } from './FormulaEngine';
+import { runFixedSample } from '../testing/fixedSample';
 
 // Limit: this property runs through Vitest in the container (the session is headless), not in the
 // Kiro IDE. The reference is the engine itself: the result at each position of a long output list
@@ -109,11 +110,9 @@ const requestOf = (inputs: ScenarioRequest['inputs'], outputs: readonly Listing[
 });
 
 // Coverage floors are counted over a fixed-seed sample of the same generators, so they do not
-// depend on the run's seed (task 18.3). The random cases below still run every check.
-const FLOOR_SAMPLE: [ScenarioRequest['inputs'], Listing[]][] = fc.sample(fc.tuple(arbInputs, arbOutputs), {
-  seed: 23,
-  numRuns: 200,
-});
+// depend on the run's seed (task 18.3). They run through fast-check, so a failure there is shrunk
+// (PR #31 review round 1, should fix 3). The random cases below still run every check.
+const FLOOR_RUNS = 200;
 
 describe('results follow the listed outputs', () => {
   // Feature: workbook-import-formula-runner, Property 12: Results follow the listed outputs
@@ -160,7 +159,9 @@ describe('results follow the listed outputs', () => {
     );
 
     const floor = newTally();
-    for (const [inputs, outputs] of FLOOR_SAMPLE) checkCase(floor, inputs, outputs);
+    runFixedSample(fc.tuple(arbInputs, arbOutputs), FLOOR_RUNS, ([inputs, outputs]) =>
+      checkCase(floor, inputs, outputs),
+    );
     const { lists, withRepeats, empty, withInputs, outputsSeen, kinds, spellings } = floor;
 
     // A fixed example with a known result shape pins the order, so the comparison above cannot pass

@@ -5,6 +5,7 @@ import type { ErrorCode, Finding } from '../model/findings';
 import type { CellResult } from '../model/results';
 import type { CellModel, WorkbookModel } from '../model/workbook';
 import { FormulaEngine } from './FormulaEngine';
+import { runFixedSample } from '../testing/fixedSample';
 
 // Limit: this property runs through Vitest in the container (the session is headless), not in the
 // Kiro IDE. The expected code of each formula is written here from the spreadsheet meaning of the
@@ -110,8 +111,9 @@ function newTally(): Tally {
 }
 
 // Coverage floors are counted over a fixed-seed sample of the same generator, so they do not
-// depend on the run's seed (task 18.3). The random cases below still run every check.
-const FLOOR_SAMPLE: Plan[] = fc.sample(arbPlan, { seed: 23, numRuns: 150 });
+// depend on the run's seed (task 18.3). They run through fast-check, so a failure there is shrunk
+// (PR #31 review round 1, should fix 3). The random cases below still run every check.
+const FLOOR_RUNS = 150;
 
 function checkPlan(tally: Tally, plan: Plan): void {
   tally.runs += 1;
@@ -182,7 +184,7 @@ describe('error values', () => {
     );
 
     const floor = newTally();
-    for (const plan of FLOOR_SAMPLE) checkPlan(floor, plan);
+    runFixedSample(arbPlan, FLOOR_RUNS, (plan) => checkPlan(floor, plan));
     const { runs, unmarkedSeen, markedSeen, dependentsSeen, codes } = floor;
 
     // Fixed examples, so the generator's claim does not rest on random picks alone.

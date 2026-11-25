@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ScalarValue, ScenarioRequest } from '../model/results';
 import type { WorkbookModel } from '../model/workbook';
 import { FormulaEngine } from './FormulaEngine';
+import { runFixedSample } from '../testing/fixedSample';
 
 // Limit: this property runs through Vitest in the container (the session is headless), not in the
 // Kiro IDE. The reference is written from requirement 7.7 alone: an output cell that is also an
@@ -100,8 +101,9 @@ const arbCase: fc.Arbitrary<Case> = fc.tuple(
 );
 
 // Coverage floors are counted over a fixed-seed sample of the same generator, so they do not
-// depend on the run's seed (task 18.3). The random cases below still run every check.
-const FLOOR_SAMPLE: Case[] = fc.sample(arbCase, { seed: 23, numRuns: 400 });
+// depend on the run's seed (task 18.3). They run through fast-check, so a failure there is shrunk
+// (PR #31 review round 1, should fix 3). The random cases below still run every check.
+const FLOOR_RUNS = 400;
 
 describe('assigned cells', () => {
   // Feature: workbook-import-formula-runner, Property 13: An assigned cell echoes its assigned value
@@ -146,7 +148,7 @@ describe('assigned cells', () => {
     );
 
     const floor = newTally();
-    for (const c of FLOOR_SAMPLE) checkCase(floor, c);
+    runFixedSample(arbCase, FLOOR_RUNS, (c) => checkCase(floor, c));
     const { types, targetsSeen, numericText, leadingApostrophe, empty, runs } = floor;
 
     // The echo does not leak into the workbook: the next run with no input reads the load-time cell.

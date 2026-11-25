@@ -11,6 +11,7 @@ import { FormulaEngine } from './FormulaEngine';
 import { buildEngine } from './hyperformulaAdapter';
 import type { EngineContent, EngineInstance, EngineValue } from './hyperformulaAdapter';
 import { ScenarioRejectedError } from './validateRequest';
+import { runFixedSample } from '../testing/fixedSample';
 
 // Every request goes through the `FormulaEngine` facade, as task 17.2 says (PR #30 review round 1,
 // blocking 4): a rejection is the error its `run` throws, and the engine the facade built is read
@@ -149,16 +150,14 @@ describe('request rejection', () => {
     const before = snapshot(loaded);
 
     // Coverage floors are counted over fixed-seed samples of the same generators, so they do not
-    // depend on the run's seed (task 18.3). The random cases below still run every check.
+    // depend on the run's seed (task 18.3). They run through fast-check, so a failure there is
+    // shrunk (PR #31 review round 1, should fix 3). The random cases below still run every check.
     const arbAny = fc.oneof(arbRequest(WORLD), arbValidRequest(WORLD));
-    const sample1 = fc.sample(arbAny, { seed: 23, numRuns: 400 });
-    const sample2 = fc.sample(fc.tuple(arbValidRequest(WORLD), fc.boolean()), { seed: 23, numRuns: 100 });
     const arbMixed = fc.tuple(
       arbValidRequest(WORLD).filter((request) => request.inputs.length > 0),
       fc.constantFrom({ sheet: 'Nope', address: 'A1' }, { sheet: 'Sheet1', address: 'A0' }, { sheet: 'Sheet1', address: 'ZZZZ1' }),
       fc.nat(),
     );
-    const sample5 = fc.sample(arbMixed, { seed: 23, numRuns: 100 });
 
     const seen = new Set<ItemReasonCode>();
     let rejected = 0;
@@ -214,7 +213,7 @@ describe('request rejection', () => {
       { numRuns: 300 },
     );
     const floor1 = { seen, rejected, accepted, outputItems };
-    for (const request of sample1) check1(request, floor1);
+    runFixedSample(arbAny, 400, (request) => check1(request, floor1));
     rejected = floor1.rejected;
     accepted = floor1.accepted;
     outputItems = floor1.outputItems;
@@ -241,10 +240,10 @@ describe('request rejection', () => {
       }),
       { numRuns: 200 },
     );
-    for (const [request, upper] of sample2) {
+    runFixedSample(fc.tuple(arbValidRequest(WORLD), fc.boolean()), 100, ([request, upper]) => {
       recasedRuns += request.inputs.length + request.outputs.length;
       expect(rejectionOf(recased(request, upper), facade)).toBeNull();
-    }
+    });
     expect(recasedRuns).toBeGreaterThan(0);
 
     // 3. With no workbook, any request gives no_workbook with no entries.
@@ -289,10 +288,10 @@ describe('request rejection', () => {
       }),
       { numRuns: 100 },
     );
-    for (const c of sample5) {
+    runFixedSample(arbMixed, 100, (c) => {
       check5(c);
       mixed += 1;
-    }
+    });
     expect(mixed).toBeGreaterThanOrEqual(100);
   });
 });

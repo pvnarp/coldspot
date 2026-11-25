@@ -18,6 +18,7 @@ import { FormulaEngine } from './FormulaEngine';
 import { buildEngine } from './hyperformulaAdapter';
 import type { EngineInstance } from './hyperformulaAdapter';
 import type { EngineBuilder } from './loadWorkbook';
+import { runFixedSample } from '../testing/fixedSample';
 
 // Run through Vitest in the container (headless session), not in the Kiro IDE.
 //
@@ -527,11 +528,10 @@ describe('Property 31: cannot-test marks', () => {
       { numRuns: RUNS, examples: EXAMPLES },
     );
     // Coverage floors are counted over the examples and a fixed-seed sample of the same generator,
-    // so they do not depend on the run's seed (task 18.3).
+    // so they do not depend on the run's seed (task 18.3). They run through fast-check, so a failure
+    // there is shrunk (PR #31 review round 1, should fix 3).
     for (const [features] of EXAMPLES) runPlan(features, seen, extra);
-    for (const features of fc.sample(arbFormulaFeatures, { seed: 23, numRuns: Math.max(RUNS, 300) })) {
-      runPlan(features, seen, extra);
-    }
+    runFixedSample(arbFormulaFeatures, Math.max(RUNS, 300), (features) => runPlan(features, seen, extra));
     // The generator reaches every reason, and the cases the property names.
     for (const [type, count] of Object.entries(seen)) expect(count, type).toBeGreaterThan(0);
     for (const [what, count] of Object.entries(extra)) expect(count, what).toBeGreaterThan(0);

@@ -9,6 +9,7 @@ import type { EngineInstance } from '../hyperformulaAdapter';
 import type { EngineBuilder } from '../loadWorkbook';
 import { collectOwnReasons } from './ownReasons';
 import type { NameDefinition } from './names';
+import { runFixedSample } from '../../testing/fixedSample';
 
 // Run through Vitest in the container (headless session), not in the Kiro IDE.
 //
@@ -354,8 +355,9 @@ describe('Property 15: unsupported functions', () => {
   it('marks unsupported functions at any depth and through names, and never lets a cell pass', () => {
     const newSeen = (): Seen => ({ direct: 0, viaName: 0, viaChain: 0, wrapped: 0, lookup: 0, indirect: 0, clean: 0 });
     // Coverage floors are counted over a fixed-seed sample of the same generator, so they do not
-    // depend on the run's seed (task 18.3). The random cases still run every check.
-    const floorSample: Layout[] = fc.sample(arbLayout, { seed: 23, numRuns: Math.max(RUNS, 150) });
+    // depend on the run's seed (task 18.3). They run through fast-check, so a failure there is
+    // shrunk (PR #31 review round 1, should fix 3). The random cases still run every check.
+    const floorRuns = Math.max(RUNS, 150);
     const seen = newSeen();
 
     // The real engine registry: LOOKUP and INDIRECT are not registered, so every generated call is
@@ -364,7 +366,7 @@ describe('Property 15: unsupported functions', () => {
       fc.property(arbLayout, (layout) => checkFullPath(layout, newSeen())),
       { numRuns: RUNS },
     );
-    for (const layout of floorSample) checkFullPath(layout, seen);
+    runFixedSample(arbLayout, floorRuns, (layout) => checkFullPath(layout, seen));
     for (const [what, count] of Object.entries(seen)) expect(count, what).toBeGreaterThan(0);
 
     // The same whole path with a registry that registers LOOKUP: LOOKUP stays unsupported (9.1), so
@@ -376,7 +378,7 @@ describe('Property 15: unsupported functions', () => {
         fc.property(arbLayout, (layout) => checkFullPath(layout, newSeen())),
         { numRuns: RUNS },
       );
-      for (const layout of floorSample) checkFullPath(layout, seenWithLookup);
+      runFixedSample(arbLayout, floorRuns, (layout) => checkFullPath(layout, seenWithLookup));
     } finally {
       registry.addLookup = false;
     }
@@ -413,7 +415,9 @@ describe('Property 15: unsupported functions', () => {
       }),
       { numRuns: 300 },
     );
-    for (const layout of floorSample) if (checkPure(layout)) lookupSeen += 1;
+    runFixedSample(arbLayout, floorRuns, (layout) => {
+      if (checkPure(layout)) lookupSeen += 1;
+    });
     expect(lookupSeen).toBeGreaterThan(0);
 
     // INDIRECT directly: unsupportedFunction, not volatile.
