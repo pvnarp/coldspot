@@ -83,6 +83,12 @@ interface WalkFacts {
   volatile: string[];
 }
 
+// A definition is one name at one scope: a sheet-local name and its workbook namesake are two
+// definitions (PR #30 review round 2, should fix 8).
+function definitionKey(n: PlannedName): string {
+  return `${n.scope === null ? '' : n.scope.toLowerCase()}\u0000${n.name.toLowerCase()}`;
+}
+
 // Everything that a used name reaches. A refused name ends its branch. A name is circular when a
 // loaded name that it reaches (itself included) can reach itself again.
 function walkFacts(used: PlannedName): WalkFacts {
@@ -94,7 +100,7 @@ function walkFacts(used: PlannedName): WalkFacts {
   const pending: PlannedName[] = [used];
   while (pending.length > 0) {
     const at = pending.pop() as PlannedName;
-    const key = at.name.toLowerCase();
+    const key = definitionKey(at);
     if (loaded.has(key)) continue;
     loaded.set(key, at);
     for (const written of at.uses) {
@@ -116,8 +122,8 @@ function walkFacts(used: PlannedName): WalkFacts {
     push(start);
     while (stack.length > 0) {
       const at = stack.pop() as PlannedName;
-      const key = at.name.toLowerCase();
-      if (key === start.name.toLowerCase()) return true;
+      const key = definitionKey(at);
+      if (key === definitionKey(start)) return true;
       if (seen.has(key)) continue;
       seen.add(key);
       push(at);
@@ -492,6 +498,8 @@ describe('Property 31: cannot-test marks', () => {
           [{ ...emptyPlan(), lookups: [{ fn: 'VLOOKUP', lower: false, table: 'nameIndexChain' }] }],
           [{ ...emptyPlan(), names: [{ name: 'Scp', lower: false }], neutral: ['offset(A1,1,0)'] }],
           [{ ...emptyPlan(), names: [{ name: 'Scp', lower: true }], neutral: ['LEN("OFFSET(")'] }],
+          [{ ...emptyPlan(), names: [{ name: 'Shad', lower: false }] }],
+          [{ ...emptyPlan(), names: [{ name: 'shad', lower: true }, { name: 'VolA', lower: false }] }],
         ],
       },
     );

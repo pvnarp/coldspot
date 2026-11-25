@@ -239,6 +239,10 @@ export const FEATURE_NAMES: readonly PlannedName[] = [
   { name: 'Scp', scope: null, reference: 'RANK(1,Sheet1!$A$1:$A$3)', refused: false, uses: [], calls: ['RANK'] },
   { name: 'Scp', scope: FEATURE_SHEET, reference: 'NOW()', refused: false, uses: [], calls: ['NOW'] },
   { name: 'Wide', scope: null, reference: 'Scp+1', refused: false, uses: ['Scp'], calls: [] },
+  // PR #30 review round 2, should fix 8: a sheet-local name whose definition uses its workbook
+  // namesake. Names inside a definition resolve at workbook scope, so this is not a cycle.
+  { name: 'Shad', scope: null, reference: '7', refused: false, uses: [], calls: [] },
+  { name: 'Shad', scope: FEATURE_SHEET, reference: 'Shad*2', refused: false, uses: ['Shad'], calls: [] },
   { name: 'Ghost', scope: null, reference: 'Nope!$A$1', refused: false, uses: [], calls: [] },
   { name: 'OneCell', scope: null, reference: 'Sheet1!$B$1', refused: false, uses: [], calls: [] },
   { name: 'OneChain', scope: null, reference: 'OneCell', refused: false, uses: ['OneCell'], calls: [] },
@@ -275,7 +279,7 @@ export const FEATURE_NAMES: readonly PlannedName[] = [
 // tables, where `tableName` below decides the effect.
 export const FEATURE_TERM_NAMES: readonly string[] = [
   'VolA', 'volB', 'UnsA', 'zUnsB', 'BadA', 'BadB', 'CycA', 'cycB', 'RefA', 'RefB', 'Scp', 'Wide', 'Ghost',
-  'DiaTop', 'Plain', 'Selfie', 'IntoCyc',
+  'DiaTop', 'Plain', 'Selfie', 'IntoCyc', 'Shad',
 ];
 
 // External links of the plan. Index 4 has no entry, so a reference to it reads "another file".
