@@ -2,7 +2,8 @@ import { formatCellAddress, parseCellAddress } from '../../model/address';
 import { circularReferenceFinding, errorValueFinding } from '../../model/findings';
 import type { CannotTestReason, ErrorCode, Finding } from '../../model/findings';
 import type { WorkbookModel } from '../../model/workbook';
-import { ERROR_TYPE_TO_CODE } from '../cellResult';
+import { isNetworkDisabledError } from '../../worker/lockdown';
+import { EngineFaultError, ERROR_TYPE_TO_CODE } from '../cellResult';
 import { findCycles } from '../graph/cycles';
 import type { EngineNode, EngineValue } from '../hyperformulaAdapter';
 import type { LoadedWorkbook } from '../loadWorkbook';
@@ -54,6 +55,15 @@ export function analyzeErrors(
       const at = parseCellAddress(cell.address);
       if (!at.ok) continue;
       const address = formatCellAddress(at.column, at.row);
+      let value: EngineValue;
+      try {
+        value = loaded.engine.cellValue({ sheet: sheetId, row: at.row - 1, col: at.column - 1 });
+      } catch (error) {
+        // An ordinary throw skips this cell and the load goes on (task 16.4). A fault or a
+        // disabled network call reaches the worker host.
+        if (error instanceof EngineFaultError || isNetworkDisabledError(error)) throw error;
+        continue;
+      }
       cells.push({
         sheetIndex,
         sheet: sheet.name,
@@ -63,7 +73,7 @@ export function analyzeErrors(
         address,
         key: markKey(sheet.name, address),
         formula: cell.formula,
-        value: loaded.engine.cellValue({ sheet: sheetId, row: at.row - 1, col: at.column - 1 }),
+        value,
       });
     }
   });

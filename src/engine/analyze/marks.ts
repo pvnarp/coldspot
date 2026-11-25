@@ -6,6 +6,8 @@ import { collectOwnReasons } from '../formula/ownReasons';
 import { propagateMarks } from '../graph/propagate';
 import { registeredFunctionNames } from '../hyperformulaAdapter';
 import type { EngineNode } from '../hyperformulaAdapter';
+import { isNetworkDisabledError } from '../../worker/lockdown';
+import { EngineFaultError } from '../cellResult';
 import type { LoadedWorkbook } from '../loadWorkbook';
 import { createArgEvaluator } from './evaluateArg';
 import type { ArgEvaluator } from './evaluateArg';
@@ -124,28 +126,34 @@ export function analyzeMarks(
 
   const own = new Map<string, CannotTestReason[]>();
   for (const cell of ordered) {
-    const isArray = loaded.holdsArrayFormula(cell.sheet, cell.address);
-    // A formula the engine could not read shows as the generic error. Only a cell with its own
-    // text can be unreadable.
-    const id = loaded.engine.sheetId(cell.sheet);
-    const isParsable =
-      !cell.listed ||
-      id === undefined ||
-      !fromValueIsParseError(
-        loaded.engine.cellValue({ sheet: id, row: cell.row - 1, col: cell.column - 1 }),
+    try {
+      const isArray = loaded.holdsArrayFormula(cell.sheet, cell.address);
+      // A formula the engine could not read shows as the generic error. Only a cell with its own
+      // text can be unreadable.
+      const id = loaded.engine.sheetId(cell.sheet);
+      const isParsable =
+        !cell.listed ||
+        id === undefined ||
+        !fromValueIsParseError(
+          loaded.engine.cellValue({ sheet: id, row: cell.row - 1, col: cell.column - 1 }),
+        );
+      const reasons = collectOwnReasons(
+        { text: cell.text, isArray, isParsable },
+        {
+          sheet: cell.sheet,
+          isSupported: (name) => supported.has(name),
+          names: loaded.names,
+          links: model.externalLinks,
+          evaluateArg: (expression) =>
+            evaluate(expression, { sheet: cell.sheet, row: cell.row, column: cell.column }),
+        },
       );
-    const reasons = collectOwnReasons(
-      { text: cell.text, isArray, isParsable },
-      {
-        sheet: cell.sheet,
-        isSupported: (name) => supported.has(name),
-        names: loaded.names,
-        links: model.externalLinks,
-        evaluateArg: (expression) =>
-          evaluate(expression, { sheet: cell.sheet, row: cell.row, column: cell.column }),
-      },
-    );
-    if (reasons.length > 0) own.set(cell.key, reasons);
+      if (reasons.length > 0) own.set(cell.key, reasons);
+    } catch (error) {
+      // An ordinary throw leaves this cell without its own reasons and the load goes on
+      // (task 16.4). A fault or a disabled network call reaches the worker host.
+      if (error instanceof EngineFaultError || isNetworkDisabledError(error)) throw error;
+    }
   }
 
   // Dependents as workbook cells. The engine reports a range or a named expression where a cell
