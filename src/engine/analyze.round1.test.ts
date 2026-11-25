@@ -194,3 +194,12 @@ describe('an allocation failure during analysis', () => {
     expect(thrownBy(() => run(model([sheet('S', spill)]), probeThrows))).toBe(failure);
   });
 });
+
+// PR #32 review round 1, blocking 1: a table written with a padded row is still one cell (9.12).
+describe('a one-cell lookup table with a padded row', () => {
+  it('VLOOKUP(1,H01,1,0) is cannotTest with oneCellLookup', () => {
+    const cells = [num('H1', 1), f('A1', 'VLOOKUP(1,H01,1,0)')];
+    expect(brief(run(model([sheet('S', cells)])).findings)).toEqual(['cannotTest S!A1 oneCellLookup']);
+  });
+});
+

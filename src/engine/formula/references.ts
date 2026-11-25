@@ -42,6 +42,16 @@ function skipWhitespace(tokens: readonly FormulaToken[], from: number): number {
 // zeros: HyperFormula 3.5.0 reads `H01` as `H1` (PR #30 review round 3, blocking 2).
 const FORMULA_CELL = /^\$?([A-Za-z]{1,3})\$?(\d+)$/;
 
+// The canonical address (`H1`) of a cell as formula text writes it, with the row's leading zeros
+// read the way HyperFormula reads them, or null. Table shape uses it too, so both read a cell the
+// same way (PR #32 review round 1, blocking 1).
+export function formulaCellCanonical(text: string): string | null {
+  const match = FORMULA_CELL.exec(text);
+  if (match === null) return null;
+  const parsed = parseCellAddress(`${match[1] as string}${Number(match[2])}`);
+  return parsed.ok ? parsed.canonical : null;
+}
+
 function formulaCell(text: string): { column: number; row: number } | null {
   const match = FORMULA_CELL.exec(text);
   if (match === null) return null;

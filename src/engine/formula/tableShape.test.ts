@@ -27,6 +27,20 @@ describe('tableShape: one cell', () => {
     expect(shape(text)).toBe('oneCell');
   });
 
+  // PR #32 review round 1, blocking 1: formula text may pad the row with zeros, and HyperFormula
+  // reads `H01` as `H1`, so the table is one cell (9.12).
+  it.each(['H01', '$H$001', 'H01:H1', 'Sheet2!H0001', 'H01:$H$01'])('%s, a row with leading zeros, is oneCell', (text) => {
+    expect(shape(text)).toBe('oneCell');
+  });
+
+  it('a name whose definition pads the row is a name for one cell', () => {
+    expect(shape('Pad', [def('Pad', 'Sheet1!$H$01')])).toBe('oneCell');
+  });
+
+  it.each(['H0', 'H00', 'H01:H2'])('%s is not oneCell', (text) => {
+    expect(shape(text)).not.toBe('oneCell');
+  });
+
   it('reads a name for one cell', () => {
     expect(shape('OneCell', [def('OneCell', 'Sheet1!$A$1:$A$1')])).toBe('oneCell');
   });
