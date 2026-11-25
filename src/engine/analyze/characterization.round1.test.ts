@@ -78,7 +78,9 @@ describe('PR #29 review round 1, should fix: volatile arguments (characterizatio
 
   // Changed by decision B (2026-11-25, "Volatile lookup arguments"). Old: the lookup verdict was
   // none or all three copies, from one shared draw. New: none, because a lookup call with a
-  // volatile argument gets no order check. The draw count is the mark analysis's one draw.
+  // volatile argument gets no order check. The mark analysis no longer draws the mode either (PR #29
+  // review round 3, should fix "volatile MATCH mode"): old draw count 1, new 0, because one draw
+  // shared by the copies could give some copy the wrong empty-text reason.
   it('draws the volatile mode once for the copied cells and gives no lookup warning on any copy', () => {
     const seen: string[] = [];
     const build = patching((engine) => ({
@@ -90,7 +92,7 @@ describe('PR #29 review round 1, should fix: volatile arguments (characterizatio
     withAnalysis(
       m,
       (_loaded, findings) => {
-        expect(seen.filter((x) => x.includes('RANDBETWEEN'))).toHaveLength(1);
+        expect(seen.filter((x) => x.includes('RANDBETWEEN'))).toHaveLength(0);
         // Mode 1 (approximate over unsorted keys) warned every copy, mode 0 (exact) none; now none.
         expect(lookupCells(findings)).toEqual([]);
         // The volatile mark does not switch the lookup analysis off.

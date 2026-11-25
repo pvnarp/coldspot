@@ -29,8 +29,17 @@ export function isComputedRange(text: string): boolean {
   return !DEFINED_NAME.test(text.trim().replace(SHEET_PREFIX, ''));
 }
 
-export function declaredShape(text: string): DeclaredShape | undefined {
+// The text of a plain reference without its sheet qualifiers: the one in front, and the one that
+// may stand before the second endpoint (`Data!A:Data!C`, `'My Data'!A1:'My Data'!C2`).
+function withoutQualifiers(text: string): string {
   const body = text.trim().replace(SHEET_PREFIX, '');
+  const colon = body.indexOf(':');
+  if (colon < 0) return body;
+  return body.slice(0, colon + 1) + body.slice(colon + 1).replace(SHEET_PREFIX, '');
+}
+
+export function declaredShape(text: string): DeclaredShape | undefined {
+  const body = withoutQualifiers(text);
   const columns = COLUMNS.exec(body);
   if (columns !== null) {
     const a = columnNumber(columns[1] ?? '');

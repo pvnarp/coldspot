@@ -50,7 +50,14 @@ export function analyzeErrors(
   // Every formula cell of the model, in sheet (tab) order, then row-major order.
   const cells: FormulaCell[] = [];
   model.sheets.forEach((sheet, sheetIndex) => {
-    const sheetId = loaded.engine.sheetId(sheet.name);
+    let sheetId: number | undefined;
+    try {
+      sheetId = loaded.engine.sheetId(sheet.name);
+    } catch (error) {
+      // An ordinary throw skips this one sheet and the others are analyzed (task 16.4).
+      rethrowFault(error);
+      return;
+    }
     if (sheetId === undefined) return;
     for (const cell of sheet.cells) {
       if (cell.kind !== 'formula') continue;

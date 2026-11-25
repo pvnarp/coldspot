@@ -1,4 +1,4 @@
-import { formatCellAddress, parseCellAddress } from '../../model/address';
+import { MAX_COLUMN, MAX_ROW, formatCellAddress, parseCellAddress } from '../../model/address';
 import { cannotTestFinding, compareReasons } from '../../model/findings';
 import type { CannotTestReason, CellRef, Finding } from '../../model/findings';
 import type { WorkbookModel } from '../../model/workbook';
@@ -8,6 +8,8 @@ import { propagateMarks } from '../graph/propagate';
 import { registeredFunctionNames } from '../hyperformulaAdapter';
 import type { EngineNode } from '../hyperformulaAdapter';
 import type { LoadedWorkbook } from '../loadWorkbook';
+import { indexBoxes } from './boxIndex';
+import type { BoxQuery } from './boxIndex';
 import { createArgEvaluator } from './evaluateArg';
 import type { ArgEvaluator } from './evaluateArg';
 import { rethrowFault } from './faults';
@@ -93,10 +95,6 @@ function sweepRows<M extends Placed>(
   }
 }
 
-function contains(box: CoverBox, column: number, row: number): boolean {
-  return column >= box.column1 && column <= box.column2 && row >= box.row1 && row <= box.row2;
-}
-
 // The reasons per marked cell. A cell that a box covers and nothing else names reads as the
 // box's reasons; every other marked cell has an entry of its own. `get`, `has` and `keys` read it
 // like a Map keyed `Sheet!Address`.
@@ -104,6 +102,7 @@ export class MarkTable implements ReadonlyMarks {
   private readonly entries: ReadonlyMap<string, CannotTestReason[]>;
   private readonly boxes: ReadonlyMap<string, readonly CoverBox[]>;
   private readonly boxReasons: readonly CannotTestReason[];
+  private readonly indexes = new Map<string, BoxQuery>();
 
   constructor(
     entries: ReadonlyMap<string, CannotTestReason[]>,
@@ -131,7 +130,13 @@ export class MarkTable implements ReadonlyMarks {
     if (bang < 0) return false;
     const at = parseCellAddress(key.slice(bang + 1));
     if (!at.ok) return false;
-    return (this.boxes.get(key.slice(0, bang)) ?? []).some((b) => contains(b, at.column, at.row));
+    const sheet = key.slice(0, bang);
+    let index = this.indexes.get(sheet);
+    if (index === undefined) {
+      index = indexBoxes(this.boxes.get(sheet) ?? []);
+      this.indexes.set(sheet, index);
+    }
+    return index(at.column, at.row, at.column, at.row, () => true);
   }
 
   get(key: string): readonly CannotTestReason[] | undefined {
@@ -211,16 +216,32 @@ export function analyzeMarks(
   const supported = new Set(registeredFunctionNames().map((n) => n.toUpperCase()));
   const sheetIndexById = new Map<number, number>();
   model.sheets.forEach((sheet, index) => {
-    const id = loaded.engine.sheetId(sheet.name);
-    if (id !== undefined) sheetIndexById.set(id, index);
+    try {
+      const id = loaded.engine.sheetId(sheet.name);
+      if (id !== undefined) sheetIndexById.set(id, index);
+    } catch (error) {
+      // An ordinary throw leaves this one sheet out of the dependents map and the other sheets
+      // are analyzed (task 16.4).
+      rethrowFault(error);
+    }
   });
 
   // The boxes of each sheet: the annotated array ranges, and the rectangles of live spills.
   const boxesBySheet: CoverBox[][] = model.sheets.map((sheet) => [
     ...(loaded.cellKinds.get(sheet.name)?.arrays ?? []),
   ]);
+  // One index per sheet, built on first use and dropped when a box is added to the sheet.
+  const boxIndexes: (BoxQuery | undefined)[] = [];
+  const boxIndexOf = (sheetIndex: number): BoxQuery => {
+    let index = boxIndexes[sheetIndex];
+    if (index === undefined) {
+      index = indexBoxes(boxesBySheet[sheetIndex] ?? []);
+      boxIndexes[sheetIndex] = index;
+    }
+    return index;
+  };
   const inBoxes = (sheetIndex: number, column: number, row: number): boolean =>
-    (boxesBySheet[sheetIndex] ?? []).some((b) => contains(b, column, row));
+    boxIndexOf(sheetIndex)(column, row, column, row, () => true);
 
   // The reasons of a cell that has no formula text and lies in a box: the array reason (9.8).
   const boxReasons = collectOwnReasons(
@@ -267,10 +288,16 @@ export function analyzeMarks(
     }
   });
 
-  // Live spills. The engine reports, for a cell, the rectangle it reserves for the array formula
-  // that holds it and the cell of that formula (`arrayExtent`). Each listed formula cell that is
-  // the anchor of a rectangle of more than one cell gives one box, the engine's own footprint
-  // (requirement 9.8). The cost is one read per listed cell. A read that throws leaves the cell
+  // Live spills (requirement 9.8; owner decision 2026-11-24, "Spill cells come from the engine").
+  // Membership is the engine's public `isArrayCell`. `arrayExtent` gives the anchor: a member
+  // belongs to the array of a listed cell when the extent it reports names that cell as its anchor.
+  // The rectangle of an array is the run of members below the anchor and the run to its right,
+  // clipped to the sheet limits. The extent's own rectangle is not used as the box: HyperFormula
+  // 3.5.0 maps the array vertex over its predicted size, then reports the shrunken result size
+  // (one match gives one row) or an infinite end row (a whole column with no match), while
+  // `isArrayCell` still holds for every mapped cell (PR #29 review round 3, blocking 1 and 2). The
+  // cost is one `isArrayCell` read for each listed cell and one more for each member found in the
+  // two runs, so it follows the cells the Findings cover. A read that throws leaves the cell
   // without a box (task 16.4).
   const listed = [...cells.values()].sort(byPosition);
   const knownBoxes = new Set<string>();
@@ -283,19 +310,37 @@ export function analyzeMarks(
     try {
       const id = loaded.engine.sheetId(cell.sheet);
       if (id === undefined) continue;
-      const extent = loaded.engine.arrayExtent({ sheet: id, row: cell.row - 1, col: cell.column - 1 });
-      if (extent === undefined) continue;
-      if (extent.anchor.row !== cell.row - 1 || extent.anchor.col !== cell.column - 1) continue;
+      const row0 = cell.row - 1;
+      const col0 = cell.column - 1;
+      const ownedBy = (row: number, col: number): boolean => {
+        const at = { sheet: id, row, col };
+        const extent = loaded.engine.arrayExtent(at);
+        if (
+          extent === undefined ||
+          extent.anchor.sheet !== id ||
+          extent.anchor.row !== row0 ||
+          extent.anchor.col !== col0
+        ) {
+          return false;
+        }
+        return loaded.engine.isArrayCell(at);
+      };
+      if (!ownedBy(row0, col0)) continue;
+      let lastRow = row0;
+      while (lastRow + 1 < MAX_ROW && ownedBy(lastRow + 1, col0)) lastRow += 1;
+      let lastColumn = col0;
+      while (lastColumn + 1 < MAX_COLUMN && ownedBy(row0, lastColumn + 1)) lastColumn += 1;
       const box: CoverBox = {
-        column1: extent.range.start.col + 1,
-        row1: extent.range.start.row + 1,
-        column2: extent.range.end.col + 1,
-        row2: extent.range.end.row + 1,
+        column1: cell.column,
+        row1: cell.row,
+        column2: lastColumn + 1,
+        row2: lastRow + 1,
       };
       if (box.column1 === box.column2 && box.row1 === box.row2) continue;
       if (knownBoxes.has(boxId(cell.sheetIndex, box))) continue;
       knownBoxes.add(boxId(cell.sheetIndex, box));
       boxesBySheet[cell.sheetIndex]?.push(box);
+      boxIndexes[cell.sheetIndex] = undefined;
     } catch (error) {
       rethrowFault(error);
     }
@@ -342,6 +387,7 @@ export function analyzeMarks(
   const manyCells = boxesBySheet.map((boxes) =>
     boxes.filter((b) => b.column2 > b.column1 || b.row2 > b.row1),
   );
+  const manyIndexes = manyCells.map((boxes) => (boxes.length > 0 ? indexBoxes(boxes) : undefined));
   if (manyCells.some((boxes) => boxes.length > 0)) {
     for (const cell of listed) {
       try {
@@ -358,11 +404,15 @@ export function analyzeMarks(
           if (sheetIndex === undefined) continue;
           const first = node.kind === 'range' ? node.start : node;
           const last = node.kind === 'range' ? node.end : node;
-          for (const box of manyCells[sheetIndex] ?? []) {
+          // The boxes that overlap the read, from the index: the work follows the boxes the read
+          // touches, not every box of the sheet (PR #29 review round 3, should fix).
+          const touched: CoverBox[] = [];
+          manyIndexes[sheetIndex]?.(first.col + 1, first.row + 1, last.col + 1, last.row + 1, (box) => {
+            touched.push(box);
+          });
+          for (const box of touched) {
             const column = Math.max(box.column1, first.col + 1);
             const row = Math.max(box.row1, first.row + 1);
-            if (column > Math.min(box.column2, last.col + 1)) continue;
-            if (row > Math.min(box.row2, last.row + 1)) continue;
             addCell(sheetIndex, column, row, null);
           }
         }

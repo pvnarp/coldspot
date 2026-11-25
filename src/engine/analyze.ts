@@ -80,6 +80,13 @@ export function analyze(loaded: LoadedWorkbook, model: WorkbookModel): AnalysisR
     if (finding.kind === 'nameConflict') {
       const scoped = finding.scope === null ? undefined : sheetIndexByKey.get(finding.scope.toLowerCase());
       sheet = scoped === undefined ? 0 : scoped + 1;
+    } else if (finding.kind === 'outOfScope') {
+      // A notice for one sheet (a pivot table) is placed by that sheet's tab. A notice with no
+      // sheet comes before every sheet.
+      const named = 'sheet' in finding ? finding.sheet : undefined;
+      const tab =
+        named === undefined ? undefined : (sheetIndex.get(named) ?? sheetIndexByKey.get(named.toLowerCase()));
+      sheet = tab === undefined ? 0 : tab + 1;
     } else {
       const cell = cellOf(finding);
       if (cell !== undefined) {

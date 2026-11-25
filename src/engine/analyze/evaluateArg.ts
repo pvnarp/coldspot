@@ -1,4 +1,5 @@
-import { normalizeFunctionName } from '../formula/calls';
+import { findFunctionCalls, normalizeFunctionName } from '../formula/calls';
+import { VOLATILE_FUNCTIONS } from '../formula/ownReasons';
 import { tokenizeFormula } from '../formula/tokenize';
 import type { FormulaToken } from '../formula/tokenize';
 import type { EngineResult, EngineValue } from '../hyperformulaAdapter';
@@ -80,9 +81,14 @@ function toArg(result: EngineResult): ArgValue {
 export type ArgEvaluator = (expression: string, origin: ArgOrigin) => ArgValue;
 
 // Values that stand for an evaluation that threw, as opposed to an error value that the engine
-// returned (11.12). The evaluator makes a fresh object for each throw and caches that object, so
-// the identity survives the cache.
+// returned (11.12). A thrown evaluation is not cached, so the identity is the one the caller got.
+// The evaluator makes a fresh object for each throw.
 const thrownValues = new WeakSet<object>();
+
+// True when an expression holds a call to a function of 9.9 (the set the volatile mark uses).
+function hasVolatileCall(expression: string): boolean {
+  return findFunctionCalls(tokenizeFormula(expression)).some((call) => VOLATILE_FUNCTIONS.has(call.name));
+}
 
 // True when the value came from an evaluation that threw. A caller that must skip the call in that
 // case (task 16.3) asks here; the mark analysis still reads it as an error value.
@@ -93,12 +99,16 @@ export function evaluationThrew(value: ArgValue): boolean {
 // The evaluator keeps one cache per loaded workbook, keyed by the sheet and the substituted
 // expression text, so copied formulas whose substituted text differs never share a value. The
 // cache holds the evaluated value only; a verdict built on it needs its own key (task 16.3).
-// A throw while evaluating gives the error value (marked by `evaluationThrew`), except an
-// EngineFaultError and a NetworkDisabledError, which are not caught and reach the worker host.
+// A throw while evaluating gives the error value (marked by `evaluationThrew`) and is not cached.
+// An EngineFaultError and a NetworkDisabledError are not caught and reach the worker host.
 export function createArgEvaluator(loaded: LoadedWorkbook): ArgEvaluator {
   const cache = new Map<string, ArgValue>();
   return (expression, origin) => {
     const substituted = substituteOrigin(expression, origin.row, origin.column);
+    // A volatile argument is not sampled: one draw would be shared by every copy of the formula,
+    // and the cells already carry the volatile mark (owner decision 2026-11-25, "Volatile lookup
+    // arguments"). It reads as an error value, which gives no empty-text mark and no order check.
+    if (hasVolatileCall(substituted)) return { type: 'error' };
     const key = `${origin.sheet}\u0000${substituted}`;
     const cached = cache.get(key);
     if (cached !== undefined) return cached;
@@ -111,8 +121,11 @@ export function createArgEvaluator(loaded: LoadedWorkbook): ArgEvaluator {
           : toArg(loaded.engine.calculateFormula('=' + substituted, sheetId));
     } catch (error) {
       rethrowFault(error);
-      value = { type: 'error' };
-      thrownValues.add(value);
+      // A throw is not cached: it belongs to this call, and a later call with the same text reads
+      // the engine again (PR #29 review round 3, should fix).
+      const threw: ArgValue = { type: 'error' };
+      thrownValues.add(threw);
+      return threw;
     }
     cache.set(key, value);
     return value;

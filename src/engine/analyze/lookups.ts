@@ -115,6 +115,8 @@ export function analyzeLookups(
   const unresolved = new Map<string, Set<string>>();
   // Sort verdict, keyed by the matrix key, the function, the vector form and the required order.
   const verdicts = new Map<string, boolean>();
+  // The plan behind each verdict key, so one matrix read can settle every verdict that needs it.
+  const plans = new Map<string, Plan>();
   const definitions = indexDefinitions(loaded.names);
 
   const noteRetained = (): void => {
@@ -151,13 +153,9 @@ export function analyzeLookups(
     return matrix;
   };
 
-  // The verdict key is settled, whether its verdict was made or its read failed. The matrix is
-  // dropped with the last verdict key.
-  const settle = (key: string, verdictKey: string): void => {
-    const pending = unresolved.get(key);
-    if (pending === undefined) return;
-    pending.delete(verdictKey);
-    if (pending.size > 0) return;
+  // Every verdict key of a matrix is settled: its verdicts are made or will be made from a fresh
+  // read, so the matrix is dropped.
+  const settleAll = (key: string): void => {
     unresolved.delete(key);
     if (matrices.delete(key)) noteRetained();
   };
@@ -206,24 +204,40 @@ export function analyzeLookups(
     };
   };
 
-  // True when the call needs a warning.
+  // True when the call needs a warning. The first call to need a matrix judges every verdict that
+  // is waiting for it, in both orders, so the matrix is dropped at once and a second block over the
+  // same prefixes never holds one (PR #29 review round 3, should fix). All verdicts are planned
+  // before the first evaluation, so every verdict key that needs the matrix is known by then.
+  const judge = (plan: Plan, matrix: SortValue[][]): boolean => {
+    const vector = selectLookupVector(
+      plan.call.name,
+      plan.args,
+      matrix,
+      declaredShapeOf(plan.rangeText, plan.sheet, definitions),
+    );
+    return plan.requiredOrder === 'ascending' ? isSortedAscending(vector) : isSortedDescending(vector);
+  };
+
   const warns = (plan: Plan): boolean => {
     let sorted = verdicts.get(plan.verdictKey);
     if (sorted === undefined) {
       try {
         const matrix = readMatrix(plan.key, plan.sheet);
         if (matrix === null) return false;
-        const vector = selectLookupVector(
-          plan.call.name,
-          plan.args,
-          matrix,
-          declaredShapeOf(plan.rangeText, plan.sheet, definitions),
-        );
-        sorted =
-          plan.requiredOrder === 'ascending' ? isSortedAscending(vector) : isSortedDescending(vector);
+        sorted = judge(plan, matrix);
         verdicts.set(plan.verdictKey, sorted);
+        for (const other of [...(unresolved.get(plan.key) ?? [])]) {
+          const otherPlan = plans.get(other);
+          if (otherPlan === undefined || verdicts.has(other)) continue;
+          try {
+            verdicts.set(other, judge(otherPlan, matrix));
+          } catch (error) {
+            // That call reads the matrix again when its turn comes and fails on its own.
+            rethrowFault(error);
+          }
+        }
       } finally {
-        settle(plan.key, plan.verdictKey);
+        settleAll(plan.key);
       }
     }
     return !sorted;
@@ -253,6 +267,7 @@ export function analyzeLookups(
           rethrowFault(error);
         }
         if (plan !== null) {
+          plans.set(plan.verdictKey, plan);
           const pending = unresolved.get(plan.key) ?? new Set<string>();
           pending.add(plan.verdictKey);
           unresolved.set(plan.key, pending);
