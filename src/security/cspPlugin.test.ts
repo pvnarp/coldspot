@@ -125,4 +125,11 @@ describe('vite.config.ts wiring', () => {
     expect(config.server?.port).toBe(DEV_SERVER_PORT);
     expect(config.server?.strictPort).toBe(true);
   });
+
+  // PR #40 review round 1, should fix: preview inherits server.strictPort, so it is set apart.
+  // The preview server serves the production policy, which allows no websocket, so it may still
+  // move to the next free port when its own is taken.
+  it('lets the preview server move off a taken port', () => {
+    expect(config.preview?.strictPort).toBe(false);
+  });
 });

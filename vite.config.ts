@@ -15,6 +15,8 @@ export default defineConfig({
     headers: developmentHeaders(),
   },
   preview: {
+    // Preview would inherit server.strictPort; it serves the production policy, so it may move.
+    strictPort: false,
     headers: previewHeaders(),
   },
   worker: {
