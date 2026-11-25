@@ -385,7 +385,7 @@ Conventions that apply to every task:
     - Unit tests: a partial load leaves the active workbook usable and unchanged, a throwing analysis leaves the active workbook unchanged, a clean load replaces the old workbook and its Findings, a failed restore during `run` raises the `restore_exception` fault through the facade and returns nothing.
     - _Requirements: 1.3, 1.4, 1.5, 1.6, 4.5, 7.9, 8.5_
 
-  - [ ] 17.6 Write property test for reported formula text
+  - [x] 17.6 Write property test for reported formula text
     - **Property 4: The engine reports the model's formula text**
     - **Validates: Requirements 4.5**
     - Property-based test: Kiro runs property-based tests only in the IDE. For any model, `formulaTextOf` returns exactly the model's text for every formula cell, including formulas that the engine rewrites (for example `A1:OFFSET(A1,2,0)`) and formulas with `_xlfn.` prefixes.
