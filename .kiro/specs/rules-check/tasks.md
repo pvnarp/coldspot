@@ -62,7 +62,7 @@ Conventions that apply to every task:
     - Spec 1 tests that pin the old lists: update `src/worker/protocol.test.ts` ("lists exactly the fault codes and categories of the design", around line 239) so the exact code list ends with `'rules_exception'` and the category list is `['engine', 'import', 'protocol', 'rules']`; update `src/log/safeLog.test.ts` ("has the log codes of the design table", around line 151) so the log codes are the new `FAULT_CODES` plus the six more and the count is 14, not 13. Read both tests to confirm the lines and shapes first. If another exact list of codes or categories fails because of this change, update it the same way and report it. The owner approved these updates on 2026-11-25 ("Yes, update them", IAC-620 round 1; AGENTS.md rule 7). Change nothing else in those tests, and report each edit.
     - _Requirements: 17.4_
 
-- [ ] 4. Checkpoint - Rule types and spec 1 changes
+- [x] 4. Checkpoint - Rule types and spec 1 changes
   - Run `typecheck`, `lint` and `test` in the container (`docker compose run --rm dev npm run <script>`). State which spec 1 tests were updated (tasks 2.1, 2.2 and 3.2), if any.
   - Ensure all tests pass, ask the user if questions arise.
 
