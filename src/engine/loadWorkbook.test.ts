@@ -743,7 +743,7 @@ describe('PR #28 review round 5', () => {
     }
   });
 
-  it('PR #28 review round 5, blocking 4: a scalar formula and a constant do not hold an array formula, annotated or not', () => {
+  it('PR #28 review round 5, blocking 4: a scalar formula holds no array formula unless annotated, and a constant never does', () => {
     for (const arrayRange of [undefined, 'B2']) {
       const loaded = loadWorkbook(model([sheetOf('SUM(FILTER(A2:A4,A2:A4>2))', [], arrayRange)]));
       expect(holdsArray(loaded, 'B2')).toBe(arrayRange !== undefined);
@@ -768,6 +768,30 @@ describe('PR #28 review round 5', () => {
     setC1(100);
     expect(kinds()).toEqual(['formula', 'formula', 'formula', undefined]);
     expect(holdsArray(loaded, 'B2')).toBe(true);
+    loaded.engine.destroy();
+  });
+
+  it('PR #28 review round 6, should fix 2: the queries read the live engine, so membership of an unlisted address changes both answers between two reads', () => {
+    // D9 is in no model cell and no annotated range. The injected engine changes whether it reports
+    // D9 as part of an array. A load-time snapshot would give the first answer both times.
+    let member = false;
+    const toggling: EngineBuilder = (sheets, config, names) => {
+      const real = buildEngine(sheets, config, names);
+      return {
+        ...real,
+        isArrayCell: (address) =>
+          address.sheet === 0 && address.row === 8 && address.col === 3 ? member : real.isArrayCell(address),
+      };
+    };
+    const loaded = loadWorkbook(model([sheet('S', [num('A1', 1)])]), toggling);
+    expect(kindOf(loaded, 'D9')).toBeUndefined();
+    expect(holdsArray(loaded, 'D9')).toBe(false);
+    member = true;
+    expect(kindOf(loaded, 'D9')).toBe('formula');
+    expect(holdsArray(loaded, 'D9')).toBe(true);
+    member = false;
+    expect(kindOf(loaded, 'D9')).toBeUndefined();
+    expect(holdsArray(loaded, 'D9')).toBe(false);
     loaded.engine.destroy();
   });
 
