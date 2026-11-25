@@ -11,7 +11,7 @@ Conventions that apply to every task:
 - Every node, npm and test command runs as `docker compose run --rm dev <command>`. Nothing runs or is installed on the Mac. Dependencies are pinned to exact versions, and this plan adds none.
 - Tests are required. Never edit or delete a test to make it pass. If a test looks wrong, stop and say why.
 - Property-based tests use fast-check with at least 100 runs and carry the tag `Feature: rules-check, Property N: <title>`. Kiro runs property-based tests only in the IDE. The same suites also run in the container with `docker compose run --rm dev npm test`, which is what the Gate uses.
-- Browser tests (Playwright with Chromium) cannot run until spec 1's dev image task has built Playwright into the image. They are written in group 28, and they must not be reported as passing until they have actually run in that image. The Gate does not run them.
+- Browser tests (Playwright with Chromium) cannot run until spec 1's dev image task has built Playwright into the image. They are written in group 28, and they must not be reported as passing until they have actually run in that image. The Gate does not run them: they live in their own folder `e2e-rules/` with their own Playwright config and their own npm script `test:e2e-rules`, so the `test:e2e` run of `check_app` (`testDir: 'e2e'`) never sees them (owner decision 2026-11-25, "Own folder and script").
 - No task says a thing ran, passed or was verified unless it did. Record limits next to results.
 - No em dashes or en dashes anywhere, including code, test names and messages.
 - Do not use Kiro's "Run all" tasks. Run one task at a time.
@@ -23,9 +23,9 @@ Conventions that apply to every task:
 
 - [ ] 1. Check the starting point and define the rule types
   - [ ] 1.1 Confirm that spec 1 is built and record the facts this plan relies on
-    - Read, do not change: `src/client/workbookState.ts`, `src/client/WorkbookService.ts`, `src/client/EngineClient.ts`, `src/log/safeLog.ts`, `src/worker/protocol.ts`, `src/samples/manifest.ts`, `src/app/App.tsx`, `src/app/SampleList.tsx`, `src/model/address.ts`, `src/model/rejections.ts`, `src/engine/lookup/order.ts`, `src/model/isPlainData.ts`, `src/testing/fakeWorker.ts`, `scripts/make-samples.ts`, the three files under `src/security/`, and `check_app` in `local-ci/gate.sh`.
+    - Read, do not change: `src/client/workbookState.ts`, `src/client/WorkbookService.ts`, `src/client/EngineClient.ts`, `src/log/safeLog.ts`, `src/worker/protocol.ts`, `src/samples/manifest.ts`, `src/app/App.tsx`, `src/app/SampleList.tsx`, `src/model/address.ts`, `src/model/rejections.ts`, `src/engine/lookup/order.ts`, `src/model/isPlainData.ts`, `src/testing/fakeWorker.ts`, `scripts/make-samples.ts`, `src/security/sourceScan.test.ts`, `src/security/importGraph.test.ts` and `src/security/dataStaysInBrowser.property.test.ts` (spec 1 tasks 22.3, 22.4 and 22.5), `src/testing/sourceScan.ts` and `src/testing/importGraph.ts` (the helpers those scans use), and `check_app` in `local-ci/gate.sh`.
     - Run `docker compose run --rm dev npm run typecheck`, `lint`, `test` and `build`, and report exactly what each printed. This plan starts after spec 1 groups 1 to 24 are built. If any task in those groups is not built, stop and name it.
-    - Report: where the sheet name comparison function (`sheetKey`) lives; how `SampleId` is defined (a standalone union, or derived from the manifest entries); who creates the `EngineClient` today; how the `loaded(w)` event builds a `LoadedWorkbook`; whether `Fault` and `FaultCode` match the design's CR-5 starting point; whether the Vitest config includes `src/**/*.test.ts` and `*.test.tsx`; whether `check_app` runs `npm test`.
+    - Report: where the sheet name comparison function (`sheetKey`) lives (on main it is a private function of `src/engine/planLoad.ts`, not exported; `loadWorkbook` in `src/engine/loadWorkbook.ts` returns `sheetKeys`, a map from lower-cased sheet name to model sheet name); how `SampleId` is defined (a standalone union, or derived from the manifest entries); who creates the `EngineClient` today; how the `loaded(w)` event builds a `LoadedWorkbook`; whether `Fault` and `FaultCode` match the design's CR-5 starting point; whether the Vitest config includes `src/**/*.test.ts` and `*.test.tsx`; whether `check_app` runs `npm test`.
     - Do not run `bash local-ci/gate.sh quick` here. The owner runs it on a clean committed head.
     - _Requirements: 20.1, 20.3_
 
@@ -46,6 +46,7 @@ Conventions that apply to every task:
   - [ ] 2.2 Record which sample is loaded (CR-2)
     - Add `sampleId?: SampleId` to `LoadedWorkbook`, set by `WorkbookService.open` from its `source` and left absent for a file, whatever the file's bytes or name.
     - Unit tests: a sample open sets the id; a file open leaves it absent; a file with the same bytes and name as a sample leaves it absent; a rejected or partial open keeps the previous value; a new load replaces it.
+    - Change to an existing spec 1 test (spec 1's 20.11 test): spec 1's built example test "sample and file are one path" (spec 1 task 20.11) expects equal `WorkbookState` values for a sample and a file with the same bytes and name. CR-2 makes the two states differ by `sampleId`, so this task changes that test: it compares the two states with `sampleId` left out, and also asserts that `sampleId` is set for the sample and absent for the file. The owner approved this change on 2026-11-25 ("Compare without sampleId", IAC-620 item 1), so it is the one allowed edit of an existing assertion under AGENTS.md rule 7. Spec 1's tasks.md does not name the test file, so find the test by its example name. Change nothing else in it, and report the edit. If the property test of spec 1 task 20.11 (Property 36) also compares whole states and fails, do not edit it: stop and report, because the approval names the example.
     - _Requirements: 3.5, 5.2, 5.4, 5.8_
 
 - [ ] 3. Spec 1 code changes: the service and the fault type (CR-3, CR-5)
@@ -78,7 +79,7 @@ Conventions that apply to every task:
   - [ ] 5.3 Implement the cell index (`src/rules/cellIndex.ts`)
     - Create `sheetKey`, `CellEntry`, `CellIndex` and `buildCellIndex(model: WorkbookModel): CellIndex` as in design Decision R2. Keys are `name.toLowerCase()` and the canonical address. A cell inside an array formula range is a `formula`. A cell beyond the used range is `empty`. A zero-length text constant is a `constant`. `entryAt` returns `undefined` only for an unknown sheet. The model is not changed.
     - Unit tests: constants of each type, formulas, array range cells (including a cell with no entry of its own), empties, an unknown sheet, sheet names that differ only in case, integer-like sheet names, a model with no sheets.
-    - Report: whether `sheetKey` here equals spec 1's function once its location is known (task 1.1), by a test that compares them on generated names.
+    - Report: whether `sheetKey` here agrees with the sheet keys of spec 1. Spec 1's own `sheetKey` is private to `src/engine/planLoad.ts` and is not exported, so do not compare against it. Instead compare with the `sheetKeys` map that `loadWorkbook(model)` in `src/engine/loadWorkbook.ts` returns on its `LoadedWorkbook` (lower-cased sheet name to model sheet name): for generated models whose sheet names are pairwise distinct under `toLowerCase()`, the key set of `sheetKeys` equals the set of `sheetKey(name)` values of `buildCellIndex`, and each key maps back to the same model name through `sheetNameOf`. Names that collide under `toLowerCase()` are left out, since `planLoad` fails those sheets before `loadWorkbook` sees them.
     - _Requirements: 4.1, 4.6, 4.7, 4.8_
 
   - [ ] 5.4 Implement Cell_Label (`src/rules/sentence/cellLabel.ts`)
@@ -395,8 +396,8 @@ Conventions that apply to every task:
 - [ ] 19. Bundled rules data (`src/rules/bundled`)
   - [ ] 19.1 Define the bundled-rule table with named placeholders
     - Create `src/rules/bundled/sampleAddresses.ts` (`PENDING`, `AI_BUILT_CELLS`, `CORRECT_CELLS`, `PLANTED_CELLS`, every cell set to `PENDING`, which fails validation on purpose) and `src/rules/bundled/bundledRules.ts` (`BundledRuleEntry`, `BASE_PROBE`, `REFUND_PROBE`, `DEAL_PROBE`, `OFFSET_RULE`, `PLANTED_RULE` and the four-entry table with its Expected_Status values), with the probe ranges and ids of the design's "Sample rules" tables. Fix no cell address and no sheet formula here.
-    - Id typing: the four new ids join `SampleId` in task 22.2. Until then, declare them in one `NEW_SAMPLE_IDS` constant in `bundledRules.ts` and type `sampleId` as `SampleId | (typeof NEW_SAMPLE_IDS)[number]`. Task 22.2 removes the constant. Report this, and report if spec 1 defines `SampleId` as a standalone union that can take the ids directly.
-    - Unit tests: exactly four entries with the ids and Expected_Statuses of the design; the two planted entries hold the same `RuleSpec` value; the two commission entries use the same two probe ranges and different cells; `commission-basic` and `findings-tour` have no entry; the table is plain data.
+    - Id typing: the four new ids join `SampleId` in task 22.2. Until then, declare them in one `NEW_SAMPLE_IDS` constant in `bundledRules.ts` and export the widened id type from the same file, `export type WidenedSampleId = SampleId | (typeof NEW_SAMPLE_IDS)[number]`. Use it for `BundledRuleEntry.sampleId` and for the `sampleId` of the `workbookChanged` event (task 20.1), so a test can name a new id before the manifest has it. Task 22.2 removes `NEW_SAMPLE_IDS` and `WidenedSampleId` together and types both fields as `SampleId` again. Add no other mechanism. Report this, and report if spec 1 defines `SampleId` as a standalone union that can take the ids directly.
+    - Unit tests: exactly four entries with the ids and Expected_Statuses of the design; the two planted entries hold the same `RuleSpec` value; the two commission entries use the same two probe ranges (`BASE_PROBE` and `REFUND_PROBE`); every cell of both commission entries is still `PENDING` here, and which cells they bind is not tested until task 22.2 fills them; `commission-basic` and `findings-tour` have no entry; the table is plain data.
     - _Requirements: 5.1, 5.6, 18.1, 18.3, 18.18, 18.20_
 
   - [ ] 19.2 Write property test for the paired samples
@@ -410,8 +411,8 @@ Conventions that apply to every task:
 
 - [ ] 20. Rules state and result views (`src/rules/state`, `src/rules/view`)
   - [ ] 20.1 Implement the rules state reducer (`src/rules/state/rulesState.ts`)
-    - Create `RuleEntry`, `RulesState`, `RulesEvent` and the pure reducer as in the design. `workbookChanged` carries the identity of `LoadedWorkbook.model` and the `sampleId` when there is one; a different key or none discards every rule and result; the same key (a rejected or partial open) keeps them; a new sample key adds the Bundled_Rules whose `sampleId` matches, in bundled order, as ordinary rules, and a file key adds none. `ruleAdded` is ignored when no workbook is loaded. `ruleChanged` and `ruleRemoved` raise the rule's revision and clear its result (the rule shows "not checked yet" with no status). `checkStarted` clears every result before any run and is ignored while a Check runs. `ruleStarted`, `ruleChecked` and `checkPaused` carrying another check id, or a revision other than the rule's current one, are ignored. Rules are kept in memory only: the module has no storage, file or server access.
-    - Unit tests: one case per event and per rule of the design's "Rules state"; bundled rules appear for a sample and not for a file with the same bytes; bundled rules can be changed and removed; a rejected open keeps rules and results; an engine failure clears them; ordering is order added with bundled first; a late `ruleChecked` is ignored; a second `checkStarted` is ignored.
+    - Create `RuleEntry`, `RulesState`, `RulesEvent` and the pure reducer as in the design. `workbookChanged` carries the identity of `LoadedWorkbook.model` and the `sampleId` when there is one, typed `WidenedSampleId` (exported by `bundledRules.ts` with `NEW_SAMPLE_IDS`, task 19.1) until task 22.2 puts `SampleId` back, so the tests below can name a new id before the manifest has it; a different key or none discards every rule and result; the same key (a rejected or partial open) keeps them; a new sample key adds the Bundled_Rules whose `sampleId` matches, in bundled order, as ordinary rules, and a file key adds none. `ruleAdded` is ignored when no workbook is loaded. `ruleChanged` and `ruleRemoved` raise the rule's revision and clear its result (the rule shows "not checked yet" with no status). `checkStarted` clears every result before any run and is ignored while a Check runs. `ruleStarted`, `ruleChecked` and `checkPaused` carrying another check id, or a revision other than the rule's current one, are ignored. Rules are kept in memory only: the module has no storage, file or server access.
+    - Unit tests: one case per event and per rule of the design's "Rules state"; bundled rules appear for a sample (one of the ids in `NEW_SAMPLE_IDS`) and not for a file with the same bytes; bundled rules can be changed and removed; a rejected open keeps rules and results; an engine failure clears them; ordering is order added with bundled first; a late `ruleChecked` is ignored; a second `checkStarted` is ignored.
     - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 3.10, 3.11, 5.2, 5.3, 5.4, 5.5, 6.4, 6.7, 6.8, 15.1, 15.2, 15.6_
 
   - [ ] 20.2 Write property test for the rules state
@@ -460,8 +461,8 @@ Conventions that apply to every task:
       - AI-built sheet: the source is `scripts/samples/ai-built-commission.xlsx`, the AI assistant's own workbook, which the owner adds before this task runs. It is the committed fixture of Requirement 18, criterion 21. If it is missing, stop and ask the owner for it. The generator keeps every formula unchanged and sets only input values and the file title: sheet `Tracker`, months 1 to 12 are the inputs `B19:B30`, `B19` is 10,000,000 and `B20:B30` are 0. Base_Cell `Tracker!B19`, Refund_Cell `Tracker!B20`, Rebooking_Cell `Tracker!B21`, pay cell `Tracker!M21` (the cumulative commission at month 3, the year-to-date commission of Requirement 18, criterion 8).
       - Correct commission sheet: the generator builds it from the Source_Plan with the same sheet name and cell addresses as the AI-built sheet, so that its rule binds the same cells and Probe_Ranges (Requirement 18, criterion 1): quota 111,908,134 in `Tracker!B5`, target incentive 75,000 in `B6`, the plan's printed rate 0.067019% as the constant 0.00067019 in `B7`, the accelerator grid in rows 11 to 15 (0 to 100% of quota at 1.00, above 100% to 105% at 1.50, above 105% to 110% at 2.00, above 110% to 125% at 2.50, above 125% at 3.00, no threshold and no maximum), months in `B19:B30` loaded as on the AI-built sheet, and pay in `M21` as the cumulative commission at month 3. Each month pays the rate times each band's factor times the change in that band's share of cumulative revenue from the month before, so reversed revenue is deducted, as the plan's Reversals section says.
       - Planted pair (an invented three-tier table, with rep R07 as one deal of 97,500 by the 2026-11-22 decision), built from one fixture: sheet `Plan` has headers Tier, From, To, Rate, Commission earned below this tier in row 1; row 2 is 1, 0, 50000, 0.08, 0; row 3 is 2, 50000, 100000, 0.10, `=E2+(C2-B2)*D2`; row 4 is 3, 100000, empty, 0.12, `=E3+(C3-B3)*D3`. Sheet `Deals` has headers Rep, Amount, Stage and one deal per row with Stage "Closed Won", in this order: R01 21000, R01 17500, R02 44800, R02 12250, R03 63100, R04 30500, R04 28000, R04 9400, R05 52600, R06 15900, R06 22300, R07 97500, R08 78200, R09 8800, R09 33300, R09 26700, R10 47900, R10 41100, so R07's deal amount is `Deals!B13`. Sheet `Statement` has headers Rep, Monthly sales, Commission and reps R01 to R10 in rows 2 to 11; for each row r, `B` is `=SUMIFS(Deals!$B:$B,Deals!$A:$A,Ar,Deals!$C:$C,"Closed Won")` and the clean copy's `C` is `=IF(Br<=Plan!$C$2,Br*Plan!$D$2,IF(Br<=Plan!$C$3,Plan!$E$3+(Br-Plan!$B$3)*Plan!$D$3,Plan!$E$4+(Br-Plan!$B$4)*Plan!$D$4))`, with r replaced by the row number; the planted copy is the same except that its last branch is `(Br-Plan!$B$4)*Plan!$D$4`, leaving out `Plan!$E$4`; row 12 is Total with `=SUM(B2:B11)` and `=SUM(C2:C11)`. R07's pay cell is `Statement!C8`. The Direction rule on both copies has Input_Cell `Deals!B13` and Watched_Cell `Statement!C8`, with the Probe_Range of the design (min 0, max 200,000, resolution 1).
-    - With that material: add the entries `commission-ai-built`, `commission-correct`, `planted-more-sales-less-pay` and `planted-clean` to `src/samples/manifest.ts` (remove `NEW_SAMPLE_IDS` from task 19.1), add the four files under `public/samples/`, extend `scripts/make-samples.ts` and `scripts/samples/fixtures.ts` to build them (the planted pair from one fixture so both copies share their addresses), use `scripts/samples/ai-built-commission.xlsx` as the AI-built formulas fixture, set each file's title to "Invented test material", label each as invented test material, and give the two commission entries the description of the design (Exhibit 10.7, "2008 Sales Commission Plan", document type EX-10.7, filed 2008-05-09 with a Form 10-Q, accession number 0001193125-08-109389, read 2026-11-13 from sec.gov, not a real user's sheet). The AI-built sheet keeps its formulas exactly as written, with only its input values and file title set. Fill every `PENDING` cell in the same change. Regenerate with `docker compose run --rm dev node scripts/make-samples.ts`.
-    - Unit tests: spec 1's manifest test still passes with the new entries; every file exists; each new entry is labelled invented test material; the two commission descriptions hold the document description and the date read; no `PENDING` cell remains.
+    - With that material: add the entries `commission-ai-built`, `commission-correct`, `planted-more-sales-less-pay` and `planted-clean` to `src/samples/manifest.ts` (remove `NEW_SAMPLE_IDS` and the `WidenedSampleId` type of task 19.1 in the same change, and type `BundledRuleEntry.sampleId` and the `sampleId` of the `workbookChanged` event of task 20.1 as `SampleId` again), add the four files under `public/samples/`, extend `scripts/make-samples.ts` and `scripts/samples/fixtures.ts` to build them (the planted pair from one fixture so both copies share their addresses), use `scripts/samples/ai-built-commission.xlsx` as the AI-built formulas fixture, set each file's title to "Invented test material", label each as invented test material, and give the two commission entries the description of the design (Exhibit 10.7, "2008 Sales Commission Plan", document type EX-10.7, filed 2008-05-09 with a Form 10-Q, accession number 0001193125-08-109389, read 2026-11-13 from sec.gov, not a real user's sheet). The AI-built sheet keeps its formulas exactly as written, with only its input values and file title set. Fill every `PENDING` cell in the same change. Regenerate with `docker compose run --rm dev node scripts/make-samples.ts`.
+    - Unit tests: spec 1's manifest test still passes with the new entries; every file exists; each new entry is labelled invented test material; the two commission descriptions hold the document description and the date read; no `PENDING` cell remains; `NEW_SAMPLE_IDS` and `WidenedSampleId` no longer exist; the two commission entries bind the same cells (the rules built from `AI_BUILT_CELLS` and `CORRECT_CELLS` are equal values, as Requirement 18, criterion 1 says, since the correct sheet has the same sheet name and cell addresses as the AI-built sheet) and use the same two probe ranges.
     - _Requirements: 18.1, 18.2, 18.21_
 
 - [ ] 23. The Rules_Panel (`src/app`)
@@ -502,6 +503,7 @@ Conventions that apply to every task:
 
   - [ ] 24.4 Review the code against the privacy criteria
     - Review `src/rules/**` and the Rules_Panel files against Requirement 17, criteria 1 to 6, by reading: no value of a rule parameter, address, format code, expected value, actual value or Breaking_Input reaches a request, header, body, console or log; no model call exists; the only `safeLog` call is the one of task 18.2. Write the result of the review as the task's report, naming the files read. A violation is a defect, and the task is not finished until it is fixed or reported.
+    - Limit: Requirement 17, criterion 7 also rests on request-observing evidence from a real browser, which needs spec 1 task 25.3 (`e2e/no-network.spec.ts`), and that task is not built yet. This task records the code review only. Do not report criterion 17.7 as fully met. The browser evidence stays open until spec 1 task 25.3 has run in the Playwright image; it is picked up at checkpoint 26 and again at the final checkpoint 30, which must state whether that test has run, and by task 28.1 for the rules-specific markers.
     - _Requirements: 17.7_
 
 - [ ] 25. The Gate
@@ -511,11 +513,11 @@ Conventions that apply to every task:
     - _Requirements: 20.1, 20.2, 20.3_
 
   - [ ] 25.2 Keep the Browser_Rule_Tests out of the Gate
-    - Confirm by reading that `e2e/` is excluded from the Vitest config and that `check_app` runs no Playwright command and reads no browser result file. List the four Browser_Rule_Test items of group 28 in the report. Add no code to the Gate for them, and add no file or report that records a result of them.
+    - Confirm by reading, and report what was read: `check_app` in `local-ci/gate.sh` runs `npm run test:e2e`; `package.json` defines `test:e2e` as `playwright test`; `playwright.config.ts` has `testDir: 'e2e'`. The four `rules-*.spec.ts` Browser_Rule_Tests of group 28 go in their own folder `e2e-rules/`, which is outside `testDir: 'e2e'`, so that run never sees them. `vitest.config.ts` includes only `src/**/*.test.{ts,tsx}` and `scripts/**/*.test.ts`, so `e2e-rules/` is also outside the Vitest include and `npm test` never loads it. The new script `test:e2e-rules` does not appear in `gate.sh`, so `check_app` never runs it, and `check_app` reads no browser result file. List the four Browser_Rule_Test items of group 28 in the report. Add no code to the Gate for them, do not edit `local-ci/`, `playwright.config.ts` or the `test:e2e` script, and add no file or report that records a result of them. The folder, config and script are created in task 28.1; re-read `gate.sh` and the Vitest config there to confirm nothing changed.
     - _Requirements: 20.4, 20.5_
 
 - [ ] 26. Checkpoint - Panel, privacy and Gate
-  - Run `typecheck`, `lint`, `test` and `build` in the container. Property tests also run in the Kiro IDE. State which tests in groups 27 and 28 have not run and why.
+  - Run `typecheck`, `lint`, `test` and `build` in the container. Property tests also run in the Kiro IDE. State which tests in groups 27 and 28 have not run and why, and whether spec 1 task 25.3 has run (the open browser evidence of Requirement 17, criterion 7, task 24.4).
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 27. Tests that need the four sample workbooks
@@ -544,20 +546,21 @@ Conventions that apply to every task:
 
 - [ ] 28. Browser tests (Playwright with Chromium, written but not run)
   - This group waits for spec 1 group 25 (the browser harness). Do not start it before that group is built.
+  - Folder, config and script (owner decision 2026-11-25, "Own folder and script"): the four tests live in `e2e-rules/`, not in `e2e/`, because the gate's `npm run test:e2e` is `playwright test` with `testDir: 'e2e'`. Task 28.1 also creates `playwright.rules.config.ts` (the same Chromium project as `playwright.config.ts`, with `testDir: 'e2e-rules'`) and adds the script `"test:e2e-rules": "playwright test --config playwright.rules.config.ts"` to `package.json`, and adds `e2e-rules` and `playwright.rules.config.ts` to the `include` list of `tsconfig.json` so they are type-checked like `e2e`. They run with `docker compose run --rm dev npm run test:e2e-rules`. `local-ci/`, `playwright.config.ts` and the `test:e2e` script stay unchanged. The tests may import spec 1's harness page and fixtures from `e2e/` but add no spec file there.
   - [ ] 28.1 Write the rules request-observing test
-    - Create `e2e/rules-no-network.spec.ts` using spec 1's harness and marker workbook fixture (`e2e/harness.html`, `e2e/fixtures.ts`): add rules whose parameters hold marker strings, run a Check, and assert that every request from the page and from both workers is same-origin and on the allowed list, and that no URL, header or body holds a marker. Do not report this as passing until it has run in the image of spec 1's Playwright task. It is not part of the Gate.
+    - Create `e2e-rules/rules-no-network.spec.ts` using spec 1's harness and marker workbook fixture (`e2e/harness.html`, `e2e/fixtures.ts`), and, in this same task, the config, script and `tsconfig.json` include named above: add rules whose parameters hold marker strings, run a Check, and assert that every request from the page and from both workers is same-origin and on the allowed list, and that no URL, header or body holds a marker. Do not report this as passing until it has run in the image of spec 1's Playwright task. It is not part of the Gate.
     - _Requirements: 17.2, 17.6, 20.4_
 
   - [ ] 28.2 Write the responsiveness test
-    - Create `e2e/rules-responsiveness.spec.ts`: during a long Check (a rule with a large space and the real workers), dispatch input events and assert that each is handled within 100 ms of dispatch, recording the measured values. State no threshold that the run did not measure. Do not report this as passing until it has run. It is not part of the Gate.
+    - Create `e2e-rules/rules-responsiveness.spec.ts`: during a long Check (a rule with a large space and the real workers), dispatch input events and assert that each is handled within 100 ms of dispatch, recording the measured values. State no threshold that the run did not measure. Do not report this as passing until it has run. It is not part of the Gate.
     - _Requirements: 6.6, 20.4_
 
   - [ ] 28.3 Write the throughput measurement
-    - Runs only once the sample files of task 22.2 exist. Create `e2e/rules-throughput.spec.ts`: run the Check on a sample with a rule that uses the full Probe_Budget and print scenarios per second and the total time. This is a measurement, not a pass or fail test; it exists to decide whether the batch call CR-D2 is ever needed. Do not report a number that the run did not print. It is not part of the Gate.
+    - Runs only once the sample files of task 22.2 exist. Create `e2e-rules/rules-throughput.spec.ts`: run the Check on a sample with a rule that uses the full Probe_Budget and print scenarios per second and the total time. This is a measurement, not a pass or fail test; it exists to decide whether the batch call CR-D2 is ever needed. Do not report a number that the run did not print. It is not part of the Gate.
     - _Requirements: 6.6, 20.4_
 
   - [ ] 28.4 Write the click-through test
-    - Runs only once the sample files of task 22.2 exist. Create `e2e/rules-click-through.spec.ts`: open each of the four samples with the real workers, press "Check rules", and assert the statuses of Requirement 18 criteria 4, 5, 9, 11 and 13 as shown in the Rules_Panel. Do not report this as passing until it has run. It is not part of the Gate.
+    - Runs only once the sample files of task 22.2 exist. Create `e2e-rules/rules-click-through.spec.ts`: open each of the four samples with the real workers, press "Check rules", and assert the statuses of Requirement 18 criteria 4, 5, 9, 11 and 13 as shown in the Rules_Panel. Do not report this as passing until it has run. It is not part of the Gate.
     - _Requirements: 18.4, 18.5, 18.9, 18.11, 18.13, 20.4_
 
 - [ ] 29. Documentation
@@ -566,7 +569,7 @@ Conventions that apply to every task:
     - Update `.kiro/steering/structure.md` with the `src/rules/` layout of the design and the four sample workbooks. Read `README.md` and add a line for the two commission samples (built on the public plan, invented test material, not a real user's sheet, with the document description and the date it was read) only if its source disclaimers do not already cover them. Add nothing about the result of a Browser_Rule_Test. No em or en dashes. Do not add `.kiro` to `.gitignore`.
 
 - [ ] 30. Final checkpoint - Whole feature
-  - Run `typecheck`, `lint`, `test` and `build` in the container, and `test:e2e` if the Playwright image exists. Property tests also run in the Kiro IDE. Report what ran, what did not (name each test of groups 27 and 28 that has not run), and the limits in the design's Verification posture. The Gate itself (`bash local-ci/gate.sh quick`) is run by the owner on the clean committed head.
+  - Run `typecheck`, `lint`, `test` and `build` in the container, and `test:e2e` and `test:e2e-rules` if the Playwright image exists. Property tests also run in the Kiro IDE. Report what ran, what did not (name each test of groups 27 and 28 that has not run, and say whether spec 1 task 25.3 has run, which closes the browser evidence of Requirement 17, criterion 7), and the limits in the design's Verification posture. The Gate itself (`bash local-ci/gate.sh quick`) is run by the owner on the clean committed head.
   - Ensure all tests pass, ask the user if questions arise.
 
 ## Notes
@@ -580,6 +583,8 @@ Conventions that apply to every task:
 
 ## Task Dependency Graph
 
+The waves follow the owner's build order in `docs/decisions.md` (2026-11-25, "Spec 2 starts after spec 1 group 24", with the "Split" call): task 8.1 just before 8.2, task 19.3 right after 19.1, task 16.2 and group 27 after group 23, the held property tests together after group 27 in tasks.md order, and property 24.3 with group 24 after task 24.1, whose scan it uses.
+
 ```json
 {
   "waves": [
@@ -590,53 +595,55 @@ Conventions that apply to every task:
     { "id": 4, "tasks": ["3.1"] },
     { "id": 5, "tasks": ["4"] },
     { "id": 6, "tasks": ["5.1", "5.4", "6.1"] },
-    { "id": 7, "tasks": ["5.2", "5.3", "5.5", "6.2", "6.3"] },
-    { "id": 8, "tasks": ["6.4", "7.1", "7.2"] },
-    { "id": 9, "tasks": ["7.3", "8.1", "8.2"] },
-    { "id": 10, "tasks": ["8.3"] },
-    { "id": 11, "tasks": ["8.4"] },
-    { "id": 12, "tasks": ["8.5"] },
+    { "id": 7, "tasks": ["5.3", "6.3"] },
+    { "id": 8, "tasks": ["7.1", "7.2"] },
+    { "id": 9, "tasks": ["8.1"] },
+    { "id": 10, "tasks": ["8.2"] },
+    { "id": 11, "tasks": ["8.3"] },
+    { "id": 12, "tasks": ["8.4"] },
     { "id": 13, "tasks": ["9"] },
     { "id": 14, "tasks": ["10.1", "10.3"] },
-    { "id": 15, "tasks": ["10.2", "10.4", "11.1"] },
+    { "id": 15, "tasks": ["11.1"] },
     { "id": 16, "tasks": ["11.2"] },
     { "id": 17, "tasks": ["11.3"] },
-    { "id": 18, "tasks": ["11.4"] },
-    { "id": 19, "tasks": ["12"] },
-    { "id": 20, "tasks": ["13.1", "13.3", "13.4"] },
-    { "id": 21, "tasks": ["13.2", "13.5", "13.7", "14.1"] },
-    { "id": 22, "tasks": ["13.6", "14.2", "14.3"] },
-    { "id": 23, "tasks": ["14.4", "14.5"] },
-    { "id": 24, "tasks": ["14.6"] },
-    { "id": 25, "tasks": ["15"] },
-    { "id": 26, "tasks": ["16.1", "16.2"] },
-    { "id": 27, "tasks": ["16.3"] },
-    { "id": 28, "tasks": ["16.4"] },
-    { "id": 29, "tasks": ["16.5"] },
-    { "id": 30, "tasks": ["16.6"] },
-    { "id": 31, "tasks": ["16.7"] },
-    { "id": 32, "tasks": ["17.1", "17.2", "17.3", "17.4", "17.5", "17.6", "17.7", "17.8", "17.9", "17.10"] },
-    { "id": 33, "tasks": ["18.1"] },
-    { "id": 34, "tasks": ["18.2"] },
-    { "id": 35, "tasks": ["18.3", "18.4", "18.5"] },
-    { "id": 36, "tasks": ["19.1"] },
-    { "id": 37, "tasks": ["19.2", "19.3"] },
-    { "id": 38, "tasks": ["20.1"] },
-    { "id": 39, "tasks": ["20.2", "20.3", "20.4"] },
-    { "id": 40, "tasks": ["20.5", "20.6", "20.7"] },
-    { "id": 41, "tasks": ["21"] },
-    { "id": 42, "tasks": ["22.1"] },
-    { "id": 43, "tasks": ["22.2"] },
-    { "id": 44, "tasks": ["23.1"] },
-    { "id": 45, "tasks": ["23.2", "23.3"] },
-    { "id": 46, "tasks": ["23.4"] },
-    { "id": 47, "tasks": ["24.1", "24.2", "24.3", "25.1", "25.2"] },
-    { "id": 48, "tasks": ["24.4"] },
-    { "id": 49, "tasks": ["26"] },
-    { "id": 50, "tasks": ["27.1", "27.2", "27.3", "27.4"] },
-    { "id": 51, "tasks": ["28.1", "28.2", "28.3", "28.4"] },
-    { "id": 52, "tasks": ["29.1"] },
-    { "id": 53, "tasks": ["30"] }
+    { "id": 18, "tasks": ["12"] },
+    { "id": 19, "tasks": ["13.1", "13.3", "13.4"] },
+    { "id": 20, "tasks": ["13.2", "13.5", "14.1"] },
+    { "id": 21, "tasks": ["14.3", "14.5"] },
+    { "id": 22, "tasks": ["14.6"] },
+    { "id": 23, "tasks": ["15"] },
+    { "id": 24, "tasks": ["16.1"] },
+    { "id": 25, "tasks": ["16.3"] },
+    { "id": 26, "tasks": ["16.4"] },
+    { "id": 27, "tasks": ["16.5"] },
+    { "id": 28, "tasks": ["16.6"] },
+    { "id": 29, "tasks": ["16.7"] },
+    { "id": 30, "tasks": ["18.1"] },
+    { "id": 31, "tasks": ["18.2"] },
+    { "id": 32, "tasks": ["19.1"] },
+    { "id": 33, "tasks": ["19.3"] },
+    { "id": 34, "tasks": ["20.1"] },
+    { "id": 35, "tasks": ["20.4"] },
+    { "id": 36, "tasks": ["21"] },
+    { "id": 37, "tasks": ["22.1"] },
+    { "id": 38, "tasks": ["22.2"] },
+    { "id": 39, "tasks": ["23.1"] },
+    { "id": 40, "tasks": ["23.2", "23.3"] },
+    { "id": 41, "tasks": ["23.4"] },
+    { "id": 42, "tasks": ["16.2"] },
+    { "id": 43, "tasks": ["27.3"] },
+    { "id": 44, "tasks": ["27.4"] },
+    { "id": 45, "tasks": ["27.1"] },
+    { "id": 46, "tasks": ["27.2"] },
+    { "id": 47, "tasks": ["5.2", "5.5", "6.2", "6.4", "7.3", "8.5", "10.2", "10.4", "11.4", "13.6", "13.7", "14.2", "14.4", "17.1", "17.2", "17.3", "17.4", "17.5", "17.6", "17.7", "17.8", "17.9", "17.10", "18.3", "18.4", "18.5", "19.2", "20.2", "20.3", "20.5", "20.6", "20.7"] },
+    { "id": 48, "tasks": ["24.1", "24.2"] },
+    { "id": 49, "tasks": ["24.3"] },
+    { "id": 50, "tasks": ["24.4"] },
+    { "id": 51, "tasks": ["25.1", "25.2"] },
+    { "id": 52, "tasks": ["26"] },
+    { "id": 53, "tasks": ["28.1", "28.2", "28.3", "28.4"] },
+    { "id": 54, "tasks": ["29.1"] },
+    { "id": 55, "tasks": ["30"] }
   ]
 }
 ```

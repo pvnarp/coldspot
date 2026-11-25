@@ -257,7 +257,7 @@ All rule specs, addresses, values, formats and Breaking_Inputs live in the page 
 
 ### Decision R13: the Gate
 
-The rule tests are ordinary Vitest and fast-check tests under `src/rules/` and `src/app/`. They run inside the `npm test` that spec 1's `check_app` runs [S1]. The Gate is not changed. Browser_Rule_Tests are kept out of it (Testing Strategy). Playwright and Chromium are not built yet (spec 1 Decision 13), so no browser test can run today.
+The rule tests are ordinary Vitest and fast-check tests under `src/rules/` and `src/app/`. They run inside the `npm test` that spec 1's `check_app` runs [S1]. The Gate is not changed. Browser_Rule_Tests are kept out of it (Testing Strategy): they live in their own folder `e2e-rules/` with their own Playwright config and npm script `test:e2e-rules`, because the gate's `npm run test:e2e` is `playwright test` with `testDir: 'e2e'` and would otherwise run them. Playwright and Chromium are not built yet (spec 1 Decision 13), so no browser test can run today.
 
 ### Decision R14: validation inside the Check
 
@@ -297,10 +297,10 @@ Open Points are numbered as in the requirements' Open Points section. Drafting a
 
 ### Changes this spec makes to spec 1 code
 
-Spec 1's merged spec files are not edited. No spec 1 code exists yet, so these additive changes are made by tasks of this spec after spec 1 groups 1 to 24 are built. Spec 2 group 28 waits for spec 1 group 25 (the browser harness), and spec 2 task 29.1 waits for spec 1 task 27.2. The owner approved the changes on 2026-11-23.
+Spec 1's merged spec files are not edited. Spec 1 groups 1 to 24 are built (main at 9286d67), so these additive changes are made to existing spec 1 code by tasks of this spec, which start after spec 1 group 24. Spec 2 group 28 waits for spec 1 group 25 (the browser harness), and spec 2 task 29.1 waits for spec 1 task 27.2. The owner approved the changes on 2026-11-23.
 
 - **CR-1.** `LoadedWorkbook` (`workbookState.ts`) gets `model: WorkbookModel`, set by the `loaded(w)` event from the model the service already passed to `EngineClient.load`. This changes the `LoadedWorkbook` of `workbookState.ts` only. Spec 1's other `LoadedWorkbook`, in `engine/loadWorkbook.ts`, is not touched. `importRejected` and `partial(m)` leave `current` unchanged, so the same object and the same model stay.
-- **CR-2.** `LoadedWorkbook` gets `sampleId?: SampleId`, set by `WorkbookService.open` from its `source` and left absent for a file.
+- **CR-2.** `LoadedWorkbook` gets `sampleId?: SampleId`, set by `WorkbookService.open` from its `source` and left absent for a file. A sample and a file with the same bytes and name therefore no longer give equal `WorkbookState` values, which spec 1's built example test "sample and file are one path" (spec 1 task 20.11) expects. Task 2.2 changes that existing test (spec 1's 20.11 test) to compare the two states with `sampleId` left out and to assert that `sampleId` is set for the sample and absent for the file. The owner approved changing that test on 2026-11-25 ("Compare without sampleId", IAC-620 item 1; AGENTS.md rule 7).
 - **CR-3.** `WorkbookService` creates and owns the one `EngineClient` and exposes `runScenario(request)`. The rules check tells workbooks apart by the workbook key of Decision R10 and does not read the client's generation. The rules check never creates a second client. `App.tsx` mounts `<RulesPanel/>` with a `useRules` hook. Spec 1's design does not say who creates the client, so this change settles it.
 - **CR-4.** `SAMPLE_WORKBOOKS` gets four entries (ids below), `public/samples/` gets four files, `scripts/make-samples.ts` builds the planted pair, and `SampleList` shows each entry's `description` (spec 1's `SampleList` shows only the label "Invented test material", spec 1 Requirement 2, criterion 2; this change adds each entry's description under the label).
 - **CR-5.** This widens spec 1's `Fault` type in `protocol.ts`, whose category is `'engine' | 'import' | 'protocol'`, with `'rules'`, and adds `'rules_exception'` to `FaultCode`. `safeLog.logFault` then accepts the category `'rules'` and the code `'rules_exception'`.
@@ -570,6 +570,8 @@ export type RulesEvent =
 
 The reducer ignores `ruleStarted`, `ruleChecked` and `checkPaused` whose `checkId` is not the current one, or whose `revision` is not the rule's current revision. It ignores `ruleAdded` when no workbook is loaded (Requirement 3, criterion 8). `checkStarted` clears every result before any run (Requirement 6, criterion 4) and is ignored while a Check runs.
 
+Until task 22.2 adds the four ids to `SampleId`, the event's `sampleId` and `BundledRuleEntry.sampleId` are typed `WidenedSampleId`, which `bundled/bundledRules.ts` exports with the temporary `NEW_SAMPLE_IDS` constant (`SampleId | (typeof NEW_SAMPLE_IDS)[number]`), so tests can name a new id before the manifest has it. Task 22.2 removes the constant and the type together and types both fields as `SampleId` again. No other mechanism is added.
+
 ## Number display
 
 [R] Plain_Number and Display_Number are defined by Requirement 2. This is how they are made [D].
@@ -709,11 +711,11 @@ export const PLANTED_RULE: RuleSpec = { kind: 'direction', input: { cell: PLANTE
 | Manifest id | Rule | Parameters | Expected_Status |
 | --- | --- | --- | --- |
 | `commission-ai-built` | Unchanged, offsetting pair | `OFFSET_RULE(AI_BUILT_CELLS)` | broken |
-| `commission-correct` | Unchanged, offsetting pair | `OFFSET_RULE(CORRECT_CELLS)` (same two Probe_Ranges, own cells) | holds |
+| `commission-correct` | Unchanged, offsetting pair | `OFFSET_RULE(CORRECT_CELLS)` (same two Probe_Ranges, and the same cells as the AI-built entry once the placeholders are filled: the correct sheet has the AI-built sheet's sheet name and cell addresses, Requirement 18, criterion 1) | holds |
 | `planted-more-sales-less-pay` | Direction | `PLANTED_RULE` | broken |
 | `planted-clean` | Direction | `PLANTED_RULE` (the same value) | holds |
 
-`PLANTED_RULE` is one value used for both copies, so the Rule and Probe_Range are identical by construction (Requirement 18, criterion 18). The two planted sheets must have the same addresses for `PLANTED_CELLS`, which the sample generator ensures by building both from one fixture. The task that adds the sample files fills the placeholders and the cells in the same change. Until then a guard test fails if a sample file exists while a placeholder remains. No other sample has a Bundled_Rule (Requirement 18, criterion 1).
+`PLANTED_RULE` is one value used for both copies, so the Rule and Probe_Range are identical by construction (Requirement 18, criterion 18). The two planted sheets must have the same addresses for `PLANTED_CELLS`, which the sample generator ensures by building both from one fixture. The task that adds the sample files fills the placeholders and the cells in the same change. Until then a guard test fails if a sample file exists while a placeholder remains. Until that task, `BundledRuleEntry.sampleId` takes the temporary `WidenedSampleId` described under "Rules state". No other sample has a Bundled_Rule (Requirement 18, criterion 1).
 
 ### Probe_Range values and the reasons
 
@@ -970,7 +972,7 @@ No error text from a library or from workbook content is shown or logged, as in 
 ### Gate and Browser_Rule_Tests
 
 - The rule tests run in the existing `check_app`, and the Gate and `local-ci/gate.sh` are unchanged (Requirement 20, criteria 1 to 3).
-- Browser_Rule_Tests are kept out of the Gate and nothing reports their result: the request-observing test with rule markers, the 100 ms responsiveness check during a long Check, the throughput measurement on a sample, and a full click-through of "Check rules" on a sample with the real workers. The Gate does not read any result of them (Requirement 20, criteria 4 and 5). They cannot run until the Playwright image of spec 1 Decision 13 is built.
+- Browser_Rule_Tests are kept out of the Gate and nothing reports their result: the request-observing test with rule markers, the 100 ms responsiveness check during a long Check, the throughput measurement on a sample, and a full click-through of "Check rules" on a sample with the real workers. They are the four `rules-*.spec.ts` files in `e2e-rules/`, run by their own script `test:e2e-rules` with their own config `playwright.rules.config.ts` (`testDir: 'e2e-rules'`). The gate's `check_app` runs `npm run test:e2e`, which is `playwright test` with `testDir: 'e2e'` in `playwright.config.ts`, so that run never sees them. `e2e-rules/` is also outside the Vitest include, and `check_app` never runs the new script. `local-ci/`, `playwright.config.ts` and the `test:e2e` script are not changed (owner decision 2026-11-25, "Own folder and script"). The Gate does not read any result of them (Requirement 20, criteria 4 and 5). They cannot run until the Playwright image of spec 1 Decision 13 is built.
 
 ### Limits of the tests
 
@@ -1013,4 +1015,4 @@ No error text from a library or from workbook content is shown or logged, as in 
 - **An internal exception** has no status in the requirements. The design uses Not_Run, which the owner approved on 2026-11-23.
 - **Pause while a file opens** is not in the requirements. The owner approved it on 2026-11-23.
 - `describeRejection` is pure and returns the user text, one plain line per invalid entry, as spec 1's design states. `SampleList` shows only the label today, and CR-4 adds the description. Spec 1 does not say who creates the `EngineClient`, and CR-3 settles it. A rejected or partial open keeps the same `LoadedWorkbook` object, because `importRejected` and `partial(m)` leave `current` unchanged.
-- `sheetKey` is described in spec 1 but its module is not named. The rules check uses `name.toLowerCase()` in `cellIndex.ts`, and a test compares it with spec 1's function once its location is known.
+- Spec 1's `sheetKey` is a private function of `src/engine/planLoad.ts` and is not exported. The rules check uses `name.toLowerCase()` in `cellIndex.ts`, and a test compares it with the `sheetKeys` map (lower-cased sheet name to model sheet name) that `loadWorkbook` in `src/engine/loadWorkbook.ts` returns.
