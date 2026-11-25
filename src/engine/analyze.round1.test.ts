@@ -155,3 +155,43 @@ describe('PR #29 review round 1, should fix: sparse workbook (the two-cell model
     }
   }, 300000);
 });
+
+// PR #31 review round 2, blocking 1: an allocation failure in an analysis is not an ordinary throw.
+// It reaches the host as the same object, which answers out_of_memory, so a load never reports
+// success after one.
+describe('an allocation failure during analysis', () => {
+  const unsorted = [...column('A', [3, 1, 2]), f('B1', 'MATCH(2,A1:A3,1)')];
+  const matrixThrows = (error: unknown): EngineBuilder =>
+    patching((engine) => ({
+      calculateFormula: (text, sheetId) => {
+        if (text.includes('A1:A3')) throw error;
+        return engine.calculateFormula(text, sheetId);
+      },
+    }));
+
+  it('control: the lookup warns when nothing throws', () => {
+    expect(brief(run(model([sheet('S', unsorted)])).findings)).toEqual(['lookupWarning S!B1']);
+  });
+
+  it('an ordinary throw while reading the lookup range gives no warning and the load goes on', () => {
+    expect(brief(run(model([sheet('S', unsorted)]), matrixThrows(new Error('boom'))).findings)).toEqual([]);
+  });
+
+  it('an allocation failure while reading the lookup range escapes as the same object', () => {
+    const failure = new RangeError('Invalid array length');
+    expect(thrownBy(() => run(model([sheet('S', unsorted)]), matrixThrows(failure)))).toBe(failure);
+  });
+
+  it('an allocation failure while probing for spill cells escapes as the same object', () => {
+    const spill = [...column('C', [1, 2, 3]), f('A1', 'FILTER(C1:C3,C1:C3>0)'), f('E1', '1/0')];
+    const failure = new RangeError('Invalid typed array length: 99');
+    const probeThrows = patching((engine) => ({
+      arrayExtent: (address) => {
+        if (address.row === 0 && address.col === 4) throw failure;
+        return engine.arrayExtent(address);
+      },
+    }));
+    expect(thrownBy(() => run(model([sheet('S', spill)]), probeThrows))).toBe(failure);
+  });
+});
+

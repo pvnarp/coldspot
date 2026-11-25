@@ -282,6 +282,27 @@ describe('engine host: faults', () => {
     expect(JSON.stringify(ran)).not.toContain(MARKER);
   });
 
+  // PR #31 review round 2, blocking 1: analysis caught the failure as an ordinary throw, so the
+  // load answered loaded.
+  it('an allocation failure while analysis reads a lookup range answers out_of_memory, not loaded', () => {
+    const engine = new FormulaEngine({
+      build: (sheets, config, names) => {
+        const real = buildEngine(sheets, config, names);
+        return {
+          ...real,
+          calculateFormula: (text, sheetId) => {
+            if (text.includes('A1:A3')) throw new RangeError(`Invalid array length ${MARKER}`);
+            return real.calculateFormula(text, sheetId);
+          },
+        };
+      },
+    });
+    const model = book([num('A1', 3), num('A2', 1), num('A3', 2), formula('B1', 'MATCH(2,A1:A3,1)')]);
+    const response = handleEngineRequest(engine, { id: 25, type: 'load', model, notices: [] });
+    expect(response).toStrictEqual({ id: 25, type: 'fault', fault: { category: 'engine', code: 'out_of_memory' } });
+    expect(JSON.stringify(response)).not.toContain(MARKER);
+  });
+
   it('a RangeError that is not an allocation failure is not out_of_memory', () => {
     const engine = new ThrowingEngine(() => {
       throw new RangeError('Maximum call stack size exceeded');
