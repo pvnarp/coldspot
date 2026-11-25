@@ -508,7 +508,7 @@ Conventions that apply to every task:
     - Unit tests for each event and the empty-state cases.
     - _Requirements: 1.5, 1.6, 3.8, 3.9, 13.1, 13.6, 14.1, 14.6_
 
-  - [ ] 20.9 Write property test for workbook state
+  - [x] 20.9 Write property test for workbook state
     - **Property 26: Workbook state follows the open history**
     - **Validates: Requirements 1.5, 1.6, 3.8, 3.9, 3.10, 3.13, 3.16, 14.1, 14.6**
     - Property-based test: Kiro runs property-based tests only in the IDE. For any sequence of opens ending in a rejection (any code, including `import_timeout`, `read_timeout`, `fetch_timeout`, `fetch_failed`), a partial load, a load or an engine failure, the state equals a reference model: `current` is the last successful load since the last engine failure with exactly its Findings, the partial-load entry is present exactly when the latest attempt was partial and is cleared when the next open starts, and with no workbook a rejection or partial load leaves the empty state with no Findings.
