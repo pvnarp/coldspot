@@ -105,11 +105,14 @@ type Form = 'plain' | 'cells' | 'before' | 'after';
 // `via` is how the argument reaches the call: written in it, through a helper cell on the data
 // sheet that holds the call, or through a defined name whose definition is the call (owner
 // decisions 2026-11-25, "Lookup arguments that read volatile cells" and "Lookup arguments that
-// use volatile names"; task 17.15, exception (4); PR #30 review round 2, blocking 1).
+// use volatile names"; task 17.15, exception (4); PR #30 review round 2, blocking 1). Round 3
+// (should fix 2) added `nameChain`, a name whose definition uses a second name that holds the call,
+// and `inside`, a cell of the bare table or return range that holds the call, with no volatile
+// text in the formula. A call that reads no return range takes `inside` as `direct`.
 interface Volatile {
   where: 'look' | 'mode' | 'other' | 'range' | 'returns';
   expr: string;
-  via: 'direct' | 'cell' | 'name';
+  via: 'direct' | 'cell' | 'name' | 'nameChain' | 'inside';
 }
 interface CallSpec {
   fn: Fn;
@@ -121,6 +124,8 @@ interface CallSpec {
   modeB: Mode | undefined;
   extra: boolean;
   volatile: Volatile | undefined;
+  // A stable name in the lookup value: a control that a name with no volatile call removes nothing.
+  plainName: boolean;
 }
 
 function isZeroish(sem: Sem): boolean {
@@ -191,7 +196,7 @@ const arbVolatile: fc.Arbitrary<Volatile | undefined> = fc.oneof(
     arbitrary: fc.record({
       where: fc.constantFrom<Volatile['where']>('look', 'mode', 'other', 'range', 'returns'),
       expr: fc.constantFrom('RAND()', 'rand()', 'RANDBETWEEN(0,1)', 'NOW()', 'TODAY()'),
-      via: fc.constantFrom<Volatile['via']>('direct', 'cell', 'name'),
+      via: fc.constantFrom<Volatile['via']>('direct', 'cell', 'name', 'nameChain', 'inside'),
     }),
   },
 );
@@ -203,6 +208,7 @@ const arbCommon = {
   modeB: arbMode,
   extra: fc.boolean(),
   volatile: arbVolatile,
+  plainName: fc.boolean(),
 };
 const arbCallSpec: fc.Arbitrary<CallSpec> = fc.oneof(
   fc.record({ ...arbCommon, keys: arbKeys(arbPlainKey), form: fc.constant<Form>('plain') }),
@@ -277,6 +283,7 @@ interface Built {
   volatileOther: boolean;
   volatileRange: boolean;
   via: Volatile['via'] | undefined;
+  plainName: boolean;
   data: CellModel[];
   names: DefinedNameModel[];
   orient: 'col' | 'row';
@@ -320,29 +327,46 @@ function buildCall(spec: CallSpec, index: number, dataName: DataName): Built {
   const returns = span([1, 1]);
 
   const vol = spec.volatile;
+  const hasReturns = spec.fn === 'XLOOKUP' || (spec.fn === 'LOOKUP' && spec.extra);
+  const readsReturnLane = hasReturns || spec.fn === 'VLOOKUP' || spec.fn === 'HLOOKUP';
+  // The call sits in the first return cell, inside the range the call reads; the text stays plain.
+  const inside = vol !== undefined && vol.via === 'inside' && readsReturnLane;
+  if (vol !== undefined && inside) {
+    const at = cellAt(orient, index, 1, 0);
+    const slot = data.findIndex((c) => c.address === at);
+    data[slot] = f(at, `10+0*${vol.expr}`);
+  }
+  // The volatile text of the formula, when the call is reached from the formula's own text.
+  const tv = inside ? undefined : vol;
   // The text that stands for the volatile call in an argument: the call, the helper cell or the name.
   const helper = volatileCellAt(orient, index);
   // Not `Vol0`: the engine refuses a name that reads like a column and a row, and the name would
   // then be unusable rather than volatile.
   const volName = `Draw_${index}`;
+  const viaName = tv !== undefined && (tv.via === 'name' || tv.via === 'nameChain');
   const volExpr =
-    vol === undefined ? '' : vol.via === 'cell' ? `${quoted(dataName)}!${helper}` : vol.via === 'name' ? volName : vol.expr;
-  if (vol !== undefined && vol.via === 'cell') data.push(f(helper, vol.expr));
-  const names: DefinedNameModel[] =
-    vol !== undefined && vol.via === 'name' ? [{ name: volName, scope: null, reference: vol.expr }] : [];
+    tv === undefined ? '' : tv.via === 'cell' ? `${quoted(dataName)}!${helper}` : viaName ? volName : tv.expr;
+  if (tv !== undefined && tv.via === 'cell') data.push(f(helper, tv.expr));
+  const names: DefinedNameModel[] = [];
+  if (tv !== undefined && tv.via === 'name') names.push({ name: volName, scope: null, reference: tv.expr });
+  if (tv !== undefined && tv.via === 'nameChain') {
+    names.push({ name: volName, scope: null, reference: `DrawIn_${index}*1` });
+    names.push({ name: `DrawIn_${index}`, scope: null, reference: tv.expr });
+  }
+  const plainName = vol === undefined && spec.plainName;
+  if (plainName) names.push({ name: `Plain_${index}`, scope: null, reference: '1' });
   const hasOther = spec.fn === 'VLOOKUP' || spec.fn === 'HLOOKUP' || spec.fn === 'XLOOKUP';
-  const inOther = vol !== undefined && vol.where === 'other' && hasOther;
-  const inRange = vol !== undefined && vol.where === 'range';
-  const hasReturns = spec.fn === 'XLOOKUP' || (spec.fn === 'LOOKUP' && spec.extra);
-  const inReturns = vol !== undefined && vol.where === 'returns' && hasReturns;
+  const inOther = tv !== undefined && tv.where === 'other' && hasOther;
+  const inRange = tv !== undefined && tv.where === 'range';
+  const inReturns = tv !== undefined && tv.where === 'returns' && hasReturns;
   const inLook =
-    vol !== undefined && !inOther && !inRange && !inReturns && (vol.where !== 'mode' || modeSlotCount(spec) === 0);
-  const volatileRef = (ref: string, on: boolean): string => (vol !== undefined && on ? `${ref}+0*${volExpr}` : ref);
-  const look = vol !== undefined && inLook ? `${volExpr}*0+2` : '2';
-  const column = vol !== undefined && inOther ? `2+0*${volExpr}` : '2';
-  const notFound = vol !== undefined && inOther ? `IF(${volExpr}*0<2,"nf","nf")` : '"nf"';
+    tv !== undefined && !inOther && !inRange && !inReturns && (tv.where !== 'mode' || modeSlotCount(spec) === 0);
+  const volatileRef = (ref: string, on: boolean): string => (tv !== undefined && on ? `${ref}+0*${volExpr}` : ref);
+  const look = tv !== undefined && inLook ? `${volExpr}*0+2` : plainName ? `Plain_${index}*0+2` : '2';
+  const column = tv !== undefined && inOther ? `2+0*${volExpr}` : '2';
+  const notFound = tv !== undefined && inOther ? `IF(${volExpr}*0<2,"nf","nf")` : '"nf"';
   const volatileMode = (mode: Mode | undefined): boolean =>
-    vol !== undefined && !inLook && !inOther && !inRange && !inReturns && mode !== undefined && mode.text !== '';
+    tv !== undefined && !inLook && !inOther && !inRange && !inReturns && mode !== undefined && mode.text !== '';
   const wrap = (mode: Mode | undefined): string | undefined => {
     if (mode === undefined) return undefined;
     if (!volatileMode(mode)) return mode.text;
@@ -391,7 +415,8 @@ function buildCall(spec: CallSpec, index: number, dataName: DataName): Built {
     volatile: vol !== undefined,
     volatileOther: inOther,
     volatileRange: inRange || inReturns,
-    via: vol?.via,
+    via: inside ? 'inside' : vol?.via === 'inside' ? 'direct' : vol?.via,
+    plainName,
     data,
     names,
     orient,
@@ -509,6 +534,9 @@ function guaranteedCases(): [Case][] {
     ['volatileRange', 2, (b) => b.volatileRange],
     ['volatileCell', 2, (b) => b.via === 'cell'],
     ['volatileName', 2, (b) => b.via === 'name'],
+    ['volatileNameChain', 2, (b) => b.via === 'nameChain'],
+    ['volatileInside', 2, (b) => b.via === 'inside'],
+    ['plainNameWarned', 2, (b) => b.plainName && b.warn],
     ['volatileCellMode', 1, (b) => b.via === 'cell' && b.name === 'MATCH' && /,IF\(/.test(b.text)],
     ['rectWarned', 3, (b) => /\$?M\$?5:\$?N\$?6/.test(b.text) && b.warn],
     ['xlookupRectSearch', 3, (b) => b.name === 'XLOOKUP' && /M\$?5:\$?N\$?6/.test(b.text)],
@@ -574,6 +602,9 @@ describe('Property 23: lookup warnings', () => {
       volatileRange: 0,
       volatileCell: 0,
       volatileName: 0,
+      volatileNameChain: 0,
+      volatileInside: 0,
+      plainNameWarned: 0,
       emptyTextBesideVolatile: 0,
       rectWarned: 0,
       xlookupRectSearch: 0,
@@ -612,6 +643,9 @@ describe('Property 23: lookup warnings', () => {
           if (spec.volatileRange) tally.volatileRange += 1;
           if (spec.via === 'cell') tally.volatileCell += 1;
           if (spec.via === 'name') tally.volatileName += 1;
+          if (spec.via === 'nameChain') tally.volatileNameChain += 1;
+          if (spec.via === 'inside') tally.volatileInside += 1;
+          if (spec.plainName && spec.warn) tally.plainNameWarned += 1;
           if (spec.matchEmptyText && spec.warn) tally.matchEmptyText += 1;
           if (spec.order === null && !spec.volatile && sortedIn(spec.keys, 'asc') === false) tally.sortedButExact += 1;
         }
@@ -639,6 +673,9 @@ describe('Property 23: lookup warnings', () => {
     expect(tally.volatileRange).toBeGreaterThan(1);
     expect(tally.volatileCell).toBeGreaterThan(1);
     expect(tally.volatileName).toBeGreaterThan(1);
+    expect(tally.volatileNameChain).toBeGreaterThan(1);
+    expect(tally.volatileInside).toBeGreaterThan(1);
+    expect(tally.plainNameWarned).toBeGreaterThan(1);
     expect(tally.emptyTextBesideVolatile).toBeGreaterThan(0);
     expect(tally.rectWarned).toBeGreaterThan(2);
     expect(tally.xlookupRectSearch).toBeGreaterThan(2);
@@ -696,6 +733,14 @@ describe('lookup warnings: named examples of the owner decisions', () => {
     ]);
     return analyzeCase(m).lookups.map((x) => (x.kind === 'lookupWarning' ? x.cell.address : ''));
   }
+
+  // PR #30 review round 3, should fix 2: a volatile cell inside a bare return range.
+  it('volatile return cell: XLOOKUP(2,A1:A3,B1:B3,,0,2) over keys 3, 1, 2 has no warning with B2 = 10+0*RAND(), and warns with B2 = 10', () => {
+    const keys = [num('A1', 3), num('A2', 1), num('A3', 2), num('B1', 10), num('B3', 12)];
+    const call = f('C1', 'XLOOKUP(2,A1:A3,B1:B3,,0,2)');
+    expect(analyzeCase(model([sheet('S', [...keys, f('B2', '10+0*RAND()'), call])]), 'C1').lookups).toEqual([]);
+    expect(analyzeCase(model([sheet('S', [...keys, num('B2', 10), call])]), 'C1').lookups).toHaveLength(1);
+  });
 
   // Task 17.15, exception (1): a volatile call in a range argument removes the warning too.
   it('volatile range argument: MATCH(2,A1:A3+0*RAND(),1) over keys 3, 1, 2 has no warning, and the same expression without RAND() warns', () => {
