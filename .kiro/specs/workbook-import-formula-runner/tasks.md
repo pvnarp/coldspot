@@ -472,7 +472,7 @@ Conventions that apply to every task:
     - Unit tests: 9 999 ms does not fail and 10 000 ms does, including when the silent request is a `run` (13.6), an unsupported browser, a late answer from a terminated worker is ignored, a `rejected` answer keeps the worker, a `fault` with code `restore_exception` during a `run` rejects with an `EngineFailureError` of kind `fault` with that code, rejects a second request that is waiting, reports one failure, and the next `load` starts a new worker with `generation + 1`.
     - _Requirements: 7.9, 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 5.2_
 
-  - [ ] 20.2 Write property test for engine failure and recovery
+  - [x] 20.2 Write property test for engine failure and recovery
     - **Property 27: Engine failure always discards and recovers**
     - **Validates: Requirements 7.9, 13.1, 13.2, 13.4, 13.6**
     - Property-based test: Kiro runs property-based tests only in the IDE. Create `arbEventSequence` in `src/testing/` and generate interleavings of load and run requests with injected `error`, `messageerror`, termination, fault, silence beyond 10 000 ms, and a failed restore after a run (the restore throws, or a restored cell reads back different from its load-time value). Every pending request rejects, exactly one failure is reported, a following open creates a new worker (`generation + 1`) whose results do not depend on the failed one, and a failure during a run, including a failed restore, returns no Cell_Results and no Run_Duration for that run and rejects every request in the queue. The discard of the workbook and its Findings and the failure message are not asserted here, because the service that discards them is task 20.10 and the banner that shows the message is checked in task 24.2.
