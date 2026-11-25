@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CannotTestReason, Finding } from '../../model/findings';
 import type { CellResult } from '../../model/results';
 import type { DefinedNameModel, WorkbookModel } from '../../model/workbook';
@@ -11,6 +11,24 @@ import { collectOwnReasons } from './ownReasons';
 import type { NameDefinition } from './names';
 
 // Run through Vitest in the container (headless session), not in the Kiro IDE.
+//
+// The registry the analysis reads can be swapped for one that also registers LOOKUP, so the whole
+// path (load, analyze, run) is repeated with it, as task 17.12 says (PR #30 review round 1, should
+// fix 6).
+const registry = vi.hoisted(() => ({ addLookup: false }));
+vi.mock('../hyperformulaAdapter', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../hyperformulaAdapter')>();
+  return {
+    ...original,
+    registeredFunctionNames: (): string[] => {
+      const names = original.registeredFunctionNames();
+      return registry.addLookup ? [...names, 'LOOKUP'] : names;
+    },
+  };
+});
+afterEach(() => {
+  registry.addLookup = false;
+});
 //
 // The expected reasons do not come from `collectOwnReasons` or the name walk. Each generated
 // workbook carries its own answer by construction: the generator knows which unsupported function
@@ -107,6 +125,14 @@ function reached(layout: Layout, index: number): Set<Fn> {
     }
   }
   return found;
+}
+
+// True when name `index` reaches a function only held by another name it uses, directly or
+// further down: the cell reaches it through a chain.
+function reachesThroughChain(layout: Layout, index: number): boolean {
+  return (layout.names[index] ?? []).some(
+    (part) => 'name' in part.what && reached(layout, part.what.name).size > 0,
+  );
 }
 
 function sortedNames(fns: Iterable<Fn>): string[] {
@@ -236,6 +262,52 @@ function loadAndRead(layout: Layout): {
   }
 }
 
+function checkFullPath(layout: Layout, seen: Record<string, number>): void {
+  const expected = expectedReasons(layout, () => false);
+  const { findings, results } = loadAndRead(layout);
+
+  const reasonsOnD1 = findingsOf(findings, 'D1')
+    .filter((x): x is Extract<Finding, { kind: 'cannotTest' }> => x.kind === 'cannotTest')
+    .map((x) => ({ reason: x.reason, message: x.message }));
+  expect(reasonsOnD1).toEqual(expected.map((reason) => ({ reason, message: messageOf(reason) })));
+
+  const [c1, d1, ...dependents] = results as [CellResult, CellResult, ...CellResult[]];
+  expect(c1).toEqual({ kind: 'value', value: 5 });
+
+  if (expected.length > 0) {
+    expect(d1).toEqual({ kind: 'cannotTest', reasons: expected });
+    const upstream: CannotTestReason = { type: 'upstream', upstream: { sheet: SHEET, address: 'D1' } };
+    expect(dependents).toEqual(DEPENDENTS.map(() => ({ kind: 'cannotTest', reasons: [upstream] })));
+    for (const address of DEPENDENTS) {
+      expect(findingsOf(findings, address).map((x) => x.kind)).toEqual(['cannotTest']);
+      const only = findingsOf(findings, address)[0] as Extract<Finding, { kind: 'cannotTest' }>;
+      expect(only.reason).toEqual(upstream);
+      expect(only.message).toBe(messageOf(upstream));
+    }
+  } else {
+    seen.clean += 1;
+    expect(d1.kind).toBe('value');
+    expect(dependents.map((r) => r.kind)).toEqual(['value', 'value', 'value']);
+    expect(findingsOf(findings, 'D1').filter((x) => x.kind === 'cannotTest')).toEqual([]);
+  }
+
+  // No cell of the sheet has an errorValue Finding, and no output is an error result.
+  expect(findings.filter((x) => x.kind === 'errorValue')).toEqual([]);
+  expect(results.filter((r) => r.kind === 'error')).toEqual([]);
+  // A call to INDIRECT is never volatile.
+  expect(findings.some((x) => x.kind === 'cannotTest' && x.reason.type === 'volatile')).toBe(false);
+
+  if (expected.some((r) => r.type === 'unsupportedFunction')) seen.direct += 1;
+  if (expected.some((r) => r.type === 'unsupportedViaName')) seen.viaName += 1;
+  // Counted only for a name the cell uses that reaches an unsupported call through another name.
+  const usedNames = layout.cell.flatMap((p) => ('name' in p.what ? [p.what.name] : []));
+  if (usedNames.some((n) => reachesThroughChain(layout, n))) seen.viaChain += 1;
+  const text = [cellFormula(layout), ...nameDefinitions(layout).map((n) => n.reference)].join(' ');
+  if (/IFERROR\(/.test(text) && expected.length > 0) seen.wrapped += 1;
+  if (/LOOKUP\(/i.test(text)) seen.lookup += 1;
+  if (/INDIRECT\(/i.test(text)) seen.indirect += 1;
+}
+
 describe('Property 15: unsupported functions', () => {
   it('pins the engine registry facts the test relies on', () => {
     const names = new Set(registeredFunctionNames().map((n) => n.toUpperCase()));
@@ -260,55 +332,21 @@ describe('Property 15: unsupported functions', () => {
     // The real engine registry: LOOKUP and INDIRECT are not registered, so every generated call is
     // unsupported. The facade runs the whole path: load, analyze, run.
     fc.assert(
-      fc.property(arbLayout, (layout) => {
-        const expected = expectedReasons(layout, () => false);
-        const { findings, results } = loadAndRead(layout);
-
-        const reasonsOnD1 = findingsOf(findings, 'D1')
-          .filter((x): x is Extract<Finding, { kind: 'cannotTest' }> => x.kind === 'cannotTest')
-          .map((x) => ({ reason: x.reason, message: x.message }));
-        expect(reasonsOnD1).toEqual(expected.map((reason) => ({ reason, message: messageOf(reason) })));
-
-        const [c1, d1, ...dependents] = results as [CellResult, CellResult, ...CellResult[]];
-        expect(c1).toEqual({ kind: 'value', value: 5 });
-
-        if (expected.length > 0) {
-          expect(d1).toEqual({ kind: 'cannotTest', reasons: expected });
-          const upstream: CannotTestReason = { type: 'upstream', upstream: { sheet: SHEET, address: 'D1' } };
-          expect(dependents).toEqual(DEPENDENTS.map(() => ({ kind: 'cannotTest', reasons: [upstream] })));
-          for (const address of DEPENDENTS) {
-            expect(findingsOf(findings, address).map((x) => x.kind)).toEqual(['cannotTest']);
-            const only = findingsOf(findings, address)[0] as Extract<Finding, { kind: 'cannotTest' }>;
-            expect(only.reason).toEqual(upstream);
-            expect(only.message).toBe(messageOf(upstream));
-          }
-        } else {
-          seen.clean += 1;
-          expect(d1.kind).toBe('value');
-          expect(dependents.map((r) => r.kind)).toEqual(['value', 'value', 'value']);
-          expect(findingsOf(findings, 'D1').filter((x) => x.kind === 'cannotTest')).toEqual([]);
-        }
-
-        // No cell of the sheet has an errorValue Finding, and no output is an error result.
-        expect(findings.filter((x) => x.kind === 'errorValue')).toEqual([]);
-        expect(results.filter((r) => r.kind === 'error')).toEqual([]);
-        // A call to INDIRECT is never volatile.
-        expect(findings.some((x) => x.kind === 'cannotTest' && x.reason.type === 'volatile')).toBe(false);
-
-        if (expected.some((r) => r.type === 'unsupportedFunction')) seen.direct += 1;
-        if (expected.some((r) => r.type === 'unsupportedViaName')) seen.viaName += 1;
-        if (layout.names.length >= 2 && expected.some((r) => r.type === 'unsupportedViaName')) {
-          const chained = layout.names.some((parts) => parts.some((p) => 'name' in p.what));
-          if (chained) seen.viaChain += 1;
-        }
-        const text = [cellFormula(layout), ...nameDefinitions(layout).map((n) => n.reference)].join(' ');
-        if (/IFERROR\(/.test(text) && expected.length > 0) seen.wrapped += 1;
-        if (/LOOKUP\(/i.test(text)) seen.lookup += 1;
-        if (/INDIRECT\(/i.test(text)) seen.indirect += 1;
-      }),
+      fc.property(arbLayout, (layout) => checkFullPath(layout, seen)),
       { numRuns: RUNS },
     );
     for (const [what, count] of Object.entries(seen)) expect(count, what).toBeGreaterThan(0);
+
+    // The same whole path with a registry that registers LOOKUP: LOOKUP stays unsupported (9.1), so
+    // every expectation is the same.
+    const seenWithLookup = { direct: 0, viaName: 0, viaChain: 0, wrapped: 0, lookup: 0, indirect: 0, clean: 0 };
+    registry.addLookup = true;
+    fc.assert(
+      fc.property(arbLayout, (layout) => checkFullPath(layout, seenWithLookup)),
+      { numRuns: RUNS },
+    );
+    registry.addLookup = false;
+    expect(seenWithLookup.lookup).toBeGreaterThan(0);
 
     // A registry that registers LOOKUP: LOOKUP stays unsupported (9.1). The other functions are
     // registered by this fake, so they give no reason. The pure collector takes the registry.
