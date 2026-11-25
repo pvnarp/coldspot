@@ -37,7 +37,10 @@ const arbPlan: fc.Arbitrary<Plan> = fc
     groups: fc.array(
       fc.record({
         size: fc.integer({ min: 1, max: 4 }),
-        markedMember: fc.option(fc.nat({ max: 3 }), { nil: undefined }),
+        // freq 2: half the cycles are unmarked. With the default (one in six unmarked), the reach
+        // floors below for dependents of unmarked cycles failed on 263 of 400 seeds; with freq 2,
+        // on none of 400 (smallest count 40).
+        markedMember: fc.option(fc.nat({ max: 3 }), { nil: undefined, freq: 2 }),
       }),
       { minLength: 1, maxLength: 4 },
     ),
