@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
+import { buildZip } from '../testing/packageBuilder';
+import { worksheetXml, xlsxParts } from '../testing/xlsxParts';
+import type { ImportRequest } from './protocol';
 
 // Per-worker lockdown tests for the Import_Worker entry (Node set). Loading the entry with
 // WorkerGlobalScope present makes the five globals of this test process permanent, so this file
@@ -65,6 +68,25 @@ describe('Import_Worker entry lockdown', () => {
     expect(typeof handler).toBe('function');
     handler?.({ data: { id: 5, type: 'import', bytes: new TextEncoder().encode(MARKER).buffer, fileName: 'a.xlsx' } });
     expect(posted).toEqual([{ id: 5, type: 'import_rejected', rejection: { code: 'not_workbook' } }]);
+
+    // A valid workbook with the marker in its file name, sheet name and cell value, so the parse
+    // runs past the signature check (PR #31 review round 3, blocking 1).
+    const cell = `<row r="1"><c r="A1" t="inlineStr"><is><t>${MARKER}</t></is></c></row>`;
+    const bytes = buildZip(xlsxParts([{ name: MARKER, xml: worksheetXml(cell) }]));
+    const marked = {
+      id: 6,
+      type: 'import',
+      bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
+      fileName: `${MARKER}.xlsx`,
+    } satisfies ImportRequest;
+    handler?.({ data: marked });
+    expect(posted).toHaveLength(2);
+    const reply = posted[1] as { id: number; type: string; model?: { sheets: { name: string }[] } };
+    expect(reply.id).toBe(6);
+    expect(reply.type).toBe('imported');
+    expect(reply.model?.sheets.map((sheet) => sheet.name)).toEqual([MARKER]);
+    // Checked after both requests, so a request made while parsing would be seen.
+    expect(recorded).toEqual([]);
 
     for (const spy of consoleSpies) expect(spy).not.toHaveBeenCalled();
   });
