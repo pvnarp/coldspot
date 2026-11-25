@@ -5,10 +5,11 @@ formulas against plain-English rules with thousands of generated inputs, and sho
 as a ghost on the cell. Owner: Pavan Aripakula (pvnarp). Contest rules and the compliance checklist
 are in `docs/rules.md`; owner decisions are in `docs/decisions.md`. Read both before substantial work.
 
-1. **Kiro builds.** Kiro (IDE and CLI) writes the specs, steering, hooks, custom agents and every
-   line of app code. Other AI tools research and review only, and the Kiro writeup names where they
-   were used. Judges can disqualify an entry for too little Kiro use, so planning and bug causes live
-   in Kiro specs, not in chat.
+1. **Kiro builds.** Kiro (IDE and CLI) builds every spec task and writes all spec text, steering,
+   hooks and custom agents. Claude Code writes review fixes, carried items, gate fixes and small
+   follow-ups (owner decision 2026-11-25), and otherwise researches and reviews. The Kiro writeup
+   names where each tool was used. Judges can disqualify an entry for too little Kiro use, so
+   planning and bug causes live in Kiro specs, not in chat.
 2. **`.kiro/` is always committed.** Never add `.kiro` or any folder under it to `.gitignore`; that
    alone can disqualify the entry. MCP config in `.kiro/settings/mcp.json` names environment
    variables only, never a credential.
