@@ -4,7 +4,7 @@
 
 The design is written in TypeScript, so every task uses TypeScript (strict, no `any`, explicit return types on exports). The plan builds the feature from the bottom up: the rule types, the two small changes to spec 1 code that the later work needs, the pure modules (addresses, number display, sentences, binding validation), probe generation, comparison and narrowing, the Check orchestrator, the rules state and view builders, the bundled rules and sample workbooks, the Rules_Panel, the privacy and Gate checks, and last the tests that need the sample sheets or a real browser. Each group ends with a checkpoint where the design gives a natural break.
 
-These tasks run AFTER EVERY SPEC 1 TASK IS BUILT. Spec 1 is `.kiro/specs/workbook-import-formula-runner/`. Its merged spec files are not edited by this plan. Tasks of this plan change spec 1 CODE only through the five changes CR-1 to CR-5 of the design: CR-1 in task 2.1, CR-2 in task 2.2, CR-3 in tasks 3.1 and 23.4, CR-4 in tasks 22.1 and 22.2, and CR-5 in task 3.2. CR-D1 (keeping number format codes in the Workbook_Model) and CR-D2 (a batch scenario call) are deferred in the design and have no tasks here. Until CR-D1 is built, no cell has a number format, so every number shows as a Plain_Number.
+These tasks run after spec 1 groups 1 to 24 are built. Group 28 of this plan waits for spec 1 group 25 (the browser harness), and task 29.1 waits for spec 1 task 27.2. Spec 1 is `.kiro/specs/workbook-import-formula-runner/`. Its merged spec files are not edited by this plan. Tasks of this plan change spec 1 CODE only through the five changes CR-1 to CR-5 of the design: CR-1 in task 2.1, CR-2 in task 2.2, CR-3 in tasks 3.1 and 23.4, CR-4 in tasks 22.1 and 22.2, and CR-5 in task 3.2. CR-D1 (keeping number format codes in the Workbook_Model) and CR-D2 (a batch scenario call) are deferred in the design and have no tasks here. Until CR-D1 is built, no cell has a number format, so every number shows as a Plain_Number.
 
 Conventions that apply to every task:
 
@@ -24,7 +24,7 @@ Conventions that apply to every task:
 - [ ] 1. Check the starting point and define the rule types
   - [ ] 1.1 Confirm that spec 1 is built and record the facts this plan relies on
     - Read, do not change: `src/client/workbookState.ts`, `src/client/WorkbookService.ts`, `src/client/EngineClient.ts`, `src/log/safeLog.ts`, `src/worker/protocol.ts`, `src/samples/manifest.ts`, `src/app/App.tsx`, `src/app/SampleList.tsx`, `src/model/address.ts`, `src/model/rejections.ts`, `src/engine/lookup/order.ts`, `src/model/isPlainData.ts`, `src/testing/fakeWorker.ts`, `scripts/make-samples.ts`, the three files under `src/security/`, and `check_app` in `local-ci/gate.sh`.
-    - Run `docker compose run --rm dev npm run typecheck`, `lint`, `test` and `build`, and report exactly what each printed. If any spec 1 task is not built, stop and name it.
+    - Run `docker compose run --rm dev npm run typecheck`, `lint`, `test` and `build`, and report exactly what each printed. This plan starts after spec 1 groups 1 to 24 are built. If any task in those groups is not built, stop and name it.
     - Report: where the sheet name comparison function (`sheetKey`) lives; how `SampleId` is defined (a standalone union, or derived from the manifest entries); who creates the `EngineClient` today; how the `loaded(w)` event builds a `LoadedWorkbook`; whether `Fault` and `FaultCode` match the design's CR-5 starting point; whether the Vitest config includes `src/**/*.test.ts` and `*.test.tsx`; whether `check_app` runs `npm test`.
     - Do not run `bash local-ci/gate.sh quick` here. The owner runs it on a clean committed head.
     - _Requirements: 20.1, 20.3_
@@ -543,6 +543,7 @@ Conventions that apply to every task:
     - _Requirements: 18.4, 18.5, 18.6, 18.7, 18.8, 18.9, 18.10, 18.11, 18.12, 18.13, 18.14, 18.15, 18.19, 18.20_
 
 - [ ] 28. Browser tests (Playwright with Chromium, written but not run)
+  - This group waits for spec 1 group 25 (the browser harness). Do not start it before that group is built.
   - [ ] 28.1 Write the rules request-observing test
     - Create `e2e/rules-no-network.spec.ts` using spec 1's harness and marker workbook fixture (`e2e/harness.html`, `e2e/fixtures.ts`): add rules whose parameters hold marker strings, run a Check, and assert that every request from the page and from both workers is same-origin and on the allowed list, and that no URL, header or body holds a marker. Do not report this as passing until it has run in the image of spec 1's Playwright task. It is not part of the Gate.
     - _Requirements: 17.2, 17.6, 20.4_
@@ -561,6 +562,7 @@ Conventions that apply to every task:
 
 - [ ] 29. Documentation
   - [ ] 29.1 Update the steering structure file and the README sample note
+    - This task waits for spec 1 task 27.2. Do not start it before that task is built.
     - Update `.kiro/steering/structure.md` with the `src/rules/` layout of the design and the four sample workbooks. Read `README.md` and add a line for the two commission samples (built on the public plan, invented test material, not a real user's sheet, with the document description and the date it was read) only if its source disclaimers do not already cover them. Add nothing about the result of a Browser_Rule_Test. No em or en dashes. Do not add `.kiro` to `.gitignore`.
 
 - [ ] 30. Final checkpoint - Whole feature

@@ -297,7 +297,7 @@ Open Points are numbered as in the requirements' Open Points section. Drafting a
 
 ### Changes this spec makes to spec 1 code
 
-Spec 1's merged spec files are not edited. No spec 1 code exists yet, so these additive changes are made by tasks of this spec after spec 1's tasks are built. The owner approved them on 2026-11-23.
+Spec 1's merged spec files are not edited. No spec 1 code exists yet, so these additive changes are made by tasks of this spec after spec 1 groups 1 to 24 are built. Spec 2 group 28 waits for spec 1 group 25 (the browser harness), and spec 2 task 29.1 waits for spec 1 task 27.2. The owner approved the changes on 2026-11-23.
 
 - **CR-1.** `LoadedWorkbook` (`workbookState.ts`) gets `model: WorkbookModel`, set by the `loaded(w)` event from the model the service already passed to `EngineClient.load`. This changes the `LoadedWorkbook` of `workbookState.ts` only. Spec 1's other `LoadedWorkbook`, in `engine/loadWorkbook.ts`, is not touched. `importRejected` and `partial(m)` leave `current` unchanged, so the same object and the same model stay.
 - **CR-2.** `LoadedWorkbook` gets `sampleId?: SampleId`, set by `WorkbookService.open` from its `source` and left absent for a file.

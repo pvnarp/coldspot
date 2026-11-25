@@ -3,6 +3,17 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-25: Spec 2 starts after spec 1 group 24
+
+The owner's call on the spec 2 order (IAC-538): "Change it". In the owner's words: "Spec 2 starts after spec 1 group 24 instead of after all of spec 1."
+
+- The spec text change is spec 2's one real spec change. The owner ran it in the Kiro IDE on branch `rules-check-start-after-ui`: in `.kiro/specs/rules-check/tasks.md`, the overview line "run AFTER EVERY SPEC 1 TASK IS BUILT" and task 1.1's stop clause now say "after spec 1 groups 1 to 24 are built"; spec 2 group 28 waits for spec 1 group 25 (the browser harness) and task 29.1 waits for spec 1 task 27.2. `design.md` ("Changes this spec makes to spec 1 code") has matching wording. `requirements.md` is unchanged.
+- Build order after spec 1 group 24 merges, in the owner's words: "tasks.md order with the property tests held back: 1.1, 1.2, 2.1, 3.2, 2.2, 3.1, cp 4; 5.1, 5.4, 6.1, 5.3, 6.3, 7.1, 7.2, 8.2, 8.3, 8.4, cp 9; 10.1, 10.3, 11.1, 11.2, 11.3, cp 12; 13.1, 13.3, 13.4, 13.2, 13.5, 14.1, 14.3, 14.5, 14.6, cp 15; 16.1, 16.3 to 16.7, 18.1, 18.2; 19.1, 20.1, 20.4, cp 21; 22.1, 22.2; 23.1 to 23.4. Then 16.2, 27.3, 27.4, 27.1, 27.2 (27.4 proves the refund figures), then the held property tests in tasks.md order, then 24.x, 25.x, cp 26, then 28.x after spec 1 group 25, then 29.1 after spec 1 27.2, then cp 30."
+- "Before 22.2, stop for me: I add scripts/samples/ai-built-commission.xlsx."
+- The order above leaves out tasks 8.1 and 19.3, which are not property tests (PR #33 review, blocking 4). The owner's call: "Split". Task 8.1 runs just before 8.2, and task 19.3 runs right after 19.1.
+- The same review found older defects in spec 2's text that do not come from this change: task 2.2 against spec 1 task 20.11, task 19.1 against task 22.2, the sample ids that task 20.1's event takes, and task 25.2 against the Playwright step of `check_app`. Under the same call, a Kiro spec pass fixes them on its own branch before spec 2 task 1.1 (IAC-620), and this change merges without them.
+- This replaces the demo-path map of the decision "Pace rules for the Dec 4 deadline" (rule 4). Spec 1 continues from group 20 after this change merges.
+
 ## 2026-11-25: Pace rules for the Dec 4 deadline
 
 In the owner's words, for the rest of spec 1 and all of spec 2:
