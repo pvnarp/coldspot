@@ -452,7 +452,7 @@ Conventions that apply to every task:
     - Unit tests with a fake port: load, partial, run, rejection, an engine exception whose message holds a marker string answers a fault without it, an unknown message answers `unexpected_message`, a `NetworkDisabledError` maps to `{ category: 'engine', code: 'network_disabled' }`, and a facade that raises `restore_exception` during a `run` request answers `{ type: 'fault', fault: { category: 'engine', code: 'restore_exception' } }` with no `ran` response, and a `load` message that carries a pivot notice answers `loaded` with that notice among the Findings, in the Finding order.
     - _Requirements: 5.1, 7.9, 16.5, 5.6_
 
-  - [ ] 18.2 Implement the Engine_Worker entry with its lockdown tests
+  - [x] 18.2 Implement the Engine_Worker entry with its lockdown tests
     - Create `src/worker/engine.worker.ts`, which imports `lockdown` first and then wires the host to `self`. Add the per-worker lockdown tests for the Engine_Worker (Node set): load the entry with a fake worker scope; each of the five Disabled_Network_APIs throws when called in the global scope of this worker; the error message holds no marker string, where the test first puts marker strings in the file name, sheet names and cell values of the workbook being handled; an uncaught error of that kind is mapped to a fault with the code `network_disabled`; no request is recorded.
     - The part that the console receives exactly one record and that the UI shows only the generic failure message is tested end to end in task 20.12, and the same set runs in a real worker in task 25.4.
     - _Requirements: 5.6, 16.5, 16.8_
