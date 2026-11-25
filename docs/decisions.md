@@ -3,6 +3,18 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-25: Standing go-ahead for spec 2
+
+The owner's words, while away from the laptop: "Also yes, update them. If you're asking me for permission, I think just keep going using best judgment from all sorts of reviews from all sorts of agents and keep going."
+
+- Claude Code keeps building spec 2 group after group without waiting. For a judgment call that would normally stop for the owner, such as a should-fix item that needs spec text, it takes the option that the Codex review and its own review agree on. Kiro makes any spec text change. Each such call is written below as "decided by Claude under the owner's standing go-ahead, Nov 25".
+- The hard stops stay: any spend, a new dependency, anything installed on the host, a force push or history rewrite, a main commit that is not Verified, and a secret anywhere.
+
+## 2026-11-25: Spec 2 groups 1 and 2 review calls
+
+- **PR #41 (group 1), `loadDerived`: "Kiro pass on this PR".** `ResolvedBinding`'s `loadDerived` is an optional key, left out when there is no Load_Derived_Amount, because `isPlainData` rejects a key whose value is `undefined`. Task 8.3 also re-exports `BindingReasonCode` and `BindingIssue`. Kiro made the spec text change.
+- **PR #42 (group 2), worker fault codes: "Yes, use worker codes".** Task 3.2 added `rules_exception` to `FAULT_CODES`, and both worker clients checked worker replies against that list. `WORKER_FAULT_CODES` now holds the seven spec 1 codes, and the clients read only those from a worker, as the design's "Worker protocol ... None. As is" requires. Spec 1's Property 27 generator (`src/testing/arbEventSequence.ts`) draws from `WORKER_FAULT_CODES` again, a spec 1 test edit the owner approved (AGENTS.md rule 7).
+
 ## 2026-11-25: Websockets in the dev policy only to the hot-reload server
 
 The owner's call (IAC-623, a PR #36 follow-up), in their words: "go with allowing websockets only to the hot-reload server in the dev policy, not any ws: or wss: address. Change csp.test.ts to match, failing test first, and ship it as a small fix".

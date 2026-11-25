@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import { buildEngine } from '../engine/hyperformulaAdapter';
 import type { EngineInstance } from '../engine/hyperformulaAdapter';
 import { FormulaEngine } from '../engine/FormulaEngine';
-import { FAULT_CODES } from '../worker/protocol';
+import { WORKER_FAULT_CODES } from '../worker/protocol';
 import type { FaultCode } from '../worker/protocol';
 
 // Generator for the engine client tests (Property 27, task 20.2). A sequence is a list of rounds. A
@@ -55,8 +55,10 @@ const arbFault: fc.Arbitrary<InjectedFault> = fc.oneof(
   fc.constant<InjectedFault>({ kind: 'messageerror' }),
   fc.constant<InjectedFault>({ kind: 'terminated' }),
   fc.constant<InjectedFault>({ kind: 'silent' }),
+  // A worker can send only the worker codes (PR #42 review round 1, blocking; owner call "Yes, use
+  // worker codes", Nov 25).
   fc
-    .tuple(fc.constantFrom(...FAULT_CODES), fc.boolean())
+    .tuple(fc.constantFrom(...WORKER_FAULT_CODES), fc.boolean())
     .map(([code, idMatches]): InjectedFault => ({ kind: 'fault', code, idMatches })),
   fc.constant<InjectedFault>({ kind: 'restoreThrows' }),
   fc.constant<InjectedFault>({ kind: 'restoreDiffers' }),

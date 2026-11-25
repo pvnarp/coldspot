@@ -14,7 +14,10 @@ import type { WorkbookModel } from '../model/workbook';
 // protocol is the one place a worker host imports it from.
 export type { FaultCode };
 
-export const FAULT_CODES: readonly FaultCode[] = Object.freeze([
+// The codes a worker can send. The worker clients read only these from a worker reply, so the
+// worker protocol stays as spec 1 built it (rules-check design, "Worker protocol ... None. As is";
+// PR #42 review round 1, blocking).
+export const WORKER_FAULT_CODES: readonly FaultCode[] = Object.freeze([
   'load_exception',
   'run_exception',
   'restore_exception',
@@ -22,6 +25,12 @@ export const FAULT_CODES: readonly FaultCode[] = Object.freeze([
   'license',
   'unexpected_message',
   'network_disabled',
+] as const satisfies readonly FaultCode[]);
+
+// Every Fault code: the worker codes and rules_exception, which only the page's rules code logs
+// (rules-check CR-5).
+export const FAULT_CODES: readonly FaultCode[] = Object.freeze([
+  ...WORKER_FAULT_CODES,
   'rules_exception',
 ] as const satisfies readonly FaultCode[]);
 

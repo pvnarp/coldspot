@@ -5,7 +5,7 @@ import type { EngineFailure, ScenarioRejection } from '../model/rejections';
 import type { ScenarioOutcome, ScenarioRequest } from '../model/results';
 import type { LoadOutcome, PartialLoadMessage, WorkbookSummary } from '../model/summary';
 import type { WorkbookModel } from '../model/workbook';
-import { FAULT_CODES } from '../worker/protocol';
+import { WORKER_FAULT_CODES } from '../worker/protocol';
 import type { EngineRequest, FaultCode } from '../worker/protocol';
 import { Channel, RequestIds, systemTimer, wrapWorker } from './channel';
 import type { Timer, WorkerLike } from './channel';
@@ -42,7 +42,7 @@ export interface EngineClientOptions {
 }
 
 function isFaultCode(value: unknown): value is FaultCode {
-  return typeof value === 'string' && (FAULT_CODES as readonly string[]).includes(value);
+  return typeof value === 'string' && (WORKER_FAULT_CODES as readonly string[]).includes(value);
 }
 
 // The failure that a fault answer stands for. Only the code is read; the category is not needed
