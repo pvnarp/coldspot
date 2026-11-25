@@ -339,6 +339,38 @@ describe('engine host: the port', () => {
     ]);
   });
 
+  // PR #31 review round 1, blocking 2: task 18.1 asks for partial and rejected through the port.
+  it('posts partial for a sheet that cannot load, and the next load still answers', () => {
+    const { port, sent } = fakePort();
+    attachEngineHost(port);
+    const tooFar = { id: 11, type: 'load', model: book([num('A1', 1), num('A1048577', 2)]), notices: [] };
+    port.onmessage?.({ data: tooFar });
+    port.onmessage?.({ data: { id: 12, type: 'load', model: book([num('A1', 1)]), notices: [] } });
+    expect(sent).toHaveLength(2);
+    const [partial, loaded] = sent;
+    if (partial?.type !== 'partial') throw new Error(`expected partial, got ${partial?.type}`);
+    expect(partial.id).toBe(11);
+    expect(partial.partialLoad.failedSheets).toEqual([{ name: 'Sheet1', reason: 'out_of_range' }]);
+    expect(partial).toStrictEqual(handleEngineRequest(new FormulaEngine(), tooFar));
+    expect([loaded?.id, loaded?.type]).toEqual([12, 'loaded']);
+  });
+
+  it('posts rejected for a run with no workbook and for an invalid request', () => {
+    const { port, sent } = fakePort();
+    attachEngineHost(port);
+    port.onmessage?.({ data: { id: 13, type: 'run', request: runRequest } });
+    port.onmessage?.({ data: { id: 14, type: 'load', model: book([num('A1', 1)]), notices: [] } });
+    port.onmessage?.({
+      data: { id: 15, type: 'run', request: { inputs: [{ sheet: 'Nope', address: 'A1', value: 1 }], outputs: [] } },
+    });
+    expect(sent.map((m) => [m.id, m.type])).toEqual([
+      [13, 'rejected'],
+      [14, 'loaded'],
+      [15, 'rejected'],
+    ]);
+    expect(sent[0]).toStrictEqual({ id: 13, type: 'rejected', rejection: { code: 'no_workbook' } });
+  });
+
   it.each([
     ['an unknown type', { id: 2, type: 'other' }, 2],
     ['a text message', 'text', 0],
