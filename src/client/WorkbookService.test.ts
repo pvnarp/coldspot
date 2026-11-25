@@ -14,7 +14,7 @@ import type { FakeAction, FakeWorkerOptions } from '../testing/fakeWorker';
 import type { WorkerHandlers, WorkerLike } from './channel';
 import { boundedBytes } from './boundedBytes';
 import type { BytesOutcome, BytesSource } from './boundedBytes';
-import { EngineClient } from './EngineClient';
+import { EngineClient, EngineFailureError, ScenarioRejectedError } from './EngineClient';
 import { ImportClient } from './ImportClient';
 import { WorkbookService } from './WorkbookService';
 import type { OpenSource } from './WorkbookService';
@@ -149,6 +149,31 @@ describe('WorkbookService: one path for files and samples', () => {
     expect(engineWorkers[0]?.received).toHaveLength(2);
     expect(service.state.phase).toBe('ready');
     expect(service.loading).toBe(false);
+  });
+
+  it('CR-1: the loaded workbook holds the model the engine was given', async () => {
+    const { service, engineClient, engineWorkers } = rig();
+    // PR #42 review round 1, should fix 1: the worker receives a clone, so only the argument of
+    // engine.load shows whether the service kept the model or copied it.
+    const load = vi.spyOn(engineClient, 'load');
+    await service.open(files(fakeFile('model.xlsx')));
+    const sent = engineWorkers[0]?.received[0] as { model: WorkbookModel } | undefined;
+    expect(service.state.current?.model).toEqual(sent?.model);
+    expect(service.state.current?.model).toEqual(book());
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(service.state.current?.model).toBe(load.mock.calls[0]?.[0]);
+  });
+
+  // PR #42 review round 1, should fix 2: the recorded sample id is the one whose bytes were
+  // fetched, even if the caller changes its source object while the open is pending.
+  it('CR-2: records the id of the sample that was fetched, not a later value of the source', async () => {
+    const { service, reads } = rig();
+    const source: { kind: 'sample'; id: 'commission-basic' | 'findings-tour' } = { kind: 'sample', id: 'commission-basic' };
+    const opening = service.open(source);
+    source.id = 'findings-tour';
+    await opening;
+    expect(reads).toEqual([{ kind: 'sample', id: 'commission-basic' }]);
+    expect(service.state.current?.sampleId).toBe('commission-basic');
   });
 
   it('a sample takes the manifest file name and the same import and load path as a file', async () => {
@@ -563,5 +588,116 @@ describe('WorkbookService: an engine failure during a Scenario_Run discards the 
     expect(outcome.results).toEqual([{ kind: 'value', value: 6 }]);
     expect(service.state.phase).toBe('ready');
     expect(records()).toEqual([]);
+  });
+});
+
+// Rules-check CR-3. Already covered by spec 1 tests, so not repeated here: no_workbook after
+// dispose (app.round1.test.tsx, should fix 1), no_workbook after unsupported_browser
+// (clients.round2.test.ts, blocking 3), and the discard rule on a failed run (the describe above).
+describe('WorkbookService: runScenario uses the one engine client (rules-check CR-3)', () => {
+  it('a run reaches the client that open loaded into: one worker, one load, one run', async () => {
+    const { service, engineClient, engineWorkers } = rig();
+    await service.open(files(fakeFile('a.xlsx')));
+    const runB2: ScenarioRequest = { inputs: [{ sheet: 'Sheet1', address: 'A1', value: 7 }], outputs: runB1.outputs };
+    await service.runScenario(runB1);
+    await service.runScenario(runB2);
+    expect(engineWorkers).toHaveLength(1);
+    expect(engineClient.generation).toBe(1);
+    expect(service.state.phase).toBe('ready');
+    // PR #42 review round 1, should fix 3: each run reaches the one worker with its own request,
+    // so a cached or dropped run would fail here.
+    const sent = (engineWorkers[0]?.received ?? []) as { type: string; request?: ScenarioRequest }[];
+    expect(sent.map((m) => m.type)).toEqual(['load', 'run', 'run']);
+    expect(sent.slice(1).map((m) => m.request)).toEqual([runB1, runB2]);
+  });
+
+  it('a scenario the engine rejects rejects with ScenarioRejectedError and keeps the workbook', async () => {
+    const { service, engineClient, engineWorkers } = rig({ notices: [pivotTableFinding('Sheet1')] });
+    await service.open(files(fakeFile('a.xlsx')));
+    const before = service.state.current;
+    const bad: ScenarioRequest = { inputs: [{ sheet: 'Nope', address: 'A1', value: 1 }], outputs: [] };
+    const error = await service.runScenario(bad).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(ScenarioRejectedError);
+    expect((error as ScenarioRejectedError).rejection.code).toBe('invalid_request');
+    expect(service.state.current).toBe(before);
+    expect(service.state.engineFailure).toBeNull();
+    expect(engineWorkers).toHaveLength(1);
+    expect(engineClient.generation).toBe(1);
+    expect(records()).toEqual([]);
+  });
+
+  it('an engine failure during a run rejects with EngineFailureError and the next open starts a new worker', async () => {
+    const { service, engineClient, engineWorkers } = rig({
+      engineOptions: (g) => (g === 1 ? { onRequest: (_m, index) => (index === 1 ? 'error' : 'host') } : {}),
+    });
+    await service.open(files(fakeFile('a.xlsx')));
+    const error = await service.runScenario(runB1).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(EngineFailureError);
+    expect(service.state.current).toBeNull();
+    await service.open(files(fakeFile('a.xlsx')));
+    expect(engineWorkers).toHaveLength(2);
+    expect(engineClient.generation).toBe(2);
+  });
+});
+
+describe('WorkbookService: the loaded sample id (rules-check CR-2)', () => {
+  const sample = (id: 'commission-basic' | 'findings-tour'): OpenSource => ({ kind: 'sample', id });
+
+  it('a sample open sets the id', async () => {
+    const { service } = rig();
+    await service.open(sample('commission-basic'));
+    expect(service.state.current?.sampleId).toBe('commission-basic');
+  });
+
+  it('a file open leaves the id absent', async () => {
+    const { service } = rig();
+    await service.open(files(fakeFile('a.xlsx')));
+    expect(service.state.current).not.toBeNull();
+    expect(service.state.current !== null && 'sampleId' in service.state.current).toBe(false);
+  });
+
+  it('a file with the same name and bytes as a sample leaves the id absent', async () => {
+    const { service } = rig();
+    await service.open(files(fakeFile('commission-basic.xlsx')));
+    expect(service.state.current).not.toBeNull();
+    expect(service.state.current?.sampleId).toBeUndefined();
+  });
+
+  it('a rejected open keeps the previous id and the same object', async () => {
+    const { service } = rig();
+    await service.open(sample('findings-tour'));
+    const before = service.state.current;
+    await service.open(files(fakeFile('notes.txt')));
+    expect(service.state.rejection).not.toBeNull();
+    expect(service.state.current).toBe(before);
+    expect(service.state.current?.sampleId).toBe('findings-tour');
+  });
+
+  it('a partial open keeps the previous id and the same object', async () => {
+    const { service, ctx } = rig();
+    await service.open(sample('findings-tour'));
+    const before = service.state.current;
+    ctx.model = PARTIAL_MODEL;
+    await service.open(files(fakeFile('big.xlsx')));
+    expect(service.state.partialLoad).not.toBeNull();
+    expect(service.state.current).toBe(before);
+    expect(service.state.current?.sampleId).toBe('findings-tour');
+  });
+
+  it('a new load replaces the id: sample, then another sample, then a file', async () => {
+    const { service } = rig();
+    await service.open(sample('commission-basic'));
+    expect(service.state.current?.sampleId).toBe('commission-basic');
+    await service.open(sample('findings-tour'));
+    expect(service.state.current?.sampleId).toBe('findings-tour');
+    await service.open(files(fakeFile('a.xlsx')));
+    expect(service.state.current).not.toBeNull();
+    expect(service.state.current?.sampleId).toBeUndefined();
   });
 });

@@ -61,7 +61,13 @@ const arbLoaded: fc.Arbitrary<LoadedWorkbook> = fc
     fileName: fc.string({ minLength: 1, maxLength: 8 }),
     findings: fc.array(arbFinding, { maxLength: 3 }),
   })
-  .map(({ fileName, findings }): LoadedWorkbook => ({ summary: { fileName, sheets: [] }, findings }));
+  .map(
+    ({ fileName, findings }): LoadedWorkbook => ({
+      summary: { fileName, sheets: [] },
+      findings,
+      model: { fileName, date1904: false, sheets: [], names: [], externalLinks: [] },
+    }),
+  );
 
 const arbPartial: fc.Arbitrary<PartialLoadMessage> = fc
   .string({ minLength: 1, maxLength: 8 })
@@ -165,9 +171,14 @@ function playAndCheck(history: Attempt[]): WorkbookState {
   return state;
 }
 
-const loadedA: LoadedWorkbook = { summary: { fileName: 'a.xlsx', sheets: [] }, findings: [] };
+const loadedA: LoadedWorkbook = {
+  summary: { fileName: 'a.xlsx', sheets: [] },
+  findings: [],
+  model: { fileName: 'a.xlsx', date1904: false, sheets: [], names: [], externalLinks: [] },
+};
 const loadedB: LoadedWorkbook = {
   summary: { fileName: 'b.xlsx', sheets: [] },
+  model: { fileName: 'b.xlsx', date1904: false, sheets: [], names: [], externalLinks: [] },
   findings: [{ kind: 'outOfScope', feature: 'macros', message: 'm' }],
 };
 const somePartial: PartialLoadMessage = describePartialLoad('c.xlsx', [{ name: 'S', reason: 'too_large' }]);

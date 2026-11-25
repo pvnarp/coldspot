@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Finding } from '../model/findings';
 import type { EngineFailure, ImportRejection } from '../model/rejections';
+import { isPlainData } from '../model/isPlainData';
 import { describePartialLoad } from '../model/summary';
 import {
   initialWorkbookState,
@@ -18,10 +19,18 @@ const finding: Finding = {
 const first: LoadedWorkbook = {
   summary: { fileName: 'a.xlsx', sheets: [{ name: 'S', visibility: 'visible', formulaCellCount: 1 }] },
   findings: [finding],
+  model: {
+    fileName: 'a.xlsx',
+    date1904: false,
+    sheets: [{ name: 'S', visibility: 'visible', cells: [{ address: 'A1', kind: 'formula', formula: '1+1' }] }],
+    names: [],
+    externalLinks: [],
+  },
 };
 const second: LoadedWorkbook = {
   summary: { fileName: 'b.xlsx', sheets: [] },
   findings: [],
+  model: { fileName: 'b.xlsx', date1904: false, sheets: [], names: [], externalLinks: [] },
 };
 const partialLoad = describePartialLoad('c.xlsx', [{ name: 'S', reason: 'too_large' }]);
 const rejection: ImportRejection = { code: 'import_timeout', limitMs: 30000 };
@@ -124,6 +133,30 @@ describe('workbookReducer', () => {
       { type: 'engineFailed', failure },
     ]);
     expect(state).toEqual({ phase: 'empty', current: null, partialLoad: null, rejection: null, engineFailure: failure });
+  });
+
+  it('loaded stores the model it is given', () => {
+    const state = run([{ type: 'loaded', workbook: first }]);
+    expect(state.current?.model).toBe(first.model);
+  });
+
+  it('a rejected open and a partial open keep the same object and the same model', () => {
+    const loaded = run([{ type: 'loaded', workbook: first }]);
+    const rejected = run([{ type: 'openStarted' }, { type: 'importRejected', rejection }], loaded);
+    expect(rejected.current).toBe(loaded.current);
+    expect(rejected.current?.model).toBe(first.model);
+    const partial = run([{ type: 'openStarted' }, { type: 'partial', partialLoad }], loaded);
+    expect(partial.current).toBe(loaded.current);
+    expect(partial.current?.model).toBe(first.model);
+  });
+
+  it('an engine failure drops the model with the workbook', () => {
+    const state = run([{ type: 'loaded', workbook: first }, { type: 'engineFailed', failure }]);
+    expect(state.current).toBeNull();
+  });
+
+  it('the stored model is plain data', () => {
+    expect(isPlainData(run([{ type: 'loaded', workbook: first }]).current?.model)).toBe(true);
   });
 
   it('does not change the state it is given', () => {

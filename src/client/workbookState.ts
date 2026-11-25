@@ -1,12 +1,19 @@
 import type { Finding } from '../model/findings';
 import type { EngineFailure, ImportRejection } from '../model/rejections';
 import type { PartialLoadMessage, WorkbookSummary } from '../model/summary';
+import type { WorkbookModel } from '../model/workbook';
+import type { SampleId } from '../samples/manifest';
 
 // What the page holds for a loaded workbook: its summary and its Findings (import notices plus
-// engine Findings). Replacing it replaces both (1.5, 14.1).
+// engine Findings) and the Workbook_Model the service handed to the engine. Replacing it replaces
+// all three (1.5, 14.1; rules-check CR-1).
 export interface LoadedWorkbook {
   summary: WorkbookSummary;
   findings: Finding[];
+  model: WorkbookModel;
+  // The bundled sample this workbook came from. Set from the open source only, never from a
+  // file's bytes or name, and absent for a file (rules-check CR-2).
+  sampleId?: SampleId;
 }
 
 export interface WorkbookState {

@@ -155,8 +155,16 @@ describe('blocking 2: only the next load starts a worker after a failure', () =>
 });
 
 describe('blocking 3: one message after an engine failure', () => {
-  const a: LoadedWorkbook = { summary: { fileName: 'a.xlsx', sheets: [] }, findings: [] };
-  const b: LoadedWorkbook = { summary: { fileName: 'b.xlsx', sheets: [] }, findings: [] };
+  const a: LoadedWorkbook = {
+    summary: { fileName: 'a.xlsx', sheets: [] },
+    findings: [],
+    model: { fileName: 'a.xlsx', date1904: false, sheets: [], names: [], externalLinks: [] },
+  };
+  const b: LoadedWorkbook = {
+    summary: { fileName: 'b.xlsx', sheets: [] },
+    findings: [],
+    model: { fileName: 'b.xlsx', date1904: false, sheets: [], names: [], externalLinks: [] },
+  };
   const failure: EngineFailure = { kind: 'fault', code: 'run_exception' };
   const play = (events: Parameters<typeof workbookReducer>[1][]): WorkbookState => events.reduce(workbookReducer, initialWorkbookState);
 

@@ -35,34 +35,34 @@ Conventions that apply to every task:
     - Unit tests: the three note sentences equal the glossary text exactly; `defaultCheckConfig` has `probeBudget` 2000 and `narrowingCap` 2000; sample specs and results pass `isPlainData`; type tests with `@ts-expect-error` lines show that a Bounds or Totals spec with an empty input list does not compile and that `Rule` has no `expectedStatus` key.
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 5.6, 9.1_
 
-- [ ] 2. Spec 1 code changes: the loaded workbook (CR-1, CR-2)
-  - [ ] 2.1 Keep the Workbook_Model on the loaded workbook (CR-1)
+- [x] 2. Spec 1 code changes: the loaded workbook (CR-1, CR-2)
+  - [x] 2.1 Keep the Workbook_Model on the loaded workbook (CR-1)
     - In `src/client/workbookState.ts`, add `model: WorkbookModel` to `LoadedWorkbook`, set by the `loaded(w)` event from the model that `WorkbookService` already passed to `EngineClient.load`. Do not touch the other `LoadedWorkbook` in `src/engine/loadWorkbook.ts`. Make `importRejected` and `partial(m)` leave `current` unchanged, so the same object and the same model stay.
     - Update `WorkbookService` only as far as it must to pass the model to the `loaded` event (the `imported.model` it already hands to `EngineClient.load`).
     - Unit tests: `loaded` stores the model; a rejected open and a partial open keep the same `LoadedWorkbook` object with the same `model` (identity, not equality); an engine failure drops it; the model is plain data (`isPlainData`).
     - Spec 1 tests that pin the old shape: every existing spec 1 test that builds a `LoadedWorkbook` literal stops compiling, helpers and inline literals alike, for example the inline `workbook: { summary, findings }` of the `loaded` event in `src/app/findingsBanner.test.tsx` (around line 216; read it to confirm). Give each literal the new `model` field. If a test asserts the old shape of a loaded workbook (an exact `{ summary, findings }` equality, found by the typecheck and the test run), update that assertion to the new shape. The owner approved this on 2026-11-25 ("Yes, update them", IAC-620 round 1; AGENTS.md rule 7). Change nothing else in those tests, and report each edit with its file.
     - _Requirements: 3.4, 3.6, 3.7, 4.6, 4.7, 4.8_
 
-  - [ ] 2.2 Record which sample is loaded (CR-2)
+  - [x] 2.2 Record which sample is loaded (CR-2)
     - Add `sampleId?: SampleId` to `LoadedWorkbook`, set by `WorkbookService.open` from its `source` and left absent for a file, whatever the file's bytes or name.
     - Unit tests: a sample open sets the id; a file open leaves it absent; a file with the same bytes and name as a sample leaves it absent; a rejected or partial open keeps the previous value; a new load replaces it.
     - Changes to existing spec 1 tests (spec 1's 20.11 example and Property 36): spec 1's tests in `src/client/WorkbookService.samePath.property.test.ts` expect equal `WorkbookState` values for a sample and a file with the same bytes and name. CR-2 makes the two states differ by `sampleId`. This task changes every sample-versus-file state comparison in that file the same way: the shared helper `expectOnePath` (around line 206, used by the fixed-seed coverage test and by Property 36), the 20.11 example "sample and file are one path" (around line 232), the partial-load example (around line 248) and the damaged-bytes example (around line 259). Read the file to confirm each line first. Each comparison leaves `sampleId` out of the compared state (a small helper that drops `current.sampleId`), and each case that loads a workbook (`current` not null) also asserts that `sampleId` is set for the sample and absent for the file; a rejected case has no loaded workbook and so no `sampleId` to assert. The checks on load messages, records and call counts stay as they are. The owner approved this on 2026-11-25 ("Compare without sampleId", IAC-620 item 1, and "Yes, same rule", round 1), so it is an allowed edit of existing assertions under AGENTS.md rule 7. Change nothing else in the file, and report each edit.
     - _Requirements: 3.5, 5.2, 5.4, 5.8_
 
-- [ ] 3. Spec 1 code changes: the service and the fault type (CR-3, CR-5)
-  - [ ] 3.1 Verify that the workbook service owns the one engine client and exposes `runScenario` (CR-3)
+- [x] 3. Spec 1 code changes: the service and the fault type (CR-3, CR-5)
+  - [x] 3.1 Verify that the workbook service owns the one engine client and exposes `runScenario` (CR-3)
     - On main, `WorkbookService` already creates the `EngineClient` (`options.engine ?? new EngineClient()`) and already has `runScenario(request: ScenarioRequest): Promise<ScenarioOutcome>`, which forwards to the client, lets `ScenarioRejectedError` and `EngineFailureError` pass through, and rejects with `ScenarioRejectedError({ code: 'no_workbook' })` once disposed or in an unsupported browser. `open` takes `{ kind: 'files', files }` or `{ kind: 'sample', id }` and passes the model and the notices to `engine.load`. Read the service to confirm each, and change it only where a check fails. Expose what the page needs to read `phase` and the loaded workbook through the existing state binding if it is not already readable. The rules check never creates a second client.
     - Unit tests with spec 1's fake worker, added only where spec 1's tests do not already cover the point (name the spec 1 test that does): `runScenario` reaches the same client that `open` loaded into; a rejected scenario rejects with `ScenarioRejectedError`; an engine failure during `runScenario` applies spec 1's discard rule through the reducer and rejects with `EngineFailureError`; no second client or worker is created.
     - The mount of `<RulesPanel/>` in `App.tsx`, which CR-3 also names, is task 23.4.
     - _Requirements: 8.3, 15.4_
 
-  - [ ] 3.2 Widen the fault type for the rules code (CR-5)
+  - [x] 3.2 Widen the fault type for the rules code (CR-5)
     - In `src/model/rejections.ts`, where `FaultCode` is defined, add the code `'rules_exception'`. In `src/worker/protocol.ts`, which re-exports `FaultCode`, add the code to `FAULT_CODES` and add the category `'rules'` to `FaultCategory` and `FAULT_CATEGORIES` (and so to `Fault`). In `src/log/safeLog.ts`, accept them in `logFault`.
     - Unit tests: `logFault({ category: 'rules', code: 'rules_exception' })` writes exactly one record made only of the category and the code; handing it an object with extra fields still writes only those two; existing categories and codes behave as before.
     - Spec 1 tests that pin the old lists: update `src/worker/protocol.test.ts` ("lists exactly the fault codes and categories of the design", around line 239) so the exact code list ends with `'rules_exception'` and the category list is `['engine', 'import', 'protocol', 'rules']`; update `src/log/safeLog.test.ts` ("has the log codes of the design table", around line 151) so the log codes are the new `FAULT_CODES` plus the six more and the count is 14, not 13. Read both tests to confirm the lines and shapes first. If another exact list of codes or categories fails because of this change, update it the same way and report it. The owner approved these updates on 2026-11-25 ("Yes, update them", IAC-620 round 1; AGENTS.md rule 7). Change nothing else in those tests, and report each edit.
     - _Requirements: 17.4_
 
-- [ ] 4. Checkpoint - Rule types and spec 1 changes
+- [x] 4. Checkpoint - Rule types and spec 1 changes
   - Run `typecheck`, `lint` and `test` in the container (`docker compose run --rm dev npm run <script>`). State which spec 1 tests were updated (tasks 2.1, 2.2 and 3.2), if any.
   - Ensure all tests pass, ask the user if questions arise.
 

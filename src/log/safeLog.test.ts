@@ -138,7 +138,7 @@ describe('logFault', () => {
     },
   );
 
-  it('has the log codes of the design table: the seven worker codes and six more', () => {
+  it('has the log codes of the design table: the worker codes and six more', () => {
     expect([...LOG_CODES]).toEqual([
       ...FAULT_CODES,
       'worker_error',
@@ -148,7 +148,24 @@ describe('logFault', () => {
       'fetch_timeout',
       'fetch_failed',
     ]);
-    expect(LOG_CODES).toHaveLength(13);
+    expect(LOG_CODES).toHaveLength(14);
+  });
+
+  // Task 3.2 (CR-5): the rules category and code.
+  it('logs rules/rules_exception as one record of the category and the code', () => {
+    logFault({ category: 'rules', code: 'rules_exception' });
+    expectOneRecord({ category: 'rules', code: 'rules_exception' });
+  });
+
+  it('logs rules/rules_exception with extra fields dropped', () => {
+    logFault({
+      category: 'rules',
+      code: 'rules_exception',
+      message: MARKER,
+      stack: MARKER,
+    } as unknown as Fault);
+    expectOneRecord({ category: 'rules', code: 'rules_exception' });
+    expect(JSON.stringify(error.mock.calls)).not.toContain(MARKER);
   });
 
   it('keeps the unknown replacement for a code outside the table, such as import_timeout', () => {

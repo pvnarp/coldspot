@@ -2,8 +2,8 @@ import { FAULT_CATEGORIES, FAULT_CODES } from '../worker/protocol';
 import type { FaultCategory, FaultCode } from '../worker/protocol';
 
 // The codes the console record may hold. They are the last column of the design's error table: the
-// seven worker fault codes and the codes that the main thread logs itself. This is a separate set
-// from FaultCode, which stays the seven codes a worker can send. import_timeout is not here: the
+// worker fault codes (with the rules code rules_exception) and the codes that the main thread logs
+// itself. This is a separate set from FaultCode, which stays the codes of a Fault. import_timeout is not here: the
 // table logs the import timeout as code 'timeout' with category 'import'.
 export type LogCode =
   | FaultCode

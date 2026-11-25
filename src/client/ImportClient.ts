@@ -2,7 +2,7 @@ import { IMPORT_TIMEOUT_MS } from '../import/constraints';
 import type { Finding } from '../model/findings';
 import type { ImportRejection } from '../model/rejections';
 import type { WorkbookModel } from '../model/workbook';
-import { FAULT_CODES } from '../worker/protocol';
+import { WORKER_FAULT_CODES } from '../worker/protocol';
 import type { FaultCode, WorkerImportRejection } from '../worker/protocol';
 import { Channel, RequestIds, systemTimer, wrapWorker } from './channel';
 import type { Timer, WorkerLike } from './channel';
@@ -62,7 +62,7 @@ function isFault(data: unknown): boolean {
 function faultFailure(data: unknown): ImportFailure {
   const fault = (data as { fault?: unknown }).fault;
   const code: unknown = typeof fault === 'object' && fault !== null ? (fault as { code?: unknown }).code : undefined;
-  const known = (FAULT_CODES as readonly unknown[]).includes(code);
+  const known = (WORKER_FAULT_CODES as readonly unknown[]).includes(code);
   return { kind: 'unreadable', code: known ? (code as FaultCode) : 'unexpected_message' };
 }
 
