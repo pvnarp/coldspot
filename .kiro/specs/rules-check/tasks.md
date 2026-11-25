@@ -118,7 +118,7 @@ Conventions that apply to every task:
 
 - [ ] 7. Rule sentences (`src/rules/sentence/ruleSentence.ts`)
   - [ ] 7.1 Add generators for resolved bindings
-    - Create `src/testing/arbRules.ts` with `arbProbeRange` (decimals, negatives, large counts, load outside the range), `arbResolvedCell` (names with spaces, quotes, non-ASCII) and `arbBinding` (a `ResolvedBinding` of every kind, with random labels and numbers). Later tasks add `arbCellIndex`, `arbRule` and `arbFaultyRule` to this file.
+    - Create `src/testing/arbRules.ts` with `arbProbeRange` (decimals, negatives, large counts, load outside the range), `arbResolvedCell` (names with spaces, quotes, non-ASCII) and `arbBinding` (a `ResolvedBinding` of every kind, with random labels and numbers; an offsetting binding leaves the `loadDerived` key out when it has no derived amount, never sets it to `undefined`, and the generator produces both an absent and a positive derived amount). Later tasks add `arbCellIndex`, `arbRule` and `arbFaultyRule` to this file.
     - Unit tests: generated bindings satisfy the type's invariants (min not above max, resolution above 0, non-empty lists) and pass `isPlainData`.
     - _Requirements: 2.8_
 
@@ -144,8 +144,9 @@ Conventions that apply to every task:
     - _Requirements: 4.16_
 
   - [ ] 8.3 Implement binding validation, part 1: sheets, cells and values (`src/rules/binding/validate.ts`)
-    - Create `validateBinding(spec: RuleSpec, index: CellIndex): BindingResult` and the `ResolvedBinding` it returns. This part checks, for every parameter in the order of the `RuleSpec` fields: unknown sheet, invalid address, ranges only where accepted, too many cells, formula cell, empty cell, not a number, the Sort_Block cell reasons (formula, empty, error constant), and too few rows. A Sort_Block accepts number, text and boolean constants (Drafting assumption 1). Compute `loadDerived` for the Offsetting_Pair_Pattern.
-    - Unit tests: one case per reason, a range of three bad cells giving three issues in expansion order, a cell that fails two checks listed once with both reasons, an `A01` address on an unknown sheet giving both reasons, a Sort_Block of one row, a Sort_Block with a text constant accepted, an Input_Cell with a text constant rejected with its type, `loadDerived` present and absent.
+    - Create `validateBinding(spec: RuleSpec, index: CellIndex): BindingResult` and the `ResolvedBinding` it returns. This part checks, for every parameter in the order of the `RuleSpec` fields: unknown sheet, invalid address, ranges only where accepted, too many cells, formula cell, empty cell, not a number, the Sort_Block cell reasons (formula, empty, error constant), and too few rows. A Sort_Block accepts number, text and boolean constants (Drafting assumption 1). Compute `loadDerived` for the Offsetting_Pair_Pattern; the key is left out of the binding when there is no Load_Derived_Amount, never set to `undefined`, so the binding passes `isPlainData`.
+    - Create and export `BindingReasonCode` and `BindingIssue` here only as re-exports: `export type { BindingReasonCode, BindingIssue } from '../types'`. Task 1.2 declared them in `src/rules/types.ts` and promised this re-export from `binding/validate.ts`. Report this placement.
+    - Unit tests: one case per reason, a range of three bad cells giving three issues in expansion order, a cell that fails two checks listed once with both reasons, an `A01` address on an unknown sheet giving both reasons, a Sort_Block of one row, a Sort_Block with a text constant accepted, an Input_Cell with a text constant rejected with its type, `loadDerived` absent (the key is not present, and the binding passes `isPlainData`) and positive.
     - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9_
 
   - [ ] 8.4 Implement binding validation, part 2: numbers and cross checks

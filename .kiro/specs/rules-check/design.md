@@ -473,7 +473,7 @@ export interface ResolvedInput { cell: ResolvedCell; load: number; probe: Resolv
 export type ResolvedBinding =
   | { kind: 'resort'; watched: ResolvedCell; block: ResolvedBlock }
   | { kind: 'offsetting'; watched: ResolvedCell; base: ResolvedInput; refund: ResolvedCell; rebooking: ResolvedCell;
-      refundLoad: number; rebookingLoad: number; refundAmount: ResolvedProbe; loadDerived: number | undefined }
+      refundLoad: number; rebookingLoad: number; refundAmount: ResolvedProbe; loadDerived?: number }
   | { kind: 'direction'; input: ResolvedInput; watched: ResolvedCell }
   | { kind: 'bounds'; watched: ResolvedCell; lower: number; upper: number; inputs: ResolvedInput[] }
   | { kind: 'totals'; total: ResolvedCell; rows: ResolvedCell[]; inputs: ResolvedInput[] };
@@ -485,7 +485,7 @@ export interface ResolvedBlock {
 }
 ```
 
-`loadDerived` is the load value of the Rebooking_Cell when it is above 0 and the Refund_Cell's load equals its negation, else `undefined` (glossary). Rule_Cell_Order is the array order of `inputs`, or `[base, refund, rebooking]`, or `block.cells`.
+`loadDerived` is the load value of the Rebooking_Cell when it is above 0 and the Refund_Cell's load equals its negation. When there is no Load_Derived_Amount (glossary), the `loadDerived` key is left out of the binding and never set to `undefined`, because spec 1's `isPlainData` rejects a key whose value is `undefined`. Callers pass `binding.loadDerived` to `buildRefundGrid`, which takes `number | undefined`. Rule_Cell_Order is the array order of `inputs`, or `[base, refund, rebooking]`, or `block.cells`.
 
 ### Resolution_Grid
 
