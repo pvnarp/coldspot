@@ -535,7 +535,7 @@ Conventions that apply to every task:
     - _Requirements: 7.9, 13.1, 13.6_
 
 - [ ] 21. Findings view model (`src/model/findingsView.ts`)
-  - [ ] 21.1 Implement `buildFindingsView`
+  - [x] 21.1 Implement `buildFindingsView`
     - Create `src/model/findingsView.ts`: pure `buildFindingsView(findings, partialLoad)` returning groups in the fixed order (cannot test, lookup warning, error value, circular reference, name conflict, out of scope), each row with sheet, address, formula text and message (a circular reference lists every cell), a cell with Findings of two kinds appearing once in each group, a cell with several cannot-test reasons giving one row per reason in the order of 9.2, the partial-load entry first and labelled as being about the file that failed to load fully, the text "No Findings were found. This does not mean any rule has been tested." when there are none, and no pass status or pass wording anywhere. (The design does not name a path for this function; `src/model` is used because `src/app` is React only.)
     - Unit tests: an empty list, one group, all groups, a `LOOKUP` cell under two groups, a partial-load entry with and without Findings from a kept workbook.
     - _Requirements: 14.2, 14.3, 14.4, 14.5, 14.6_
