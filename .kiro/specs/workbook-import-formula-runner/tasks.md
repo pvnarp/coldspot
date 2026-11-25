@@ -483,7 +483,7 @@ Conventions that apply to every task:
     - Unit tests with a fake Import_Worker, a fake clock and a counting `Worker` constructor: an answer at 30 000 ms succeeds and at 30 001 ms times out, a late answer is ignored, the worker is terminated on timeout, a worker error is `unreadable`.
     - _Requirements: 3.10, 3.3, 3.8, 3.9_
 
-  - [ ] 20.4 Write property test for the import timeout
+  - [x] 20.4 Write property test for the import timeout
     - **Property 32: An import is cancelled exactly when it takes longer than 30 seconds, counted from the bytes**
     - **Validates: Requirements 3.10, 3.8, 3.9, 3.14**
     - Property-based test: Kiro runs property-based tests only in the IDE. Use `arbImportDuration` (worker durations around 30 000 ms, paired with independent read or fetch durations of up to 15 000 ms and any engine load duration). The outcome is `import_timeout` exactly when the worker duration is above 30 000 ms, the time before the post and the engine load time do not change it, the worker is terminated and a late answer ignored on timeout, a loaded workbook is kept, the fake worker never sends a timeout code, and a file opened again starts a new 30 second timer from its own bytes.
