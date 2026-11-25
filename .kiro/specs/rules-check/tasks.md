@@ -67,7 +67,7 @@ Conventions that apply to every task:
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 5. Addresses, cell labels and the cell index (`src/rules`)
-  - [ ] 5.1 Implement range expansion (`src/rules/address/expand.ts`)
+  - [x] 5.1 Implement range expansion (`src/rules/address/expand.ts`)
     - Create `expandRange(sheetKey: string, range: string)` and `expandList(...)` as the design gives them: row by row, left to right, canonical addresses, built on spec 1's `parseCellAddress`. A range is two valid addresses on one sheet joined by a colon, first corner not below and not to the right of the second. Return `invalid_address` for a reversed range or a range where none is allowed, and `too_many_cells` with the count above 1,000.
     - Unit tests: `B2` alone; `B2:C3` order; `$B$2:c3` canonical; reversed corners; `A1:B2:C3`; a range with a sheet prefix inside; 1,000 cells accepted and 1,001 rejected with the count; a single column of 1,000 cells.
     - _Requirements: 4.3, 4.4, 4.5_
