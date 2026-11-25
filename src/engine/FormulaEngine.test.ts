@@ -8,6 +8,7 @@ import { EngineFaultError } from './engineFault';
 import { buildEngine } from './hyperformulaAdapter';
 import type { EngineInstance } from './hyperformulaAdapter';
 import type { EngineBuilder } from './loadWorkbook';
+import { thrownBy } from '../testing/analysisFixtures';
 import { ScenarioRejectedError } from './validateRequest';
 
 function num(address: string, value: number): CellModel {
@@ -318,3 +319,46 @@ describe('FormulaEngine.formulaTextOf', () => {
     expect(engine.formulaTextOf('Sheet1', 'B1:B2')).toBeUndefined();
   });
 });
+
+// PR #31 review round 3, should fix 2: load step 7 destroys the candidate and rethrows the failure.
+// A destroy that also throws must not replace that failure, or the host reports load_exception for
+// an allocation failure.
+describe('FormulaEngine.load: a failed cleanup keeps the original failure', () => {
+  const cleanupThrows = (engine: EngineInstance): EngineInstance => ({
+    ...engine,
+    destroy: () => {
+      engine.destroy();
+      throw new Error('cleanup');
+    },
+  });
+
+  it('an allocation failure in the analysis is rethrown, and the candidate is still destroyed', () => {
+    const failure = new RangeError('Invalid array length');
+    const engine = new FormulaEngine({
+      build: trackingBuilder(cleanupThrows),
+      analyze: () => {
+        throw failure;
+      },
+    });
+    expect(thrownBy(() => engine.load(A, []))).toBe(failure);
+    expect(tracked.map((entry) => entry.destroyed)).toEqual([1]);
+  });
+
+  it('an allocation failure while adding the names is rethrown, and the candidate is still destroyed', () => {
+    const failure = new RangeError('Invalid array length');
+    const engine = new FormulaEngine({
+      build: trackingBuilder((counted) =>
+        cleanupThrows({
+          ...counted,
+          addNamedExpression: () => {
+            throw failure;
+          },
+        }),
+      ),
+    });
+    const named: WorkbookModel = { ...A, names: [{ name: 'Rate', scope: null, reference: 'Sheet1!$A$1' }] };
+    expect(thrownBy(() => engine.load(named, []))).toBe(failure);
+    expect(tracked.map((entry) => entry.destroyed)).toEqual([1]);
+  });
+});
+
