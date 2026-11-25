@@ -570,7 +570,7 @@ Conventions that apply to every task:
     - Property-based test: Kiro runs property-based tests only in the IDE. Generate workbooks whose file name, sheet names, defined names, cell values and formulas contain unique marker strings, with injected faults including library errors whose text holds a marker. Spy on `fetch`, `XMLHttpRequest`, `WebSocket`, `sendBeacon` and the console on the page side while importing, loading and running scenarios. Assert no call carries a marker in its URL, headers or body, and that the console only receives records made of an error category and an error code. Error and Finding text is shown on the page only.
     - Also write the example test for the verification of 5.3 (5.6): this property, the source scan, the import graph test and the per-worker lockdown tests are the automated half of the verification, and code review is the other half. The lockdown is a behavior of the code and not a runtime leak check. A failure of any of them is a defect.
 
-- [ ] 23. Checkpoint - Clients, service and policy
+- [x] 23. Checkpoint - Clients, service and policy
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 
