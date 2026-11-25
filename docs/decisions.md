@@ -3,6 +3,15 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-25: IAC-620 review calls
+
+Calls asked after the Codex reviews of the IAC-620 spec pass (head `c9b781a`).
+
+- **Resolution_Grid limit (round 2, head `a6261d9`): "Document the limit".** The glossary in spec 2's requirements.md says the Resolution_Grid is an ordered set, but when a Probe_Range's resolution is finer than the spacing of doubles at its magnitude, two series points are the same double. The glossary now says that in this case one value can sit at two neighbouring positions, as the design already says. No behavior changes. This is a requirements.md change, so the pull request waits for the owner's OK on the exact text.
+
+- **Property 36: "Yes, same rule".** The call "Compare without sampleId" covers every sample-versus-file state comparison in `src/client/WorkbookService.samePath.property.test.ts`: spec 1's 20.11 example, Property 36, its shared helper and the other examples. Each leaves `sampleId` out of the comparison and, where the load succeeded (`current` is not null), asserts that it is set for the sample and absent for the file. The checks on load messages, records and call counts stay.
+- **Spec 1 tests that pin the old shape: "Yes, update them".** The spec 2 tasks that make an approved change to spec 1 code update the spec 1 assertions that pin the old shape, in the same change (AGENTS.md rule 7). Task 22.2 scopes the button check in `src/app/App.test.tsx` to the sample buttons and checks them against every manifest entry. Task 3.2 updates the exact fault code lists in `src/worker/protocol.test.ts` and the code count in `src/log/safeLog.test.ts`. Task 2.1 gives inline `LoadedWorkbook` literals, such as the one in `src/app/findingsBanner.test.tsx`, the new `model` field.
+
 ## 2026-11-25: Worker termination, IAC-620 calls and the lockdown scan
 
 Four calls asked together after the PR #37 round 1 review (group 24, head `704baaa`).
