@@ -3,6 +3,13 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-25: Fix the group 20 review, models included
+
+The Codex review of PR #34 (group 20, head `a113651`) found two defects that Kiro's own tests encode: after an engine failure, a run started a new worker, though the design's client state table lets only the next load do that (Property 27's model expected the restart); and an engine failure kept a leftover import rejection while a later load kept the failure, so the banner could hold two messages against the Error Handling rule "one message built by `describeEngineFailure`" (Property 26's model followed the reducer table, which is silent on both). AGENTS.md rule 7 says to stop when a test looks wrong, so the question went to the owner. The owner's call: "Fix all, edit models".
+
+- Claude Code fixes every blocking and should-fix item of that round, each with a failing test first, and changes the Property 27 and Property 26 models to the design's state table and the one-message rule.
+- Blocking 8 (`fetchSample` rejects with the native error) is declined: that rejection is never shown or logged, because `boundedBytes` maps every fetch rejection to a code. The design's rule is that no library error text is shown or logged.
+
 ## 2026-11-25: Spec 2 starts after spec 1 group 24
 
 The owner's call on the spec 2 order (IAC-538): "Change it". In the owner's words: "Spec 2 starts after spec 1 group 24 instead of after all of spec 1."
