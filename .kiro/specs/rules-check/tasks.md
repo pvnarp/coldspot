@@ -122,7 +122,7 @@ Conventions that apply to every task:
     - Unit tests: generated bindings satisfy the type's invariants (min not above max, resolution above 0, non-empty lists) and pass `isPlainData`.
     - _Requirements: 2.8_
 
-  - [ ] 7.2 Implement Rule_Sentence
+  - [x] 7.2 Implement Rule_Sentence
     - Create `ruleSentence(binding: ResolvedBinding, fmt: NumberFormatSource): string` from the six fixed templates of Requirement 2, criteria 2 to 6, with the Sort_Block written as the first corner's Cell_Label, a colon and the second corner's address with no sheet. Bounds lower and upper are Display_Numbers in the Watched_Cell's format. Lists use `joinLabels` in Rule_Cell_Order.
     - Unit tests: one exact sentence per kind and pattern, including `Sheet1!A2:C20`, the Direction example `Sheet1!E12 should never go down when Sheet1!B2 goes up.`, a Totals sentence with three Row_Cells, a Bounds sentence with two Input_Cells and a format source that gives the Watched_Cell a format, and the same rule built twice.
     - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8_
