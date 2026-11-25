@@ -153,6 +153,14 @@ export function analyzeErrors(
       own.end.col >= range.start.col
     );
   };
+  // The cycle cells of each sheet, so a range is tested only against the cells of its own sheet
+  // (PR #30 review round 1, should fix 9).
+  const cycleCellsBySheet = new Map<number, FormulaCell[]>();
+  for (const c of cycleCells) {
+    const list = cycleCellsBySheet.get(c.sheetId);
+    if (list === undefined) cycleCellsBySheet.set(c.sheetId, [c]);
+    else list.push(c);
+  }
   // The cycle cells that one range expression touches, computed once for each distinct range.
   const rangeTargets = new Map<string, string[]>();
   const targetsOfRange = (range: EngineRange): string[] => {
@@ -161,7 +169,7 @@ export function analyzeErrors(
     let found = rangeTargets.get(id);
     if (found === undefined) {
       found = [];
-      for (const c of cycleCells) if (touches(c, range)) found.push(c.key);
+      for (const c of cycleCellsBySheet.get(start.sheet) ?? []) if (touches(c, range)) found.push(c.key);
       rangeTargets.set(id, found);
     }
     return found;

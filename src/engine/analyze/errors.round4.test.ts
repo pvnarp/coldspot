@@ -96,3 +96,39 @@ describe('should fix: one circular input shared by many report formulas', () => 
     expect(state.starts).toBeLessThanOrEqual(100 * copies);
   }, 120000);
 });
+
+describe('PR #30 review round 1, should fix 9: a circular input beside a different range in each copy', () => {
+  it('tests a range only against the cycle cells of its own sheet', () => {
+    const copies = 1500;
+    const report = [];
+    for (let i = 1; i <= copies; i += 1) report.push(f(`B${i}`, `Data!$A$1+SUM(Data!B${i}:C${i})`));
+    const m = model([sheet('Data', [f('A1', 'A1'), num('A2', 1)]), sheet('Report', report)]);
+    const state = { armed: false, starts: 0 };
+    const build = patching((engine) => ({
+      precedents: (node): EngineNode[] =>
+        engine.precedents(node).map((next): EngineNode => {
+          if (!state.armed || next.kind !== 'range') return next;
+          // Every read of `start` is one step of a test against one candidate cell.
+          const end = next.end;
+          const start = next.start;
+          return {
+            kind: 'range',
+            end,
+            get start() {
+              state.starts += 1;
+              return start;
+            },
+          };
+        }),
+    }));
+    const findings = run(m, build, () => {
+      state.armed = true;
+    });
+    // Only Data!A1 refers back to itself. The report formulas show #CYCLE! but are not in a cycle,
+    // so there is one group (task 16.2).
+    expect(circles(findings)).toEqual([['Data!A1']]);
+    // Every report cell shows #CYCLE! and each reads its own range on Data, so a scan of every
+    // candidate for each distinct range makes copies * copies steps (2.25 million here).
+    expect(state.starts).toBeLessThanOrEqual(100 * copies);
+  }, 120000);
+});
