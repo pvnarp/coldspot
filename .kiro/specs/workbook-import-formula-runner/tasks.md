@@ -560,7 +560,7 @@ Conventions that apply to every task:
     - Create `src/security/sourceScan.test.ts`: fail when `fetch(`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`, `importScripts`, a dynamic `import(` of a non-relative specifier, or `console.` appears in `src/` outside `src/net/fetchSample.ts` and `src/log/safeLog.ts`. The lockdown module may name the five disabled APIs to replace them and is the one named exception for that. Include a self-test that the scan catches a planted violation.
     - _Requirements: 5.3, 16.2, 16.4, 16.6_
 
-  - [ ] 22.4 Write the import graph test
+  - [x] 22.4 Write the import graph test
     - Create `src/security/importGraph.test.ts`: `hyperformula` is imported only by `hyperformulaAdapter.ts`, `xlsx` only by `sheetjsAdapter.ts` in production code (test files and `src/testing/` are excluded), and neither is reachable from `src/app` or `src/client`, so every formula is evaluated in the Engine_Worker. Include a self-test with a planted violation.
     - _Requirements: 5.1_
 
