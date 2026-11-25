@@ -379,12 +379,23 @@ describe('engine host: the port', () => {
     ['a load with a non-array notices', { id: 5, type: 'load', model: book([]), notices: {} }, 5],
     ['a load with no model', { id: 6, type: 'load', notices: [] }, 6],
     ['a run with no request', { id: 7, type: 'run' }, 7],
+    // PR #31 review round 1, should fix 2: a request without the two lists is malformed, not a
+    // run that fails inside the facade.
+    ['a run whose request has no inputs', { id: 21, type: 'run', request: { outputs: [] } }, 21],
+    ['a run whose request has no outputs', { id: 22, type: 'run', request: { inputs: [] } }, 22],
+    ['a run whose inputs is not a list', { id: 23, type: 'run', request: { inputs: {}, outputs: [] } }, 23],
+    ['a run with the old assignments field', { id: 24, type: 'run', request: { assignments: [], outputs: [] } }, 24],
     ['a message with a non-finite id', { id: Number.NaN, type: 'run', request: runRequest }, 0],
     ['a message with no id', { type: 'run', request: runRequest }, 0],
   ])('%s answers unexpected_message', (_name, data, id) => {
     const { port, sent } = fakePort();
     attachEngineHost(port);
+    // A workbook is loaded first, so a malformed run would reach the facade if the host let it.
+    port.onmessage?.({ data: { id: 100, type: 'load', model: book([num('A1', 1)]), notices: [] } });
     port.onmessage?.({ data });
-    expect(sent).toStrictEqual([{ id, type: 'fault', fault: { category: 'engine', code: 'unexpected_message' } }]);
+    expect(sent[0]?.type).toBe('loaded');
+    expect(sent.slice(1)).toStrictEqual([
+      { id, type: 'fault', fault: { category: 'engine', code: 'unexpected_message' } },
+    ]);
   });
 });
