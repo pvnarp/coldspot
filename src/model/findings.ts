@@ -160,6 +160,55 @@ export function lookupWarningFinding(
   };
 }
 
+// Error value (10.7). One template and an explanation per code, from design Decision 5. A
+// `Record<ErrorCode, string>` makes a new code without text fail the typecheck.
+const ERROR_EXPLANATIONS: Record<ErrorCode, string> = {
+  '#NULL!':
+    'this cell or a cell it depends on has a null error, such as asking for the cells that two ranges have in common when they have none',
+  '#DIV/0!': 'this cell or a cell it depends on has a division by zero error',
+  '#VALUE!':
+    'this cell or a cell it depends on has a value error, such as text where a number is needed',
+  '#REF!':
+    'this cell or a cell it depends on has a reference error, such as a reference to a cell that does not exist',
+  '#NAME?':
+    'this cell or a cell it depends on has a name error, such as a name that is not defined',
+  '#NUM!':
+    'this cell or a cell it depends on has a number error, such as a number that a calculation cannot accept or a calculation that does not reach a result',
+  '#N/A':
+    'a value is not available in this cell or in a cell it depends on, for example because a search found nothing',
+  '#SPILL!':
+    'this cell or a cell it depends on has a spill error, such as a result that does not fit in the cells around it',
+  '#ERROR!': 'this cell or a cell it depends on could not be calculated',
+  '#CYCLE!':
+    'this cell or a cell it depends on has a cycle error, such as a formula that uses its own result, directly or through other cells',
+};
+
+export function errorValueMessage(code: ErrorCode): string {
+  return `This cell shows ${code}, which means ${ERROR_EXPLANATIONS[code]}.`;
+}
+
+export function errorValueFinding(cell: CellRef, formula: string, code: ErrorCode): Finding {
+  return { kind: 'errorValue', cell, formula, code, message: errorValueMessage(code) };
+}
+
+// Circular reference (10.8). The caller passes the cells already in tab order, then row, then
+// column. Each cell is written as `Sheet!Address` with the sheet name as the workbook has it.
+export function circularReferenceMessage(cells: readonly CellRef[]): string {
+  const named = cells.map((c) => `${c.sheet}!${c.address}`);
+  if (named.length === 1) {
+    return `${named[0] ?? ''} refers to itself. Change its formula so that it no longer uses its own result.`;
+  }
+  return `These cells refer to each other in a circle: ${listNames(named)}. Change their formulas until none of these cells uses its own result, directly or through the others.`;
+}
+
+export function circularReferenceFinding(cells: { cell: CellRef; formula: string }[]): Finding {
+  return {
+    kind: 'circularReference',
+    cells,
+    message: circularReferenceMessage(cells.map((c) => c.cell)),
+  };
+}
+
 // Out-of-scope texts (design, "Findings"; 12.1 to 12.3).
 export const MACROS_MESSAGE = 'This file has macros. Coldspot does not run macros.';
 export const EXTERNAL_LINK_MESSAGE =
