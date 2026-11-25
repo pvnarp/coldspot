@@ -551,7 +551,7 @@ Conventions that apply to every task:
     - Unit tests: no `*`, no `http:` or `https:` scheme source, no `unsafe-eval`, no `unsafe-inline` in production, `connect-src` is exactly `'self'`, `worker-src 'self'`, and the meta value and `_headers` text come from the same function. The `_headers` text has exactly one path rule `/*` with exactly one policy line equal to the production header value.
     - _Requirements: 16.9, 16.10_
 
-  - [ ] 22.2 Emit `dist/_headers` and set dev and preview headers
+  - [x] 22.2 Emit `dist/_headers` and set dev and preview headers
     - Create `src/security/cspPlugin.ts` (a Vite plugin with its pure parts exported) and use it in `vite.config.ts`: emit `dist/_headers` from `buildPolicy('production')`, set `preview.headers` from the production policy and `server.headers` from the development policy, and inject the meta tag into `index.html` in production builds only. Keep `build.assetsInlineLimit: 0`.
     - Unit tests on the exported pure parts: the emitted file text, the meta injection happens in production and not in development. Run `docker compose run --rm dev npm run build` and check that `dist/_headers` exists and contains one `/*` rule. Record that nothing was deployed, so the Netlify behavior for the worker script path under `/assets/` is unverified here. The owner checks it with `curl -sI` after the first deploy (not a task).
     - _Requirements: 16.9, 16.10_
