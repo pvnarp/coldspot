@@ -188,6 +188,33 @@ describe('FormulaEngine.load', () => {
     expect(engine.formulaTextOf('Other', 'B1')).toBeUndefined();
   });
 
+  // PR #32 review round 1, should fix 4: a destroy that releases the old instance and then throws
+  // leaves no usable workbook. The facade must not keep running on it: a run is the no_workbook
+  // rejection, not a call into a destroyed engine.
+  it('when destroying the old instance releases it and then throws, a run answers no_workbook', () => {
+    let builds = 0;
+    const engine = new FormulaEngine({
+      build: trackingBuilder((real) => {
+        builds += 1;
+        if (builds !== 1) return real;
+        return {
+          ...real,
+          destroy: () => {
+            real.destroy();
+            throw new Error('destroy broke after releasing');
+          },
+        };
+      }),
+    });
+    engine.load(A);
+    expect(() => engine.load(B)).toThrow('destroy broke after releasing');
+    expect(tracked.map((t) => t.destroyed)).toEqual([1, 1]);
+    const rejection = thrownBy(() => engine.run(request('Sheet1', 'B1')));
+    expect(rejection).toBeInstanceOf(ScenarioRejectedError);
+    expect((rejection as ScenarioRejectedError).rejection).toEqual({ code: 'no_workbook' });
+    expect(engine.formulaTextOf('Sheet1', 'B1')).toBeUndefined();
+  });
+
   // Owner decision "Sheet-scoped names with OFFSET" (2026-11-25, design `load` steps 3 and 5): the
   // cell is built empty and written after the names, so the load succeeds with the right values.
   it('loads a formula that uses a sheet-scoped name and calls OFFSET, with its dependents', () => {
