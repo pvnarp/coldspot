@@ -390,6 +390,34 @@ describe('engine host: the port', () => {
       [15, 'rejected'],
     ]);
     expect(sent[0]).toStrictEqual({ id: 13, type: 'rejected', rejection: { code: 'no_workbook' } });
+    // PR #31 review round 2, should fix 1: the whole reply, so a no_workbook answer cannot pass.
+    expect(sent[2]).toStrictEqual({
+      id: 15,
+      type: 'rejected',
+      rejection: {
+        code: 'invalid_request',
+        items: [
+          { list: 'inputs', position: 1, requestPosition: 1, sheet: 'Nope', address: 'A1', reasons: ['unknown_sheet'] },
+        ],
+      },
+    });
+  });
+
+  // PR #31 review round 2, blocking 2: task 18.1 asks for the pivot notice in the posted reply.
+  it('posts loaded with the pivot notice of the load message, in the Finding order', () => {
+    const { port, sent } = fakePort();
+    attachEngineHost(port);
+    const notice = pivotTableFinding('Sheet1');
+    port.onmessage?.({
+      data: { id: 16, type: 'load', model: book([num('A1', 1), formula('B1', 'NOW()')]), notices: [notice] },
+    });
+    expect(sent).toHaveLength(1);
+    const [reply] = sent;
+    if (reply?.type !== 'loaded') throw new Error(`expected loaded, got ${reply?.type}`);
+    expect(reply.id).toBe(16);
+    // The engine Finding (volatile cell) comes first, the out-of-scope notice after it.
+    expect(reply.findings.map((finding) => finding.kind)).toEqual(['cannotTest', 'outOfScope']);
+    expect(reply.findings[1]).toStrictEqual(notice);
   });
 
   it.each([
