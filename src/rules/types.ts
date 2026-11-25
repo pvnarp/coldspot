@@ -133,7 +133,8 @@ export type ResolvedBinding =
       refundLoad: number;
       rebookingLoad: number;
       refundAmount: ResolvedProbe;
-      loadDerived: number | undefined;
+      /** Left out when there is no Load_Derived_Amount, never set to undefined (isPlainData). */
+      loadDerived?: number;
     }
   | { kind: 'direction'; input: ResolvedInput; watched: ResolvedCell }
   | {

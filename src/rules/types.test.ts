@@ -5,6 +5,7 @@ import {
   NOT_NARROWED_TEXT,
   PROBE_BUDGET,
   defaultCheckConfig,
+  type ResolvedBinding,
   type Rule,
   type RuleResult,
   type RuleSpec,
@@ -110,6 +111,28 @@ describe('rule types and constants', () => {
     const rule: Rule = { id: 1, revision: 0, spec: specs[2] as RuleSpec };
     expect(isPlainData(rule)).toBe(true);
     for (const result of results) expect(isPlainData(result)).toBe(true);
+  });
+
+  // PR #41 review round 1, should fix 1: an offsetting binding with no Load_Derived_Amount leaves
+  // the key out, because isPlainData rejects a key whose value is undefined.
+  it('keeps an offsetting binding plain data with and without a derived amount', () => {
+    const offsetting = (loadDerived?: number): ResolvedBinding => ({
+      kind: 'offsetting',
+      watched: { sheet: 'Tracker', address: 'M21' },
+      base: { cell: { sheet: 'Tracker', address: 'B19' }, load: 10000000, probe: { min: 0, max: 20000000, resolution: 1 } },
+      refund: { sheet: 'Tracker', address: 'B20' },
+      rebooking: { sheet: 'Tracker', address: 'B21' },
+      refundLoad: loadDerived === undefined ? 0 : -loadDerived,
+      rebookingLoad: loadDerived ?? 0,
+      refundAmount: { min: 5000000, max: 5000000, resolution: 1 },
+      ...(loadDerived === undefined ? {} : { loadDerived }),
+    });
+    const absent = offsetting();
+    expect('loadDerived' in absent).toBe(false);
+    expect(isPlainData(absent)).toBe(true);
+    const present = offsetting(5000000);
+    expect(present).toMatchObject({ loadDerived: 5000000 });
+    expect(isPlainData(present)).toBe(true);
   });
 
   it('rejects empty input lists and an expected status at compile time', () => {
