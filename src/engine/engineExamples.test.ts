@@ -67,6 +67,12 @@ describe('Decision 3: the parity table for omitted, empty and empty-cell argumen
     ['=XLOOKUP(25,A1:A5,B1:B5,"nf",-1)', 'b'],
     ['=XLOOKUP(25,A1:A5,B1:B5,"nf",-1,)', VALUE],
     ['=XLOOKUP(25,A1:A5,B1:B5,"nf",,)', VALUE],
+    // An empty-cell reference in each XLOOKUP slot (observed 2026-11-25, PR #30 review round 1,
+    // nit 1): the match mode reads as 0 (exact, so not found), the search mode gives #VALUE! like
+    // an empty slot, and the if_not_found cell gives an empty result.
+    ['=XLOOKUP(25,A1:A5,B1:B5,"nf",D1)', 'nf'],
+    ['=XLOOKUP(25,A1:A5,B1:B5,"nf",-1,D1)', VALUE],
+    ['=XLOOKUP(25,A1:A5,B1:B5,D1)', null],
   ];
 
   it('observed: each row of the table gives the recorded result', () => {
@@ -381,6 +387,10 @@ describe('date serials', () => {
     // My first expectation, 1, was an untested guess. The design records no value for 1900-01-01.
     expect(serial(false, '=DATE(1900,1,1)')).toBe(2);
     expect(serial(false, '=DATE(2020,1,1)')).toBe(43831);
+    // The design's recorded pin (Verification log), and the day before it as observed here. The
+    // serials were not compared with any other program.
+    expect(serial(false, '=DATE(1900,3,1)')).toBe(61);
+    expect(serial(false, '=DATE(1900,2,28)')).toBe(60);
   });
 
   it('observed: the 1904 date system gives 0 for 1904-01-01 and 42369 for 2020-01-01', () => {
