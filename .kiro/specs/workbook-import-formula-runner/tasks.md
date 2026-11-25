@@ -574,7 +574,7 @@ Conventions that apply to every task:
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 24. React UI (`src/app`)
+- [x] 24. React UI (`src/app`)
   - [x] 24.1 Implement the drop zone, sample list and workbook summary
     - Create `src/app/DropZone.tsx` (accepts a drop and a file picker selection and passes `File[]` to the service; resets the file input value after each selection so the same file can be chosen again), `src/app/SampleList.tsx` (lists the manifest and labels each entry "Invented test material") and `src/app/WorkbookSummary.tsx` (file name, sheet names with hidden sheets marked, the formula count per sheet). The drop zone and sample list are disabled while a load is in flight.
     - Component tests (Testing Library, jsdom): a drop and a picker selection each call one open function with the files; two dropped files are passed on as two; the sample label appears for every sample; the summary shows hidden sheets and counts an array formula once.
@@ -585,7 +585,7 @@ Conventions that apply to every task:
     - Component tests: the empty-state text and the no-Findings text, the partial-load entry above other groups and kept until the next open, a cell shown under two groups, every rejection code shows its message with the step name for the read, fetch and import cases, an engine failure asks the user to open the file again, the same message form is shown for a failure during a Scenario_Run as for a failure during a load. The run case uses a real restore failure on the run path (`restore_exception`, through the service) and the load case a fault on the load path, and the banner text is the generic internal-fault text for each fault and the worker error and the specific text for the timeout and the termination (13.6), and no pass wording appears anywhere in the rendered output.
     - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.10, 3.11, 3.12, 3.15, 13.1, 13.5, 13.6, 14.1, 14.2, 14.3, 14.4, 14.5, 14.6_
 
-  - [ ] 24.3 Wire the app together
+  - [x] 24.3 Wire the app together
     - Replace the placeholder `src/main.tsx` and `index.html` content. Create `src/app/App.tsx` and `src/app/useWorkbookService.ts`, which bind the service state to React, create the real Workers with `new Worker(new URL('../worker/engine.worker.ts', import.meta.url), { type: 'module' })` and the same for the Import_Worker (one per file), and render the drop zone, sample list, summary, Findings panel and banner. Keep `src/app` free of spreadsheet logic. Keep the page responsive while a workbook loads because parsing and evaluation run in the workers.
     - Component test: with fake workers, dropping a valid file shows the summary and Findings, dropping a bad file keeps the previous workbook and shows its message, and an engine failure empties the screen with the failure message.
     - Run `docker compose run --rm dev npm run build` to confirm the production bundle builds with both workers.

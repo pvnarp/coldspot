@@ -1,10 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-
-// Placeholder entry. Task 24.3 replaces it.
-function App(): React.JSX.Element {
-  return <h1>Coldspot</h1>;
-}
+import { App } from './app/App';
 
 const container = document.getElementById('root');
 if (container === null) {
