@@ -390,7 +390,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 4.5**
     - Property-based test: Kiro runs property-based tests only in the IDE. For any model, `formulaTextOf` returns exactly the model's text for every formula cell, including formulas that the engine rewrites (for example `A1:OFFSET(A1,2,0)`) and formulas with `_xlfn.` prefixes.
 
-  - [ ] 17.7 Write property test for run equals fresh load
+  - [x] 17.7 Write property test for run equals fresh load
     - **Property 9: A scenario run equals a fresh load with the inputs written in**
     - **Validates: Requirements 7.1, 7.4, 7.5, 7.8**
     - Property-based test: Kiro runs property-based tests only in the IDE. For any workbook, valid inputs (including an empty list) and outputs, `results` equal those of a freshly built engine with the inputs written into the constants, with `runDurationMs` left out; every outcome carries a finite `runDurationMs` of at least 0.
