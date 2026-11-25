@@ -17,7 +17,7 @@ import { selectLookupVector } from '../lookup/vector';
 import { declaredShapeOf, isComputedRange } from './declaredShape';
 import { createArgEvaluator, evaluationThrew, substituteOrigin } from './evaluateArg';
 import type { ArgEvaluator } from './evaluateArg';
-import { createVolatileReach } from './volatileReach';
+import { analyzeMarks } from './marks';
 import type { VolatileReach } from './volatileReach';
 import { rethrowFault } from './faults';
 
@@ -105,8 +105,10 @@ export function analyzeLookups(
   model: WorkbookModel,
   evaluate: ArgEvaluator = createArgEvaluator(loaded),
   stats?: LookupStats,
-  // The reach of the mark analysis. Without it, only volatile calls and volatile names count.
-  volatileReach: VolatileReach = createVolatileReach(new Map(), loaded.names),
+  // The reach of the mark analysis. A caller that has none gets it from a mark analysis of its own,
+  // so the result matches `analyze` (PR #30 review round 3, should fix 3). The reach needs no
+  // argument value, so that run evaluates nothing and leaves the engine's calculations to this one.
+  volatileReach: VolatileReach = analyzeMarks(loaded, model, () => ({ type: 'empty' })).volatileReach,
 ): LookupAnalysis {
   const matrices = new Map<string, SortValue[][]>();
   // The verdict keys of each matrix key that have no verdict yet.

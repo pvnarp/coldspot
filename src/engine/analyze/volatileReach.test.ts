@@ -4,6 +4,7 @@ import type { DefinedNameModel, WorkbookModel } from '../../model/workbook';
 import { column, f, model, sheet } from '../../testing/analysisFixtures';
 import { analyze } from '../analyze';
 import { loadWorkbook } from '../loadWorkbook';
+import { analyzeLookups } from './lookups';
 
 // PR #30 review round 2, blocking 1, and the owner decisions of 2026-11-25 "Lookup arguments that
 // read volatile cells" and "Lookup arguments that use volatile names" (design, Components,
@@ -137,5 +138,18 @@ describe('PR #30 review round 3', () => {
   it('blocking 2: a reference written with a zero-padded row reads the cell', () => {
     const m = model([sheet('S', [...sorted, f('H1', 'IF(RAND()<2,"",0)'), f('B1', 'MATCH(2,A1:A3,H01)')])]);
     expect(analyzeCell(m, 'B1').reasons).toEqual([{ type: 'upstream', upstream: { sheet: 'S', address: 'H1' } }]);
+  });
+});
+
+describe('PR #30 review round 3, should fix 3: analyzeLookups called on its own', () => {
+  it('skips a range that holds a cell with volatile reach, as analyze does', () => {
+    const keys = [...unsorted.filter((c) => c.address !== 'A2'), f('A2', '1+0*RAND()')];
+    const m = model([sheet('S', [...keys, f('B1', 'MATCH(2,A1:A3,1)')])]);
+    const loaded = loadWorkbook(m);
+    try {
+      expect(analyzeLookups(loaded, m).findings).toEqual([]);
+    } finally {
+      loaded.engine.destroy();
+    }
   });
 });
