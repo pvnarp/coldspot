@@ -498,7 +498,7 @@ Conventions that apply to every task:
     - Unit tests with a fake clock, a fake `File` and a fake fetch at 14 999, 15 000 and 15 001 ms, never finishing, a late result after a second open, and an abort error after a stop being ignored.
     - _Requirements: 2.5, 3.11, 3.12, 3.13, 3.14, 3.15, 3.16, 3.17_
 
-  - [ ] 20.7 Write property test for bounded read and fetch
+  - [x] 20.7 Write property test for bounded read and fetch
     - **Property 35: A read or fetch is stopped exactly when it takes longer than 15 seconds or fails, and a late result is discarded**
     - **Validates: Requirements 2.5, 3.11, 3.12, 3.13, 3.14, 3.15, 3.16, 3.17, 3.8, 3.9**
     - Property-based test: Kiro runs property-based tests only in the IDE. Use `arbBytesDuration` (durations around 15 000 ms, never finishing, late results at any later time including after a second open, fetches that fail before 15 000 ms with a network error or any non-success status including a missing bundled file, and a second open after a stop or failure). The outcome is `read_timeout` or `fetch_timeout` exactly above 15 000 ms and `fetch_failed` on failure, late bytes never reach an importer, no Import_Worker is created (counting constructor), no engine load starts, the `AbortController` is aborted for a fetch, a loaded workbook is kept or the empty state shows, and a retry starts from the beginning with nothing carried over.
