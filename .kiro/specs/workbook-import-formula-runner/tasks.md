@@ -420,7 +420,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 9.1, 9.4, 9.5, 9.13**
     - Property-based test: Kiro runs property-based tests only in the IDE. Unsupported functions at any depth (including `LOOKUP`, `INDIRECT` and calls inside `IFERROR`), unsupported functions reached through names and chains, and dependents of marked cells: each has the right mark, no `errorValue` Finding, and a scenario output of `cannotTest` whose reasons include the right one. Repeat with a fake registry that registers `LOOKUP`. `INDIRECT` is `unsupportedFunction` and not `volatile`.
 
-  - [ ] 17.13 Write property test for error values
+  - [x] 17.13 Write property test for error values
     - **Property 18: Error values are reported with their code, and only for unmarked cells**
     - **Validates: Requirements 10.1, 10.2, 10.6**
     - Property-based test: Kiro runs property-based tests only in the IDE. Formulas that produce each of `#DIV/0!`, `#VALUE!`, `#REF!`, `#N/A`, `#NUM!` and `#NAME?` in an unmarked cell give the same code in the `errorValue` Finding and in the scenario `error` result; any marked cell, including a `VLOOKUP` over a one-cell table that returns `#VALUE!`, has no `errorValue` Finding.
