@@ -119,10 +119,37 @@ describe('engine host: load and run through the real facade', () => {
     const bad = handleEngineRequest(engine, {
       id: 2,
       type: 'run',
-      request: { inputs: [{ sheet: 'Nope', address: 'A1', value: 1 }], outputs: [] },
+      request: {
+        inputs: [
+          { sheet: 'Sheet1', address: 'A1', value: 2 },
+          { sheet: 'Nope', address: 'A1', value: 1 },
+        ],
+        outputs: [
+          { sheet: 'Sheet1', address: 'A1' },
+          { sheet: 'Sheet1', address: 'A0' },
+        ],
+      },
     });
-    expect(bad.type).toBe('rejected');
-    expect(bad.id).toBe(2);
+    // Every invalid item, inputs first, in request order (requirement 8; PR #32 review round 1,
+    // should fix 3: a host that forwarded only the first item passed the old assertions).
+    expect(bad).toStrictEqual({
+      id: 2,
+      type: 'rejected',
+      rejection: {
+        code: 'invalid_request',
+        items: [
+          { list: 'inputs', position: 2, requestPosition: 2, sheet: 'Nope', address: 'A1', reasons: ['unknown_sheet'] },
+          {
+            list: 'outputs',
+            position: 2,
+            requestPosition: 4,
+            sheet: 'Sheet1',
+            address: 'A0',
+            reasons: ['invalid_address'],
+          },
+        ],
+      },
+    });
     const good = handleEngineRequest(engine, {
       id: 3,
       type: 'run',
