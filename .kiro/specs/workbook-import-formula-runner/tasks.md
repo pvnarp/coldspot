@@ -556,7 +556,7 @@ Conventions that apply to every task:
     - Unit tests on the exported pure parts: the emitted file text, the meta injection happens in production and not in development. Run `docker compose run --rm dev npm run build` and check that `dist/_headers` exists and contains one `/*` rule. Record that nothing was deployed, so the Netlify behavior for the worker script path under `/assets/` is unverified here. The owner checks it with `curl -sI` after the first deploy (not a task).
     - _Requirements: 16.9, 16.10_
 
-  - [ ] 22.3 Write the source scan test
+  - [x] 22.3 Write the source scan test
     - Create `src/security/sourceScan.test.ts`: fail when `fetch(`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`, `importScripts`, a dynamic `import(` of a non-relative specifier, or `console.` appears in `src/` outside `src/net/fetchSample.ts` and `src/log/safeLog.ts`. The lockdown module may name the five disabled APIs to replace them and is the one named exception for that. Include a self-test that the scan catches a planted violation.
     - _Requirements: 5.3, 16.2, 16.4, 16.6_
 
