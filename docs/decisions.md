@@ -3,6 +3,13 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-25: Websockets in the dev policy only to the hot-reload server
+
+The owner's call (IAC-623, a PR #36 follow-up), in their words: "go with allowing websockets only to the hot-reload server in the dev policy, not any ws: or wss: address. Change csp.test.ts to match, failing test first, and ship it as a small fix".
+
+- The development `connect-src` is `'self' ws://localhost:5173 ws://127.0.0.1:5173`, the addresses where Vite's hot-reload client opens its websocket. `vite.config.ts` pins the dev server to port 5173 with `strictPort`.
+- The assertion in `src/security/csp.test.ts` that the dev policy contains `ws:` is replaced by an exact check, with the owner's approval (AGENTS.md rule 7). The production policy is unchanged.
+
 ## 2026-11-25: IAC-620 review calls
 
 Calls asked after the Codex reviews of the IAC-620 spec pass (head `c9b781a`).

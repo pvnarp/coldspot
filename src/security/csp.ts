@@ -29,6 +29,19 @@ const PRODUCTION_POLICY: Policy = [
   { name: 'frame-ancestors', sources: ["'none'"] },
 ];
 
+// The port `vite dev` listens on. vite.config.ts pins it with strictPort, so the
+// server stops rather than move to a port the development policy does not allow.
+export const DEV_SERVER_PORT = 5173;
+
+// Vite's hot-reload client opens its websocket at the page's own host and port.
+// The dev server is opened as localhost or 127.0.0.1, so those two websocket
+// addresses are the only ones allowed (owner call 2026-11-25, IAC-623); no bare
+// ws: or wss: scheme source, which would allow any address.
+const HOT_RELOAD_SOCKETS: readonly string[] = [
+  `ws://localhost:${DEV_SERVER_PORT}`,
+  `ws://127.0.0.1:${DEV_SERVER_PORT}`,
+];
+
 // The React plugin injects an inline preamble script and Vite injects inline
 // styles, and HMR uses a websocket to the dev server. Nothing else is relaxed:
 // frame-ancestors stays 'none', and images and workers stay 'self' (PR #36
@@ -39,7 +52,7 @@ const DEVELOPMENT_POLICY: Policy = [
   { name: 'style-src', sources: ["'self'", "'unsafe-inline'"] },
   { name: 'img-src', sources: ["'self'"] },
   { name: 'font-src', sources: ["'self'"] },
-  { name: 'connect-src', sources: ["'self'", 'ws:', 'wss:'] },
+  { name: 'connect-src', sources: ["'self'", ...HOT_RELOAD_SOCKETS] },
   { name: 'worker-src', sources: ["'self'"] },
   { name: 'manifest-src', sources: ["'self'"] },
   { name: 'object-src', sources: ["'none'"] },
