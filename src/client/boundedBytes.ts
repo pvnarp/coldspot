@@ -53,7 +53,7 @@ export function boundedBytes(source: BytesSource, deps: BoundedBytesDeps): Promi
     }, limitMs);
     // A result read after the limit is a stop, even when it is handled before the overdue timer
     // (PR #34 review round 1, blocking 6).
-    const late = (): boolean => pastLimit(timer, startedAt, limitMs);
+    const late = (): boolean => pastLimit(timer, startedAt, { keptUpToMs: BYTES_TIMEOUT_MS });
 
     let pending: Promise<ArrayBuffer>;
     try {

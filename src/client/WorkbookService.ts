@@ -8,7 +8,7 @@ import type { SampleId } from '../samples/manifest';
 import { fetchSample } from '../net/fetchSample';
 import { boundedBytes } from './boundedBytes';
 import type { BytesOutcome, BytesSource } from './boundedBytes';
-import { EngineClient, EngineFailureError } from './EngineClient';
+import { EngineClient, EngineFailureError, ScenarioRejectedError } from './EngineClient';
 import { ImportClient } from './ImportClient';
 import { initialWorkbookState, workbookReducer } from './workbookState';
 import type { WorkbookEvent, WorkbookState } from './workbookState';
@@ -76,6 +76,11 @@ export class WorkbookService {
   private attempt = 0;
   private busy = false;
   private notifiedWhileBusy = false;
+  private disposed = false;
+  // Counts the engine's failure events, so a load that answers just before a failure (a queued
+  // run that fails as soon as the load answers) does not publish a workbook on a stopped engine
+  // (PR #34 review round 2, blocking 1).
+  private engineFailures = 0;
   private readonly unsubscribes: (() => void)[] = [];
 
   constructor(options: WorkbookServiceOptions = {}) {
@@ -93,6 +98,7 @@ export class WorkbookService {
     // One failure event per failure, whatever the phase (load or run): log it and discard.
     this.unsubscribes.push(
       this.engine.onFailure((failure) => {
+        this.engineFailures += 1;
         logEngineFailure(failure);
         this.dispatch({ type: 'engineFailed', failure });
       }),
@@ -101,7 +107,11 @@ export class WorkbookService {
 
   // Stops listening to the clients, so a client shared with a later service is logged once (PR #34
   // review round 1, should fix 6).
+  // An open in flight stops at its next step, so it loads nothing into a shared engine, and later
+  // opens are ignored (PR #34 review round 2, should fix 1).
   dispose(): void {
+    this.disposed = true;
+    this.attempt += 1;
     for (const unsubscribe of this.unsubscribes.splice(0)) unsubscribe();
     this.listeners.clear();
   }
@@ -125,13 +135,18 @@ export class WorkbookService {
   // Runs a scenario on the loaded workbook. A failure reaches the failure listener of the
   // constructor, which discards the workbook and its Findings (13.6).
   runScenario(request: ScenarioRequest): Promise<ScenarioOutcome> {
+    // With no Web Workers nothing is loaded, and the engine is not tried again: one failure, one
+    // record (PR #34 review round 2, blocking 3).
+    if (this.current.engineFailure?.kind === 'unsupported_browser') {
+      return Promise.reject(new ScenarioRejectedError({ code: 'no_workbook' }));
+    }
     return this.engine.runScenario(request);
   }
 
   async open(source: OpenSource): Promise<void> {
     // Reading of the design: while one open is loading, further opens are ignored. An empty file
     // list has nothing to open and is ignored too (no rejection code covers it).
-    if (this.busy) return;
+    if (this.busy || this.disposed) return;
     if (source.kind === 'files' && source.files.length === 0) return;
     this.busy = true;
     this.attempt += 1;
@@ -170,8 +185,10 @@ export class WorkbookService {
       return this.reject(imported.rejection);
     }
     try {
+      const failuresBefore = this.engineFailures;
       const outcome = await this.engine.load(imported.model, imported.notices);
       if (this.attempt !== mine) return undefined;
+      if (this.engineFailures !== failuresBefore) return undefined;
       if (outcome.status === 'loaded') {
         return { type: 'loaded', workbook: { summary: outcome.summary, findings: outcome.findings } };
       }
@@ -220,6 +237,9 @@ export class WorkbookService {
 
   private notify(): void {
     this.notifiedWhileBusy = this.busy;
-    for (const listener of [...this.listeners]) listener(this.current);
+    // Every listener gets this state, even when one of them starts another open (PR #34 review
+    // round 2, blocking 4).
+    const state = this.current;
+    for (const listener of [...this.listeners]) listener(state);
   }
 }

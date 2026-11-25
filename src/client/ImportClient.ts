@@ -149,6 +149,7 @@ export class ImportClient {
       // A timer fires at its time, so it is set one millisecond past the limit: an answer at
       // 30 000 ms succeeds and one at 30 001 ms is a timeout (3.10, Property 32).
       timeoutMs: IMPORT_TIMEOUT_MS + 1,
+      edge: { keptUpToMs: IMPORT_TIMEOUT_MS },
       ids: this.ids,
       failures: {
         error: { kind: 'unreadable', code: 'worker_error' },

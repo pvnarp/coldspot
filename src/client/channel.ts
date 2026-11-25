@@ -21,11 +21,18 @@ export const systemTimer: Timer = {
   now: () => performance.now(),
 };
 
-// True when `startedAt` is known and `limitMs` or more has passed on the timer's clock. The limit
-// is the one the timer was set to, so the clock and the timer agree on the edge.
-export function pastLimit(timer: Timer, startedAt: number | undefined, limitMs: number): boolean {
+// The edge of a limit: `failsAtMs` fails at that time (the engine fails at 10 000 ms), and
+// `keptUpToMs` keeps a result at that time and fails any time after it, fractions of a millisecond
+// included (an import at 30 000 ms is kept, at 30 000.5 ms it is not: PR #34 review round 2,
+// blocking 2).
+export type LimitEdge = { failsAtMs: number } | { keptUpToMs: number };
+
+// True when `startedAt` is known and the time on the timer's clock is past the edge. A timer with
+// no clock is never late here; its own callback is the limit.
+export function pastLimit(timer: Timer, startedAt: number | undefined, edge: LimitEdge): boolean {
   if (timer.now === undefined || startedAt === undefined) return false;
-  return timer.now() - startedAt >= limitMs;
+  const elapsed = timer.now() - startedAt;
+  return 'failsAtMs' in edge ? elapsed >= edge.failsAtMs : elapsed > edge.keptUpToMs;
 }
 
 export interface WorkerHandlers {
@@ -62,6 +69,8 @@ export function responseId(data: unknown): number | undefined {
 export interface ChannelOptions<F> {
   timer: Timer;
   timeoutMs: number;
+  // The edge an answer is checked against when it arrives. By default it fails at `timeoutMs`.
+  edge?: LimitEdge;
   ids: RequestIds;
   // The failure for each way a connection can break without an answer.
   failures: { error: F; messageerror: F; timeout: F; send: F };
@@ -89,11 +98,20 @@ interface Waiting {
   reject: (error: Error) => void;
 }
 
+interface InFlight {
+  id: number;
+  waiting: Waiting;
+  handle: unknown;
+  // Set once the builder returns.
+  request?: unknown;
+  startedAt: number | undefined;
+}
+
 export class Channel<F> {
   private readonly worker: WorkerLike;
   private readonly options: ChannelOptions<F>;
   private readonly queue: Waiting[] = [];
-  private inFlight: { id: number; waiting: Waiting; handle: unknown; request: unknown; startedAt: number | undefined } | undefined;
+  private inFlight: InFlight | undefined;
   private closedWith: Error | undefined;
 
   constructor(worker: WorkerLike, options: ChannelOptions<F>) {
@@ -158,12 +176,15 @@ export class Channel<F> {
     const handle = this.options.timer.set(() => {
       if (this.inFlight?.id === id) this.fail(this.options.failures.timeout);
     }, this.options.timeoutMs);
-    const request = waiting.make(id);
-    this.inFlight = { id, waiting, handle, request, startedAt: this.options.timer.now?.() };
+    const inFlight: InFlight = { id, waiting, handle, startedAt: this.options.timer.now?.() };
+    this.inFlight = inFlight;
     try {
-      this.worker.postMessage(request, waiting.transfer);
+      // Built inside the try, so a builder that throws fails the request like a failed post (PR
+      // #34 review round 2, should fix 2).
+      inFlight.request = waiting.make(id);
+      this.worker.postMessage(inFlight.request, waiting.transfer);
     } catch {
-      // The request could not be copied or posted. The error is not read: its text is the
+      // The request could not be built, copied or posted. The error is not read: its text is the
       // library's, and the request is not delivered.
       this.fail(this.options.failures.send);
     }
@@ -174,7 +195,7 @@ export class Channel<F> {
     const inFlight = this.inFlight;
     if (inFlight !== undefined && responseId(data) === inFlight.id) {
       // An answer read after the limit is a timeout, whichever callback runs first.
-      if (pastLimit(this.options.timer, inFlight.startedAt, this.options.timeoutMs)) {
+      if (pastLimit(this.options.timer, inFlight.startedAt, this.options.edge ?? { failsAtMs: this.options.timeoutMs })) {
         this.fail(this.options.failures.timeout);
         return;
       }
