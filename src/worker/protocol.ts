@@ -22,14 +22,16 @@ export const FAULT_CODES: readonly FaultCode[] = Object.freeze([
   'license',
   'unexpected_message',
   'network_disabled',
+  'rules_exception',
 ] as const satisfies readonly FaultCode[]);
 
-export type FaultCategory = 'engine' | 'import' | 'protocol';
+export type FaultCategory = 'engine' | 'import' | 'protocol' | 'rules';
 
 export const FAULT_CATEGORIES: readonly FaultCategory[] = Object.freeze([
   'engine',
   'import',
   'protocol',
+  'rules',
 ] as const satisfies readonly FaultCategory[]);
 
 // A fault response carries no Cell_Results and no Run_Duration.

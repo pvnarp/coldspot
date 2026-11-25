@@ -235,8 +235,9 @@ describe('protocol messages', () => {
       'license',
       'unexpected_message',
       'network_disabled',
+      'rules_exception',
     ];
     expect([...FAULT_CODES]).toEqual(codes);
-    expect([...FAULT_CATEGORIES]).toEqual(['engine', 'import', 'protocol']);
+    expect([...FAULT_CATEGORIES]).toEqual(['engine', 'import', 'protocol', 'rules']);
   });
 });

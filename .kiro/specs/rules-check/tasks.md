@@ -56,7 +56,7 @@ Conventions that apply to every task:
     - The mount of `<RulesPanel/>` in `App.tsx`, which CR-3 also names, is task 23.4.
     - _Requirements: 8.3, 15.4_
 
-  - [ ] 3.2 Widen the fault type for the rules code (CR-5)
+  - [x] 3.2 Widen the fault type for the rules code (CR-5)
     - In `src/model/rejections.ts`, where `FaultCode` is defined, add the code `'rules_exception'`. In `src/worker/protocol.ts`, which re-exports `FaultCode`, add the code to `FAULT_CODES` and add the category `'rules'` to `FaultCategory` and `FAULT_CATEGORIES` (and so to `Fault`). In `src/log/safeLog.ts`, accept them in `logFault`.
     - Unit tests: `logFault({ category: 'rules', code: 'rules_exception' })` writes exactly one record made only of the category and the code; handing it an object with extra fields still writes only those two; existing categories and codes behave as before.
     - Spec 1 tests that pin the old lists: update `src/worker/protocol.test.ts` ("lists exactly the fault codes and categories of the design", around line 239) so the exact code list ends with `'rules_exception'` and the category list is `['engine', 'import', 'protocol', 'rules']`; update `src/log/safeLog.test.ts` ("has the log codes of the design table", around line 151) so the log codes are the new `FAULT_CODES` plus the six more and the count is 14, not 13. Read both tests to confirm the lines and shapes first. If another exact list of codes or categories fails because of this change, update it the same way and report it. The owner approved these updates on 2026-11-25 ("Yes, update them", IAC-620 round 1; AGENTS.md rule 7). Change nothing else in those tests, and report each edit.

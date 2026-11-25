@@ -52,7 +52,8 @@ export type FaultCode =
   | 'out_of_memory'
   | 'license'
   | 'unexpected_message'
-  | 'network_disabled';
+  | 'network_disabled'
+  | 'rules_exception';
 
 export type EngineFailure =
   | { kind: 'worker_error' }
