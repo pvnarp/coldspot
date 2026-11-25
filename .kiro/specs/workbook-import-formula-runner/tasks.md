@@ -493,7 +493,7 @@ Conventions that apply to every task:
     - Unit tests with a stubbed `fetch`: the URL is built from the manifest only, the options are set, a 404 and a network error both fail, the signal is passed.
     - _Requirements: 2.3, 2.5, 16.2, 16.3_
 
-  - [ ] 20.6 Implement bounded read and fetch
+  - [x] 20.6 Implement bounded read and fetch
     - Create `src/client/boundedBytes.ts` per Decision 14: `boundedBytes(source, deps)` makes a fresh attempt every call (new timer of `BYTES_TIMEOUT_MS`, new `AbortController`, new `stopped` flag). A `File` read is raced against the timer (`file.arrayBuffer()` cannot be cancelled): on expiry set `stopped`, resolve `read_timeout` and stop waiting, and a late result is discarded without storing it. A sample fetch passes the signal, aborts on expiry, and resolves `fetch_timeout`. A network error or non-success response resolves `fetch_failed`, aborts the fetch, and discards late bytes. A `File` read that rejects is `unreadable`. Timers are injected.
     - Unit tests with a fake clock, a fake `File` and a fake fetch at 14 999, 15 000 and 15 001 ms, never finishing, a late result after a second open, and an abort error after a stop being ignored.
     - _Requirements: 2.5, 3.11, 3.12, 3.13, 3.14, 3.15, 3.16, 3.17_
