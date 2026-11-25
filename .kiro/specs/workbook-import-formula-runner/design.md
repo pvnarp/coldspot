@@ -1663,7 +1663,7 @@ Unit tests and property-based tests are both needed. Property tests cover the un
 
 ### Limits of the tests
 
-- Property 5 compares the engine with a small reference evaluator. Property 9 compares the engine with itself (a run against the same request on a fresh load of the original model). Property 13 compares an output with the value assigned to it. They do not check HyperFormula against any other implementation.
+- Property 5 compares the engine with a small reference evaluator. Property 9 compares the engine with itself (a run against the same request on a fresh load of the original model). Property 13 compares an output with the value assigned to it. Only Property 5 compares HyperFormula with another implementation, and only for the small arithmetic grammar of the reference evaluator.
 - Nothing here compares results with Excel or LibreOffice.
 - The tests use handcrafted and SheetJS-written files. Files written by spreadsheet programs were not available to this design pass.
 - The browser tests run Chromium only, behind a test server that applies the `/*` rule of `_headers`. They do not run Firefox or Safari, and they do not reproduce Netlify's own rule matching.
