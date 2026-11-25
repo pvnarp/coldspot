@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { CellModel, WorkbookModel } from '../model/workbook';
 import { arbWorkbookModel } from '../testing/arbWorkbook';
 import { FormulaEngine } from './FormulaEngine';
+import { runFixedSample } from '../testing/fixedSample';
 
 // Limit: this property runs through Vitest in the container (the session is headless), not in the
 // Kiro IDE. It shows that the facade answers from the model's text for the formula shapes below.
@@ -119,46 +120,61 @@ describe('Property 4 generator', () => {
   });
 });
 
+interface Tally {
+  loadedRuns: number;
+  formulaChecks: number;
+  prefixedChecks: number;
+  rewrittenChecks: number;
+}
+
+// Coverage floors are counted over a fixed-seed sample of the same generator, so they do not
+// depend on the run's seed (task 18.3). They run through fast-check, so a failure there is shrunk
+// (PR #31 review round 1, should fix 3). The random cases below still run every check.
+const FLOOR_RUNS = 200;
+
+function checkModel(tally: Tally, model: WorkbookModel): void {
+  const engine = new FormulaEngine();
+  const outcome = engine.load(model);
+  if (outcome.status !== 'loaded') {
+    for (const sheet of model.sheets) {
+      for (const cell of sheet.cells) {
+        expect(engine.formulaTextOf(sheet.name, cell.address)).toBeUndefined();
+      }
+    }
+    return;
+  }
+  tally.loadedRuns += 1;
+  for (const sheet of model.sheets) {
+    for (const cell of sheet.cells) {
+      if (cell.kind === 'formula') {
+        tally.formulaChecks += 1;
+        if (cell.formula.includes('_xlfn.')) tally.prefixedChecks += 1;
+        if (cell.formula.includes('OFFSET(') || cell.formula.includes(' ')) tally.rewrittenChecks += 1;
+        expect(engine.formulaTextOf(sheet.name, cell.address)).toBe(cell.formula);
+        // Sheet name by another case and an address with dollar signs give the same text.
+        expect(engine.formulaTextOf(sheet.name.toUpperCase(), cell.address.toLowerCase())).toBe(
+          cell.formula,
+        );
+      } else {
+        expect(engine.formulaTextOf(sheet.name, cell.address)).toBeUndefined();
+      }
+    }
+  }
+}
+
 describe('formulaTextOf', () => {
   // Feature: workbook-import-formula-runner, Property 4: The engine reports the model's formula text
   it('returns exactly the model text for every formula cell and nothing for other cells', () => {
-    let loadedRuns = 0;
-    let formulaChecks = 0;
-    let prefixedChecks = 0;
-    let rewrittenChecks = 0;
-
     fc.assert(
       fc.property(arbModel, (model) => {
-        const engine = new FormulaEngine();
-        const outcome = engine.load(model);
-        if (outcome.status !== 'loaded') {
-          for (const sheet of model.sheets) {
-            for (const cell of sheet.cells) {
-              expect(engine.formulaTextOf(sheet.name, cell.address)).toBeUndefined();
-            }
-          }
-          return;
-        }
-        loadedRuns += 1;
-        for (const sheet of model.sheets) {
-          for (const cell of sheet.cells) {
-            if (cell.kind === 'formula') {
-              formulaChecks += 1;
-              if (cell.formula.includes('_xlfn.')) prefixedChecks += 1;
-              if (cell.formula.includes('OFFSET(') || cell.formula.includes(' ')) rewrittenChecks += 1;
-              expect(engine.formulaTextOf(sheet.name, cell.address)).toBe(cell.formula);
-              // Sheet name by another case and an address with dollar signs give the same text.
-              expect(engine.formulaTextOf(sheet.name.toUpperCase(), cell.address.toLowerCase())).toBe(
-                cell.formula,
-              );
-            } else {
-              expect(engine.formulaTextOf(sheet.name, cell.address)).toBeUndefined();
-            }
-          }
-        }
+        checkModel({ loadedRuns: 0, formulaChecks: 0, prefixedChecks: 0, rewrittenChecks: 0 }, model);
       }),
       { numRuns: 200 },
     );
+
+    const floor: Tally = { loadedRuns: 0, formulaChecks: 0, prefixedChecks: 0, rewrittenChecks: 0 };
+    runFixedSample(arbModel, FLOOR_RUNS, (model) => checkModel(floor, model));
+    const { loadedRuns, formulaChecks, prefixedChecks, rewrittenChecks } = floor;
 
     expect(loadedRuns).toBeGreaterThanOrEqual(100);
     expect(formulaChecks).toBeGreaterThan(100);

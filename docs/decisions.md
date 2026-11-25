@@ -3,6 +3,12 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-25: Carry PR #30 round 3 items into the next spec pass
+
+After the third Codex round of pull request #30, the owner wrote: "Yes, squash-merge PR #30 at 534991f. Then check main shows Verified, delete the branches, fetch with prune, gate main, and start group 18 under the same goal rules. Carry Nit 2 and the Properties 23 and 31 design text into the next Kiro spec pass."
+
+Nit 2 of round 3: Properties 4, 11, 12, 13, 14, 15, 18 and 31 assert coverage counts that depend on the random sample (Codex found no failing seed and did not estimate rates). The Properties 23 and 31 design text does not yet mention the volatile-name case that the decision "Lookup arguments that use volatile names" added to tasks 16.3 and 17.15. Kiro writes both into the spec on the group 18 branch, and the Nit 2 work becomes task 18.3.
+
 ## 2026-11-25: Lookup arguments that use volatile names
 
 The owner was asked, for pull request #30 (Codex round 2, blocking 1 follow-up): "A gap Kiro found in today's 'Lookup arguments that read volatile cells' decision: the design still says 'A volatile function reached only through a defined name is not looked for.' So MATCH(2,A1:A3,M) with a name M = IF(RAND()<0.5,"",0) is still evaluated at load, and fresh loads can disagree on matchEmptyText, the same 7.4 break as blocking 1. Should a lookup argument that uses a name whose definition calls a volatile function, directly or through other names, also count as volatile?" The label they chose:

@@ -446,16 +446,21 @@ Conventions that apply to every task:
     - A failing example means the library or the design changed. Report it instead of editing the test.
     - _Requirements: 9.12, 11.11, 6.1, 6.2, 5.5, 10.1_
 
-- [ ] 18. Engine_Worker (`src/worker`)
-  - [ ] 18.1 Implement the engine worker host
+- [x] 18. Engine_Worker (`src/worker`)
+  - [x] 18.1 Implement the engine worker host
     - Create `src/worker/host.ts`: a message handler for a `FormulaEngine` that answers `loaded`, `partial`, `ran`, `rejected` or `fault`. A `ScenarioRejection` is a normal `rejected` answer and does not make a fault. Any other exception, including a `NetworkDisabledError`, `#LIC!` and allocation failure, becomes a `Fault` of category `engine` with a `FaultCode` (`load_exception`, `run_exception`, `restore_exception`, `out_of_memory`, `license`, `unexpected_message`, `network_disabled`). Library `Error` text is dropped and never crosses the boundary. The host passes the `notices` of the `load` message to `FormulaEngine.load(model, notices)` (owner decision 2026-11-25, "Import notices travel in the load message"). In `src/worker/protocol.ts` the `load` request type changes to `{ id: number; type: 'load'; model: WorkbookModel; notices: Finding[] }`, and the plain-data check (`isPlainData`) covers `notices` as it covers `model`. An engine fault from the facade (task 17.4) keeps its own code (`restore_exception`, `run_exception`, or a recognized cause such as `network_disabled` that task 17.4 preserved through a successful restore) and the host answers `fault` and never `ran`, so no Cell_Results and no Run_Duration leave the worker for a failed run (7.9). Responses echo the request `id`.
     - Unit tests with a fake port: load, partial, run, rejection, an engine exception whose message holds a marker string answers a fault without it, an unknown message answers `unexpected_message`, a `NetworkDisabledError` maps to `{ category: 'engine', code: 'network_disabled' }`, and a facade that raises `restore_exception` during a `run` request answers `{ type: 'fault', fault: { category: 'engine', code: 'restore_exception' } }` with no `ran` response, and a `load` message that carries a pivot notice answers `loaded` with that notice among the Findings, in the Finding order.
     - _Requirements: 5.1, 7.9, 16.5, 5.6_
 
-  - [ ] 18.2 Implement the Engine_Worker entry with its lockdown tests
+  - [x] 18.2 Implement the Engine_Worker entry with its lockdown tests
     - Create `src/worker/engine.worker.ts`, which imports `lockdown` first and then wires the host to `self`. Add the per-worker lockdown tests for the Engine_Worker (Node set): load the entry with a fake worker scope; each of the five Disabled_Network_APIs throws when called in the global scope of this worker; the error message holds no marker string, where the test first puts marker strings in the file name, sheet names and cell values of the workbook being handled; an uncaught error of that kind is mapped to a fault with the code `network_disabled`; no request is recorded.
     - The part that the console receives exactly one record and that the UI shows only the generic failure message is tested end to end in task 20.12, and the same set runs in a real worker in task 25.4.
     - _Requirements: 5.6, 16.5, 16.8_
+
+  - [x] 18.3 Make the property coverage floors independent of the random seed
+    - Properties 4, 11, 12, 13, 14, 15, 18 and 31 assert coverage counts that the random sample alone meets (PR #30 review round 3, nit 2; owner decision 2026-11-25, "Carry PR #30 round 3 items into the next spec pass"). Examples are an empty output list, more than ten numeric-text assignments, and every rejection reason. For each of those tests, list the floors it asserts, and meet each through `examples` or a fixed-seed sample of the same generator, per the Testing Strategy bullet "Coverage floors". No floor is lowered or removed, and no property is weakened.
+    - Test: each of the eight files passes when its fast-check seed is fixed to each of at least 20 different values, so no floor depends on the seed. Report the seeds used.
+    - _Requirements: Testing Strategy, "Coverage floors"_
 
 - [ ] 19. Checkpoint - Engine and workers
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.

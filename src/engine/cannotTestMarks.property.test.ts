@@ -18,6 +18,7 @@ import { FormulaEngine } from './FormulaEngine';
 import { buildEngine } from './hyperformulaAdapter';
 import type { EngineInstance } from './hyperformulaAdapter';
 import type { EngineBuilder } from './loadWorkbook';
+import { runFixedSample } from '../testing/fixedSample';
 
 // Run through Vitest in the container (headless session), not in the Kiro IDE.
 //
@@ -384,7 +385,7 @@ describe('Property 31: cannot-test marks', () => {
 
   // Feature: workbook-import-formula-runner, Property 31: A cell carries one mark for each reason that applies, in the order of 9.2
   it('carries exactly one mark for each planted reason, in the order of 9.2, and none for an unplanted one', () => {
-    const seen: Record<CannotTestReason['type'], number> = {
+    const newSeen = (): Record<CannotTestReason['type'], number> => ({
       unparsable: 0,
       arrayFormula: 0,
       unsupportedFunction: 0,
@@ -398,8 +399,22 @@ describe('Property 31: cannot-test marks', () => {
       matchEmptyText: 0,
       oneCellLookup: 0,
       upstream: 0,
+    });
+    type Extra = {
+      severalOfOneRank: number;
+      ownAndUpstream: number;
+      circularBesideOthers: number;
+      refusedInCycle: number;
+      empty: number;
+      diamond: number;
+      plainValue: number;
+      selfReference: number;
+      intoCycle: number;
+      nameInTableExpression: number;
+      nameChainToIndex: number;
+      scopedNameWithOffset: number;
     };
-    const extra = {
+    const newExtra = (): Extra => ({
       severalOfOneRank: 0,
       ownAndUpstream: 0,
       circularBesideOthers: 0,
@@ -413,11 +428,17 @@ describe('Property 31: cannot-test marks', () => {
       nameInTableExpression: 0,
       nameChainToIndex: 0,
       scopedNameWithOffset: 0,
-    };
+    });
+    const seen = newSeen();
+    const extra = newExtra();
 
     // The plan, rendered and loaded. Each cell is checked against the reasons the plan requires.
-    fc.assert(
-      fc.property(arbFormulaFeatures, (features) => {
+    const runPlan = (
+      features: FormulaFeatures,
+      seen: Record<CannotTestReason['type'], number>,
+      extra: Extra,
+    ): void => {
+      {
         const text = renderFormulaFeatures(features);
         const d1 = expectedReasons(features, SHEET, features.array);
         const marked = d1.length > 0;
@@ -484,25 +505,33 @@ describe('Property 31: cannot-test marks', () => {
         }
         if (features.lookups.some((l) => l.table === 'nameIndexChain')) extra.nameChainToIndex += 1;
         if (usesName('Scp') && /offset\(/i.test(text)) extra.scopedNameWithOffset += 1;
+      }
+    };
+    // Each new shape is run once for certain, beside the random plans (should fix 8).
+    const EXAMPLES: [FormulaFeatures][] = [
+      [{ ...emptyPlan(), names: [{ name: 'DiaTop', lower: false }] }],
+      [{ ...emptyPlan(), names: [{ name: 'Plain', lower: true }] }],
+      [{ ...emptyPlan(), names: [{ name: 'Selfie', lower: false }] }],
+      [{ ...emptyPlan(), names: [{ name: 'IntoCyc', lower: false }] }],
+      [{ ...emptyPlan(), lookups: [{ fn: 'VLOOKUP', lower: false, table: 'nameInIf' }] }],
+      [{ ...emptyPlan(), lookups: [{ fn: 'HLOOKUP', lower: true, table: 'offsetNameInIf' }] }],
+      [{ ...emptyPlan(), lookups: [{ fn: 'VLOOKUP', lower: false, table: 'nameIndexChain' }] }],
+      [{ ...emptyPlan(), names: [{ name: 'Scp', lower: false }], neutral: ['offset(A1,1,0)'] }],
+      [{ ...emptyPlan(), names: [{ name: 'Scp', lower: true }], neutral: ['LEN("OFFSET(")'] }],
+      [{ ...emptyPlan(), names: [{ name: 'Shad', lower: false }] }],
+      [{ ...emptyPlan(), names: [{ name: 'shad', lower: true }, { name: 'VolA', lower: false }] }],
+    ];
+    fc.assert(
+      fc.property(arbFormulaFeatures, (features) => {
+        runPlan(features, newSeen(), newExtra());
       }),
-      // Each new shape is run once for certain, beside the random plans (should fix 8).
-      {
-        numRuns: RUNS,
-        examples: [
-          [{ ...emptyPlan(), names: [{ name: 'DiaTop', lower: false }] }],
-          [{ ...emptyPlan(), names: [{ name: 'Plain', lower: true }] }],
-          [{ ...emptyPlan(), names: [{ name: 'Selfie', lower: false }] }],
-          [{ ...emptyPlan(), names: [{ name: 'IntoCyc', lower: false }] }],
-          [{ ...emptyPlan(), lookups: [{ fn: 'VLOOKUP', lower: false, table: 'nameInIf' }] }],
-          [{ ...emptyPlan(), lookups: [{ fn: 'HLOOKUP', lower: true, table: 'offsetNameInIf' }] }],
-          [{ ...emptyPlan(), lookups: [{ fn: 'VLOOKUP', lower: false, table: 'nameIndexChain' }] }],
-          [{ ...emptyPlan(), names: [{ name: 'Scp', lower: false }], neutral: ['offset(A1,1,0)'] }],
-          [{ ...emptyPlan(), names: [{ name: 'Scp', lower: true }], neutral: ['LEN("OFFSET(")'] }],
-          [{ ...emptyPlan(), names: [{ name: 'Shad', lower: false }] }],
-          [{ ...emptyPlan(), names: [{ name: 'shad', lower: true }, { name: 'VolA', lower: false }] }],
-        ],
-      },
+      { numRuns: RUNS, examples: EXAMPLES },
     );
+    // Coverage floors are counted over the examples and a fixed-seed sample of the same generator,
+    // so they do not depend on the run's seed (task 18.3). They run through fast-check, so a failure
+    // there is shrunk (PR #31 review round 1, should fix 3).
+    for (const [features] of EXAMPLES) runPlan(features, seen, extra);
+    runFixedSample(arbFormulaFeatures, Math.max(RUNS, 300), (features) => runPlan(features, seen, extra));
     // The generator reaches every reason, and the cases the property names.
     for (const [type, count] of Object.entries(seen)) expect(count, type).toBeGreaterThan(0);
     for (const [what, count] of Object.entries(extra)) expect(count, what).toBeGreaterThan(0);

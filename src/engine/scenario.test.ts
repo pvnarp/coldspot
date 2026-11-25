@@ -405,6 +405,43 @@ describe('runScenario: failed runs (7.9)', () => {
     expect(faultOf(() => runScenario(target, marks, request)).code).toBe('network_disabled');
   });
 
+  // PR #31 review round 1, blocking 1: the run wraps any other throw as run_exception, so the
+  // host never saw the allocation failure. The message is matched, never copied.
+  it('keeps out_of_memory when a write fails to allocate and the restore succeeds', () => {
+    const { loaded, marks } = setup();
+    let calls = 0;
+    const target = fake(loaded, {
+      setCells: (w) => {
+        calls += 1;
+        if (calls === 1) throw new RangeError('Invalid array length LIBRARYTEXT');
+        loaded.engine.setCells(w);
+      },
+    });
+    const fault = faultOf(() => runScenario(target, marks, request));
+    expect(fault.code).toBe('out_of_memory');
+    expect(fault.message).not.toContain('LIBRARYTEXT');
+  });
+
+  it('a RangeError that is not an allocation failure stays run_exception', () => {
+    const { loaded, marks } = setup();
+    const target = fake(loaded, {
+      cellValue: () => {
+        throw new RangeError('Maximum call stack size exceeded');
+      },
+    });
+    expect(faultOf(() => runScenario(target, marks, request)).code).toBe('run_exception');
+  });
+
+  it('a failed restore after an allocation failure is restore_exception', () => {
+    const { loaded, marks } = setup();
+    const target = fake(loaded, {
+      setCells: () => {
+        throw new RangeError('Invalid array length');
+      },
+    });
+    expect(faultOf(() => runScenario(target, marks, request)).code).toBe('restore_exception');
+  });
+
   it('raises network_disabled when a network call is made while reading', () => {
     const { loaded, marks } = setup();
     const target = fake(loaded, {

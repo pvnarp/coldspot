@@ -76,7 +76,13 @@ export class FormulaEngine {
       };
       this.active?.loaded.engine.destroy();
     } catch (error) {
-      loaded.engine.destroy();
+      // The failure is what the host reports (step 7), so a destroy that also throws does not
+      // replace it (PR #31 review round 3, should fix 2).
+      try {
+        loaded.engine.destroy();
+      } catch {
+        // Ignored: the original failure is rethrown below.
+      }
       throw error;
     }
     this.active = next;

@@ -11,6 +11,7 @@ import { FormulaEngine } from './FormulaEngine';
 import { buildEngine } from './hyperformulaAdapter';
 import type { EngineContent, EngineInstance, EngineValue } from './hyperformulaAdapter';
 import { ScenarioRejectedError } from './validateRequest';
+import { runFixedSample } from '../testing/fixedSample';
 
 // Every request goes through the `FormulaEngine` facade, as task 17.2 says (PR #30 review round 1,
 // blocking 4): a rejection is the error its `run` throws, and the engine the facade built is read
@@ -147,6 +148,17 @@ describe('request rejection', () => {
     const loaded = load();
     const { facade } = loaded;
     const before = snapshot(loaded);
+
+    // Coverage floors are counted over fixed-seed samples of the same generators, so they do not
+    // depend on the run's seed (task 18.3). They run through fast-check, so a failure there is
+    // shrunk (PR #31 review round 1, should fix 3). The random cases below still run every check.
+    const arbAny = fc.oneof(arbRequest(WORLD), arbValidRequest(WORLD));
+    const arbMixed = fc.tuple(
+      arbValidRequest(WORLD).filter((request) => request.inputs.length > 0),
+      fc.constantFrom({ sheet: 'Nope', address: 'A1' }, { sheet: 'Sheet1', address: 'A0' }, { sheet: 'Sheet1', address: 'ZZZZ1' }),
+      fc.nat(),
+    );
+
     const seen = new Set<ItemReasonCode>();
     let rejected = 0;
     let accepted = 0;
@@ -154,17 +166,17 @@ describe('request rejection', () => {
 
     // 1. The rejection equals the separately written reference, is the only one, and keeps the
     // shape: items in request order, each once, with positions and the sheet and address as written.
-    fc.assert(
-      fc.property(fc.oneof(arbRequest(WORLD), arbValidRequest(WORLD)), (request) => {
+    // Counts go to the tally given, so the random cases count into a throwaway one.
+    const check1 = (request: ScenarioRequest, tally: { seen: Set<ItemReasonCode>; rejected: number; accepted: number; outputItems: number }): void => {
         const expected = referenceValidation(request, REFERENCE_WORLD);
         const actual = rejectionOf(request, facade);
         expect(actual).toEqual(expected);
         if (actual === null) {
-          accepted += 1;
+          tally.accepted += 1;
           return;
         }
         if (actual.code !== 'invalid_request') throw new Error('unexpected rejection code');
-        rejected += 1;
+        tally.rejected += 1;
         const inputCount = request.inputs.length;
         let previous = 0;
         const keys = new Set<string>();
@@ -181,9 +193,9 @@ describe('request rejection', () => {
           if (typeof source.sheet === 'string') expect(item.sheet).toBe(source.sheet);
           if (typeof source.address === 'string') expect(item.address).toBe(source.address);
           expect(new Set(item.reasons).size).toBe(item.reasons.length);
-          for (const reason of item.reasons) seen.add(reason);
+          for (const reason of item.reasons) tally.seen.add(reason);
           if (item.list === 'outputs') {
-            outputItems += 1;
+            tally.outputItems += 1;
             // An Output_Cell can only fail 8.1 and 8.2.
             for (const reason of item.reasons) expect(['unknown_sheet', 'invalid_address']).toContain(reason);
           }
@@ -193,9 +205,18 @@ describe('request rejection', () => {
             expect(item.firstPosition).toBeUndefined();
           }
         }
+    };
+    fc.assert(
+      fc.property(arbAny, (request) => {
+        check1(request, { seen: new Set(), rejected: 0, accepted: 0, outputItems: 0 });
       }),
       { numRuns: 300 },
     );
+    const floor1 = { seen, rejected, accepted, outputItems };
+    runFixedSample(arbAny, 400, (request) => check1(request, floor1));
+    rejected = floor1.rejected;
+    accepted = floor1.accepted;
+    outputItems = floor1.outputItems;
     expect(rejected).toBeGreaterThan(0);
     expect(accepted).toBeGreaterThan(0);
     expect(outputItems).toBeGreaterThan(0);
@@ -215,11 +236,14 @@ describe('request rejection', () => {
     let recasedRuns = 0;
     fc.assert(
       fc.property(arbValidRequest(WORLD), fc.boolean(), (request, upper) => {
-        recasedRuns += request.inputs.length + request.outputs.length;
         expect(rejectionOf(recased(request, upper), facade)).toBeNull();
       }),
       { numRuns: 200 },
     );
+    runFixedSample(fc.tuple(arbValidRequest(WORLD), fc.boolean()), 100, ([request, upper]) => {
+      recasedRuns += request.inputs.length + request.outputs.length;
+      expect(rejectionOf(recased(request, upper), facade)).toBeNull();
+    });
     expect(recasedRuns).toBeGreaterThan(0);
 
     // 3. With no workbook, any request gives no_workbook with no entries.
@@ -247,26 +271,27 @@ describe('request rejection', () => {
     // 5. A request whose inputs are all valid and whose one bad item is an output is rejected
     // before any write (8.6): no call to setCells at all, so a write followed by a rollback fails.
     let mixed = 0;
+    const check5 = ([good, badOutput, at]: [ScenarioRequest, { sheet: string; address: string }, number]): void => {
+      const outputs = [...good.outputs];
+      outputs.splice(at % (outputs.length + 1), 0, badOutput);
+      const request: ScenarioRequest = { inputs: good.inputs, outputs };
+      const writesBefore = writes.count;
+      const rejection = rejectionOf(request, facade);
+      expect(rejection).not.toBeNull();
+      expect(rejection).toEqual(referenceValidation(request, REFERENCE_WORLD));
+      expect(writes.count).toBe(writesBefore);
+      expect(snapshot(loaded)).toEqual(before);
+    };
     fc.assert(
-      fc.property(
-        arbValidRequest(WORLD).filter((request) => request.inputs.length > 0),
-        fc.constantFrom({ sheet: 'Nope', address: 'A1' }, { sheet: 'Sheet1', address: 'A0' }, { sheet: 'Sheet1', address: 'ZZZZ1' }),
-        fc.nat(),
-        (good, badOutput, at) => {
-          const outputs = [...good.outputs];
-          outputs.splice(at % (outputs.length + 1), 0, badOutput);
-          const request: ScenarioRequest = { inputs: good.inputs, outputs };
-          const writesBefore = writes.count;
-          const rejection = rejectionOf(request, facade);
-          expect(rejection).not.toBeNull();
-          expect(rejection).toEqual(referenceValidation(request, REFERENCE_WORLD));
-          expect(writes.count).toBe(writesBefore);
-          expect(snapshot(loaded)).toEqual(before);
-          mixed += 1;
-        },
-      ),
+      fc.property(arbMixed, (c) => {
+        check5(c);
+      }),
       { numRuns: 100 },
     );
+    runFixedSample(arbMixed, 100, (c) => {
+      check5(c);
+      mixed += 1;
+    });
     expect(mixed).toBeGreaterThanOrEqual(100);
   });
 });

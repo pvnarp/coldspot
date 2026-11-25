@@ -9,6 +9,7 @@ import { analyze } from './analyze';
 import { loadWorkbook } from './loadWorkbook';
 import { planLoad } from './planLoad';
 import { runScenario } from './scenario';
+import { runFixedSample } from '../testing/fixedSample';
 
 // Limit: this property runs through Vitest in the container (the session is headless), not in the
 // Kiro IDE. It uses the workbooks of `arbWorkbookModel` and the requests of `arbValidRequest`, so
@@ -33,51 +34,80 @@ const arbCase: fc.Arbitrary<{ model: WorkbookModel; request: ScenarioRequest; ot
       .map(([request, other]) => ({ model, request, other })),
   );
 
+type CaseOf = { model: WorkbookModel; request: ScenarioRequest; other: ScenarioRequest };
+
+interface Flags {
+  compared: boolean;
+  withInputs: boolean;
+  withOutputs: boolean;
+  interleaved: boolean;
+  inputsChangedResults: boolean;
+}
+
+const NO_FLAGS: Flags = {
+  compared: false,
+  withInputs: false,
+  withOutputs: false,
+  interleaved: false,
+  inputsChangedResults: false,
+};
+
+// Runs every check of the property on one case and reports which shapes the case covered.
+function checkCase({ model, request, other }: CaseOf): Flags {
+  if (planLoad(model).failed.length > 0) return NO_FLAGS;
+  const loaded = loadWorkbook(model);
+  try {
+    const marks = analyze(loaded, model).marks;
+
+    const first = runScenario(loaded, marks, request);
+    const second = runScenario(loaded, marks, request);
+    expect(second.results).toEqual(first.results);
+    expect(second.results).toHaveLength(request.outputs.length);
+
+    // The same request after a different request ran in between gives the same results.
+    runScenario(loaded, marks, other);
+    const third = runScenario(loaded, marks, request);
+    expect(third.results).toEqual(first.results);
+
+    // Control: the inputs matter, so equality is not just "nothing happens".
+    const bare = runScenario(loaded, marks, { ...request, inputs: [] });
+    return {
+      compared: true,
+      withInputs: request.inputs.length > 0,
+      withOutputs: request.outputs.length > 0,
+      interleaved: other.inputs.length > 0,
+      inputsChangedResults: JSON.stringify(bare.results) !== JSON.stringify(first.results),
+    };
+  } finally {
+    loaded.engine.destroy();
+  }
+}
+
+// Coverage floors are counted over a fixed-seed sample of the same generator, so they do not
+// depend on the run's seed (task 18.3). They run through fast-check, so a failure there is shrunk
+// (PR #31 review round 1, should fix 3). The random cases below still run every check.
+const FLOOR_RUNS = 200;
+
 describe('scenario idempotence', () => {
   // Feature: workbook-import-formula-runner, Property 11: Runs are idempotent
   it('returns equal results when the same valid request is run twice in a row', () => {
-    let compared = 0;
-    let withInputs = 0;
-    let withOutputs = 0;
-    let interleaved = 0;
-    let inputsChangedResults = 0;
-
     fc.assert(
-      fc.property(arbCase, ({ model, request, other }) => {
-        if (planLoad(model).failed.length > 0) return;
-        const loaded = loadWorkbook(model);
-        try {
-          const marks = analyze(loaded, model).marks;
-
-          const first = runScenario(loaded, marks, request);
-          const second = runScenario(loaded, marks, request);
-          expect(second.results).toEqual(first.results);
-          expect(second.results).toHaveLength(request.outputs.length);
-
-          // The same request after a different request ran in between gives the same results.
-          runScenario(loaded, marks, other);
-          const third = runScenario(loaded, marks, request);
-          expect(third.results).toEqual(first.results);
-
-          compared += 1;
-          if (request.inputs.length > 0) withInputs += 1;
-          if (request.outputs.length > 0) withOutputs += 1;
-          if (other.inputs.length > 0) interleaved += 1;
-          // Control: the inputs matter, so equality is not just "nothing happens".
-          const bare = runScenario(loaded, marks, { ...request, inputs: [] });
-          if (JSON.stringify(bare.results) !== JSON.stringify(first.results)) inputsChangedResults += 1;
-        } finally {
-          loaded.engine.destroy();
-        }
+      fc.property(arbCase, (c) => {
+        checkCase(c);
       }),
       { numRuns: 200 },
     );
 
-    // The generator reaches every case the property claims.
-    expect(compared).toBeGreaterThanOrEqual(100);
-    expect(withInputs).toBeGreaterThan(0);
-    expect(withOutputs).toBeGreaterThan(0);
-    expect(interleaved).toBeGreaterThan(0);
-    expect(inputsChangedResults).toBeGreaterThan(0);
+    // The fixed-seed sample reaches every case the property claims.
+    const flags: Flags[] = [];
+    runFixedSample(arbCase, FLOOR_RUNS, (c) => {
+      flags.push(checkCase(c));
+    });
+    const count = (pick: (f: Flags) => boolean): number => flags.filter(pick).length;
+    expect(count((f) => f.compared)).toBeGreaterThanOrEqual(100);
+    expect(count((f) => f.withInputs)).toBeGreaterThan(0);
+    expect(count((f) => f.withOutputs)).toBeGreaterThan(0);
+    expect(count((f) => f.interleaved)).toBeGreaterThan(0);
+    expect(count((f) => f.inputsChangedResults)).toBeGreaterThan(0);
   }, 300_000);
 });

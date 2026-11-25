@@ -25,7 +25,7 @@ const model: WorkbookModel = {
 const finding = { kind: 'nameConflict', name: 'TRUE', scope: null, message: 'm' } as const;
 
 const engineRequests: EngineRequest[] = [
-  { id: 1, type: 'load', model },
+  { id: 1, type: 'load', model, notices: [finding] },
   {
     id: 2,
     type: 'run',

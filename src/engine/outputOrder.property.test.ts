@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { CellResult, ScenarioRequest } from '../model/results';
 import type { CellModel, WorkbookModel } from '../model/workbook';
 import { FormulaEngine } from './FormulaEngine';
+import { runFixedSample } from '../testing/fixedSample';
 
 // Limit: this property runs through Vitest in the container (the session is headless), not in the
 // Kiro IDE. The reference is the engine itself: the result at each position of a long output list
@@ -89,58 +90,79 @@ function identityOf(listing: Listing): string {
   return `${listing.sheet.toLowerCase()}!${listing.address.replace(/\$/g, '').toUpperCase()}`;
 }
 
+interface Tally {
+  lists: number;
+  withRepeats: number;
+  empty: number;
+  outputsSeen: number;
+  withInputs: number;
+  kinds: Set<string>;
+  spellings: Set<string>;
+}
+
+function newTally(): Tally {
+  return { lists: 0, withRepeats: 0, empty: 0, outputsSeen: 0, withInputs: 0, kinds: new Set(), spellings: new Set() };
+}
+
+const requestOf = (inputs: ScenarioRequest['inputs'], outputs: readonly Listing[]): ScenarioRequest => ({
+  inputs,
+  outputs: outputs.map((listing) => ({ sheet: listing.sheet, address: listing.address })),
+});
+
+// Coverage floors are counted over a fixed-seed sample of the same generators, so they do not
+// depend on the run's seed (task 18.3). They run through fast-check, so a failure there is shrunk
+// (PR #31 review round 1, should fix 3). The random cases below still run every check.
+const FLOOR_RUNS = 200;
+
 describe('results follow the listed outputs', () => {
   // Feature: workbook-import-formula-runner, Property 12: Results follow the listed outputs
   it('returns one result per listed output, in order, and equal results for equal listings', () => {
     const engine = new FormulaEngine();
     expect(engine.load(MODEL).status).toBe('loaded');
 
-    let lists = 0;
-    let withRepeats = 0;
-    let empty = 0;
-    let outputsSeen = 0;
-    const kinds = new Set<string>();
-    const spellings = new Set<string>();
-    let withInputs = 0;
+    const checkCase = (tally: Tally, inputs: ScenarioRequest['inputs'], outputs: readonly Listing[]): void => {
+      const outcome = engine.run(requestOf(inputs, outputs));
+      tally.lists += 1;
+      tally.outputsSeen += outputs.length;
+      if (outputs.length === 0) tally.empty += 1;
+      if (inputs.length > 0) tally.withInputs += 1;
 
-    const requestOf = (inputs: ScenarioRequest['inputs'], outputs: readonly Listing[]): ScenarioRequest => ({
-      inputs,
-      outputs: outputs.map((listing) => ({ sheet: listing.sheet, address: listing.address })),
-    });
+      // 7.1: one result per listed output.
+      expect(outcome.results).toHaveLength(outputs.length);
+
+      const identities = outputs.map(identityOf);
+      if (new Set(identities).size < identities.length) tally.withRepeats += 1;
+
+      const byIdentity = new Map<string, CellResult>();
+      outputs.forEach((listing, index) => {
+        const result = outcome.results[index] as CellResult;
+        tally.kinds.add(result.kind);
+        tally.spellings.add(`${listing.sheet}|${listing.address}`);
+
+        // 7.1: the result at this position is the result of listing this output alone.
+        const alone = engine.run(requestOf(inputs, [listing]));
+        expect(alone.results).toHaveLength(1);
+        expect(result).toEqual(alone.results[0]);
+
+        // 7.6: equal listings give equal entries.
+        const seen = byIdentity.get(identityOf(listing));
+        if (seen === undefined) byIdentity.set(identityOf(listing), result);
+        else expect(result).toEqual(seen);
+      });
+    };
 
     fc.assert(
       fc.property(arbInputs, arbOutputs, (inputs, outputs) => {
-        const outcome = engine.run(requestOf(inputs, outputs));
-        lists += 1;
-        outputsSeen += outputs.length;
-        if (outputs.length === 0) empty += 1;
-        if (inputs.length > 0) withInputs += 1;
-
-        // 7.1: one result per listed output.
-        expect(outcome.results).toHaveLength(outputs.length);
-
-        const identities = outputs.map(identityOf);
-        if (new Set(identities).size < identities.length) withRepeats += 1;
-
-        const byIdentity = new Map<string, CellResult>();
-        outputs.forEach((listing, index) => {
-          const result = outcome.results[index] as CellResult;
-          kinds.add(result.kind);
-          spellings.add(`${listing.sheet}|${listing.address}`);
-
-          // 7.1: the result at this position is the result of listing this output alone.
-          const alone = engine.run(requestOf(inputs, [listing]));
-          expect(alone.results).toHaveLength(1);
-          expect(result).toEqual(alone.results[0]);
-
-          // 7.6: equal listings give equal entries.
-          const seen = byIdentity.get(identityOf(listing));
-          if (seen === undefined) byIdentity.set(identityOf(listing), result);
-          else expect(result).toEqual(seen);
-        });
+        checkCase(newTally(), inputs, outputs);
       }),
       { numRuns: 200 },
     );
+
+    const floor = newTally();
+    runFixedSample(fc.tuple(arbInputs, arbOutputs), FLOOR_RUNS, ([inputs, outputs]) =>
+      checkCase(floor, inputs, outputs),
+    );
+    const { lists, withRepeats, empty, withInputs, outputsSeen, kinds, spellings } = floor;
 
     // A fixed example with a known result shape pins the order, so the comparison above cannot pass
     // on a list that is reversed or sorted.
