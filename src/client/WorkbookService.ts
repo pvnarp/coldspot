@@ -22,10 +22,19 @@ import type { WorkbookEvent, WorkbookState } from './workbookState';
 // Files come from a drop or from a picker as a list. A sample is chosen by manifest id.
 export type OpenSource = { kind: 'files'; files: readonly File[] } | { kind: 'sample'; id: SampleId };
 
+// A sample's id and the file name its workbook is opened under.
+export interface SampleEntry {
+  readonly id: SampleId;
+  readonly fileName: string;
+}
+
 export interface WorkbookServiceOptions {
   engine?: EngineClient;
   importer?: ImportClient;
   readBytes?: (source: BytesSource) => Promise<BytesOutcome>;
+  // The sample names, the manifest by default. A test gives generated names to the manifest ids;
+  // what is fetched is still chosen by id (PR #34 review round 1, should fix 4).
+  samples?: readonly SampleEntry[];
 }
 
 // The console record of each failure (design, Error Handling table). Rejections that the table
@@ -61,6 +70,7 @@ export class WorkbookService {
   private readonly engine: EngineClient;
   private readonly importer: ImportClient;
   private readonly readBytes: (source: BytesSource) => Promise<BytesOutcome>;
+  private readonly samples: readonly SampleEntry[];
   private readonly listeners = new Set<(state: WorkbookState) => void>();
   private current: WorkbookState = initialWorkbookState;
   private attempt = 0;
@@ -72,6 +82,7 @@ export class WorkbookService {
     this.engine = options.engine ?? new EngineClient();
     this.importer = options.importer ?? new ImportClient();
     this.readBytes = options.readBytes ?? ((source): Promise<BytesOutcome> => boundedBytes(source, { fetchSample }));
+    this.samples = options.samples ?? SAMPLE_WORKBOOKS;
     // An Import_Worker failure is an unreadable rejection, and its record is written here (design,
     // Error Handling: `{ category: 'import', code }` for worker failures only).
     this.unsubscribes.push(
@@ -183,7 +194,7 @@ export class WorkbookService {
     source: OpenSource,
   ): { bytesSource: BytesSource; fileName: string } | { rejection: ImportRejection } {
     if (source.kind === 'sample') {
-      const entry = SAMPLE_WORKBOOKS.find((sample) => sample.id === source.id);
+      const entry = this.samples.find((sample) => sample.id === source.id);
       // The id is a manifest id by its type. An id outside the manifest is a failed fetch.
       if (entry === undefined) return { rejection: { code: 'fetch_failed', step: 'fetching the sample' } };
       return { bytesSource: { kind: 'sample', id: source.id }, fileName: entry.fileName };

@@ -34,7 +34,8 @@ const runB1: ScenarioRequest = {
   outputs: [{ sheet: 'Sheet1', address: 'B1' }],
 };
 
-// A fake Import_Worker that answers in a microtask with whatever `answer` builds.
+// A fake Import_Worker that answers in a microtask with whatever `answer` builds, or never answers
+// when it builds undefined.
 class FakeImportWorker implements WorkerLike {
   handlers: WorkerHandlers | undefined;
   terminated = false;
@@ -50,6 +51,7 @@ class FakeImportWorker implements WorkerLike {
     const request = message as { id: number; type: string; bytes: ArrayBuffer; fileName: string };
     this.received.push(request);
     const answer = this.answer(request);
+    if (answer === undefined) return;
     queueMicrotask(() => {
       if (!this.terminated) this.handlers?.message(answer);
     });
@@ -353,22 +355,23 @@ describe('WorkbookService: rejections and partial loads keep the workbook', () =
     expect(ctx.service.state.rejection?.code).toBe('bad_extension');
   });
 
-  it('an import timeout from the importer keeps the workbook and logs one import record', async () => {
-    const ctx = rig();
+  // One service: the workbook loaded before the timed-out import is the one kept (PR #34 review
+  // round 1, should fix 2; the earlier version used a second service and could not see it lost).
+  it('an import timeout keeps the workbook loaded before in the same service and logs one import record', async () => {
+    const ctx = rig({
+      importAnswer: (request) => (request.fileName === 'b.xlsx' ? undefined : { id: request.id, type: 'imported', model: book(), notices: [] }),
+    });
     await ctx.service.open(files(fakeFile('a.xlsx')));
     const loaded = ctx.service.state.current;
-    const silent = new ImportClient({
-      createWorker: (): WorkerLike => ({ connect: (): void => undefined, postMessage: (): void => undefined, terminate: (): void => undefined }),
-    });
-    const service = new WorkbookService({ engine: ctx.engineClient, importer: silent, readBytes: () => Promise.resolve({ status: 'bytes', bytes: new ArrayBuffer(8) }) });
-    const opened = service.open(files(fakeFile('b.xlsx')));
+    expect(loaded).not.toBeNull();
+    const opened = ctx.service.open(files(fakeFile('b.xlsx')));
     await vi.advanceTimersByTimeAsync(30000);
-    expect(service.state.phase).toBe('loading');
+    expect(ctx.service.state.phase).toBe('loading');
     await vi.advanceTimersByTimeAsync(1);
     await opened;
-    expect(service.state.rejection).toEqual({ code: 'import_timeout', limitMs: 30000 });
-    expect(service.state.current).toBeNull();
-    expect(loaded).not.toBeNull();
+    expect(ctx.service.state.rejection).toEqual({ code: 'import_timeout', limitMs: 30000 });
+    expect(ctx.service.state.current).toBe(loaded);
+    expect(ctx.service.state.phase).toBe('ready');
     expect(records()).toEqual([{ category: 'import', code: 'timeout' }]);
   });
 
@@ -414,6 +417,9 @@ describe('WorkbookService: an engine failure during a load discards everything',
     ['a worker messageerror', { onRequest: () => 'messageerror' }, { kind: 'worker_error' }, 'worker_error'],
     ['a fault load_exception', { engine: new FormulaEngine({ build: () => { throw new Error(MARKER); } }) }, { kind: 'fault', code: 'load_exception' }, 'load_exception'],
     ['a fault out_of_memory', { onRequest: faultAnswer('out_of_memory') }, { kind: 'fault', code: 'out_of_memory' }, 'out_of_memory'],
+    // Task 20.10 names these replies too (PR #34 review round 1, should fix 1).
+    ['a fault run_exception', { onRequest: faultAnswer('run_exception') }, { kind: 'fault', code: 'run_exception' }, 'run_exception'],
+    ['a fault restore_exception', { onRequest: faultAnswer('restore_exception') }, { kind: 'fault', code: 'restore_exception' }, 'restore_exception'],
   ];
 
   it.each(cases)('%s gives the empty state, the failure and one console record', async (_name, options, failure, code) => {
@@ -424,6 +430,29 @@ describe('WorkbookService: an engine failure during a load discards everything',
     expect(records()).toEqual([{ category: 'engine', code }]);
     expect(describeEngineFailure(failure)).not.toContain(MARKER);
     expect(JSON.stringify([service.state, records()])).not.toContain(MARKER);
+  });
+
+  // The same failures on a replacement load: the workbook loaded before is discarded too, not kept
+  // (PR #34 review round 1, should fix 1). Silence is its own case below, the timeout.
+  const second = (action: FakeAction | ((message: unknown) => FakeAction)): FakeWorkerOptions => ({
+    onRequest: (message, index) => (index === 1 ? (typeof action === 'function' ? action(message) : action) : 'host'),
+  });
+  const replacements: [string, FakeWorkerOptions, EngineFailure, string][] = [
+    ['a worker error', second('error'), { kind: 'worker_error' }, 'worker_error'],
+    ['a worker messageerror', second('messageerror'), { kind: 'worker_error' }, 'worker_error'],
+    ...(['load_exception', 'out_of_memory', 'run_exception', 'restore_exception'] as const).map(
+      (code): [string, FakeWorkerOptions, EngineFailure, string] => [`a fault ${code}`, second(faultAnswer(code)), { kind: 'fault', code }, code],
+    ),
+  ];
+
+  it.each(replacements)('%s on a replacement load discards the workbook loaded before', async (_name, options, failure, code) => {
+    const { service } = rig({ engineOptions: (g) => (g === 1 ? options : {}), notices: [pivotTableFinding('Sheet1')] });
+    await service.open(files(fakeFile('a.xlsx')));
+    expect(service.state.current?.findings).toHaveLength(1);
+    await service.open(files(fakeFile('b.xlsx')));
+    expect(service.state).toEqual(EMPTY_AFTER_FAILURE(failure));
+    expect(service.loading).toBe(false);
+    expect(records()).toEqual([{ category: 'engine', code }]);
   });
 
   it('a failure after a workbook is loaded discards it, and the next open starts a new worker', async () => {

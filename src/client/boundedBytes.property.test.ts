@@ -9,17 +9,25 @@ import {
 } from '../testing/arbBytesDuration';
 import type { BytesDuration, SourceBehaviour } from '../testing/arbBytesDuration';
 import { CONSOLE_WRITERS } from '../testing/consoleWriters';
+import { FakeWorker } from '../testing/fakeWorker';
+import { fetchSample } from '../net/fetchSample';
+import type { WorkbookModel } from '../model/workbook';
 import { boundedBytes } from './boundedBytes';
 import type { BytesOutcome } from './boundedBytes';
+import type { WorkerHandlers, WorkerLike } from './channel';
+import { EngineClient } from './EngineClient';
+import { ImportClient } from './ImportClient';
+import { WorkbookService } from './WorkbookService';
 
 // Property 35: a read or fetch is stopped exactly when it takes longer than 15 000 ms or fails, and
 // a late result is discarded. This file runs through Vitest in the container (the session is
 // headless); it is not a run in the Kiro IDE. Limits: a fake File, a fake fetch and a fake clock
 // prove the module's timing and discard logic, not how a browser schedules a real read or fetch.
-// boundedBytes keeps no workbook and starts no worker: "no Import_Worker, no engine load" is
-// checked with a counting stand-in that is called only for an outcome of status `bytes`, and "a
-// loaded workbook is kept" is checked as "the outcome of a stopped or failed attempt holds no
-// bytes". The discard rules for a loaded workbook belong to task 20.10.
+// "No Import_Worker, no engine load, and the loaded workbook kept" is checked through one
+// WorkbookService with a counting Import_Worker constructor, a counting engine worker and a
+// workbook loaded before the attempts; a sample is fetched by the real fetchSample over a stubbed
+// fetch, so a network error, an error status and a missing file are three different responses
+// (PR #34 review round 1, should fix 3; the earlier version counted its own outcomes).
 
 const MARKER = 'MARKER-bounded-bytes-property-9137';
 
@@ -121,32 +129,134 @@ async function play(duration: BytesDuration): Promise<void> {
   await vi.advanceTimersByTimeAsync(200000);
   expect(JSON.stringify(first.outcome)).toBe(firstSnapshot);
   expect(vi.getTimerCount()).toBe(0);
-
-  // Stand-ins for the next steps. They are called only with the bytes of an outcome of status
-  // `bytes`, as the service will do, so a late result can reach them only through an outcome.
-  let importWorkers = 0;
-  let engineLoads = 0;
-  const importerReceived: ArrayBuffer[] = [];
   for (const attempt of [first, second]) {
-    if (attempt.outcome.status === 'bytes') {
-      importWorkers += 1;
-      engineLoads += 1;
-      importerReceived.push(attempt.outcome.bytes);
-    }
-  }
-  const kept = [first, second].filter((attempt) => attempt.outcome.status === 'bytes');
-  expect(importWorkers).toBe(kept.length);
-  expect(engineLoads).toBe(kept.length);
-  for (const attempt of [first, second]) {
-    if (attempt.outcome.status !== 'bytes') {
-      // A stopped or failed attempt holds no bytes, and its late bytes reach no importer.
-      expect('bytes' in attempt.outcome).toBe(false);
-      expect(importerReceived).not.toContain(attempt.buffer);
-    }
+    if (attempt.outcome.status !== 'bytes') expect('bytes' in attempt.outcome).toBe(false);
   }
 
   // No error text of the source or the file name appears anywhere in the results.
   expect(JSON.stringify([first.outcome, second.outcome])).not.toContain(MARKER);
+}
+
+// An Import_Worker that answers at once with a workbook named after its own number, so each kept
+// attempt is seen as a new workbook.
+class CountedImportWorker implements WorkerLike {
+  private handlers: WorkerHandlers | undefined;
+  private readonly fileName: string;
+  constructor(fileName: string) {
+    this.fileName = fileName;
+  }
+  connect(handlers: WorkerHandlers): void {
+    this.handlers = handlers;
+  }
+  postMessage(message: unknown): void {
+    const id = (message as { id: number }).id;
+    const model: WorkbookModel = { fileName: this.fileName, date1904: false, sheets: [{ name: 'S', visibility: 'visible', cells: [] }], names: [], externalLinks: [] };
+    queueMicrotask(() => this.handlers?.message({ id, type: 'imported', model, notices: [] }));
+  }
+  terminate(): void {
+    // Nothing runs.
+  }
+}
+
+// What the stubbed fetch does for one behaviour: three different failures, each with no marker
+// reaching the page.
+function stubFetch(behaviour: SourceBehaviour, buffer: ArrayBuffer): void {
+  vi.stubGlobal('fetch', (): Promise<unknown> =>
+    new Promise((resolve, reject) => {
+      if (behaviour.type === 'never') return;
+      setTimeout(() => {
+        if (behaviour.type === 'ok') resolve({ ok: true, status: 200, arrayBuffer: () => Promise.resolve(buffer) });
+        else if (behaviour.how === 'network') reject(new TypeError(MARKER + ' network'));
+        else resolve({ ok: false, status: behaviour.how === 'missing' ? 404 : 500, arrayBuffer: () => Promise.reject(new Error(MARKER)) });
+      }, behaviour.atMs);
+    }),
+  );
+}
+
+function logFor(outcome: BytesOutcome): unknown[][] {
+  if (outcome.status === 'bytes' || outcome.rejection.code === 'unreadable') return [];
+  return [[{ category: 'import', code: outcome.rejection.code }]];
+}
+
+async function playService(duration: BytesDuration): Promise<void> {
+  const errorSpy = consoleSpies[CONSOLE_WRITERS.indexOf('error')];
+  let importWorkers = 0;
+  const importer = new ImportClient({
+    createWorker: (): WorkerLike => {
+      importWorkers += 1;
+      return new CountedImportWorker(`book-${importWorkers}.xlsx`);
+    },
+  });
+  const engineWorker = new FakeWorker();
+  const engine = new EngineClient({ createWorker: () => engineWorker });
+  const engineLoads = (): number => engineWorker.received.filter((m) => (m as { type: string }).type === 'load').length;
+  const service = new WorkbookService({ engine, importer, readBytes: (source) => boundedBytes(source, { fetchSample }) });
+
+  // A workbook loaded before the attempts.
+  const loadedFile = { name: 'a.xlsx', size: 8, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) } as unknown as File;
+  await service.open({ kind: 'files', files: [loadedFile] });
+  expect(service.state.current?.summary.fileName).toBe('book-1.xlsx');
+
+  for (const [index, behaviour] of [duration.first, duration.second].entries()) {
+    const buffer = new ArrayBuffer(3 + index);
+    const workersBefore = importWorkers;
+    const loadsBefore = engineLoads();
+    const before = service.state.current;
+    const file = {
+      name: `${MARKER}.xlsx`,
+      size: 8,
+      arrayBuffer: (): Promise<ArrayBuffer> =>
+        new Promise((resolve, reject) => {
+          if (behaviour.type === 'never') return;
+          setTimeout(() => {
+            if (behaviour.type === 'ok') resolve(buffer);
+            else reject(new Error(MARKER + ' ' + behaviour.how));
+          }, behaviour.atMs);
+        }),
+    } as unknown as File;
+    stubFetch(behaviour, buffer);
+    const expected = expectedOutcome(duration.kind, behaviour, buffer);
+    const opened = service.open(duration.kind === 'file' ? { kind: 'files', files: [file] } : { kind: 'sample', id: 'commission-basic' });
+    const at = settleAt(behaviour);
+    if (at > 0) {
+      await vi.advanceTimersByTimeAsync(at - 1);
+      expect(service.loading).toBe(true);
+      expect(importWorkers).toBe(workersBefore);
+    }
+    await vi.advanceTimersByTimeAsync(at > 0 ? 1 : 0);
+    // The import and the engine load run without the clock moving.
+    for (let pass = 0; pass < 20 && service.loading; pass += 1) await vi.advanceTimersByTimeAsync(0);
+    expect(service.loading).toBe(false);
+    await opened;
+
+    if (expected.status === 'bytes') {
+      expect(importWorkers).toBe(workersBefore + 1);
+      expect(engineLoads()).toBe(loadsBefore + 1);
+      expect(service.state.current?.summary.fileName).toBe(`book-${importWorkers}.xlsx`);
+      expect(service.state.rejection).toBeNull();
+    } else {
+      // A stop or a failure makes no Import_Worker, loads nothing and keeps the workbook.
+      expect(importWorkers).toBe(workersBefore);
+      expect(engineLoads()).toBe(loadsBefore);
+      expect(service.state.current).toBe(before);
+      expect(service.state.rejection).toEqual(expected.rejection);
+    }
+    expect(errorSpy?.mock.calls).toEqual(logFor(expected));
+    errorSpy?.mockClear();
+    await vi.advanceTimersByTimeAsync(duration.gapMs);
+  }
+
+  // Late results reach no Import_Worker and change nothing.
+  const settled = service.state;
+  const workers = importWorkers;
+  const loads = engineLoads();
+  await vi.advanceTimersByTimeAsync(200000);
+  expect(importWorkers).toBe(workers);
+  expect(engineLoads()).toBe(loads);
+  expect(service.state).toBe(settled);
+  expect(errorSpy?.mock.calls).toEqual([]);
+  expect(JSON.stringify(service.state)).not.toContain(MARKER);
+  vi.unstubAllGlobals();
 }
 
 let consoleSpies: MockInstance[] = [];
@@ -172,6 +282,8 @@ describe(TITLE, () => {
         // A property run shares one fake clock, so it must start from an empty timer queue.
         vi.clearAllTimers();
         await play(duration);
+        vi.clearAllTimers();
+        await playService(duration);
       }),
       { numRuns: 150, examples: BYTES_DURATION_EXAMPLES.map((example) => [example] as [BytesDuration]) },
     );
@@ -193,7 +305,16 @@ describe(TITLE, () => {
     expect(new Set(BYTES_DURATION_EXAMPLES.map((e) => e.second.type)).size).toBe(3);
   });
 
+  it('a network error, an error status and a missing sample are each fetch_failed, and the workbook is kept', async () => {
+    for (const how of ['network', 'status', 'missing'] as const) {
+      vi.clearAllTimers();
+      await playService({ kind: 'sample', first: { type: 'fail', atMs: 100, how }, gapMs: 0, second: { type: 'ok', atMs: 100 } });
+    }
+  });
+
   it('a fetch that fails at 14 999 ms is fetch_failed, and one that fails at 15 001 ms is fetch_timeout', async () => {
+    await playService({ kind: 'sample', first: { type: 'fail', atMs: 14999, how: 'status' }, gapMs: 0, second: { type: 'fail', atMs: 15001, how: 'missing' } });
+    vi.clearAllTimers();
     await play({ kind: 'sample', first: { type: 'fail', atMs: 14999, how: 'status' }, gapMs: 0, second: { type: 'fail', atMs: 15001, how: 'missing' } });
   });
 

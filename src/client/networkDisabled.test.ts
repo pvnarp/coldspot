@@ -194,8 +194,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function records(): unknown[] {
-  return errorSpy.mock.calls.map((call) => call[0] as unknown);
+// Every argument of every call, so a second argument such as error text is seen (PR #34 review
+// round 1, should fix 7).
+function records(): unknown[][] {
+  return errorSpy.mock.calls.map((call) => [...call] as unknown[]);
 }
 
 // The text the page shows for a state: the engine failure text and the import rejection text. This
@@ -210,8 +212,8 @@ function visibleText(state: WorkbookState): string[] {
 // Everything the claims of 20.12 say about what the page did, in one place.
 function expectHandledLikeAnyError(service: WorkbookService, record: { category: string; code: string }, shown: string): void {
   // Exactly one console record, with exactly two keys, and nothing on any other console writer.
-  expect(records()).toEqual([record]);
-  expect(Object.keys(records()[0] as object).sort()).toEqual(['category', 'code']);
+  expect(records()).toEqual([[record]]);
+  expect(Object.keys(records()[0]?.[0] as object).sort()).toEqual(['category', 'code']);
   // The one generic message, and nothing that names the call, the API or a marker.
   expect(visibleText(service.state)).toEqual([shown]);
   expect(service.state.current).toBeNull();
@@ -291,7 +293,7 @@ describe('network_disabled: Import_Worker', () => {
     expect(service.state.phase).toBe('ready');
     expect(service.state.current).not.toBeNull();
     expect(service.state.rejection).toEqual({ code: 'unreadable' });
-    expect(records()).toEqual([{ category: 'import', code: 'network_disabled' }]);
+    expect(records()).toEqual([[{ category: 'import', code: 'network_disabled' }]]);
     expect(sent).toEqual([]);
   });
 });

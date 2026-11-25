@@ -15,8 +15,11 @@ import {
   arbTextBytes,
   arbTruncationFraction,
   arbZipPrefixedBytes,
+  bookParts,
   buildBook,
 } from '../testing/arbBytes';
+import type { BookSpec } from '../testing/arbBytes';
+import { buildZip } from '../testing/packageBuilder';
 import { CONSOLE_WRITERS } from '../testing/consoleWriters';
 import { FakeWorker } from '../testing/fakeWorker';
 import { FLOOR_SEED } from '../testing/fixedSample';
@@ -36,7 +39,9 @@ import type { WorkbookState } from './workbookState';
 // in process, the Engine_Worker is the real engine host run in process through FakeWorker, and the
 // real clock is used with the real 15 000 ms timer, which every case clears by finishing at once.
 // This proves that the service treats both sources alike from the byte stage on. It does not prove
-// how a browser fetches or reads a file.
+// how a browser fetches or reads a file. The cases include partial loads (a sheet too large for the
+// engine next to ordinary sheets) and generated file names, which a test sample list gives to the
+// manifest ids (PR #34 review round 1, should fix 4).
 
 const TITLE = 'Property 36: A sample loads exactly as the same bytes opened as a file';
 
@@ -101,8 +106,12 @@ afterEach(() => {
 
 // Opens `bytes` as a bundled sample (fake fetch) or as a dropped file of the same name, through the
 // real service, and returns what the page would hold plus what each stage received.
-async function openPath(kind: 'sample' | 'file', id: SampleId, bytes: Uint8Array): Promise<PathResult> {
-  const fileName = SAMPLE_WORKBOOKS.find((sample) => sample.id === id)?.fileName ?? '';
+async function openPath(
+  kind: 'sample' | 'file',
+  id: SampleId,
+  bytes: Uint8Array,
+  fileName: string = SAMPLE_WORKBOOKS.find((sample) => sample.id === id)?.fileName ?? '',
+): Promise<PathResult> {
   const engineWorkers: FakeWorker[] = [];
   const engine = new EngineClient({
     createWorker: (): WorkerLike => {
@@ -117,6 +126,7 @@ async function openPath(kind: 'sample' | 'file', id: SampleId, bytes: Uint8Array
     engine,
     importer,
     readBytes: (source) => boundedBytes(source, { fetchSample: () => Promise.resolve(copyOf(bytes)) }),
+    samples: [{ id, fileName }],
   });
   errorSpy.mockClear();
   importCalls.count = 0;
@@ -140,12 +150,35 @@ async function openPath(kind: 'sample' | 'file', id: SampleId, bytes: Uint8Array
 interface Case {
   readonly id: SampleId;
   readonly bytes: Uint8Array;
+  readonly fileName: string;
 }
+
+// A workbook with a sheet the engine cannot hold (123 rows that each reach column XFD), next to the
+// sheets of the spec: the engine loads the rest and reports a partial load.
+function partialBook(spec: BookSpec): Uint8Array {
+  const wide = `Wide${spec.sheets.length}`;
+  const parts = bookParts({ sheets: [...spec.sheets, { name: wide, cells: [] }] });
+  const rows = Array.from({ length: 123 }, (_, index) => `<row r="${index + 1}"><c r="XFD${index + 1}"><v>1</v></c></row>`).join('');
+  const last = `xl/worksheets/sheet${spec.sheets.length + 1}.xml`;
+  return buildZip(
+    parts.map((part) =>
+      part.name === last
+        ? { ...part, text: `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows}</sheetData></worksheet>` }
+        : part,
+    ),
+  );
+}
+
+// File names a user could give a workbook: any accepted extension, in any letter case.
+const arbFileName: fc.Arbitrary<string> = fc
+  .tuple(fc.stringMatching(/^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,24}$/), fc.constantFrom('.xlsx', '.XLSX', '.Xlsx'))
+  .map(([stem, extension]) => stem + extension);
 
 const arbId: fc.Arbitrary<SampleId> = fc.constantFrom(...SAMPLE_WORKBOOKS.map((sample) => sample.id));
 
 const arbBytes: fc.Arbitrary<Uint8Array> = fc.oneof(
   { arbitrary: arbNonEmptyBook.map(buildBook), weight: 5 },
+  { arbitrary: arbNonEmptyBook.map(partialBook), weight: 2 },
   arbEmptyBook.map(buildBook),
   fc.tuple(arbNonEmptyBook, arbTruncationFraction).map(([spec, fraction]) => {
     const bytes = buildBook(spec);
@@ -159,13 +192,17 @@ const arbBytes: fc.Arbitrary<Uint8Array> = fc.oneof(
   arbNonWorkbookZip,
 );
 
-const arbCase: fc.Arbitrary<Case> = fc.record({ id: arbId, bytes: arbBytes });
+const arbCase: fc.Arbitrary<Case> = fc.record({
+  id: arbId,
+  bytes: arbBytes,
+  fileName: fc.oneof(arbFileName, arbId.map((id) => SAMPLE_WORKBOOKS.find((sample) => sample.id === id)?.fileName ?? 'x.xlsx')),
+});
 
 // Both paths hold equal state and the same load message (model and notices) and console records;
 // both reach the importer and the engine load the same number of times.
 async function expectOnePath(input: Case): Promise<PathResult> {
-  const sample = await openPath('sample', input.id, input.bytes);
-  const file = await openPath('file', input.id, input.bytes);
+  const sample = await openPath('sample', input.id, input.bytes, input.fileName);
+  const file = await openPath('file', input.id, input.bytes, input.fileName);
   expect(sample.state).toEqual(file.state);
   expect(sample.loadMessages).toEqual(file.loadMessages);
   expect(sample.records).toEqual(file.records);
@@ -202,6 +239,17 @@ describe('Property 36: samples and files take one path', () => {
     expect(sample.loadMessages).toHaveLength(1);
   });
 
+  it('a partial load under a generated name is the same from both sources', async () => {
+    const bytes = partialBook({ sheets: [{ name: 'Rates', cells: [{ kind: 'number', value: 2 }, { kind: 'formula', formula: 'A1+1' }] }] });
+    const sample = await openPath('sample', 'findings-tour', bytes, 'Q3 plan (v2).XLSX');
+    const file = await openPath('file', 'findings-tour', bytes, 'Q3 plan (v2).XLSX');
+    expect(sample.state.partialLoad).not.toBeNull();
+    expect(sample.state.partialLoad?.fileName).toBe('Q3 plan (v2).XLSX');
+    expect(sample.state).toEqual(file.state);
+    expect(sample.loadMessages).toEqual(file.loadMessages);
+    expect(sample.records).toEqual(file.records);
+  });
+
   it('the same damaged bytes give the same rejection from both sources, and neither loads the engine', async () => {
     const bytes = Uint8Array.from([1, 2, 3, 4]);
     const sample = await openPath('sample', 'findings-tour', bytes);
@@ -219,13 +267,20 @@ describe('Property 36: samples and files take one path', () => {
     const cases = fc.sample(arbCase, { seed: FLOOR_SEED, numRuns: 100 });
     let loaded = 0;
     let rejected = 0;
+    let partial = 0;
+    let generatedNames = 0;
+    const manifestNames = new Set<string>(SAMPLE_WORKBOOKS.map((sample) => sample.fileName));
     for (const input of cases) {
       const result = await expectOnePath(input);
       if (result.state.current !== null) loaded += 1;
       if (result.state.rejection !== null) rejected += 1;
+      if (result.state.partialLoad !== null) partial += 1;
+      if (!manifestNames.has(input.fileName) && (result.state.current !== null || result.state.partialLoad !== null)) generatedNames += 1;
     }
     expect(loaded).toBeGreaterThanOrEqual(10);
     expect(rejected).toBeGreaterThanOrEqual(10);
+    expect(partial).toBeGreaterThanOrEqual(5);
+    expect(generatedNames).toBeGreaterThanOrEqual(10);
   });
 
   it('Feature: workbook-import-formula-runner, ' + TITLE, async () => {
@@ -236,8 +291,9 @@ describe('Property 36: samples and files take one path', () => {
       {
         numRuns: 100,
         examples: [
-          [{ id: 'commission-basic', bytes: EXAMPLE_BOOK }],
-          [{ id: 'findings-tour', bytes: Uint8Array.from([0x50, 0x4b, 0x03, 0x04]) }],
+          [{ id: 'commission-basic', bytes: EXAMPLE_BOOK, fileName: 'commission-basic.xlsx' }],
+          [{ id: 'findings-tour', bytes: Uint8Array.from([0x50, 0x4b, 0x03, 0x04]), fileName: 'findings-tour.xlsx' }],
+          [{ id: 'commission-basic', bytes: partialBook({ sheets: [{ name: 'Rates', cells: [{ kind: 'number', value: 2 }] }] }), fileName: 'Q3 plan (v2).XLSX' }],
         ],
       },
     );
