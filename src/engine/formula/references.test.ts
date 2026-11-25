@@ -38,3 +38,16 @@ describe('boxesReadBy', () => {
     expect(boxesReadBy('$H$1', null)).toEqual([{ sheet: null, column1: 8, row1: 1, column2: 8, row2: 1 }]);
   });
 });
+
+describe('boxesReadBy, PR #30 review round 3, blocking 2', () => {
+  it('reads a row written with leading zeros, as the engine does', () => {
+    expect(boxesReadBy('H01+$B$007', 'S')).toEqual([
+      { sheet: 'S', column1: 8, row1: 1, column2: 8, row2: 1 },
+      { sheet: 'S', column1: 2, row1: 7, column2: 2, row2: 7 },
+    ]);
+  });
+
+  it('reads no cell past the last row or column', () => {
+    expect(boxesReadBy('XFE1+A1048577', 'S')).toEqual([]);
+  });
+});

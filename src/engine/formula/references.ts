@@ -38,11 +38,24 @@ function skipWhitespace(tokens: readonly FormulaToken[], from: number): number {
   return i;
 }
 
+// A cell as formula text writes it. Unlike a request address (8.2), the row may have leading
+// zeros: HyperFormula 3.5.0 reads `H01` as `H1` (PR #30 review round 3, blocking 2).
+const FORMULA_CELL = /^\$?([A-Za-z]{1,3})\$?(\d+)$/;
+
+function formulaCell(text: string): { column: number; row: number } | null {
+  const match = FORMULA_CELL.exec(text);
+  if (match === null) return null;
+  const row = Number(match[2]);
+  const column = parseCellAddress(`${match[1] as string}1`);
+  if (!column.ok || row < 1 || row > MAX_ROW) return null;
+  return { column: column.column, row };
+}
+
 function cornerOf(token: FormulaToken | undefined): Corner | null {
   if (token === undefined) return null;
   if (token.kind === 'name') {
-    const at = parseCellAddress(token.text);
-    if (at.ok) return { kind: 'cell', column: at.column, row: at.row };
+    const at = formulaCell(token.text);
+    if (at !== null) return { kind: 'cell', column: at.column, row: at.row };
     if (isColumnLetters(token.text)) {
       const column = parseCellAddress(`${token.text.replace('$', '')}1`);
       if (column.ok) return { kind: 'column', column: column.column };

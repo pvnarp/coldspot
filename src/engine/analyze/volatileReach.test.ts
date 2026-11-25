@@ -120,3 +120,22 @@ describe('volatile reach: the lookup order check', () => {
     expect(analyzeCell(named, 'B1').warned).toBe(true);
   });
 });
+
+describe('PR #30 review round 3', () => {
+  it('blocking 1: a refused name does not lead the walk to a volatile cell', () => {
+    // A name with a relative address is refused, so IFERROR gives stable empty text and the
+    // mode and order checks must run.
+    const m = model(
+      [sheet('S', [...unsorted, f('H1', 'NOW()'), f('B1', 'MATCH(2,A1:A3,IFERROR(Mode,""))')])],
+      [name('Mode', 'S!H1')],
+    );
+    const result = analyzeCell(m, 'B1');
+    expect(result.reasons.map((r) => r.type)).toEqual(['unusableName', 'matchEmptyText']);
+    expect(result.warned).toBe(true);
+  });
+
+  it('blocking 2: a reference written with a zero-padded row reads the cell', () => {
+    const m = model([sheet('S', [...sorted, f('H1', 'IF(RAND()<2,"",0)'), f('B1', 'MATCH(2,A1:A3,H01)')])]);
+    expect(analyzeCell(m, 'B1').reasons).toEqual([{ type: 'upstream', upstream: { sheet: 'S', address: 'H1' } }]);
+  });
+});

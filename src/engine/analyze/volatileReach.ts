@@ -69,6 +69,9 @@ export function createVolatileReach(
       const def = pending.pop() as NameDefinition;
       if (seen.has(def)) continue;
       seen.add(def);
+      // A refused definition is never evaluated, so the walk ends there (design, "Name expansion";
+      // PR #30 review round 3, blocking 1).
+      if (!def.usable) continue;
       if (boxesReadBy(def.text, null).some(hits)) return true;
       for (const use of namesUsedBy(def.text)) {
         const next = resolveInDefinition(use, index);
