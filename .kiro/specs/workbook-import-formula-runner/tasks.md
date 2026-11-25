@@ -400,7 +400,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 7.2**
     - Property-based test: Kiro runs property-based tests only in the IDE. The full set of cell values of every sheet is equal before and after any valid run.
 
-  - [ ] 17.9 Write property test for idempotence
+  - [x] 17.9 Write property test for idempotence
     - **Property 11: Runs are idempotent**
     - **Validates: Requirements 7.3**
     - Property-based test: Kiro runs property-based tests only in the IDE. Running the same valid request twice returns equal `results`.
