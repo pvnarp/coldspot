@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildPolicy,
+  DEV_SERVER_PORT,
   renderHeaderValue,
   renderHeadersFile,
   renderMetaContent,
@@ -104,8 +105,24 @@ describe('development policy', () => {
 
   it('allows what the React plugin and HMR need and differs from production', () => {
     expect(sourcesOf(policy, 'script-src')).toContain("'unsafe-inline'");
-    expect(sourcesOf(policy, 'connect-src')).toContain('ws:');
+    // Owner call 2026-11-25 (IAC-623): websockets only to the hot-reload server, which Vite opens
+    // at the page's own host and port, so the earlier `toContain('ws:')` is replaced.
+    expect(sourcesOf(policy, 'connect-src')).toEqual([
+      "'self'",
+      `ws://localhost:${DEV_SERVER_PORT}`,
+      `ws://127.0.0.1:${DEV_SERVER_PORT}`,
+    ]);
     expect(renderHeaderValue(policy)).not.toBe(EXPECTED_PRODUCTION);
+  });
+
+  it('allows no websocket to any other address (IAC-623)', () => {
+    const tokens = renderHeaderValue(policy).split(/[\s;]+/);
+    expect(tokens.filter((t) => /^wss?:$/i.test(t))).toEqual([]);
+    expect(tokens.filter((t) => /^wss:/i.test(t))).toEqual([]);
+    const sockets = tokens.filter((t) => /^ws:/i.test(t));
+    expect(sockets.length).toBeGreaterThan(0);
+    for (const s of sockets) expect(s).toMatch(new RegExp(`^ws://(localhost|127\\.0\\.0\\.1):${DEV_SERVER_PORT}$`));
+    expect(DEV_SERVER_PORT).toBe(5173);
   });
 
   it('still has no wildcard, no http or https source and no unsafe-eval', () => {

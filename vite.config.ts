@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
+import { DEV_SERVER_PORT } from './src/security/csp';
 import { cspPlugin, developmentHeaders, previewHeaders } from './src/security/cspPlugin';
 
 export default defineConfig({
@@ -8,6 +9,9 @@ export default defineConfig({
     assetsInlineLimit: 0,
   },
   server: {
+    // The dev policy allows a websocket only on this port (IAC-623).
+    port: DEV_SERVER_PORT,
+    strictPort: true,
     headers: developmentHeaders(),
   },
   preview: {

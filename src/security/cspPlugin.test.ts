@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Plugin, ResolvedConfig } from 'vite';
 import config from '../../vite.config';
-import { buildPolicy, renderHeaderValue, renderMetaContent } from './csp';
+import { buildPolicy, DEV_SERVER_PORT, renderHeaderValue, renderMetaContent } from './csp';
 import {
   cspPlugin,
   developmentHeaders,
@@ -117,5 +117,12 @@ describe('vite.config.ts wiring', () => {
       .flat()
       .map((p) => (typeof p === 'object' && p !== null && 'name' in p ? p.name : ''));
     expect(names).toContain('coldspot-csp');
+  });
+
+  // IAC-623: the dev policy allows a websocket only on this port, so the server must not move
+  // to another one when it is taken.
+  it('pins the dev server to the port the dev policy allows', () => {
+    expect(config.server?.port).toBe(DEV_SERVER_PORT);
+    expect(config.server?.strictPort).toBe(true);
   });
 });
