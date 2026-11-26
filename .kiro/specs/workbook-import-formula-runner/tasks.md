@@ -612,7 +612,7 @@ Conventions that apply to every task:
     - Do not report this as passing until it has run in the image of task 2.
     - _Requirements: 5.6, 16.5, 16.8_
 
-  - [ ] 25.5 Write the sample request and responsiveness tests
+  - [x] 25.5 Write the sample request and responsiveness tests
     - Create `e2e/sample-and-responsiveness.spec.ts`: opening a sample sends exactly one request, to the fixed path under `/samples/`, with `credentials` omitted and no referrer; a missing sample file (a 404 for the manifest path) shows the "fetching the sample" message and a second selection fetches again from the beginning; during a large load an input event is dispatched and handled before the load ends.
     - Do not report this as passing until it has run in the image of task 2. The 404 and fetch-abort behavior were not run in any browser when the design was written.
     - _Requirements: 2.3, 2.5, 3.15, 3.17, 5.2, 16.3_
