@@ -622,7 +622,7 @@ Conventions that apply to every task:
     - Do not report this as passing until it has run in the image of task 2. The ESM build of SheetJS in a Vite worker bundle and the 10 MiB cost were not checked when the design was written.
     - _Requirements: 3.3, 3.5, 3.10, 5.2_
 
-- [ ] 26. Checkpoint - Browser tests
+- [x] 26. Checkpoint - Browser tests
   - Rebuild the image if needed, then run `docker compose run --rm dev npm run build` and `docker compose run --rm dev npm run test:e2e`. Report which browser specs ran and which did not.
   - Ensure all tests pass, ask the user if questions arise.
 
