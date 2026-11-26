@@ -100,7 +100,7 @@ Conventions that apply to every task:
     - Limit to state in the test header: rounding works on the shortest decimal text of the double, not on its exact binary value.
     - _Requirements: 2.9, 2.10, 2.11_
 
-  - [ ] 6.2 Write property test for Plain_Number
+  - [x] 6.2 Write property test for Plain_Number
     - **Property 3: Plain_Number matches a decimal reference**
     - **Validates: Requirements 2.9, 2.10, 2.11**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: doubles, and numbers built from digit strings (exponent forms, ties at the seventh decimal, negatives that round to zero). Oracle: an independent `bigint` reference that scales the shortest decimal text by 10^6, divides half up on the magnitude, then applies grouping, padding and sign. Shrinks to the smallest magnitude that differs.
