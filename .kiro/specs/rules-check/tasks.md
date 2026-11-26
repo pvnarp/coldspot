@@ -133,24 +133,24 @@ Conventions that apply to every task:
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: resolved bindings of every kind with random labels and numbers. Oracle: a template builder written separately in the test. Shrinks to the smallest rule that differs.
 
 - [ ] 8. Binding validation (`src/rules/binding`)
-  - [ ] 8.1 Add generators for cell indexes and rules
+  - [x] 8.1 Add generators for cell indexes and rules
     - Extend `src/testing/arbRules.ts` with `arbCellIndex` (constants, formulas, empties, array ranges, several sheets), `arbRule` (a valid `RuleSpec` of every kind and pattern against a generated index) and `arbFaultyRule` (a valid rule with injected faults at random positions, several per item).
     - Unit tests: every sheet and cell that `arbRule` names exists in the generated index, `arbRule` output is plain data, and `arbFaultyRule` output differs from its valid source in at least one injected fault. The check that a valid rule validates and a faulty one does not is Property 7 (task 8.5).
     - _Requirements: 1.8, 4.16_
 
-  - [ ] 8.2 Implement reason codes and plain-words text (`src/rules/binding/reasons.ts`)
+  - [x] 8.2 Implement reason codes and plain-words text (`src/rules/binding/reasons.ts`)
     - Create `BINDING_REASON_ORDER` (a list of `BindingReasonCode` in the order of Requirement 4, criteria 1 to 15) and `describeBindingIssue(issue: BindingIssue): string`. Each text names the item as written or by Cell_Label, and gives every reason in plain words, with the count and limit for `too_many_cells` and the constant type for `not_a_number`.
     - Unit tests: one text per reason code; an issue with two reasons lists both in `BINDING_REASON_ORDER`; no text holds a dash or the words "Error:" from a library.
     - _Requirements: 4.16_
 
-  - [ ] 8.3 Implement binding validation, part 1: sheets, cells and values (`src/rules/binding/validate.ts`)
+  - [x] 8.3 Implement binding validation, part 1: sheets, cells and values (`src/rules/binding/validate.ts`)
     - Create `validateBinding(spec: RuleSpec, index: CellIndex): BindingResult` and the `ResolvedBinding` it returns. This part checks, for every parameter in the order of the `RuleSpec` fields: unknown sheet, invalid address, ranges only where accepted, too many cells, formula cell, empty cell, not a number, the Sort_Block cell reasons (formula, empty, error constant), and too few rows. A Sort_Block accepts number, text and boolean constants (Drafting assumption 1). Compute `loadDerived` for the Offsetting_Pair_Pattern; the key is left out of the binding when there is no Load_Derived_Amount, never set to `undefined`, so the binding passes `isPlainData`.
     - Lists of cells: a list (the Input_Cells of a Bounds_Rule, the Row_Cells and Input_Cells of a Totals_Rule) is a list of entries, and each entry names its own sheet (and, for an input list entry, its own probe). First a count pass over the list's entries: read each entry on its own sheet, keeping its sheet, its probe and its own issues, and using the rectangle size, not the cells. Then, only when the list's total is at most 1,000, expand each entry with `expandRange`, keeping which entry each cell came from. A list over the limit gives one too-many-cells issue with the total and builds no addresses (Requirement 4.5). Every bad entry gives its own issue; the validator does not stop at the first.
     - Create and export `BindingReasonCode` and `BindingIssue` here only as re-exports: `export type { BindingReasonCode, BindingIssue } from '../types'`. Task 1.2 declared them in `src/rules/types.ts` and promised this re-export from `binding/validate.ts`. Report this placement.
     - Unit tests: one case per reason, a range of three bad cells giving three issues in expansion order, a cell that fails two checks listed once with both reasons, an `A01` address on an unknown sheet giving both reasons, two entries of one list on different sheets with the same address staying two cells, two malformed entries giving two issues, entries that each fit but together exceed 1,000 cells giving one too-many-cells issue with the total, a Sort_Block of one row, a Sort_Block with a text constant accepted, an Input_Cell with a text constant rejected with its type, `loadDerived` absent (the key is not present, and the binding passes `isPlainData`) and positive.
     - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9_
 
-  - [ ] 8.4 Implement binding validation, part 2: numbers and cross checks
+  - [x] 8.4 Implement binding validation, part 2: numbers and cross checks
     - In the same file, add: duplicate cell among Input_Cells or among Row_Cells, cell used twice (a watched cell or Total_Cell that is also an Input_Cell, or the Total_Cell that is also a Row_Cell), lower above upper, min above max, resolution not positive, negative refund amount, non-finite number (NaN, Infinity, -Infinity in any number of the binding), and probe range missing where one is needed. Check the whole binding, list each invalid item once with every reason that applies, in the order of the Rule's parameters, and give a valid rule its `ResolvedBinding`.
     - Unit tests: one case per reason; several faults at once on one cell; a Bounds rule with lower equal to upper accepted; a refund-amount min of 0 accepted and -1 rejected; every kind without its Probe_Range rejected with the cell named; a fully valid rule of each kind resolves.
     - _Requirements: 1.8, 4.9, 4.10, 4.11, 4.12, 4.13, 4.14, 4.15, 4.16_
@@ -160,7 +160,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 1.8, 4.1, 4.2, 4.6, 4.7, 4.8, 4.9, 4.10, 4.11, 4.12, 4.13, 4.14, 4.15, 4.16**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: models with constants, formulas, empties and array ranges, then rules with injected faults at random positions (several per item), and valid rules. Oracle: a reference validator written separately in the test, which follows the model-only reading of design Decision R2 (a cell that a dynamic array formula spills into, with no cell of its own and outside every array range, is empty for the oracle too, as an unannotated spill cell); a missing Probe_Range where one is needed is rejected, and a valid rule resolves. Shrinks to the fewest faults.
 
-- [ ] 9. Checkpoint - Pure modules
+- [x] 9. Checkpoint - Pure modules
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 

@@ -3,6 +3,16 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: Three task 8.3 test fixtures changed in task 8.4 (PR #45)
+
+Decided by Claude under the owner's standing go-ahead, Nov 25. AGENTS.md rule 7 says never to edit a test to make it pass, so this is recorded for the owner to review.
+
+- **What happened.** Kiro built task 8.4 (cross checks) and stopped without ticking it, because three of its own task 8.3 tests failed. Each fixture used `Sheet1!C1` as both the watched cell and an input, which Requirement 4, criterion 11 rejects as cell used twice. Task 8.3 had no cross checks, so the tests passed then.
+- **The call.** The code is right and the fixtures broke the requirement. In those three tests only, the watched cell moved from `C1` to `G3`, a cell that is no input there. Every assertion is unchanged, and each change carries a comment saying why. Kiro proposed the fix and applied it in commit `0cdc46d`. Kiro also added a labeled test that a watched cell that is also a rejected input gives two issues.
+- **Check.** Claude Code's review agrees, and Codex round 1 (head `f474a07`) agrees: "The change was correct and minimal under the recorded standing go-ahead."
+- **Two more fixtures, in the review fixes (`953542e`).** Codex round 1 found that the validator missed two overlaps: a Resort Watched_Cell inside its Sort_Block (the block's cells are the pattern's Input_Cells, glossary Rule_Cell_Order) and an Input_Cell inside a Row_Cell range over the cell limit. Two task 8.3 tests named such overlaps by accident, and Codex flagged that their expectations leave out the cell used twice issue. Claude Code moved the overlapping cell in each (the Resort watched cell from `C1` to `G3`, the Totals input from `A1` to `B1`), with every assertion unchanged and a comment on each change. The new behaviour has its own labeled tests in `src/rules/binding/validate.pr45.test.ts`.
+- **One assertion changed, in the round 2 fixes (`3ea1d2f`).** Decided by Claude under the owner's standing go-ahead, Nov 25. Kiro's task 8.4 test "rejects a duplicate Input_Cell once, across entries" expected one issue for a cell named three times. It was written when every appearance of a cell merged into one issue. Round 1 (blocking 4) made each list entry its own item, and Codex round 2 (blocking 2) found that the third appearance then lost its duplicate reason, which Requirement 4, criterion 16 ("every reason that applies to it") calls for. Codex and Claude Code's review agree. The test now expects an issue for each later appearance and is renamed to say so. No spec text changes: criteria 10 and 16 already read this way. Claude Code's own round 1 test of an Input_Cell inside a Row_Cell range over the limit also changed: round 2 (blocking 3) names the shared cell rather than the whole range. The owner may want to look at both.
+
 ## 2026-11-25: PR #43 review calls
 
 Decided by Claude under the owner's standing go-ahead, Nov 25. Codex round 1 (head `41b27d3`) and Claude Code's own review agree on both. Kiro made the spec text change.
