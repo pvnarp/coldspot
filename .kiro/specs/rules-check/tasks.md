@@ -325,7 +325,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 4.17, 4.18, 4.19, 12.12, 12.14**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: rules with faults, and a port that rejects at a random run. Oracle: the port's call counter (no run for a failed binding, validation before the Baseline_Run, a rejection at any run gives Not_Run with no break and no Holds). Shrinks to the earliest rejecting run.
 
-  - [ ] 17.2 Write property test for probe order and budget
+  - [x] 17.2 Write property test for probe order and budget
     - **Property 11: Probes never repeat and respect the budget and order**
     - **Validates: Requirements 7.1, 7.2, 7.3, 7.5, 7.6, 7.7, 7.8, 7.9**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: rules of every kind with small and large spaces, budgets 0 to 50. Oracle: the request log of the fake port and a separately written required-order list. Checks that requests are pairwise different, probe and Reference runs are at most the budget, required Probes come first in the order of Requirement 7, a space smaller than the budget is tried completely once, and `scenariosTried` equals the runs sent (Baseline_Run included, narrowing not). Shrinks to the smallest rule and budget.
