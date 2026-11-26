@@ -330,7 +330,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 7.1, 7.2, 7.3, 7.5, 7.6, 7.7, 7.8, 7.9**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: rules of every kind with small and large spaces, budgets 0 to 50. Oracle: the request log of the fake port and a separately written required-order list. Checks that requests are pairwise different, probe and Reference runs are at most the budget, required Probes come first in the order of Requirement 7, a space smaller than the budget is tried completely once, and `scenariosTried` equals the runs sent (Baseline_Run included, narrowing not). Shrinks to the smallest rule and budget.
 
-  - [ ] 17.3 Write property test for offsetting runs
+  - [x] 17.3 Write property test for offsetting runs
     - **Property 12: Offsetting pair runs**
     - **Validates: Requirements 7.9, 8.2, 8.5, 14.2**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: base and refund ranges, load values with and without a derived amount. Oracle: the request log. Checks that a Reference run is sent exactly once for each X and before the first changed run at that X, the changed run assigns X, -R and +R, R is never 0, `loadDerived` comes first when it exists, a reused Reference counts once, every drawn pair comes after every required pair, and a drawn X is a member of the Base_Cell grid. Shrinks to the fewest X and R values.
