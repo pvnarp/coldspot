@@ -3,6 +3,25 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: Submission target Wed Dec 2, spec 1 groups 25 to 28 in parallel
+
+The owner moved the submission target to Wed Dec 2 and set the plan, in their words: "Run spec 1 groups 25 to 28 in parallel with spec 2 batches D and E, with these guardrails:
+
+1. Build spec 1 in a second git worktree (separate folder, own branch off main), through kiro-cli as usual, with the same Kiro prompt rules and Codex review process. The two Kiro runs never share a folder.
+2. One gate at a time. Never run local-ci/gate.sh in both worktrees at once (use a lock file or run them in turn), so container and CPU contention can't push property tests past their time limits.
+3. One merge at a time. Before the second PR merges, merge main into its branch (a merge, not a rebase, so no force-push), rerun the gate, then squash merge and check Verified as usual.
+4. Spec 2 tasks 28.1 to 28.4 start only after spec 1 group 25 has merged. Spec 1 27.2 still lands before spec 2 29.1.
+5. Spec 2 groups 24 to 26 stay serial after batch E, not in parallel with anything that touches the gate.
+6. docs/decisions.md and .kiro/steering/structure.md are the shared files: append only, and resolve any conflict by keeping both entries.
+
+All hard stops stay the same."
+
+How it runs:
+
+- Spec 1 is built in a sibling folder outside the repository folder, on its own branch, so the main folder's container mount, Kiro's file tools and the gate's snapshot never see it. Its Compose project, and so its `node_modules` volume, is named after that folder.
+- One lock folder outside the repository serializes every gate in both worktrees. A lock whose holder process is gone is cleared. Mutation runs take the same lock.
+- Spec 1 pull requests use the Linear issue IAC-516, spec 2 pull requests IAC-624.
+
 ## 2026-11-26: PR #59 review calls
 
 Decided by Claude under the owner's standing go-ahead, Nov 25.
