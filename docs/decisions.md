@@ -12,6 +12,7 @@ Decided by Claude under the owner's standing go-ahead, Nov 25.
 - **A new-rule draft is reset when another workbook loads (round 1, should fix 4).** The new-rule editor is keyed to the model, so a rejected open keeps the draft.
 - **Broken values keep their spaces (round 1, should fix 5).** The expected and actual values and the input lines are `white-space: pre-wrap`.
 - **Stronger tests beside Kiro's (round 1, should fix 1 to 3).** New tests check a result kept through a rejected open, the findings passed through, rule order by sentence, one view per row, the running rule by its own sentence, an edited bundled field and two Not_Run reasons. They passed on Kiro's code, so they add coverage. Kiro's tests are kept. The only change to one is the `useRules.test.tsx` harness, which now passes the two new source fields; no assertion changed.
+- **Round 2 fixes, with my own review in place of a third Codex round.** A service installed or detached by `useWorkbookService` now tells its watchers, so a Check waiting on the old service's load wakes and ends (blocking 1). A press while another workbook is live, before the store catches up, changes nothing (should fix 1). While the store catches up, the panel shows no empty message and takes no add (should fix 2). The frozen-harness tests now check that a waiting Check pauses and then ends, or resumes after a rejected open and reaches Holds (should fix 3); those two passed on the round 1 code, so they add coverage.
 
 ## 2026-11-26: PR #52 review calls
 
