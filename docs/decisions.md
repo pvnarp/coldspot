@@ -3,6 +3,14 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: Refresh the stale steering files
+
+The owner asked for this after the `.kiro` inventory: "fix the stale steering files you found in the .kiro inventory." `product.md`, `tech.md` and `engine.md` were to drop "scaffold only, no engine or import code yet" and describe what is built on main. `structure.md` was to match the Nov 25 split and keep the repo map current. "Kiro CLI makes the edits through the coldspot agent, since steering is Kiro's to write." "Keep wording succinct and factual; nothing that claims hooks or agents ran unless the logs show it." Tracked in IAC-625.
+
+- Kiro CLI changed `product.md`, `structure.md`, `tech.md` and `engine.md`. It found nothing stale in `testing.md`, `typescript.md` or `submission.md`.
+- Built work is read from the `tasks.md` ticks of both specs on `cf2da66`. The e2e lines describe main before spec 1 group 25 (PR #61) merges, so they change when it does.
+- Each engine fact now names the test that pins it. The OFFSET parsing error fact stays planned, because no test pins that exact case.
+
 ## 2026-11-26: PR #60 round 2 calls
 
 Decided by Claude under the owner's standing go-ahead, Nov 25. Round 2 found no production fault; the `shrink.ts` change was judged correct on the `checkRule` path.
