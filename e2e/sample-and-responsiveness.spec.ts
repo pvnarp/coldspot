@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
-import type { Page, Request } from '@playwright/test';
+import type { BrowserContext, Page, Request } from '@playwright/test';
 import type { ColdspotHarness } from './harness';
 import { APP_ORIGIN } from './fixtures';
-import { HARNESS_PAGE_PATH } from './server';
+import { HARNESS_PAGE_PATH, shippedWorkers } from './server';
 import { buildZip } from '../src/testing/packageBuilder';
 import { worksheetXml, xlsxParts } from '../src/testing/xlsxParts';
 
@@ -11,8 +11,8 @@ import { worksheetXml, xlsxParts } from '../src/testing/xlsxParts';
 // The tests drive the real app of the production build, served by e2e/server.ts.
 //  1. Opening a sample sends exactly one request for the sample, to the full fixed URL (app origin,
 //     manifest path, no query), with no cookie (credentials omitted) and no Referer header (no
-//     referrer). Every other request made during the selection must be one of the two worker
-//     scripts. A control request made with the browser's default fetch does carry the cookie and
+//     referrer). The only other requests made during the selection are the two worker scripts that
+//     the built app entry in dist/ names, each requested once per worker the page starts. A control request made with the browser's default fetch does carry the cookie and
 //     the referrer, so the empty headers can fail.
 //  2. A 404 for the manifest path shows the "fetching the sample" message, and a second selection
 //     makes a new request from the beginning and loads the sample.
@@ -26,19 +26,19 @@ import { worksheetXml, xlsxParts } from '../src/testing/xlsxParts';
 //    reacts to a 404 response, not how the test server or Netlify serves a missing file.
 //  - The fetch-abort path (the 15 second stop) is not run here. It needs a 15 second wait and is
 //    covered by the Node tests only.
-//  - The responsiveness test shows that input events are handled while the engine load runs. It
-//    states no time threshold, because none was measured. At least two key presses, sent one after
-//    another, must each be handled after the `load` request was posted and before its answer was
-//    received, and the test fails if the engine load ended first. Requiring two presses rests on
-//    reasoning, not on a run: a main thread blocked for the whole engine load should handle at most
-//    the one queued press inside that window. A block of the main thread for only part of the
-//    window is not caught, because the test has no time threshold. The watch
+//  - The responsiveness test requires, as task 25.5 does, at least one key press handled after the
+//    `load` request was posted and before its answer was received. It states no time threshold,
+//    because none was measured. The timestamps show only that the request was outstanding when the
+//    press was handled. They do not show that the press landed while the Engine_Worker was
+//    computing: a press handled after the post but before the worker starts building counts, even
+//    if the page then freezes for the whole build. The watch
 //    wraps the page's Worker constructor with an init script, so it sees the messages but is not
 //    the app's own code, and it reads the evaluation phase of Requirement 5.2 (running a rule) not
 //    at all.
 //  - Requests made by the workers reach Playwright's page request event in Chromium (checked on
-//    2026-11-26 with the probe worker), so a fetch from the Import_Worker or the Engine_Worker
-//    during a selection is counted.
+//    2026-11-26 with the probe worker). The sample watcher also listens on the browser context, as
+//    the probe control does, so a fetch from the Import_Worker or the Engine_Worker during a
+//    selection is counted either way.
 //  - The large workbook is built at test time and is invented test material.
 
 const SAMPLE_PATH = '/samples/commission-basic.xlsx';
@@ -48,9 +48,12 @@ const FETCH_FAILED_TEXT = 'Stopped fetching the sample: the request failed. You 
 const COOKIE_NAME = 'coldspot_probe';
 
 const SAMPLE_URL = `${APP_ORIGIN}${SAMPLE_PATH}`;
-// The two worker scripts the app loads when it first opens a workbook. Vite names them with a
-// content hash, so the hash part is matched, not fixed.
-const WORKER_SCRIPT = new RegExp(`^${APP_ORIGIN.replace(/[.]/g, '\\.')}/assets/(import|engine)\\.worker-[A-Za-z0-9_-]+\\.js$`);
+// The exact worker script URLs that the built app entry in dist/ names. PR #61 review round 2,
+// should fix 3: a worker-shaped file name is no longer enough.
+function shippedWorkerUrls(): { engine: string; import: string } {
+  const paths = shippedWorkers();
+  return { engine: `${APP_ORIGIN}${paths.engine}`, import: `${APP_ORIGIN}${paths.import}` };
+}
 
 interface SampleRequestRecord {
   readonly method: string;
@@ -64,6 +67,8 @@ interface RequestWatch {
   readonly done: () => Promise<SampleRequestRecord[]>;
   // Every request the page or its workers made while watched, as `METHOD URL`.
   readonly all: () => readonly string[];
+  // The script URL of every worker the page started while watched.
+  readonly workers: () => readonly string[];
 }
 
 // Records every request the page and its workers make from now on. Requests under /samples/ keep
@@ -71,10 +76,21 @@ interface RequestWatch {
 // leaves out). PR #61 review round 1, should fix 1: the full URL is kept, so a request to another
 // origin or with a query string no longer matches on its path alone, and the other requests are
 // kept too, so a second application fetch during the selection is seen.
-function watchSampleRequests(page: Page): RequestWatch {
+//
+// PR #61 review round 2, should fix 3: it listens on the context as well as the page, and counts a
+// request seen by both once, so a worker-initiated request is counted whichever event reports it.
+// It also records each worker the page starts.
+function watchSampleRequests(page: Page, context: BrowserContext): RequestWatch {
   const pending: Promise<SampleRequestRecord>[] = [];
   const all: string[] = [];
-  page.on('request', (request: Request) => {
+  const started: string[] = [];
+  const seen = new Set<Request>();
+  page.on('worker', (worker) => {
+    started.push(worker.url());
+  });
+  const record = (request: Request): void => {
+    if (seen.has(request)) return;
+    seen.add(request);
     const url = request.url();
     all.push(`${request.method()} ${url}`);
     const path = new URL(url).pathname;
@@ -82,14 +98,26 @@ function watchSampleRequests(page: Page): RequestWatch {
     pending.push(
       request.allHeaders().then((headers) => ({ method: request.method(), path, url, headers })),
     );
-  });
-  return { done: (): Promise<SampleRequestRecord[]> => Promise.all(pending), all: (): readonly string[] => [...all] };
+  };
+  page.on('request', record);
+  context.on('request', record);
+  return {
+    done: (): Promise<SampleRequestRecord[]> => Promise.all(pending),
+    all: (): readonly string[] => [...all],
+    workers: (): readonly string[] => [...started],
+  };
 }
 
-// Every request during a selection must be a sample request to the full fixed URL or a GET of one of
-// the two worker scripts. PR #61 review round 1, should fix 1.
-function otherRequests(all: readonly string[]): string[] {
-  return all.filter((entry) => entry !== `GET ${SAMPLE_URL}` && !(entry.startsWith('GET ') && WORKER_SCRIPT.test(entry.slice(4))));
+// Checks every request of a selection. PR #61 review round 1, should fix 1, and round 2, should
+// fix 3: the sample goes to the full fixed URL `sampleCount` times, the page starts exactly one
+// Import_Worker and one Engine_Worker from the two shipped worker URLs, and each shipped worker
+// script is requested once for each worker started from it. Nothing else is requested.
+function expectSelectionRequests(watcher: RequestWatch, sampleCount: number): void {
+  const shipped = shippedWorkerUrls();
+  const started = [...watcher.workers()].sort();
+  expect(started).toEqual([shipped.engine, shipped.import].sort());
+  const expected = [...Array.from({ length: sampleCount }, () => `GET ${SAMPLE_URL}`), ...started.map((url) => `GET ${url}`)].sort();
+  expect([...watcher.all()].sort()).toEqual(expected);
 }
 
 function openSampleButton(page: Page): ReturnType<Page['getByRole']> {
@@ -105,7 +133,7 @@ test.describe('sample request', () => {
     await context.addCookies([{ name: COOKIE_NAME, value: 'present', url: APP_ORIGIN }]);
     await page.goto('/');
     await expect(openSampleButton(page)).toBeEnabled();
-    const watcher = watchSampleRequests(page);
+    const watcher = watchSampleRequests(page, context);
 
     await openSampleButton(page).click();
     await expect(summaryRegion(page)).toBeVisible();
@@ -116,7 +144,7 @@ test.describe('sample request', () => {
     // PR #61 review round 1, should fix 1: the full URL, origin and query included, and no other
     // application request during the selection.
     expect(requests.map((entry) => `${entry.method} ${entry.url}`)).toEqual([`GET ${SAMPLE_URL}`]);
-    expect(otherRequests(watcher.all())).toEqual([]);
+    expectSelectionRequests(watcher, 1);
     const [only] = requests;
     expect(only?.headers['cookie']).toBeUndefined();
     expect(only?.headers['referer']).toBeUndefined();
@@ -126,7 +154,7 @@ test.describe('sample request', () => {
     await context.addCookies([{ name: COOKIE_NAME, value: 'present', url: APP_ORIGIN }]);
     await page.goto(HARNESS_PAGE_PATH);
     await page.waitForSelector('html[data-harness="ready"]');
-    const watcher = watchSampleRequests(page);
+    const watcher = watchSampleRequests(page, context);
 
     await page.evaluate((target) => (window.coldspotHarness as ColdspotHarness).pageFetch(target), `${APP_ORIGIN}${SAMPLE_PATH}`);
 
@@ -136,7 +164,7 @@ test.describe('sample request', () => {
     expect(requests[0]?.headers['referer']).toBeDefined();
   });
 
-  test('a 404 for the sample shows the fetching message and a second selection fetches again from the beginning', async ({ page }) => {
+  test('a 404 for the sample shows the fetching message and a second selection fetches again from the beginning', async ({ page, context }) => {
     let calls = 0;
     await page.route(`**${SAMPLE_PATH}`, async (route) => {
       calls += 1;
@@ -148,7 +176,7 @@ test.describe('sample request', () => {
     });
     await page.goto('/');
     await expect(openSampleButton(page)).toBeEnabled();
-    const watcher = watchSampleRequests(page);
+    const watcher = watchSampleRequests(page, context);
 
     await openSampleButton(page).click();
     const banner = page.getByTestId('message-banner');
@@ -169,7 +197,7 @@ test.describe('sample request', () => {
     // PR #61 review round 1, should fix 1: both requests go to the full fixed URL, and nothing else
     // but the worker scripts is requested across the two selections.
     expect(requests.map((entry) => `${entry.method} ${entry.url}`)).toEqual([`GET ${SAMPLE_URL}`, `GET ${SAMPLE_URL}`]);
-    expect(otherRequests(watcher.all())).toEqual([]);
+    expectSelectionRequests(watcher, 2);
   });
 });
 
@@ -309,6 +337,8 @@ test.describe('responsiveness', () => {
     expect(duringLoad.length).toBeGreaterThanOrEqual(1);
     expect(engine.sentAt, 'the page never posted a load request to the Engine_Worker').toBeDefined();
     expect(engine.answeredAt, 'the Engine_Worker load was never answered').toBeDefined();
-    expect(duringEngineLoad.length, 'fewer than two key presses were handled during the engine load').toBeGreaterThanOrEqual(2);
+    // PR #61 review round 2, should fix 4: one handled event while the load request is outstanding,
+    // as task 25.5 asks. Two presses could fail a correct load that ends between two presses.
+    expect(duringEngineLoad.length, 'no key press was handled while the engine load request was outstanding').toBeGreaterThanOrEqual(1);
   });
 });
