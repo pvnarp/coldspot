@@ -70,10 +70,15 @@ type CachedResult = Extract<PortResult, { kind: 'outcome' | 'rejected' }>;
  * Remembers each answered request. The key is the assignments sorted by sheet and address, then the
  * outputs in the order asked. Outputs are not sorted, because the answer lists results in that order.
  * A rejection names positions in the request, so it is replayed only for the same assignments in the
- * same order; another order is sent again (PR #48 review round 1, should fix 5).
+ * same order; another order is sent again (PR #48 review round 1, should fix 5). Each key keeps one
+ * outcome, shared by every order, and one rejection per exact order, so a later answer for another
+ * order never evicts an earlier one (PR #48 review round 2, should fix 1).
  */
 export class RunCache {
-  private readonly entries = new Map<string, { result: CachedResult; exact: string }>();
+  private readonly entries = new Map<
+    string,
+    { outcome?: CachedResult; rejections: Map<string, CachedResult> }
+  >();
 
   static keyOf(request: ScenarioRequest): string {
     const inputs = request.inputs
@@ -90,16 +95,25 @@ export class RunCache {
   get(request: ScenarioRequest): CachedResult | undefined {
     const entry = this.entries.get(RunCache.keyOf(request));
     if (entry === undefined) return undefined;
-    if (entry.result.kind === 'rejected' && entry.exact !== RunCache.exactKeyOf(request)) return undefined;
-    return entry.result;
+    return entry.rejections.get(RunCache.exactKeyOf(request)) ?? entry.outcome;
   }
 
   set(request: ScenarioRequest, result: CachedResult): void {
-    this.entries.set(RunCache.keyOf(request), { result, exact: RunCache.exactKeyOf(request) });
+    const key = RunCache.keyOf(request);
+    let entry = this.entries.get(key);
+    if (entry === undefined) {
+      entry = { rejections: new Map() };
+      this.entries.set(key, entry);
+    }
+    if (result.kind === 'rejected') entry.rejections.set(RunCache.exactKeyOf(request), result);
+    else entry.outcome = result;
   }
 
+  /** The number of answers kept: one per outcome and one per rejected order. */
   get size(): number {
-    return this.entries.size;
+    let n = 0;
+    for (const entry of this.entries.values()) n += (entry.outcome === undefined ? 0 : 1) + entry.rejections.size;
+    return n;
   }
 }
 

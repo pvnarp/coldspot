@@ -8,6 +8,7 @@ import { buildCellIndex } from '../cellIndex';
 import { CheckContext } from '../check/context';
 import type { CheckDeps, PortResult, ScenarioPort } from '../check/context';
 import { judgeBounds, judgeDirectionOutput, judgeDirectionPair, judgeTotals } from '../compare/judge';
+import { exactOf, fromExact } from '../compare/exact';
 import { toObserved } from '../compare/observed';
 import { buildGrid } from '../probe/grid';
 import { toRequest } from '../probe/plan';
@@ -277,12 +278,13 @@ describe('PR #48 review round 1, should fix 3: a Totals sum does not overflow on
 
 describe('PR #48 review round 1, should fix 4: distances too large for a double still order scenarios', () => {
   it('compareSmallness orders two distances that both overflow by their scaled values', () => {
-    const size = (scaled: number, tryOrder: number) => ({
-      changedCount: 1, totalDistance: Infinity, totalDistanceScaled: scaled, changedIndexes: [0], tryOrder,
+    // Round 2 replaced the scaled copies with exact distances (blocking 2).
+    const size = (exact: bigint, tryOrder: number) => ({
+      changedCount: 1, totalDistance: Infinity, totalDistanceExact: exact, changedIndexes: [0], tryOrder,
     });
-    expect(compareSmallness(size(1e307, 1), size(2e307, 0))).toBe(-1);
-    const offset = (scaled: number, tryOrder: number) => ({ r: 1, xDistance: Infinity, xDistanceScaled: scaled, tryOrder });
-    expect(compareOffsetSmallness(offset(1e307, 1), offset(2e307, 0))).toBe(-1);
+    expect(compareSmallness(size(exactOf(1e307) * 30n, 1), size(exactOf(1e307) * 31n, 0))).toBe(-1);
+    const offset = (exact: bigint, tryOrder: number) => ({ r: 1, xDistance: Infinity, xDistanceExact: exact, tryOrder });
+    expect(compareOffsetSmallness(offset(exactOf(1e307) * 30n, 1), offset(exactOf(1e307) * 31n, 0))).toBe(-1);
   });
 
   it('shrinkScenario reports the nearer break when both distances overflow', async () => {
@@ -327,5 +329,122 @@ describe('PR #48 review round 1, should fix 7: generated sheet functions can tel
     const fns = fc.sample(arbSheetFunctionOver([e1, e2], fc.constantFrom(1, 2)), { numRuns: 200, seed: 7 });
     const differs = fns.filter((fn) => JSON.stringify(evalSheetFunction(fn, load)) !== JSON.stringify(evalSheetFunction(fn, swapped)));
     expect(differs.length).toBeGreaterThan(0);
+  });
+});
+
+// PR #48 review round 2. The overflow fixes of round 1 were not exact enough.
+
+describe('PR #48 review round 2, blocking 1: an overflowing Totals sum is exactly rounded', () => {
+  const M = Number.MAX_VALUE;
+  const rowsOf = (values: number[]) =>
+    values.map((value, i) => ({ cell: { sheet: 'S', address: `B${i + 2}` }, value: num(value) }));
+
+  it('holds for rows MAX_VALUE, 2^970 and -2^970 against a total of MAX_VALUE', () => {
+    expect(judgeTotals(rowsOf([M, 2 ** 970, -(2 ** 970)]), num(M))).toEqual({ broken: false });
+  });
+
+  it('breaks for rows M, M, 1, -M and -M against a total of 0, whose exact sum is 1', () => {
+    expect(judgeTotals(rowsOf([M, M, 1, -M, -M]), num(0))).toMatchObject({
+      broken: true,
+      expected: { kind: 'sum', value: 1 },
+    });
+  });
+
+  it('keeps the in-order sum of Requirement 9, criterion 7 while it stays finite', () => {
+    // 1e16 + 1 is 1e16 in floating point, so the in-order sum is 0, as a spreadsheet adds it.
+    expect(judgeTotals(rowsOf([1e16, 1, -1e16]), num(0))).toEqual({ broken: false });
+  });
+});
+
+describe('PR #48 review round 2, blocking 2: distances compare exactly, as one key per size', () => {
+  const u = 2 ** 1023;
+
+  it('shrinkScenario keeps the nearer of two breaks whose distances both overflow', async () => {
+    const input = boundsInput(-u, u, u + 2 ** 971, u);
+    const { ctx } = context(over([u, u + 2 ** 971], () => cell(50), cell(5)));
+    const binding: ShrinkBinding = { kind: 'bounds', watched, lower: 0, upper: 10, inputs: [input] };
+    const result = await shrinkScenario(ctx, binding, { slots: [u + 2 ** 971], ref: [-u] }, boundsJudge(0, 10), outOfBounds(50));
+    expect(result).toMatchObject({ kind: 'shrunk', scenario: { slots: [u] } });
+  });
+
+  it('orders sizes with and without an exact distance without a cycle (Property 19)', () => {
+    const size = (tryOrder: number, exact?: bigint) => ({
+      changedCount: 1, totalDistance: Infinity, changedIndexes: [0], tryOrder,
+      ...(exact === undefined ? {} : { totalDistanceExact: exact }),
+    });
+    const a = size(0, 3n << 2000n);
+    const b = size(1);
+    const c = size(2, 1n << 2000n);
+    const sorted = [a, b, c].sort(compareSmallness);
+    for (let i = 0; i < 3; i += 1) {
+      for (let j = i + 1; j < 3; j += 1) expect(compareSmallness(sorted[i]!, sorted[j]!)).toBe(-1);
+    }
+    const offset = (tryOrder: number, exact?: bigint) => ({
+      r: 1, xDistance: Infinity, tryOrder, ...(exact === undefined ? {} : { xDistanceExact: exact }),
+    });
+    const offsets = [offset(0, 3n << 2000n), offset(1), offset(2, 1n << 2000n)].sort(compareOffsetSmallness);
+    for (let i = 0; i < 3; i += 1) {
+      for (let j = i + 1; j < 3; j += 1) expect(compareOffsetSmallness(offsets[i]!, offsets[j]!)).toBe(-1);
+    }
+  });
+});
+
+describe('PR #48 review round 2, should fix 1: a rejection and an outcome for one set of assignments both stay cached', () => {
+  const a: InputAssignment = { sheet: 'S', address: 'A1', value: 1 };
+  const b: InputAssignment = { sheet: 'S', address: 'B1', value: 2 };
+  const rejection = (position: number) => ({
+    code: 'invalid_request' as const,
+    items: [{ list: 'inputs' as const, position, requestPosition: position, sheet: 'S', address: 'B1', reasons: ['formula_cell' as const] as ['formula_cell'] }] as [never],
+  });
+
+  it('replays the exact order\'s rejection after another order succeeded', async () => {
+    const port = new FakeScenarioPort({ fn: { rows: [], otherwise: [cell(0)] }, rejectAt: { run: 1, rejection: rejection(2) } });
+    const ctx = new CheckContext(deps(port, defaultCheckConfig), 1, 1);
+    await ctx.send({ inputs: [a, b], outputs: [watched] }, 'probe');
+    await ctx.send({ inputs: [b, a], outputs: [watched] }, 'probe');
+    expect(await ctx.send({ inputs: [a, b], outputs: [watched] }, 'probe')).toMatchObject({ kind: 'rejected', cached: true });
+    expect(await ctx.send({ inputs: [b, a], outputs: [watched] }, 'probe')).toMatchObject({ kind: 'outcome', cached: true });
+    expect(port.log).toHaveLength(2);
+  });
+
+  it('keeps each order\'s own rejection when both orders are rejected', async () => {
+    let runs = 0;
+    const port: ScenarioPort = {
+      run: () => {
+        runs += 1;
+        return Promise.resolve({ kind: 'rejected', rejection: rejection(runs === 1 ? 2 : 1) } as PortResult);
+      },
+    };
+    const ctx = new CheckContext(deps(port, defaultCheckConfig), 1, 1);
+    await ctx.send({ inputs: [a, b], outputs: [watched] }, 'probe');
+    await ctx.send({ inputs: [b, a], outputs: [watched] }, 'probe');
+    expect(ctx.isCached({ inputs: [a, b], outputs: [watched] })).toBe(true);
+    expect(await ctx.send({ inputs: [a, b], outputs: [watched] }, 'probe')).toMatchObject({
+      kind: 'rejected', cached: true, rejection: rejection(2),
+    });
+    expect(runs).toBe(2);
+  });
+});
+
+describe('PR #48 review round 2, should fix 3: the pair judge checks its lower output first', () => {
+  it('refuses a pair whose two outputs are both not numbers', () => {
+    expect(() => judgeDirectionPair({ kind: 'text', value: 'x' }, { kind: 'text', value: 'y' })).toThrow(RangeError);
+  });
+});
+
+describe('PR #48 review round 2: exact arithmetic on doubles', () => {
+  it('turns doubles into exact integers and back without loss', () => {
+    for (const x of [0, 1, -1, 0.1, 1e-310, Number.MIN_VALUE, -Number.MIN_VALUE, 2 ** -1022, Number.MAX_VALUE, -Number.MAX_VALUE, 123456.789]) {
+      expect(fromExact(exactOf(x))).toBe(x);
+    }
+    expect(exactOf(1)).toBe(1n << 1074n);
+    expect(exactOf(Number.MIN_VALUE)).toBe(1n);
+  });
+
+  it('rounds exact sums as one IEEE 754 addition would, ties to even', () => {
+    const pairs: [number, number][] = [[0.1, 0.2], [1, 2 ** -53], [1, 2 ** -52 + 2 ** -53], [1e308, -1e292], [Number.MAX_VALUE, 2 ** 969], [2 ** -1022, -Number.MIN_VALUE]];
+    for (const [a, b] of pairs) expect(fromExact(exactOf(a) + exactOf(b))).toBe(a + b);
+    expect(fromExact(exactOf(Number.MAX_VALUE) + exactOf(2 ** 970))).toBe(Infinity);
+    expect(() => exactOf(Infinity)).toThrow(RangeError);
   });
 });

@@ -241,7 +241,8 @@ describe('shrinkScenario: cap', () => {
       boundsJudge,
       startJudgement,
     );
-    expect(result).toEqual({ kind: 'shrunk', scenario: { slots: [1], ref: [0] }, judgement: startJudgement });
+    // toStrictEqual also fails on `note: undefined` (PR #48 review round 2, should fix 4).
+    expect(result).toStrictEqual({ kind: 'shrunk', scenario: { slots: [1], ref: [0] }, judgement: startJudgement });
     expect(port.log.map((q) => q.inputs[0]?.value)).toEqual([1]);
   });
 });

@@ -12,6 +12,7 @@ import type { CellResult, OutputCell } from '../../model/results';
 import type { CheckContext, SendResult } from '../check/context';
 import { judgeUnchanged } from '../compare/judge';
 import type { Judgement } from '../compare/judge';
+import { absExact, exactOf } from '../compare/exact';
 import { cannotTestCells, toObserved } from '../compare/observed';
 import { buildGrid, buildRefundGrid } from '../probe/grid';
 import { toRequest } from '../probe/plan';
@@ -24,7 +25,7 @@ import type {
   Scenario,
   Slot,
 } from '../types';
-import { Best, compareOffsetSmallness, compareSmallness, scaledDistance } from './smallness';
+import { Best, compareOffsetSmallness, compareSmallness } from './smallness';
 import type { OffsetSize, ScenarioSize } from './smallness';
 
 /** A rule kind that this module shrinks. The Offsetting_Pair_Pattern has its own search (N3). */
@@ -61,23 +62,23 @@ type Seen = { broken: true; judgement: BrokenJudgement; order: number } | { brok
 
 function sizeOf(slots: readonly Slot[], ref: readonly Slot[], tryOrder: number): ScenarioSize {
   const changedIndexes: number[] = [];
-  const pairs: [number, number][] = [];
   let totalDistance = 0;
+  // The exact distance orders sizes whose plain sums overflow or round alike (PR #48 review round
+  // 2, blocking 2). A text or boolean slot adds 1.
+  let totalDistanceExact = 0n;
   slots.forEach((value, i) => {
     const load = ref[i];
     if (value === load) return;
     changedIndexes.push(i);
     if (typeof value === 'number' && typeof load === 'number') {
       totalDistance += Math.abs(value - load);
-      pairs.push([value, load]);
+      totalDistanceExact += absExact(exactOf(value) - exactOf(load));
     } else {
-      // A text or boolean slot adds 1, so its scaled distance is the scaled distance of 1 from 0.
       totalDistance += 1;
-      pairs.push([1, 0]);
+      totalDistanceExact += exactOf(1);
     }
   });
-  const size: ScenarioSize = { changedCount: changedIndexes.length, totalDistance, changedIndexes, tryOrder };
-  return Number.isFinite(totalDistance) ? size : { ...size, totalDistanceScaled: scaledDistance(pairs) };
+  return { changedCount: changedIndexes.length, totalDistance, totalDistanceExact, changedIndexes, tryOrder };
 }
 
 function inputsOf(binding: ShrinkBinding): readonly ResolvedInput[] {
@@ -379,11 +380,12 @@ export async function shrinkOffsetting(
   const references = new Map<number, Observed>();
   let nextOrder = 1;
   seen.set(JSON.stringify([pair.x, pair.r]), true);
-  const offsetSize = (x: number, r: number, tryOrder: number): OffsetSize => {
-    const xDistance = Math.abs(x - loadBase);
-    const size: OffsetSize = { r, xDistance, tryOrder };
-    return Number.isFinite(xDistance) ? size : { ...size, xDistanceScaled: scaledDistance([[x, loadBase]]) };
-  };
+  const offsetSize = (x: number, r: number, tryOrder: number): OffsetSize => ({
+    r,
+    xDistance: Math.abs(x - loadBase),
+    xDistanceExact: absExact(exactOf(x) - exactOf(loadBase)),
+    tryOrder,
+  });
   best.offer(pair, offsetSize(pair.x, pair.r, 0));
 
   /** Sends one request. Throws `OffsetStop` when the search must end. */

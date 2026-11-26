@@ -5,6 +5,7 @@
 // value and the actual value for the Broken result.
 
 import type { ExpectedValue, Observed, ResolvedCell } from '../types';
+import { exactOf, fromExact } from './exact';
 import { EQUALITY_TOLERANCE } from '../types';
 import { valuesEqual } from './observed';
 
@@ -35,10 +36,12 @@ export function judgeDirectionOutput(output: Observed): Judgement {
  * the caller judges it with `judgeDirectionOutput` first.
  */
 export function judgeDirectionPair(atLower: Observed, atHigher: Observed): Judgement {
-  if (atHigher.kind !== 'number') return judgeDirectionOutput(atHigher);
+  // The precondition is checked first, so two non-number outputs also throw (PR #48 review round
+  // 2, should fix 3).
   if (atLower.kind !== 'number') {
     throw new RangeError('The lower output is not a number: judge it with judgeDirectionOutput');
   }
+  if (atHigher.kind !== 'number') return judgeDirectionOutput(atHigher);
   if (atLower.value - atHigher.value > EQUALITY_TOLERANCE) {
     return {
       broken: true,
@@ -111,16 +114,17 @@ export function judgeUnchanged(changed: Observed, reference: Observed): Judgemen
 }
 
 /**
- * The sum of finite values in order. When a running sum overflows, the values are summed again
- * scaled by a power of 2, which is exact for numbers this large, and scaled back, so finite rows
- * whose sum is a double never give an infinite expected total (PR #48 review round 1, should fix 3).
+ * The sum of the values in rule order, as a spreadsheet adds them (Requirement 9, criterion 7).
+ * When that running sum overflows although every value is finite, the exact sum is rounded once
+ * instead, so finite rows whose sum is a double never give an infinite expected total (PR #48
+ * review round 1, should fix 3). Round 2 (blocking 1) found that summing scaled values again could
+ * still overflow or lose a small row, so the retry is exact.
  */
 function sumOf(values: readonly number[]): number {
   let sum = 0;
   for (const v of values) sum += v;
-  if (Number.isFinite(sum)) return sum;
-  const scale = 2 ** Math.ceil(Math.log2(values.length + 1));
-  let scaled = 0;
-  for (const v of values) scaled += v / scale;
-  return scaled * scale;
+  if (Number.isFinite(sum) || !values.every(Number.isFinite)) return sum;
+  let exact = 0n;
+  for (const v of values) exact += exactOf(v);
+  return fromExact(exact);
 }

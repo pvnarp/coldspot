@@ -98,6 +98,15 @@ describe('shrinkOffsetting: reducing R', () => {
 
   it('never runs R equal to 0 as a changed run', async () => {
     const { ctx, port } = setup(table(() => 1));
+    // Every request asked of the context, including the ones its cache answers (PR #48 review round
+    // 2, should fix 4: a changed R 0 run is answered from the cached Reference, so the port log
+    // alone cannot see it).
+    const asked: ScenarioRequest[] = [];
+    const send = ctx.send.bind(ctx);
+    ctx.send = (request, purpose) => {
+      asked.push(request);
+      return send(request, purpose);
+    };
     const result = await shrinkOffsetting(ctx, binding(100), { x: 100, r: 50, judgement: startJudgement });
     const changed = port.log.filter((q) => valueOf(q, 'C1') !== 0);
     expect(changed.length).toBeGreaterThan(0);
@@ -105,7 +114,8 @@ describe('shrinkOffsetting: reducing R', () => {
     // A changed run with R 0 is the same request as the Reference, so filtering cannot see one. Each
     // R 0 request must be a Reference sent once for its X, and the smallest R found is the grid
     // minimum 1 (PR #48 review round 1, should fix 6).
-    const references = port.log.filter((q) => valueOf(q, 'C1') === 0).map((q) => valueOf(q, 'A1'));
+    const references = asked.filter((q) => valueOf(q, 'C1') === 0).map((q) => valueOf(q, 'A1'));
+    expect(references.length).toBeGreaterThan(0);
     expect(new Set(references).size).toBe(references.length);
     expect(result).toMatchObject({ kind: 'shrunk', r: 1 });
   });
