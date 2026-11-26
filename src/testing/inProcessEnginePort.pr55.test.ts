@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EngineClient } from '../client/EngineClient';
 import { pivotTableFinding } from '../model/findings';
 import type { OutputCell, ScenarioRequest } from '../model/results';
+import { FormulaEngine } from '../engine/FormulaEngine';
 import type { WorkbookModel } from '../model/workbook';
 import { FakeWorker } from './fakeWorker';
 import { createInProcessEnginePort } from './inProcessEnginePort';
@@ -107,6 +108,47 @@ describe('PR #55 review round 1, should fix 3: the client is closed, and reloads
     const again = await made.client.load(MODEL, []);
     expect(again.status).toBe('loaded');
     expect(made.worker).not.toBe(first);
+    made.close();
+  });
+});
+
+describe('PR #55 review round 2, should fix 1: a reload never serves the closed workbook', () => {
+  it('uses a fresh engine after close, even when an engine was injected', async () => {
+    const made = await createInProcessEnginePort(MODEL, { engine: new FormulaEngine() });
+    made.close();
+    const tooFar: WorkbookModel = {
+      ...MODEL,
+      sheets: [{ name: 'S', visibility: 'visible', cells: [{ address: 'A1048577', kind: 'constant', value: { type: 'number', value: 1 } }] }],
+    };
+    expect((await made.client.load(tooFar, [])).status).toBe('partial');
+    const read = await made.port.run(request([]));
+    expect(read.kind).toBe('rejected');
+    if (read.kind === 'rejected') expect(read.rejection.code).toBe('no_workbook');
+    made.close();
+  });
+});
+
+describe('PR #55 review round 2, should fix 2: close settles a waiting run', () => {
+  it('ends a held run as engineFailed when no failure listener is registered', async () => {
+    const made = await createInProcessEnginePort(MODEL, {
+      onRequest: (message) => ((message as { type: string }).type === 'run' ? 'hold' : 'host'),
+    });
+    const held = made.port.run(request([]));
+    await vi.waitFor(() => expect(made.worker.held).toHaveLength(1));
+    made.close();
+    expect(await held).toEqual({ kind: 'engineFailed' });
+  });
+});
+
+describe('PR #55 review round 2, should fix 3: the port keeps only the current worker', () => {
+  it('names the terminated worker after close, and the new one after a reload', async () => {
+    const made = await createInProcessEnginePort(MODEL);
+    const first = made.worker;
+    made.close();
+    expect(made.worker).toBe(first);
+    await made.client.load(MODEL, []);
+    expect(made.worker).not.toBe(first);
+    expect(made.worker.terminated).toBe(false);
     made.close();
   });
 });
