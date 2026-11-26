@@ -12,6 +12,7 @@ import { checkExtension } from '../import/precheck';
 import { describeImportRejection } from '../model/rejections';
 import type { CellModel, WorkbookModel } from '../model/workbook';
 import { CONSOLE_WRITERS } from '../testing/consoleWriters';
+import { SAMPLE_WORKBOOKS } from '../samples/manifest';
 import { FakeWorker } from '../testing/fakeWorker';
 import type { FakeAction } from '../testing/fakeWorker';
 import { App } from './App';
@@ -179,15 +180,16 @@ describe('App with fake workers', () => {
       if (found === null) throw new Error('no file input');
       return found;
     };
-    const buttons = (): HTMLButtonElement[] => screen.getAllByRole('button') as HTMLButtonElement[];
+    const buttons = (): HTMLButtonElement[] =>
+      SAMPLE_WORKBOOKS.map((sample) => screen.getByRole('button', { name: sample.label }) as HTMLButtonElement);
     drop('plain.xlsx');
     await waitFor(() => {
       expect(input().disabled).toBe(true);
-      expect(buttons().map((button) => button.disabled)).toEqual([true, true]);
+      expect(buttons().map((button) => button.disabled)).toEqual(SAMPLE_WORKBOOKS.map(() => true));
     });
     await screen.findByRole('region', { name: 'Workbook summary' });
     expect(input().disabled).toBe(false);
-    expect(buttons().map((button) => button.disabled)).toEqual([false, false]);
+    expect(buttons().map((button) => button.disabled)).toEqual(SAMPLE_WORKBOOKS.map(() => false));
   });
 
   it('opens a sample through the same service', async () => {

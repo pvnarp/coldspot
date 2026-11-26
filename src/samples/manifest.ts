@@ -1,4 +1,9 @@
 // The only source of sample paths. A sample is chosen by id, never by free text.
+const SOURCE_PLAN_NOTE =
+  'Built on a public commission plan (Exhibit 10.7, "2008 Sales Commission Plan", document type EX-10.7, ' +
+  'filed 2008-05-09 with a Form 10-Q, accession number 0001193125-08-109389, read 2026-11-13 from sec.gov). ' +
+  "Not a real user's sheet.";
+
 export const SAMPLE_WORKBOOKS = [
   {
     id: 'commission-basic',
@@ -11,6 +16,31 @@ export const SAMPLE_WORKBOOKS = [
     label: 'Findings tour',
     fileName: 'findings-tour.xlsx',
     description: 'Invented test material: a workbook that shows each kind of Finding.',
+  },
+  {
+    id: 'commission-ai-built',
+    label: 'AI-built commission sheet',
+    fileName: 'commission-ai-built.xlsx',
+    description: `Invented test material: a commission sheet as an AI assistant built it. ${SOURCE_PLAN_NOTE}`,
+  },
+  {
+    id: 'commission-correct',
+    label: 'Correct commission sheet',
+    fileName: 'commission-correct.xlsx',
+    description: `Invented test material: the same commission sheet with reversals deducted. ${SOURCE_PLAN_NOTE}`,
+  },
+  {
+    id: 'planted-more-sales-less-pay',
+    label: 'Planted mistake: more sales, less pay',
+    fileName: 'planted-more-sales-less-pay.xlsx',
+    description:
+      'Invented test material: a three-tier commission statement with a planted mistake in the top tier.',
+  },
+  {
+    id: 'planted-clean',
+    label: 'Planted pair: clean copy',
+    fileName: 'planted-clean.xlsx',
+    description: 'Invented test material: the same three-tier commission statement without the planted mistake.',
   },
 ] as const;
 

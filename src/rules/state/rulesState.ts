@@ -4,7 +4,8 @@
 // check id, a rule id or a revision are ignored when they do not match the current state, so a late
 // report never shows a result for another Check, workbook or rule revision.
 
-import { BUNDLED_RULES, type WidenedSampleId } from '../bundled/bundledRules';
+import { BUNDLED_RULES } from '../bundled/bundledRules';
+import type { SampleId } from '../../samples/manifest';
 import type { CheckEvent } from '../check/context';
 import type { Rule, RuleId, RuleResult, RuleSpec } from '../types';
 
@@ -33,7 +34,7 @@ export interface RulesState {
 }
 
 export type RulesEvent =
-  | { type: 'workbookChanged'; key: object | null; sampleId?: WidenedSampleId }
+  | { type: 'workbookChanged'; key: object | null; sampleId?: SampleId }
   | { type: 'ruleAdded'; spec: RuleSpec }
   | { type: 'ruleChanged'; id: RuleId; spec: RuleSpec }
   | { type: 'ruleRemoved'; id: RuleId }
@@ -48,7 +49,7 @@ export const initialRulesState: RulesState = {
   nextCheckId: 1,
 };
 
-function bundledFor(sampleId: WidenedSampleId | undefined, firstId: number): RuleEntry[] {
+function bundledFor(sampleId: SampleId | undefined, firstId: number): RuleEntry[] {
   if (sampleId === undefined) return [];
   return BUNDLED_RULES.filter((b) => b.sampleId === sampleId).map((b, i) => ({
     rule: { id: firstId + i, revision: 0, spec: b.spec },

@@ -7,22 +7,8 @@ import {
   type AiBuiltCells,
 } from './sampleAddresses';
 
-/**
- * Temporary: the four new sample ids. Task 22.2 adds them to the manifest, then
- * removes this constant and `WidenedSampleId` together and types the `sampleId`
- * fields as `SampleId` again.
- */
-export const NEW_SAMPLE_IDS = [
-  'commission-ai-built',
-  'commission-correct',
-  'planted-more-sales-less-pay',
-  'planted-clean',
-] as const;
-
-export type WidenedSampleId = SampleId | (typeof NEW_SAMPLE_IDS)[number];
-
 export interface BundledRuleEntry {
-  sampleId: WidenedSampleId;
+  sampleId: SampleId;
   spec: RuleSpec;
   /** Used only by tests and the sample checks. The check path never reads it. */
   expectedStatus: RuleStatus;

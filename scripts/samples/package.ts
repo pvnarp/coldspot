@@ -163,6 +163,7 @@ const PIVOT_TABLE_XML =
   '</pivotTableDefinition>';
 
 export function buildEntries(fixture: WorkbookFixture): ZipEntry[] {
+  if (fixture.entries !== undefined) return fixture.entries();
   const files: { name: string; content: string | Uint8Array }[] = [];
   const overrides: { part: string; type: string }[] = [];
   const add = (name: string, content: string | Uint8Array, contentType?: string): void => {
