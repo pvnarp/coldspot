@@ -1,0 +1,336 @@
+import { describe, expect, it } from 'vitest';
+import { isPlainData } from '../../model/isPlainData';
+import type { CellModel, ConstantValue, WorkbookModel } from '../../model/workbook';
+import { buildCellIndex } from '../cellIndex';
+import type { InputListEntry, RuleSpec } from '../types';
+import { validateBinding } from './validate';
+import type { BindingIssue, BindingReasonCode, BindingResult } from './validate';
+
+const num = (address: string, value: number): CellModel => ({
+  address,
+  kind: 'constant',
+  value: { type: 'number', value },
+});
+const constant = (address: string, value: ConstantValue): CellModel => ({ address, kind: 'constant', value });
+const formula = (address: string, text: string): CellModel => ({ address, kind: 'formula', formula: text });
+
+function modelOf(sheets: Array<{ name: string; cells: CellModel[] }>): WorkbookModel {
+  return {
+    fileName: 'test.xlsx',
+    date1904: false,
+    sheets: sheets.map((s) => ({ name: s.name, visibility: 'visible', cells: s.cells })),
+    names: [],
+    externalLinks: [],
+  };
+}
+
+const probe = { min: 0, max: 10, resolution: 1 };
+
+const model = modelOf([
+  {
+    name: 'Sheet1',
+    cells: [
+      num('A1', 5),
+      num('A2', 6),
+      num('A3', 7),
+      num('B1', 1),
+      constant('B2', { type: 'text', value: 'hi' }),
+      constant('B3', { type: 'error', code: '#N/A' }),
+      formula('C1', 'A1*2'),
+      formula('C2', 'A2*2'),
+      formula('C3', 'A3*2'),
+      constant('E1', { type: 'text', value: 'x' }),
+      constant('E2', { type: 'number', value: 3 }),
+      constant('E3', { type: 'boolean', value: true }),
+      constant('F1', { type: 'error', code: '#DIV/0!' }),
+      num('G1', -5),
+      num('G2', 5),
+      num('G3', 0),
+    ],
+  },
+  { name: 'Other', cells: [num('A1', 100), num('A2', 200)] },
+]);
+const index = buildCellIndex(model);
+
+function issuesOf(result: BindingResult): BindingIssue[] {
+  if (result.ok) throw new Error('expected issues');
+  return result.issues;
+}
+
+const reasonsOf = (result: BindingResult): BindingReasonCode[][] => issuesOf(result).map((i) => [...i.reasons]);
+
+const direction = (cell: { sheet: string; address: string }, watched = { sheet: 'Sheet1', address: 'C1' }): RuleSpec => ({
+  kind: 'direction',
+  input: { cell, probe },
+  watched,
+});
+
+const entry = (sheet: string, range: string, withProbe = true): InputListEntry =>
+  withProbe ? { target: { sheet, range }, probe } : { target: { sheet, range } };
+
+describe('validateBinding part 1: single cells', () => {
+  it('resolves a direction rule', () => {
+    const result = validateBinding(direction({ sheet: 'sheet1', address: '$a$1' }), index);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.binding).toEqual({
+      kind: 'direction',
+      input: { cell: { sheet: 'Sheet1', address: 'A1' }, load: 5, probe },
+      watched: { sheet: 'Sheet1', address: 'C1' },
+    });
+  });
+
+  it('rejects an unknown sheet and names it', () => {
+    const issues = issuesOf(validateBinding(direction({ sheet: 'Nope', address: 'A1' }), index));
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.reasons).toEqual(['unknown_sheet']);
+    expect(issues[0]?.subject).toBe('Nope!A1');
+    expect(issues[0]?.parameter).toBe('input');
+  });
+
+  it('rejects an invalid address, a range where none is accepted and a reversed range', () => {
+    for (const address of ['A0', 'A1:A2', 'Sheet1!A1', '', 'ZZZZ1']) {
+      const result = validateBinding(direction({ sheet: 'Sheet1', address }), index);
+      expect(reasonsOf(result)).toEqual([['invalid_address']]);
+    }
+  });
+
+  it('lists an A01 address on an unknown sheet once with both reasons', () => {
+    const issues = issuesOf(validateBinding(direction({ sheet: 'Nope', address: 'A01' }), index));
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.reasons).toEqual(['unknown_sheet', 'invalid_address']);
+  });
+
+  it('rejects a formula cell, an empty cell, and a text, boolean or error constant as an Input_Cell', () => {
+    const cases: Array<[string, BindingReasonCode, string | undefined]> = [
+      ['C1', 'formula_cell', undefined],
+      ['Z50', 'empty_cell', undefined],
+      ['B2', 'not_a_number', 'text'],
+      ['B3', 'not_a_number', 'error'],
+      ['E3', 'not_a_number', 'boolean'],
+    ];
+    for (const [address, code, detail] of cases) {
+      const issues = issuesOf(validateBinding(direction({ sheet: 'Sheet1', address }), index));
+      expect(issues).toHaveLength(1);
+      expect(issues[0]?.reasons).toEqual([code]);
+      expect(issues[0]?.detail).toBe(detail);
+      expect(issues[0]?.subject).toBe(`Sheet1!${address}`);
+    }
+  });
+
+  it('does not check the kind of a watched cell', () => {
+    for (const address of ['C1', 'B2', 'Z50']) {
+      expect(validateBinding(direction({ sheet: 'Sheet1', address: 'A1' }, { sheet: 'Sheet1', address }), index).ok).toBe(true);
+    }
+  });
+
+  it('lists the issues in the order of the rule parameters', () => {
+    const issues = issuesOf(validateBinding(direction({ sheet: 'Sheet1', address: 'Z50' }, { sheet: 'Nope', address: 'A1' }), index));
+    expect(issues.map((i) => i.parameter)).toEqual(['input', 'watched']);
+  });
+
+  it('rejects a missing probe with the cell named', () => {
+    const spec: RuleSpec = { kind: 'direction', input: { cell: { sheet: 'Sheet1', address: 'A1' } }, watched: { sheet: 'Sheet1', address: 'C1' } };
+    const issues = issuesOf(validateBinding(spec, index));
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.reasons).toEqual(['probe_range_missing']);
+    expect(issues[0]?.subject).toBe('Sheet1!A1');
+  });
+});
+
+describe('validateBinding part 1: lists of cells', () => {
+  const bounds = (inputs: [InputListEntry, ...InputListEntry[]]): RuleSpec => ({
+    kind: 'bounds',
+    watched: { sheet: 'Sheet1', address: 'C1' },
+    lower: 0,
+    upper: 10,
+    inputs,
+  });
+
+  it('expands a range row by row', () => {
+    const result = validateBinding(bounds([entry('Sheet1', 'A1:B1')]), index);
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.binding.kind !== 'bounds') return;
+    expect(result.binding.inputs.map((i) => [i.cell.address, i.load])).toEqual([['A1', 5], ['B1', 1]]);
+  });
+
+  it('gives a range of three bad cells three issues in expansion order', () => {
+    const issues = issuesOf(validateBinding(bounds([entry('Sheet1', 'C1:C3')]), index));
+    expect(issues.map((i) => i.subject)).toEqual(['Sheet1!C1', 'Sheet1!C2', 'Sheet1!C3']);
+    expect(issues.every((i) => i.reasons.length === 1 && i.reasons[0] === 'formula_cell')).toBe(true);
+  });
+
+  it('keeps two entries on different sheets with the same address as two cells', () => {
+    const result = validateBinding(bounds([entry('Sheet1', 'A1'), entry('Other', 'A1')]), index);
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.binding.kind !== 'bounds') return;
+    expect(result.binding.inputs.map((i) => [i.cell.sheet, i.cell.address, i.load])).toEqual([
+      ['Sheet1', 'A1', 5],
+      ['Other', 'A1', 100],
+    ]);
+  });
+
+  it('gives each malformed entry its own issue', () => {
+    const issues = issuesOf(validateBinding(bounds([entry('Sheet1', 'B1:A1'), entry('Nope', 'A1'), entry('Sheet1', 'A1')]), index));
+    expect(issues.map((i) => [i.subject, [...i.reasons]])).toEqual([
+      ['Sheet1!B1:A1', ['invalid_address']],
+      ['Nope!A1', ['unknown_sheet']],
+    ]);
+  });
+
+  it('gives one too-many-cells issue with the total when entries fit alone but not together', () => {
+    const issues = issuesOf(validateBinding(bounds([entry('Sheet1', 'A1:A600'), entry('Other', 'A1:A401')]), index));
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.reasons).toEqual(['too_many_cells']);
+    expect(issues[0]?.detail).toBe('1001');
+  });
+
+  it('accepts exactly 1,000 cells in total', () => {
+    const spec = bounds([entry('Sheet1', 'A1:A500'), entry('Other', 'A1:A500')]);
+    const issues = issuesOf(validateBinding(spec, index));
+    // The cells are empty, so each is rejected one by one, and none is rejected for the count.
+    expect(issues.some((i) => i.reasons.includes('too_many_cells'))).toBe(false);
+    // Sheet1 holds 3 numbers in A1:A3 and Other holds 2 in A1:A2, so 995 cells are empty.
+    expect(issues).toHaveLength(995);
+  });
+
+  it('rejects a Totals list that is too big and builds no per-cell issue', () => {
+    const spec: RuleSpec = {
+      kind: 'totals',
+      total: { sheet: 'Sheet1', address: 'C1' },
+      rows: [{ sheet: 'Sheet1', range: 'A1:A1001' }],
+      inputs: [entry('Sheet1', 'A1')],
+    };
+    const issues = issuesOf(validateBinding(spec, index));
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.parameter).toBe('rows');
+    expect(issues[0]?.reasons).toEqual(['too_many_cells']);
+  });
+
+  it('does not check the kind of Row_Cells and resolves a Totals rule', () => {
+    const spec: RuleSpec = {
+      kind: 'totals',
+      total: { sheet: 'Sheet1', address: 'C3' },
+      rows: [{ sheet: 'Sheet1', range: 'C1:C2' }, { sheet: 'Other', range: 'Z9' }],
+      inputs: [entry('Sheet1', 'A1:A2')],
+    };
+    const result = validateBinding(spec, index);
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.binding.kind !== 'totals') return;
+    expect(result.binding.rows.map((c) => `${c.sheet}!${c.address}`)).toEqual(['Sheet1!C1', 'Sheet1!C2', 'Other!Z9']);
+  });
+
+  it('rejects a missing probe on an entry, naming each cell', () => {
+    const issues = issuesOf(validateBinding(bounds([entry('Sheet1', 'A1:A2', false)]), index));
+    expect(issues.map((i) => [i.subject, [...i.reasons]])).toEqual([
+      ['Sheet1!A1', ['probe_range_missing']],
+      ['Sheet1!A2', ['probe_range_missing']],
+    ]);
+  });
+
+  it('lists a cell that fails two checks once with both reasons', () => {
+    const issues = issuesOf(validateBinding(bounds([entry('Sheet1', 'Z50', false)]), index));
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.reasons).toEqual(['empty_cell', 'probe_range_missing']);
+  });
+});
+
+describe('validateBinding part 1: Sort_Block', () => {
+  const resort = (sheet: string, range: string): RuleSpec => ({
+    kind: 'unchanged',
+    pattern: 'resort',
+    watched: { sheet: 'Sheet1', address: 'C1' },
+    sortBlock: { sheet, range },
+  });
+
+  it('accepts number, text and boolean constants and reads the loads in order', () => {
+    const result = validateBinding(resort('Sheet1', 'E1:E3'), index);
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.binding.kind !== 'resort') return;
+    const { block } = result.binding;
+    expect([block.topLeft, block.bottomRight, block.rows, block.cols]).toEqual(['E1', 'E3', 3, 1]);
+    expect(block.loads).toEqual([
+      { type: 'text', value: 'x' },
+      { type: 'number', value: 3 },
+      { type: 'boolean', value: true },
+    ]);
+    expect(isPlainData(result.binding)).toBe(true);
+  });
+
+  it('rejects a block of one row', () => {
+    expect(reasonsOf(validateBinding(resort('Sheet1', 'E1:F1'), index))).toEqual([['too_few_rows'], ['not_a_usable_constant']]);
+    expect(reasonsOf(validateBinding(resort('Sheet1', 'E1'), index))).toEqual([['too_few_rows']]);
+  });
+
+  it('rejects formula, empty and error cells with their reasons', () => {
+    const issues = issuesOf(validateBinding(resort('Sheet1', 'C1:F2'), index));
+    expect(issues.map((i) => [i.subject, [...i.reasons]])).toEqual([
+      ['Sheet1!C1', ['formula_cell']],
+      ['Sheet1!D1', ['empty_cell']],
+      ['Sheet1!F1', ['not_a_usable_constant']],
+      ['Sheet1!C2', ['formula_cell']],
+      ['Sheet1!D2', ['empty_cell']],
+      ['Sheet1!F2', ['empty_cell']],
+    ]);
+  });
+
+  it('rejects an unknown sheet and a block over 1,000 cells', () => {
+    expect(reasonsOf(validateBinding(resort('Nope', 'A1:A5'), index))).toEqual([['unknown_sheet']]);
+    const issues = issuesOf(validateBinding(resort('Sheet1', 'A1:A1001'), index));
+    expect(issues[0]?.reasons).toEqual(['too_many_cells']);
+    expect(issues[0]?.detail).toBe('1001');
+  });
+});
+
+describe('validateBinding part 1: Offsetting_Pair_Pattern and loadDerived', () => {
+  const offsetting = (refundCell: string, rebookingCell: string, withAmount = true): RuleSpec => ({
+    kind: 'unchanged',
+    pattern: 'offsettingPair',
+    watched: { sheet: 'Sheet1', address: 'C1' },
+    base: { cell: { sheet: 'Sheet1', address: 'A1' }, probe },
+    refund: { sheet: 'Sheet1', address: refundCell },
+    rebooking: { sheet: 'Sheet1', address: rebookingCell },
+    ...(withAmount ? { refundAmount: { min: 1, max: 5, resolution: 1 } } : {}),
+  });
+
+  it('leaves loadDerived out when there is no derived amount, and passes isPlainData', () => {
+    const result = validateBinding(offsetting('A2', 'A3'), index);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect('loadDerived' in result.binding).toBe(false);
+    expect(isPlainData(result.binding)).toBe(true);
+  });
+
+  it('sets loadDerived when the rebooking is above 0 and the refund is its negation', () => {
+    const withPair = buildCellIndex(modelOf([{ name: 'Sheet1', cells: [num('A1', 1), num('A2', -7), num('A3', 7), formula('C1', '1')] }]));
+    const result = validateBinding(offsetting('A2', 'A3'), withPair);
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.binding.kind !== 'offsetting') return;
+    expect(result.binding.loadDerived).toBe(7);
+    expect(result.binding.refundLoad).toBe(-7);
+    expect(result.binding.rebookingLoad).toBe(7);
+    expect(isPlainData(result.binding)).toBe(true);
+  });
+
+  it('has no loadDerived when both loads are 0', () => {
+    const zeros = buildCellIndex(modelOf([{ name: 'Sheet1', cells: [num('A1', 1), num('A2', 0), num('A3', 0), formula('C1', '1')] }]));
+    const result = validateBinding(offsetting('A2', 'A3'), zeros);
+    expect(result.ok && 'loadDerived' in result.binding).toBe(false);
+  });
+
+  it('rejects bad refund and rebooking cells in parameter order', () => {
+    const issues = issuesOf(validateBinding(offsetting('B2', 'C1'), index));
+    expect(issues.map((i) => [i.parameter, [...i.reasons], i.detail])).toEqual([
+      ['refund', ['not_a_number'], 'text'],
+      ['rebooking', ['formula_cell'], undefined],
+    ]);
+  });
+
+  it('rejects a missing refund amount probe with the refund cell named', () => {
+    const issues = issuesOf(validateBinding(offsetting('A2', 'A3', false), index));
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.parameter).toBe('refundAmount');
+    expect(issues[0]?.subject).toBe('Sheet1!A2');
+    expect(issues[0]?.reasons).toEqual(['probe_range_missing']);
+  });
+});
