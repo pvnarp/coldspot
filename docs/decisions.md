@@ -3,6 +3,16 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: PR #52 review calls
+
+Decided by Claude under the owner's standing go-ahead, Nov 25, except where it says open.
+
+- **The AI-built sample is now a copy of the owner's package (round 1, blocking 1).** Kiro's generator rebuilt the sheet with the default packager, which dropped the source's styles and number formats (the input highlighting that `Tracker!A2` describes, and the two-decimal format of `M21`) and its core properties. Requirement 18, criterion 21 allows only the input values and the file title to change. `scripts/samples/aiBuiltSource.ts` now reads every part of `scripts/samples/ai-built-commission.xlsx` and writes them back in the same order, with only `B19:B30` and a `dc:title` changed. The correct sheet is built on the same package so its layout and styles match. A fixture can now supply its own zip entries (`WorkbookFixture.entries`), so spec 1's sample tests cover both files unchanged.
+- **The correct sheet's top band has no maximum (round 1, blocking 3).** Its band 5 formulas no longer clamp at the band end in `F15` (10^15), as task 22.2 says the top band has no maximum. A test raises month 1 above 10^15 and checks pay rises at 3.00 times the printed rate. The engine keeps about ten significant digits, so the test steps by 10^12 and checks the ratio.
+- **The source reader fails loudly (round 1, should fix 1).** It refuses bytes whose sha256 is not the committed one, and any entry whose signature, method, size or CRC does not match. An edit of a cell that is missing or appears twice throws.
+- **Kiro's file-content tests are replaced (round 1, should fix 2).** The task 22.2 tests in `bundledRules.test.ts` searched the whole zip for text, so a correct sheet that kept the AI's refund formulas, or R07's deal with a stage other than Closed Won, still passed. `src/samples/samples.pr52.test.ts` reads each named cell through the app's importer and runs the pay cells in the formula engine: the correct sheet pays 6,701.90 with and without the refund, the planted pair pays the figures of criteria 10 and 12, and the AI-built sheet keeps every formula and constant of the source except the inputs.
+- **Open, for the owner: are the pay figures of Requirement 18 exact values or cents (round 1, blocking 2)?** The AI-built sheet's formulas give 6,701.925706 and 10,052.888559 for the two inputs of criterion 7. Criteria 7 and 8 give 6,701.93 and 10,052.89, which match only to the cent, and criterion 19 says the figures are numeric values. With the source styles kept, `M21` has a two-decimal format again, which matters for how the panel writes it. This is spec text, so it was not changed here. The test in this pull request checks to the cent and says the question is open. Task 27.4 asserts these figures, so the work stops before 27.4 unless the owner has answered.
+
 ## 2026-11-26: PR #51 review calls
 
 Decided by Claude under the owner's standing go-ahead, Nov 25.
