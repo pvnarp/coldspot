@@ -237,7 +237,7 @@ Conventions that apply to every task:
     - Unit tests: the same request gives the same answer; the log keeps order; each injected failure fires at the chosen run only; a table function shrinks to fewer rows in a hand-made counterexample.
     - _Requirements: 8.3_
 
-  - [ ] 13.6 Write property test for comparison
+  - [x] 13.6 Write property test for comparison
     - **Property 15: Comparison follows the rules**
     - **Validates: Requirements 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8, 9.9, 9.10, 13.8**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: values near the tolerance, every kind, rows with empties and errors. Oracle: a reference judge written separately in the test (tolerance 0.000001 inclusive, exact text and booleans, equal error codes equal, different kinds unequal, error or non-number outputs break Direction, Bounds and Totals, an Unchanged Reference error with the same code does not break, an empty Row_Cell counts 0, the first non-number Row_Cell is named). Checks that a cannot-test value is never used in a comparison; that the rule then becomes Can't test is also checked in Property 23. Shrinks to the smallest values.
