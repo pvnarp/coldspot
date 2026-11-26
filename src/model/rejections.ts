@@ -57,7 +57,6 @@ export type FaultCode =
 
 export type EngineFailure =
   | { kind: 'worker_error' }
-  | { kind: 'worker_terminated' }
   | { kind: 'timeout'; afterMs: 10000 }
   | { kind: 'fault'; code: FaultCode }
   | { kind: 'unsupported_browser'; missing: 'Web Workers' };
@@ -162,8 +161,6 @@ export function describeEngineFailure(failure: EngineFailure): string {
       // One text for every fault and for a top-level worker error (design, lockdown tests; 16.8). It
       // names the failure and no API, call or code. The code goes only to the console record.
       return 'The engine stopped because of an internal fault. Open the file again.';
-    case 'worker_terminated':
-      return 'The engine stopped because its worker ended unexpectedly. Open the file again.';
     case 'timeout':
       return 'The engine stopped because it did not answer within 10 seconds. Open the file again.';
   }

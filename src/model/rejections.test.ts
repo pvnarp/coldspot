@@ -104,7 +104,6 @@ describe('describeImportRejection', () => {
       describeImportRejection({ code: 'fetch_timeout', step: 'fetching the sample', limitMs: 15000 }),
       describeImportRejection({ code: 'fetch_failed', step: 'fetching the sample' }),
       describeEngineFailure({ kind: 'worker_error' }),
-      describeEngineFailure({ kind: 'worker_terminated' }),
       describeEngineFailure({ kind: 'timeout', afterMs: 10000 }),
       describeEngineFailure({ kind: 'fault', code: 'load_exception' }),
       describeEngineFailure({ kind: 'unsupported_browser', missing: 'Web Workers' }),
@@ -282,7 +281,6 @@ describe('describeEngineFailure (13.1, 13.5, 13.6)', () => {
   it('names the failure, says the engine stopped and asks to open the file again', () => {
     for (const failure of [
       { kind: 'worker_error' },
-      { kind: 'worker_terminated' },
       { kind: 'timeout', afterMs: 10000 },
       { kind: 'fault', code: 'load_exception' },
     ] as const) {
@@ -294,9 +292,6 @@ describe('describeEngineFailure (13.1, 13.5, 13.6)', () => {
   it('each failure has its own wording', () => {
     expect(describeEngineFailure({ kind: 'worker_error' })).toBe(
       'The engine stopped because of an internal fault. Open the file again.',
-    );
-    expect(describeEngineFailure({ kind: 'worker_terminated' })).toBe(
-      'The engine stopped because its worker ended unexpectedly. Open the file again.',
     );
     expect(describeEngineFailure({ kind: 'timeout', afterMs: 10000 })).toBe(
       'The engine stopped because it did not answer within 10 seconds. Open the file again.',

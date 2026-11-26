@@ -46,7 +46,6 @@ const REJECTIONS: ImportRejection[] = [
 
 const FAILURES: EngineFailure[] = [
   { kind: 'worker_error' },
-  { kind: 'worker_terminated' },
   { kind: 'timeout', afterMs: 10000 },
   { kind: 'fault', code: 'run_exception' satisfies FaultCode },
   { kind: 'unsupported_browser', missing: 'Web Workers' },
