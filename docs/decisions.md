@@ -12,6 +12,7 @@ Decided by Claude under the owner's standing go-ahead, Nov 25.
 - **The sweep uses the shipped rule's own Probe_Range (round 1, should fix 1).** It read `DEAL_PROBE` before. A new test pins the rule's range literally.
 - **Tiers and the public plan (round 1, should fix 3 and 4).** New tests check that each Plan sheet has a header row and exactly three tier rows, and that both commission entries say they are built on a public commission plan.
 - **Task 27.1's package claim (round 1, should fix 2).** The part-by-part package checks already exist in `scripts/samples/aiBuiltSource.test.ts` and `scripts/samples/samples.test.ts`. A comment in `aiBuiltFormulas.test.ts` now points to them, with no duplicate test.
+- **Round 2, with my own review in place of a third Codex round.** My round 1 tier test counted every filled row as a tier, so a note in another column would have failed a valid sheet. It now reads the tier column wherever a tier sits, and checks the `Tier` header directly (should fix 1).
 
 ## 2026-11-26: The planted sweep runs as two files
 
