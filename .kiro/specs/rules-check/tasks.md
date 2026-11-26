@@ -490,38 +490,38 @@ Conventions that apply to every task:
     - Component tests: no rules shows the message and no button; the button appears with a rule and disappears while a Check runs; progress text; a second press is not possible; no cancel control exists; results appear only in this panel; a clean Check shows no Broken, Can't test or Not_Run result; rules are listed in the right order.
     - _Requirements: 3.10, 3.11, 6.1, 6.2, 6.5, 6.7, 6.8, 6.10, 14.3, 14.4, 16.1_
 
-- [ ] 24. Privacy and network checks
-  - [ ] 24.1 Write the scan tests for the rules code
+- [x] 24. Privacy and network checks
+  - [x] 24.1 Write the scan tests for the rules code
     - Create `src/security/rulesScan.test.ts`: fail when `Math.random` or `Date.now` appears under `src/rules` outside `wiring/clock.ts`; when `localStorage`, `sessionStorage`, `indexedDB`, `document.cookie`, `caches`, `showSaveFilePicker` or `createObjectURL` appears in `src/rules` or the Rules_Panel files; when a network API, `console.` or a dynamic `import(` of a non-relative specifier appears in `src/rules` or the Rules_Panel files; or when `src/rules` outside `wiring/` imports anything except `src/model/**`, `src/engine/lookup/order.ts`, the `SampleId` type from `src/samples/manifest.ts`, and itself. Test files and `src/testing/` are excluded. Include a self-test that catches a planted violation of each kind.
     - _Requirements: 3.3, 17.5_
 
-  - [ ] 24.2 Confirm that spec 1's scans and allow-lists cover the new files
+  - [x] 24.2 Confirm that spec 1's scans and allow-lists cover the new files
     - Read spec 1's `sourceScan.test.ts` and `importGraph.test.ts` and its marker-string test. Confirm that they cover `src/rules/**` and `src/app/**` with no allow-list change. If an allow-list change is needed, stop and report; the design says none is needed.
     - Report which of spec 1's tests were read and which of the new files they cover. State that reading is not a run.
     - Record the scope of each browser observation in the report. Spec 1 task 25.3 (`e2e/no-network.spec.ts`) observes workbook loads and raw scenarios, so it does not exercise the Rules_Panel. Task 28.1 exercises the rule markers. Spec 1's marker test in `src/security/dataStaysInBrowser.property.test.ts` (around line 410) calls `WorkbookService.runScenario` directly, so it is not credited with exercising the Rules_Panel.
     - _Requirements: 17.1, 17.2, 17.3, 17.5_
 
-  - [ ] 24.3 Write property test for data staying in the browser
+  - [x] 24.3 Write property test for data staying in the browser
     - **Property 31: No Workbook_Data leaves the page**
     - **Validates: Requirements 3.3, 5.3, 17.1, 17.2, 17.3, 17.4, 17.5, 17.6**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: marker-bearing workbooks (unique marker strings in sheet names, cell values, format codes and rule parameters), plus injected exceptions. Oracle: spies on `fetch`, `XMLHttpRequest`, `WebSocket`, `sendBeacon`, the console and the storage APIs, plus the source scan. Checks that loading Bundled_Rules, validating, checking and showing the rules produce no request (beyond the sample load of spec 1), console write or log entry that holds a marker, that rule data is not written to any storage API, and that `src/rules` and the Rules_Panel contain none of the forbidden APIs. Shrinks to the smallest marker input. The in-browser request observation is a Browser_Rule_Test (task 28.1).
 
-  - [ ] 24.4 Review the code against the privacy criteria
-    - Review `src/rules/**` and the Rules_Panel files against Requirement 17, criteria 1 to 6, by reading: no value of a rule parameter, address, format code, expected value, actual value or Breaking_Input reaches a request, header, body, console or log; no model call exists; the only `safeLog` call is the one of task 18.2. Write the result of the review as the task's report, naming the files read. A violation is a defect, and the task is not finished until it is fixed or reported.
+  - [x] 24.4 Review the code against the privacy criteria
+    - Review `src/rules/**` and the Rules_Panel files against Requirement 17, criteria 1 to 6, by reading: no value of a rule parameter, address, format code, expected value, actual value or Breaking_Input reaches a request, header, body, console or log; no model call exists; the only `safeLog` calls are two `logFault` call sites, the fault helper in `src/rules/check/runCheck.ts` (task 18.2) and the `.catch` on `runCheck` in `src/app/useRules.ts` (which runs only if `runCheck` itself rejects), and each writes only the fixed category `'rules'` and the fixed code `'rules_exception'`. Write the result of the review as the task's report, naming the files read. A violation is a defect, and the task is not finished until it is fixed or reported.
     - Limit: Requirement 17, criterion 7 also rests on request-observing evidence from a real browser. Spec 1 task 25.3 (`e2e/no-network.spec.ts`) observes workbook loads and raw scenarios only, and task 28.1 exercises the rule markers. This task records the code review only. Record in the report the outcome of each browser run that exists when this task runs (task 25.3 and task 28.1: not built, built but not run, ran and passed, or ran and failed), with its scope. Do not report criterion 17.7 as fully met. A failed task 25.3, or a missing or failed rules-specific run (task 28.1), stays visible in this assessment as open evidence. It is picked up at checkpoint 26 and again at the final checkpoint 30.
     - _Requirements: 17.7_
 
-- [ ] 25. The Gate
-  - [ ] 25.1 Confirm that the Gate runs the rule tests and change nothing in it
+- [x] 25. The Gate
+  - [x] 25.1 Confirm that the Gate runs the rule tests and change nothing in it
     - Read `check_app` in `local-ci/gate.sh` and the Vitest config. Confirm that `npm test` is part of `check_app` and that the Vitest include pattern picks up the test files under `src/rules/`, `src/app/` and `src/security/`. Do not edit `local-ci/gate.sh` or `local-ci/README.md`. Do not plant a failing test: spec 1's gate test with a failing stub (its task 1.4) is what covers exit code 1, so state that limit.
     - Report: what was read, and that nothing was run through the Gate here (the owner runs `bash local-ci/gate.sh quick` on a clean committed head).
     - _Requirements: 20.1, 20.2, 20.3_
 
-  - [ ] 25.2 Keep the Browser_Rule_Tests out of the Gate
+  - [x] 25.2 Keep the Browser_Rule_Tests out of the Gate
     - Confirm by reading, and report what was read: `check_app` in `local-ci/gate.sh` runs `npm run test:e2e`; `package.json` defines `test:e2e` as `playwright test`; `playwright.config.ts` has `testDir: 'e2e'`. The four `rules-*.spec.ts` Browser_Rule_Tests of group 28 go in their own folder `e2e-rules/`, which is outside `testDir: 'e2e'`, so that run never sees them. `vitest.config.ts` includes only `src/**/*.test.{ts,tsx}` and `scripts/**/*.test.ts`, so `e2e-rules/` is also outside the Vitest include and `npm test` never loads it. The new script `test:e2e-rules` does not appear in `gate.sh`, so `check_app` never runs it, and `check_app` reads no browser result file. List the four Browser_Rule_Test items of group 28 in the report. Add no code to the Gate for them, do not edit `local-ci/`, `playwright.config.ts` or the `test:e2e` script, and add no file or report that records a result of them. The folder, config and script are created in task 28.1; re-read `gate.sh` and the Vitest config there to confirm nothing changed.
     - _Requirements: 20.4, 20.5_
 
-- [ ] 26. Checkpoint - Panel, privacy and Gate
+- [x] 26. Checkpoint - Panel, privacy and Gate
   - Run `typecheck`, `lint`, `test` and `build` in the container. Property tests also run in the Kiro IDE. State which tests in groups 27 and 28 have not run and why. For each browser run (spec 1 task 25.3, which covers workbook loads and raw scenarios, and task 28.1, which covers the rule markers), state whether it ran, its outcome and its scope, and keep a failed 25.3 or a missing rules-specific run visible as open evidence for Requirement 17, criterion 7 (task 24.4).
   - Ensure all tests pass, ask the user if questions arise.
 

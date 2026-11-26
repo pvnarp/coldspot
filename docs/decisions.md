@@ -3,6 +3,12 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: Two safeLog call sites in the rules check
+
+Task 24.4 said the only `safeLog` call is the one of task 18.2. The code has a second `logFault` call: the `.catch` on `runCheck` in `src/app/useRules.ts`, which runs only if `runCheck` itself rejects. Both calls write only `{ category: 'rules', code: 'rules_exception' }`. A full read-only review by Kiro (the 31 non-test files under `src/rules` and the four Rules_Panel files, read in full) and the PR #66 Codex review found no workbook or rule value in either.
+
+Owner's words: "Keep, Kiro fixes text". The call stays as a last-resort fault record, and Kiro changed the task 24.4 text to name both call sites. Limit: whether `runCheck` can reject at all has not been shown by a run.
+
 ## 2026-11-26: PR #64 review calls
 
 Codex round 1 on the batch E property tests (PR #64, IAC-624) found six blocking and five should fix. Claude Code fixed them in two rounds; round 2 found one blocking and six should fix left open, fixed in the second pass. Each strengthened test was shown to kill at least one production mutant the Kiro test passed, where a clean production mutant exists; the pull request lists the mutants and the items argued from the diff.
