@@ -3,7 +3,7 @@
 | Path | Purpose |
 | --- | --- |
 | `AGENTS.md` | Rules for every agent. Read first. |
-| `CLAUDE.md` | Imports `AGENTS.md`. Claude Code runs the gate, git and pull requests, handles the Codex reviews, and writes review fixes, gate fixes and small follow-ups. It never edits `.kiro/specs`. |
+| `CLAUDE.md` | Imports `AGENTS.md`. Claude Code runs the gate, git and pull requests, handles the Codex reviews, and writes review fixes, carried items, gate fixes and small follow-ups. It never edits `.kiro/specs`. |
 | `README.md` | Overview, setup, source disclaimers (SEC filing), license. |
 | `docs/` | `rules.md` (contest rules, compliance checklist), `decisions.md` (owner decisions, newest first, with date and the owner's words; add new decisions here), `research.md` (prior art, outside reviews, the hero bug, open checks). |
 | `local-ci/` | `gate.sh` project gate, its test and `README.md`. |
@@ -29,7 +29,7 @@ Config files (`vite.config.ts`, `vitest.config.ts`, `playwright.config.ts`, `esl
 | `src/app` | React UI: drop zone, sample list, workbook summary, findings panel, rules panel and rule editor. |
 | `src/client` | Main-thread clients for the two workers and the workbook service. |
 | `src/config` | Tests that pin `package.json`, the lockfile, the ESLint config and the Playwright version. |
-| `src/engine` | Pure formula engine over HyperFormula: load, scenario runs, analysis (`analyze`, `formula`, `graph`, `lookup`). No DOM or React. |
+| `src/engine` | Formula engine over HyperFormula: load, scenario runs, analysis (`analyze`, `formula`, `graph`, `lookup`). No DOM or React imports. Inputs and outputs are plain data. |
 | `src/import` | .xlsx import over SheetJS: package checks, shared formulas, array covers, the workbook model. |
 | `src/log` | `safeLog`, which records only an error category and code. |
 | `src/model` | Plain data types and helpers: workbook, addresses, findings, rejections, results. |
@@ -41,8 +41,8 @@ Config files (`vite.config.ts`, `vitest.config.ts`, `playwright.config.ts`, `esl
 | `src/worker` | Import and engine worker entry points, protocol, network lockdown. |
 
 ## Conventions
-- Kiro CLI builds every spec task and writes all spec text, steering, hooks and custom agents. Planning and bug causes live in Kiro specs (`.kiro/specs/`), not chat.
-- Claude Code runs the gate, git and pull requests, handles the Codex reviews, and writes review fixes, gate fixes and small follow-ups. It never edits `.kiro/specs`. A fix that needs spec text to change goes to the owner and to Kiro (`docs/decisions.md`, "2026-11-25: Claude Code writes review fixes").
+- Kiro (IDE and CLI) writes all spec text, steering, hooks and custom agents. Kiro CLI builds every spec task. Planning and bug causes live in Kiro specs (`.kiro/specs/`), not chat.
+- Claude Code runs the gate, git and pull requests, handles the Codex reviews, and writes review fixes, carried items, gate fixes and small follow-ups. It never edits `.kiro/specs`. A fix that needs spec text to change stops for the owner (`docs/decisions.md`, "2026-11-25: Claude Code writes review fixes"). The exception is a spec 2 judgment call under the standing go-ahead: Claude Code decides and records it, and Kiro then writes the spec text ("2026-11-25: Standing go-ahead for spec 2").
 - Never add `.kiro` or anything under it to `.gitignore`. That can disqualify the entry (the gate checks it).
 - Agents: `coldspot` does the work. `reviewer` is read only and is configured as a sub-agent for review after each spec task and before a pull request.
 - Host denies for built-in agents live in the owner's Kiro user permissions, outside the repo.

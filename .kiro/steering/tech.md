@@ -10,11 +10,11 @@ The repo holds a Vite, React and TypeScript app (`package.json`, `src/`, `e2e/`,
 - Netlify hosting, with the Content Security Policy sent through a `_headers` file that `src/security/cspPlugin.ts` emits on every `vite build`
 - Playwright 1.64.1 with Chromium in the dev image. Only the smoke test `e2e/smoke.spec.ts` exists; the browser test groups of both specs are not built.
 - App `package.json` license: `GPL-3.0-only`
-- Property-based tests with fast-check (Kiro runs these only in the IDE)
+- Property-based tests with fast-check under Vitest. They run through `npm test` in the container and in the gate. The spec property tasks are built headless through kiro-cli (`docs/decisions.md`, "2026-11-26: PR #57 review calls").
 
 ## Rules
 - **Every node, npm or test command runs as `docker compose run --rm dev <command>`** (OrbStack, `compose.yaml`, service `dev`). Never run node, npm, npx or tests on the Mac, and never install anything on the Mac. `node_modules` lives in a named volume. Pin exact versions.
-- Secrets are never committed. Read them at runtime. `.env.example` lists names with fake values. MCP config (`.kiro/settings/mcp.json`) names environment variables only.
+- Secrets are never committed. Read them at runtime. Neither `.env.example` nor `.kiro/settings/mcp.json` exists yet. When added, `.env.example` lists names with fake values, and the MCP config names environment variables only.
 - Every non-trivial change has tests. Never edit or delete a test to make it pass; stop and say why it looks wrong.
 - The gate's app check (`check_app` in `local-ci/gate.sh`) runs typecheck, lint, tests, the e2e smoke test and the build.
 
