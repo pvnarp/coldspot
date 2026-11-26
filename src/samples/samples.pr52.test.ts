@@ -50,13 +50,14 @@ const deal = (amount: number): [string, string, number][] => [['Deals', 'B13', a
 
 describe('PR #52 review round 1, blocking 3: the correct sheet has no top-band maximum', () => {
   // Above the band end in F15 (10^15). The engine keeps about ten significant digits, so a pay near
-  // 10^12 is rounded to hundreds: the step is 10^12 and the check is on the ratio.
+  // 10^12 is rounded to hundreds: the step is 10^12 and the check is on the ratio, to six places so
+  // that the unrounded rate B6/B5 (a ratio of about 1.0000038) fails (PR #52 review round 2).
   it('pays 3.00 times the printed rate on revenue above the AI-built sheet cap', () => {
     const engine = engineFor('commission-correct.xlsx');
     const step = 1e12;
     const low = valueOf(engine, months(1.1e15, 0, 0), 'Tracker', 'M21');
     const high = valueOf(engine, months(1.1e15 + step, 0, 0), 'Tracker', 'M21');
-    expect((high - low) / (step * 3 * 0.00067019)).toBeCloseTo(1, 5);
+    expect((high - low) / (step * 3 * 0.00067019)).toBeCloseTo(1, 6);
   });
 });
 
@@ -113,6 +114,23 @@ describe('PR #52 review round 1, should fix 2: the samples hold what the task sa
       expect(cellOf(model, 'Deals', 'C13')).toEqual({ address: 'C13', kind: 'constant', value: { type: 'text', value: 'Closed Won' } });
       expect(cellOf(model, 'Statement', 'A8')).toEqual({ address: 'A8', kind: 'constant', value: { type: 'text', value: 'R07' } });
     }
+  });
+
+  // The pay figures alone would accept a rate typed into the formula in place of the Plan cell
+  // (PR #52 review round 2).
+  it('reads every tier from the Plan sheet in R07 pay, and only the planted copy leaves out Plan!$E$4', () => {
+    const lower = 'IF(B8<=Plan!$C$2,B8*Plan!$D$2,IF(B8<=Plan!$C$3,Plan!$E$3+(B8-Plan!$B$3)*Plan!$D$3,';
+    const formulaOf = (file: string): CellModel | undefined => cellOf(sampleModel(file), 'Statement', 'C8');
+    expect(formulaOf('planted-clean.xlsx')).toEqual({
+      address: 'C8',
+      kind: 'formula',
+      formula: `${lower}Plan!$E$4+(B8-Plan!$B$4)*Plan!$D$4))`,
+    });
+    expect(formulaOf('planted-more-sales-less-pay.xlsx')).toEqual({
+      address: 'C8',
+      kind: 'formula',
+      formula: `${lower}(B8-Plan!$B$4)*Plan!$D$4))`,
+    });
   });
 
   it('pays R07 the figures of Requirement 18, criteria 10 and 12, in Statement!C8', () => {
