@@ -2,7 +2,9 @@
 // no real person, company, product or figure, and nothing from any real filing.
 // Formulas are written without the leading "=", as they appear in the package XML.
 
-import { readAiBuiltCells } from './aiBuiltSource.ts';
+import { sourceCopy } from './aiBuiltSource.ts';
+import type { CellEdit } from './aiBuiltSource.ts';
+import type { ZipEntry } from './package.ts';
 export type CachedValue = number | string | boolean | { error: string };
 
 export type CellFixture =
@@ -52,6 +54,8 @@ export interface WorkbookFixture {
   externalLinks: ExternalLinkFixture[];
   /** Writes `xl/vbaProject.bin` as an invented placeholder, not a real VBA project. */
   macroPart: boolean;
+  /** A package copied from elsewhere, used as it is instead of one built from the fields above. */
+  entries?: () => ZipEntry[];
 }
 
 const text = (ref: string, value: string): CellFixture => ({ kind: 'text', ref, text: value });
@@ -242,59 +246,60 @@ export const FINDINGS_TOUR: WorkbookFixture = {
   ],
 };
 
-// The AI-built commission sheet: every formula as the AI assistant wrote it. Only the input values
-// are set here (the title is set by the packager): month 1 is 10,000,000 and months 2 to 12 are 0.
+// The AI-built commission sheet: the owner's package with every formula, style and part as the AI
+// assistant wrote it. Only the input values and the title are set (Requirement 18, criterion 21):
+// month 1 is 10,000,000 and months 2 to 12 are 0 (PR #52 review round 1, blocking 1).
 const MONTH_ROWS: number[] = Array.from({ length: 12 }, (_, i) => 19 + i);
 const BAND_COLUMNS: string[] = ['E', 'F', 'G', 'H', 'I'];
 
-function withMonthInputs(cells: CellFixture[]): CellFixture[] {
-  return cells.map((cell) => {
-    if (cell.kind !== 'number') return cell;
-    const row = /^B([0-9]+)$/.exec(cell.ref)?.[1];
-    if (row === undefined || !MONTH_ROWS.includes(Number(row))) return cell;
-    return { ...cell, value: row === '19' ? 10_000_000 : 0 };
-  });
+function monthInputs(): Map<string, CellEdit> {
+  return new Map(
+    MONTH_ROWS.map((row): [string, CellEdit] => [`B${row}`, { kind: 'number', value: row === 19 ? 10_000_000 : 0 }]),
+  );
 }
 
-export const COMMISSION_AI_BUILT: WorkbookFixture = {
-  fileName: 'commission-ai-built.xlsx',
-  macroPart: false,
-  externalLinks: [],
-  definedNames: [],
-  sheets: [{ name: 'Tracker', cells: withMonthInputs(readAiBuiltCells()) }],
-};
-
-// The correct commission sheet: the same sheet name and cell addresses, so its rule binds the same
-// cells. The rate is the plan's printed 0.067019% as a constant. Each band holds its share of the
-// cumulative revenue, and each month pays the rate times each band's factor times the change in
-// that share from the month before, so reversed revenue is deducted.
-function correctCells(): CellFixture[] {
-  const replaced = new Map<string, CellFixture>();
-  const put = (cell: CellFixture): void => {
-    replaced.set(cell.ref, cell);
+// A fixture whose package is a copy of the owner's, so it has no sheets of its own here.
+function sourceFixture(fileName: string, edits: () => Map<string, CellEdit>): WorkbookFixture {
+  return {
+    fileName,
+    macroPart: false,
+    externalLinks: [],
+    definedNames: [],
+    sheets: [],
+    entries: (): ZipEntry[] => sourceCopy(edits()),
   };
-  put(num('B7', 0.00067019));
+}
+
+export const COMMISSION_AI_BUILT: WorkbookFixture = sourceFixture('commission-ai-built.xlsx', monthInputs);
+
+// The correct commission sheet: the same package, sheet name and cell addresses, so its rule binds
+// the same cells. The rate is the plan's printed 0.067019% as a constant. Each band holds its share
+// of the cumulative revenue, and each month pays the rate times each band's factor times the change
+// in that share from the month before, so reversed revenue is deducted. The top band has no maximum
+// (PR #52 review round 1, blocking 3), so it does not read the band end in F15.
+function correctEdits(): Map<string, CellEdit> {
+  const edits = monthInputs();
+  const formula = (ref: string, text: string): void => {
+    edits.set(ref, { kind: 'formula', formula: text });
+  };
+  edits.set('B7', { kind: 'number', value: 0.00067019 });
+  const top = BAND_COLUMNS.length - 1;
   for (const row of MONTH_ROWS) {
     BAND_COLUMNS.forEach((column, index) => {
       const grid = 11 + index;
-      put(formula(`${column}${row}`, `MAX(0,MIN(C${row},$F$${grid})-MAX(0,$E$${grid}))`, null));
+      const upper = index === top ? `C${row}` : `MIN(C${row},$F$${grid})`;
+      formula(`${column}${row}`, `MAX(0,${upper}-MAX(0,$E$${grid}))`);
     });
     const change = (column: string, grid: number): string =>
       row === 19 ? `${column}${row}*$D$${grid}` : `(${column}${row}-${column}${row - 1})*$D$${grid}`;
     const sum = BAND_COLUMNS.map((column, index) => change(column, 11 + index)).join('+');
-    put(formula(`K${row}`, `(${sum})*$B$7`, null));
+    formula(`K${row}`, `(${sum})*$B$7`);
   }
-  for (const column of BAND_COLUMNS) put(formula(`${column}31`, `${column}30`, null));
-  return withMonthInputs(readAiBuiltCells()).map((cell) => replaced.get(cell.ref) ?? cell);
+  for (const column of BAND_COLUMNS) formula(`${column}31`, `${column}30`);
+  return edits;
 }
 
-export const COMMISSION_CORRECT: WorkbookFixture = {
-  fileName: 'commission-correct.xlsx',
-  macroPart: false,
-  externalLinks: [],
-  definedNames: [],
-  sheets: [{ name: 'Tracker', cells: correctCells() }],
-};
+export const COMMISSION_CORRECT: WorkbookFixture = sourceFixture('commission-correct.xlsx', correctEdits);
 
 // The planted pair, built from one fixture so both copies share their addresses. The tiers are
 // invented. The planted copy leaves the base commission of tier 3 (Plan!$E$4) out of its last branch.

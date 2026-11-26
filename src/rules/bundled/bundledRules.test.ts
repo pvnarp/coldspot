@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -107,31 +107,6 @@ describe('bundled rule table', () => {
   });
 });
 
-describe('sample files hold the bound cells (task 22.2)', () => {
-  // The part of a generated file as text: the packager writes stored (uncompressed) entries.
-  const text = (file: string): string => readFileSync(resolve(samplesDir, file)).toString('latin1');
-
-  it('writes the month inputs of the AI-built and correct sheets and leaves the AI formulas as written', () => {
-    for (const file of ['commission-ai-built.xlsx', 'commission-correct.xlsx']) {
-      const xml = text(file);
-      expect(xml).toContain('<c r="B19"><v>10000000</v></c>');
-      for (let row = 20; row <= 30; row++) expect(xml).toContain(`<c r="B${row}"><v>0</v></c>`);
-      expect(xml).toContain('<f>SUM($K$19:K21)</f>');
-    }
-    expect(text('commission-ai-built.xlsx')).toContain('<f>B6/B5</f>');
-    expect(text('commission-ai-built.xlsx')).toContain('<f>MAX(0,MIN(C21,$F$11)-MAX(C20,$E$11))</f>');
-    expect(text('commission-correct.xlsx')).toContain('<c r="B7"><v>0.00067019</v></c>');
-  });
-
-  it('writes R07 as one deal in Deals!B13 and the pay formula in Statement!C8', () => {
-    const clean = text('planted-clean.xlsx');
-    const planted = text('planted-more-sales-less-pay.xlsx');
-    for (const xml of [clean, planted]) {
-      expect(xml).toContain('<c r="B13"><v>97500</v></c>');
-      expect(xml).toContain('<c r="A13" t="inlineStr"><is><t>R07</t></is></c>');
-    }
-    expect(clean).toContain('Plan!$E$4+(B8-Plan!$B$4)*Plan!$D$4');
-    expect(planted).not.toContain('Plan!$E$4+(B8');
-    expect(planted).toContain('(B8-Plan!$B$4)*Plan!$D$4');
-  });
-});
+// The checks that the sample files hold the bound cells are in src/samples/samples.pr52.test.ts. They
+// read each cell through the importer and run the pay cells in the engine, where the earlier checks
+// searched the whole file for text (PR #52 review round 1, should fix 2).
