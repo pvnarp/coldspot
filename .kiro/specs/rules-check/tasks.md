@@ -495,7 +495,7 @@ Conventions that apply to every task:
     - Create `src/security/rulesScan.test.ts`: fail when `Math.random` or `Date.now` appears under `src/rules` outside `wiring/clock.ts`; when `localStorage`, `sessionStorage`, `indexedDB`, `document.cookie`, `caches`, `showSaveFilePicker` or `createObjectURL` appears in `src/rules` or the Rules_Panel files; when a network API, `console.` or a dynamic `import(` of a non-relative specifier appears in `src/rules` or the Rules_Panel files; or when `src/rules` outside `wiring/` imports anything except `src/model/**`, `src/engine/lookup/order.ts`, the `SampleId` type from `src/samples/manifest.ts`, and itself. Test files and `src/testing/` are excluded. Include a self-test that catches a planted violation of each kind.
     - _Requirements: 3.3, 17.5_
 
-  - [ ] 24.2 Confirm that spec 1's scans and allow-lists cover the new files
+  - [x] 24.2 Confirm that spec 1's scans and allow-lists cover the new files
     - Read spec 1's `sourceScan.test.ts` and `importGraph.test.ts` and its marker-string test. Confirm that they cover `src/rules/**` and `src/app/**` with no allow-list change. If an allow-list change is needed, stop and report; the design says none is needed.
     - Report which of spec 1's tests were read and which of the new files they cover. State that reading is not a run.
     - Record the scope of each browser observation in the report. Spec 1 task 25.3 (`e2e/no-network.spec.ts`) observes workbook loads and raw scenarios, so it does not exercise the Rules_Panel. Task 28.1 exercises the rule markers. Spec 1's marker test in `src/security/dataStaysInBrowser.property.test.ts` (around line 410) calls `WorkbookService.runScenario` directly, so it is not credited with exercising the Rules_Panel.
