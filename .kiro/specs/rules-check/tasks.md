@@ -512,7 +512,7 @@ Conventions that apply to every task:
     - _Requirements: 17.7_
 
 - [ ] 25. The Gate
-  - [ ] 25.1 Confirm that the Gate runs the rule tests and change nothing in it
+  - [x] 25.1 Confirm that the Gate runs the rule tests and change nothing in it
     - Read `check_app` in `local-ci/gate.sh` and the Vitest config. Confirm that `npm test` is part of `check_app` and that the Vitest include pattern picks up the test files under `src/rules/`, `src/app/` and `src/security/`. Do not edit `local-ci/gate.sh` or `local-ci/README.md`. Do not plant a failing test: spec 1's gate test with a failing stub (its task 1.4) is what covers exit code 1, so state that limit.
     - Report: what was read, and that nothing was run through the Gate here (the owner runs `bash local-ci/gate.sh quick` on a clean committed head).
     - _Requirements: 20.1, 20.2, 20.3_
