@@ -35,9 +35,11 @@ SheetJS, the .xlsx reader, is installed from the SheetJS CDN tarball
 `package-lock.json`, which npm checks on every install. Installs and gate runs therefore need
 `cdn.sheetjs.com` reachable.
 
-Cell values stay in the browser. The formulas run in a Web Worker on your machine. Loading and
-evaluating a workbook sends no cell value to a server, a log or an analytics call. The tests cover
-that path only. The privacy checks for the rules panel are not built yet.
+When you load and evaluate a workbook, cell values stay in the browser. The formulas run in a Web
+Worker on your machine, and that path sends no cell value to a server, a log or an analytics call.
+The source scan also covers the rules panel, and a unit test checks that a marker in an exception
+thrown during a rule check stays out of the log and events. The rules check privacy review, its
+property test and its browser request test are not built yet.
 
 ## Sample workbooks
 
