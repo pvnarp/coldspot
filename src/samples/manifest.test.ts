@@ -6,6 +6,32 @@ import { SAMPLE_WORKBOOKS } from './manifest';
 
 const samplesDir: string = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../public/samples');
 
+describe('rules-check sample entries (task 22.2, Requirement 18, criterion 2)', () => {
+  const ids = ['commission-ai-built', 'commission-correct', 'planted-more-sales-less-pay', 'planted-clean'];
+  const entry = (id: string): (typeof SAMPLE_WORKBOOKS)[number] | undefined =>
+    SAMPLE_WORKBOOKS.find((s) => s.id === id);
+
+  it('lists the four new ids', () => {
+    for (const id of ids) expect(entry(id), id).toBeDefined();
+  });
+
+  it('labels each new entry as invented test material', () => {
+    for (const id of ids) expect(entry(id)?.description.startsWith('Invented test material'), id).toBe(true);
+  });
+
+  it('gives the two commission entries the Source_Plan description and the date read', () => {
+    for (const id of ['commission-ai-built', 'commission-correct']) {
+      const description = entry(id)?.description ?? '';
+      expect(description).toContain('Exhibit 10.7, "2008 Sales Commission Plan"');
+      expect(description).toContain('document type EX-10.7');
+      expect(description).toContain('filed 2008-05-09 with a Form 10-Q');
+      expect(description).toContain('accession number 0001193125-08-109389');
+      expect(description).toContain('read 2026-11-13 from sec.gov');
+      expect(description).toContain("Not a real user's sheet.");
+    }
+  });
+});
+
 describe('sample manifest', () => {
   it('lists at least one sample workbook (2.1)', () => {
     expect(SAMPLE_WORKBOOKS.length).toBeGreaterThanOrEqual(1);

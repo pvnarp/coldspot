@@ -2,6 +2,7 @@
 // no real person, company, product or figure, and nothing from any real filing.
 // Formulas are written without the leading "=", as they appear in the package XML.
 
+import { readAiBuiltCells } from './aiBuiltSource.ts';
 export type CachedValue = number | string | boolean | { error: string };
 
 export type CellFixture =
@@ -241,4 +242,150 @@ export const FINDINGS_TOUR: WorkbookFixture = {
   ],
 };
 
-export const WORKBOOKS: WorkbookFixture[] = [COMMISSION_BASIC, FINDINGS_TOUR];
+// The AI-built commission sheet: every formula as the AI assistant wrote it. Only the input values
+// are set here (the title is set by the packager): month 1 is 10,000,000 and months 2 to 12 are 0.
+const MONTH_ROWS: number[] = Array.from({ length: 12 }, (_, i) => 19 + i);
+const BAND_COLUMNS: string[] = ['E', 'F', 'G', 'H', 'I'];
+
+function withMonthInputs(cells: CellFixture[]): CellFixture[] {
+  return cells.map((cell) => {
+    if (cell.kind !== 'number') return cell;
+    const row = /^B([0-9]+)$/.exec(cell.ref)?.[1];
+    if (row === undefined || !MONTH_ROWS.includes(Number(row))) return cell;
+    return { ...cell, value: row === '19' ? 10_000_000 : 0 };
+  });
+}
+
+export const COMMISSION_AI_BUILT: WorkbookFixture = {
+  fileName: 'commission-ai-built.xlsx',
+  macroPart: false,
+  externalLinks: [],
+  definedNames: [],
+  sheets: [{ name: 'Tracker', cells: withMonthInputs(readAiBuiltCells()) }],
+};
+
+// The correct commission sheet: the same sheet name and cell addresses, so its rule binds the same
+// cells. The rate is the plan's printed 0.067019% as a constant. Each band holds its share of the
+// cumulative revenue, and each month pays the rate times each band's factor times the change in
+// that share from the month before, so reversed revenue is deducted.
+function correctCells(): CellFixture[] {
+  const replaced = new Map<string, CellFixture>();
+  const put = (cell: CellFixture): void => {
+    replaced.set(cell.ref, cell);
+  };
+  put(num('B7', 0.00067019));
+  for (const row of MONTH_ROWS) {
+    BAND_COLUMNS.forEach((column, index) => {
+      const grid = 11 + index;
+      put(formula(`${column}${row}`, `MAX(0,MIN(C${row},$F$${grid})-MAX(0,$E$${grid}))`, null));
+    });
+    const change = (column: string, grid: number): string =>
+      row === 19 ? `${column}${row}*$D$${grid}` : `(${column}${row}-${column}${row - 1})*$D$${grid}`;
+    const sum = BAND_COLUMNS.map((column, index) => change(column, 11 + index)).join('+');
+    put(formula(`K${row}`, `(${sum})*$B$7`, null));
+  }
+  for (const column of BAND_COLUMNS) put(formula(`${column}31`, `${column}30`, null));
+  return withMonthInputs(readAiBuiltCells()).map((cell) => replaced.get(cell.ref) ?? cell);
+}
+
+export const COMMISSION_CORRECT: WorkbookFixture = {
+  fileName: 'commission-correct.xlsx',
+  macroPart: false,
+  externalLinks: [],
+  definedNames: [],
+  sheets: [{ name: 'Tracker', cells: correctCells() }],
+};
+
+// The planted pair, built from one fixture so both copies share their addresses. The tiers are
+// invented. The planted copy leaves the base commission of tier 3 (Plan!$E$4) out of its last branch.
+const PLAN_ROWS: { tier: number; from: number; to: number | null; rate: number }[] = [
+  { tier: 1, from: 0, to: 50_000, rate: 0.08 },
+  { tier: 2, from: 50_000, to: 100_000, rate: 0.1 },
+  { tier: 3, from: 100_000, to: null, rate: 0.12 },
+];
+const DEALS: { rep: string; amount: number }[] = [
+  ['R01', 21000], ['R01', 17500], ['R02', 44800], ['R02', 12250], ['R03', 63100], ['R04', 30500],
+  ['R04', 28000], ['R04', 9400], ['R05', 52600], ['R06', 15900], ['R06', 22300], ['R07', 97500],
+  ['R08', 78200], ['R09', 8800], ['R09', 33300], ['R09', 26700], ['R10', 47900], ['R10', 41100],
+].map(([rep, amount]) => ({ rep: String(rep), amount: Number(amount) }));
+const REPS: string[] = Array.from({ length: 10 }, (_, i) => `R${String(i + 1).padStart(2, '0')}`);
+
+// Commission earned below tiers 2 and 3, as the Plan sheet computes them.
+const BELOW_TIER_2 = 0 + (50_000 - 0) * 0.08;
+const BELOW_TIER_3 = BELOW_TIER_2 + (100_000 - 50_000) * 0.1;
+
+function plantedCommission(sales: number, clean: boolean): number {
+  if (sales <= 50_000) return sales * 0.08;
+  if (sales <= 100_000) return BELOW_TIER_2 + (sales - 50_000) * 0.1;
+  return (clean ? BELOW_TIER_3 : 0) + (sales - 100_000) * 0.12;
+}
+
+function plantedFixture(fileName: string, clean: boolean): WorkbookFixture {
+  const plan: CellFixture[] = [
+    text('A1', 'Tier'),
+    text('B1', 'From'),
+    text('C1', 'To'),
+    text('D1', 'Rate'),
+    text('E1', 'Commission earned below this tier'),
+  ];
+  PLAN_ROWS.forEach((row, index) => {
+    const r = index + 2;
+    plan.push(num(`A${r}`, row.tier), num(`B${r}`, row.from));
+    if (row.to !== null) plan.push(num(`C${r}`, row.to));
+    plan.push(num(`D${r}`, row.rate));
+    if (index === 0) plan.push(num(`E${r}`, 0));
+    else plan.push(formula(`E${r}`, `E${r - 1}+(C${r - 1}-B${r - 1})*D${r - 1}`, index === 1 ? BELOW_TIER_2 : BELOW_TIER_3));
+  });
+
+  const deals: CellFixture[] = [text('A1', 'Rep'), text('B1', 'Amount'), text('C1', 'Stage')];
+  DEALS.forEach((deal, index) => {
+    const r = index + 2;
+    deals.push(text(`A${r}`, deal.rep), num(`B${r}`, deal.amount), text(`C${r}`, 'Closed Won'));
+  });
+
+  const statement: CellFixture[] = [text('A1', 'Rep'), text('B1', 'Monthly sales'), text('C1', 'Commission')];
+  let totalSales = 0;
+  let totalPay = 0;
+  REPS.forEach((rep, index) => {
+    const r = index + 2;
+    const sales = DEALS.filter((deal) => deal.rep === rep).reduce((sum, deal) => sum + deal.amount, 0);
+    const pay = plantedCommission(sales, clean);
+    totalSales += sales;
+    totalPay += pay;
+    const lastBranch = clean ? `Plan!$E$4+(B${r}-Plan!$B$4)*Plan!$D$4` : `(B${r}-Plan!$B$4)*Plan!$D$4`;
+    statement.push(
+      text(`A${r}`, rep),
+      formula(`B${r}`, `SUMIFS(Deals!$B:$B,Deals!$A:$A,A${r},Deals!$C:$C,"Closed Won")`, sales),
+      formula(
+        `C${r}`,
+        `IF(B${r}<=Plan!$C$2,B${r}*Plan!$D$2,IF(B${r}<=Plan!$C$3,Plan!$E$3+(B${r}-Plan!$B$3)*Plan!$D$3,${lastBranch}))`,
+        pay,
+      ),
+    );
+  });
+  statement.push(text('A12', 'Total'), formula('B12', 'SUM(B2:B11)', totalSales), formula('C12', 'SUM(C2:C11)', totalPay));
+
+  return {
+    fileName,
+    macroPart: false,
+    externalLinks: [],
+    definedNames: [],
+    sheets: [
+      { name: 'Plan', cells: plan },
+      { name: 'Deals', cells: deals },
+      { name: 'Statement', cells: statement },
+    ],
+  };
+}
+
+export const PLANTED_MORE_SALES_LESS_PAY: WorkbookFixture = plantedFixture('planted-more-sales-less-pay.xlsx', false);
+export const PLANTED_CLEAN: WorkbookFixture = plantedFixture('planted-clean.xlsx', true);
+
+export const WORKBOOKS: WorkbookFixture[] = [
+  COMMISSION_BASIC,
+  FINDINGS_TOUR,
+  COMMISSION_AI_BUILT,
+  COMMISSION_CORRECT,
+  PLANTED_MORE_SALES_LESS_PAY,
+  PLANTED_CLEAN,
+];

@@ -458,7 +458,7 @@ Conventions that apply to every task:
     - Component tests (Testing Library, jsdom), added only where spec 1's tests do not already cover the point (name the spec 1 test that does): every sample shows its label and its description; the label text is unchanged; a long description does not remove the label.
     - _Requirements: 18.2_
 
-  - [ ] 22.2 Add the four sample workbooks, manifest entries and generator code (CR-4, part two)
+  - [x] 22.2 Add the four sample workbooks, manifest entries and generator code (CR-4, part two)
     - This task sits after the rules code and the bundled table because it fills the placeholders of task 19.1 in the same change, and because it needs the AI-built source workbook that the owner adds.
     - Owner material:
       - AI-built sheet: the source is `scripts/samples/ai-built-commission.xlsx`, the AI assistant's own workbook, which the owner adds before this task runs. It is the committed fixture of Requirement 18, criterion 21. If it is missing, stop and ask the owner for it. The generator keeps every formula unchanged and sets only input values and the file title: sheet `Tracker`, months 1 to 12 are the inputs `B19:B30`, `B19` is 10,000,000 and `B20:B30` are 0. Base_Cell `Tracker!B19`, Refund_Cell `Tracker!B20`, Rebooking_Cell `Tracker!B21`, pay cell `Tracker!M21` (the cumulative commission at month 3, the year-to-date commission of Requirement 18, criterion 8).

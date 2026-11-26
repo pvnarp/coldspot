@@ -21,18 +21,21 @@ export interface PlantedCells {
 }
 
 export const AI_BUILT_CELLS: AiBuiltCells = {
-  month1: PENDING,
-  month2: PENDING,
-  month3: PENDING,
-  pay: PENDING,
+  month1: { sheet: 'Tracker', address: 'B19' },
+  month2: { sheet: 'Tracker', address: 'B20' },
+  month3: { sheet: 'Tracker', address: 'B21' },
+  pay: { sheet: 'Tracker', address: 'M21' },
 };
 
 export const CORRECT_CELLS: AiBuiltCells = {
-  month1: PENDING,
-  month2: PENDING,
-  month3: PENDING,
-  pay: PENDING,
+  month1: { sheet: 'Tracker', address: 'B19' },
+  month2: { sheet: 'Tracker', address: 'B20' },
+  month3: { sheet: 'Tracker', address: 'B21' },
+  pay: { sheet: 'Tracker', address: 'M21' },
 };
 
 /** Used by both planted copies. */
-export const PLANTED_CELLS: PlantedCells = { deal: PENDING, pay: PENDING };
+export const PLANTED_CELLS: PlantedCells = {
+  deal: { sheet: 'Deals', address: 'B13' },
+  pay: { sheet: 'Statement', address: 'C8' },
+};

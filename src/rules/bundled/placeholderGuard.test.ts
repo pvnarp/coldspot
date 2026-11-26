@@ -2,11 +2,14 @@ import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { NEW_SAMPLE_IDS } from './bundledRules';
+import { BUNDLED_RULES } from './bundledRules';
 import { AI_BUILT_CELLS, CORRECT_CELLS, PENDING, PLANTED_CELLS } from './sampleAddresses';
 import type { CellInput } from '../types';
 
 const samplesDir: string = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../public/samples');
+
+/** The four new sample ids, as the bundled table names them (NEW_SAMPLE_IDS was removed in task 22.2). */
+const NEW_SAMPLE_IDS: readonly string[] = BUNDLED_RULES.map((entry) => entry.sampleId);
 
 function isPending(cell: CellInput): boolean {
   return cell.sheet === PENDING.sheet && cell.address === PENDING.address;
