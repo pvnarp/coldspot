@@ -182,24 +182,24 @@ describe('Property 34: the planted pair (Requirement 18, criteria 10, 11, 12 and
   const clean = 'planted-clean' as const;
 
   it('R07 with a deal of 97,500 is paid 8,750.00', async () => {
-    expect(await numberAt(planted, deal(97_500), 'Statement', 'C8')).toBeCloseTo(8750, 6);
+    expect(await numberAt(planted, deal(97_500), 'Statement', 'C8')).toBe(8750);
   });
 
   it('a deal of 102,500 raises R07 sales by 5,000 and pays 300.00 planted and 9,300.00 clean', async () => {
-    expect(await numberAt(planted, deal(97_500), 'Statement', 'B8')).toBeCloseTo(97_500, 6);
-    expect(await numberAt(planted, deal(102_500), 'Statement', 'B8')).toBeCloseTo(102_500, 6);
-    expect(await numberAt(planted, deal(102_500), 'Statement', 'C8')).toBeCloseTo(300, 6);
-    expect(await numberAt(clean, deal(102_500), 'Statement', 'C8')).toBeCloseTo(9300, 6);
+    expect(await numberAt(planted, deal(97_500), 'Statement', 'B8')).toBe(97_500);
+    expect(await numberAt(planted, deal(102_500), 'Statement', 'B8')).toBe(102_500);
+    expect(await numberAt(planted, deal(102_500), 'Statement', 'C8')).toBe(300);
+    expect(await numberAt(clean, deal(102_500), 'Statement', 'C8')).toBe(9300);
   });
 
   it('both copies pay 9,000.00 at 100,000', async () => {
-    expect(await numberAt(planted, deal(100_000), 'Statement', 'C8')).toBeCloseTo(9000, 6);
-    expect(await numberAt(clean, deal(100_000), 'Statement', 'C8')).toBeCloseTo(9000, 6);
+    expect(await numberAt(planted, deal(100_000), 'Statement', 'C8')).toBe(9000);
+    expect(await numberAt(clean, deal(100_000), 'Statement', 'C8')).toBe(9000);
   });
 
   it('at 100,001 the clean copy pays 9,000.12 and the planted copy pays 0.12', async () => {
-    expect(await numberAt(clean, deal(100_001), 'Statement', 'C8')).toBeCloseTo(9000.12, 6);
-    expect(await numberAt(planted, deal(100_001), 'Statement', 'C8')).toBeCloseTo(0.12, 6);
+    expect(await numberAt(clean, deal(100_001), 'Statement', 'C8')).toBe(9000.12);
+    expect(await numberAt(planted, deal(100_001), 'Statement', 'C8')).toBe(0.12);
   });
 
   it('breaks on the deal amount 100,001 raised from 100,000, expecting "not below 9,000.00", actual 0.12', () => {
@@ -208,9 +208,9 @@ describe('Property 34: the planted pair (Requirement 18, criteria 10, 11, 12 and
     expect(broken.inputs).toEqual([{ cell: { sheet: 'Deals', address: 'B13' }, value: 100_001 }]);
     expect(broken.pair).toEqual({ from: 100_000, raised: 100_001 });
     if (broken.expected.kind !== 'notBelow') throw new Error(`unexpected expected value ${JSON.stringify(broken.expected)}`);
-    expect(broken.expected.value).toBeCloseTo(9000, 6);
+    expect(broken.expected.value).toBe(9000);
     if (broken.actual.kind !== 'number') throw new Error(`unexpected actual value ${JSON.stringify(broken.actual)}`);
-    expect(broken.actual.value).toBeCloseTo(0.12, 6);
+    expect(broken.actual.value).toBe(0.12);
   });
 
   it('is a Hidden_Mistake: with no assignment the watched cell equals the clean copy', async () => {

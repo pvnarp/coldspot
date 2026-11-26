@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { importWorkbook } from '../import/importWorkbook';
 import type { WorkbookModel } from '../model/workbook';
-import { BUNDLED_RULES, DEAL_PROBE, PLANTED_RULE } from '../rules/bundled/bundledRules';
+import { BUNDLED_RULES, PLANTED_RULE } from '../rules/bundled/bundledRules';
 import { EQUALITY_TOLERANCE } from '../rules/types';
 import { SAMPLE_WORKBOOKS, type SampleId } from '../samples/manifest';
 import { createInProcessEnginePort } from './inProcessEnginePort';
@@ -30,14 +30,35 @@ function modelOf(id: SampleId): WorkbookModel {
   return outcome.model;
 }
 
+export interface SweepPoint {
+  deal: number;
+  pay: number;
+}
+
+/** The adjacent Breaking_Pairs of a swept grid, in grid order. */
+export function findBreakingPairs(points: SweepPoint[]): BreakingPair[] {
+  const pairs: BreakingPair[] = [];
+  for (let i = 1; i < points.length; i++) {
+    const previous = points[i - 1];
+    const next = points[i];
+    if (previous === undefined || next === undefined) continue;
+    // The Direction comparison of the design: a fall is `before - after > tolerance` (PR #56 review
+    // round 1, blocking 1). `after < before - tolerance` misses a fall such as 1 to 0.999999.
+    if (previous.pay - next.pay > EQUALITY_TOLERANCE) pairs.push({ from: previous.deal, to: next.deal });
+  }
+  return pairs;
+}
+
 export async function sweepPlanted(id: SampleId): Promise<BreakingPair[]> {
   if (PLANTED_RULE.kind !== 'direction') throw new Error('internal: the planted rule is a Direction rule');
   const { input, watched } = PLANTED_RULE;
+  // The shipped rule's own Probe_Range, not a separate constant (PR #56 review round 1, should fix 1).
+  if (input.probe === undefined) throw new Error('internal: the planted rule has no deal Probe_Range');
+  const { min, max, resolution } = input.probe;
   const made = await createInProcessEnginePort(modelOf(id));
   try {
-    const pairs: BreakingPair[] = [];
-    let previous: { deal: number; pay: number } | undefined;
-    for (let deal = DEAL_PROBE.min; deal <= DEAL_PROBE.max; deal += DEAL_PROBE.resolution) {
+    const points: SweepPoint[] = [];
+    for (let deal = min; deal <= max; deal += resolution) {
       const result = await made.port.run({
         inputs: [{ sheet: input.cell.sheet, address: input.cell.address, value: deal }],
         outputs: [{ sheet: watched.sheet, address: watched.address }],
@@ -47,12 +68,9 @@ export async function sweepPlanted(id: SampleId): Promise<BreakingPair[]> {
       if (cell?.kind !== 'value' || typeof cell.value !== 'number') {
         throw new Error(`${id}: deal ${String(deal)} gave no number`);
       }
-      if (previous !== undefined && cell.value < previous.pay - EQUALITY_TOLERANCE) {
-        pairs.push({ from: previous.deal, to: deal });
-      }
-      previous = { deal, pay: cell.value };
+      points.push({ deal, pay: cell.value });
     }
-    return pairs;
+    return findBreakingPairs(points);
   } finally {
     made.close();
   }

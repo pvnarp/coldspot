@@ -81,6 +81,10 @@ describe('Task 27.1: the AI-built sample keeps the formulas of the owner source 
     }
   });
 
+  // The package itself, part by part (number formats, styles and every part but the sheet and the
+  // core properties), is checked against the source by `scripts/samples/aiBuiltSource.test.ts`, and
+  // the committed file against the generator's bytes by `scripts/samples/samples.test.ts` (PR #56
+  // review round 1, should fix 2). This file checks what the importer reads.
   it('differs in the file title only: the source has none, and the core properties are otherwise the same', () => {
     const before = coreProperties(SOURCE_PATH);
     const after = coreProperties(BUILT_PATH);
