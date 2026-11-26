@@ -27,12 +27,21 @@
  *   and the reported one is not larger than the first breaking scenario, which is the one
  *   narrowing started from;
  * - a Direction break by a non-number has no from value (no pair);
- * - a Resort result holds the same rows as the load arrangement.
- * A fixed example shows a break that shrinks from three changed cells to two.
+ * - a Resort result holds the same rows as the load arrangement;
+ * - the reported cells are the Input_Cells in Rule_Cell_Order, and the re-run assigns each
+ *   reported value to its reported cell, so a value labelled with the wrong cell fails (PR #60
+ *   review round 1, blocking 5);
+ * - the reported cell, expected and actual values are checked on every branch: the Totals actual
+ *   value is the re-run Total_Cell value even when a Row_Cell is not a number (blocking 5).
+ * Fixed examples show a known improvement for each narrowing path (PR #60 review round 1, should
+ * fix 8): Bounds from three changed cells to two, Direction and Totals bisected from the max to the
+ * first breaking value, a Resort block of two columns with text swapped back one row, and the
+ * offsetting refund amount reduced with and without a Load_Derived_Amount.
  *
  * Limits: the answers come from a table in a fake port, not from the real engine. Distances are
- * sums of small whole numbers and halves, so they are exact, and text and boolean Input_Cells
- * are not generated. Tries that the cache answered are not in the log, which is also the order
+ * sums of small whole numbers and halves, so they are exact, and the generated rules have no text
+ * or boolean Input_Cells and only one-column Resort blocks; the fixed Resort example covers two
+ * columns with text. Tries that the cache answered are not in the log, which is also the order
  * of the scenarios tried.
  */
 import fc from 'fast-check';
@@ -504,6 +513,11 @@ function verify(c: Case, result: RuleResult, log: readonly ScenarioRequest[]): {
     return input.value;
   });
   expect(reported).toHaveLength(c.slotAddresses.length === 0 ? 0 : c.kind === 'direction' ? 1 : c.slotAddresses.length);
+  // Each value is labelled with its own Input_Cell, in Rule_Cell_Order (PR #60 review round 1,
+  // blocking 5).
+  expect(broken.inputs.map((input) => input.cell)).toEqual(c.slotAddresses.map(cellRef));
+  // The cell the break is shown on: the Total_Cell for Totals, else the Watched_Cell.
+  expect(broken.cell).toEqual(cellRef(c.kind === 'totals' ? 'B3' : c.kind === 'offsetting' ? 'D1' : 'B1'));
 
   // It was tried: some breaking request in the log has exactly these slots.
   const reportedLog = breaking.find((i) => {
@@ -527,28 +541,33 @@ function verify(c: Case, result: RuleResult, log: readonly ScenarioRequest[]): {
   const firstKey = keyOf(c, slotsOf(c, firstRequest), firstIndex);
   expect(compareKeys(reportedKey, firstKey)).toBeLessThanOrEqual(0);
 
-  // Re-run from the reported values: it breaks again, and the actual value is the re-run value.
-  const assigned: InputAssignment[] = c.slotAddresses.flatMap((address, i) => {
-    const value = reported[i];
-    if (value === undefined) return [];
-    return c.kind === 'offsetting' || value !== c.loads[i] ? [asg(address, value)] : [];
+  // Re-run from the reported assignments as reported, each value on its reported cell (PR #60
+  // review round 1, blocking 5): it breaks again, and the actual value is the re-run value.
+  const assigned: InputAssignment[] = broken.inputs.map((input) => {
+    if (typeof input.value !== 'number') throw new Error('a reported value is not a number');
+    return { sheet: input.cell.sheet, address: input.cell.address, value: input.value };
   });
   const again: ScenarioRequest = { inputs: assigned, outputs };
   expect(breaksAt(c, again, outputs)).toBe(true);
   const answers = answersOf(c, again);
   const first = answers[0];
   if (first === undefined) throw new Error('no answer');
+  // The actual value is the re-run Watched_Cell or Total_Cell value on every branch, also when a
+  // Row_Cell is not a number (blocking 5).
+  expect(broken.actual).toEqual(first);
   if (c.kind === 'totals') {
     const rows = answers.slice(1);
-    if (rows.some((r) => r.kind !== 'number')) {
-      expect(broken.expected.kind).toBe('notCalculable');
+    const bad = rows.findIndex((r) => r.kind !== 'number');
+    const rowCells = ['B1', 'B2'];
+    if (bad >= 0) {
+      expect(broken.expected).toEqual({ kind: 'notCalculable', cell: cellRef(rowCells[bad] ?? ''), got: rows[bad] });
     } else {
-      expect(broken.expected.kind).toBe('sum');
-      expect(broken.actual).toEqual(first);
+      let sum = 0;
+      for (const r of rows) if (r.kind === 'number') sum += r.value;
+      expect(broken.expected).toEqual({ kind: 'sum', value: sum });
     }
-  } else {
-    expect(broken.actual).toEqual(first);
   }
+  if (c.kind === 'direction') expect(broken.expected).toEqual({ kind: 'aNumber' });
   if (c.kind === 'bounds') expect(broken.expected).toEqual({ kind: 'between', lower: -1, upper: 1 });
   if (c.kind === 'resort' || c.kind === 'offsetting') {
     const reference = referenceOf(c, again, outputs);
@@ -614,6 +633,150 @@ describe('Property 20: Shrinking never ends with a larger scenario, fixed exampl
     const { result, log } = await runCase(c);
     expect(result.status).toBe('broken');
     expect(result.broken?.inputs.map((i) => i.value)).toEqual([10, 10, 5]);
+    expect(verify(c, result, log)).toEqual({ broken: true, improved: true });
+  });
+
+  // ---- One known improvement per narrowing path (PR #60 review round 1, should fix 8) ----
+
+  /** One input A1 on 0 to 8 by 1 with load 0, a budget and cap of 40. */
+  const oneInput = { min: 0, max: 8, resolution: 1 };
+  const atOrAbove = (from: number, then: CellResult[]): SheetFunctionRow[] =>
+    [4, 5, 6, 7, 8].filter((x) => x >= from).map((x) => ({ when: [asg('A1', x)], then }));
+
+  it('Direction: a text break at the max is bisected down to the first text value', async () => {
+    // Numbers below 4 and text at 4 or above. The required probe at 8 breaks by a non-number, and
+    // the distance pass must reach 4. A search that returns 8 at once fails here.
+    const c: Case = {
+      kind: 'direction',
+      model: modelOf([constant('A1', 0), formula('B1', 'A1')]),
+      spec: { kind: 'direction', input: { cell: cellRef('A1'), probe: oneInput }, watched: cellRef('B1') },
+      fn: { rows: atOrAbove(4, [text('x')]), otherwise: [num(0)] },
+      budget: 40,
+      cap: 40,
+      slotAddresses: ['A1'],
+      loads: [0],
+    };
+    const { result, log } = await runCase(c);
+    expect(result.broken?.inputs.map((i) => i.value)).toEqual([4]);
+    expect(result.broken?.actual).toEqual({ kind: 'text', value: 'x' });
+    expect(verify(c, result, log)).toEqual({ broken: true, improved: true });
+  });
+
+  it('Totals: a Row_Cell error is bisected down, and the actual value is the Total_Cell value', async () => {
+    // From A1 = 4 up, the Total_Cell shows 1 and the Row_Cells #DIV/0! and 3. The break names B1
+    // with #DIV/0!, and the actual value is the Total_Cell's 1, not the row error.
+    const c: Case = {
+      kind: 'totals',
+      model: modelOf([constant('A1', 0), formula('B1', 'A1'), formula('B2', 'A1'), formula('B3', 'B1+B2')]),
+      spec: {
+        kind: 'totals',
+        total: cellRef('B3'),
+        rows: [{ sheet: SHEET, range: 'B1:B2' }],
+        inputs: entriesOf([{ target: { sheet: SHEET, range: 'A1' }, probe: oneInput }]),
+      },
+      fn: { rows: atOrAbove(4, [num(1), divError, num(3)]), otherwise: [num(3), num(1), num(2)] },
+      budget: 40,
+      cap: 40,
+      slotAddresses: ['A1'],
+      loads: [0],
+    };
+    const { result, log } = await runCase(c);
+    expect(result.broken?.inputs.map((i) => i.value)).toEqual([4]);
+    expect(result.broken?.actual).toEqual({ kind: 'number', value: 1 });
+    expect(result.broken?.expected).toEqual({
+      kind: 'notCalculable',
+      cell: cellRef('B1'),
+      got: { kind: 'error', code: '#DIV/0!' },
+    });
+    expect(verify(c, result, log)).toEqual({ broken: true, improved: true });
+  });
+
+  it('Resort: a two-column block with text has one row swapped back', async () => {
+    // Rows (red, 1), (blue, 2), (green, 3). The output changes whenever blue is in the first row.
+    // The required arrangements are reversed (green first, holds), then ascending by the first
+    // column (blue, green, red), which breaks with every row moved. The swap pass puts the last
+    // row back, so the result is (blue, 2), (red, 1), (green, 3): two rows moved instead of three.
+    const textCell = (address: string, value: string): CellModel => ({ address, kind: 'constant', value: { type: 'text', value } });
+    const cells = ['A1', 'B1', 'A2', 'B2', 'A3', 'B3'];
+    const model = modelOf([
+      textCell('A1', 'red'),
+      constant('B1', 1),
+      textCell('A2', 'blue'),
+      constant('B2', 2),
+      textCell('A3', 'green'),
+      constant('B3', 3),
+      formula('C1', 'B1'),
+    ]);
+    const spec: RuleSpec = { kind: 'unchanged', pattern: 'resort', watched: cellRef('C1'), sortBlock: { sheet: SHEET, range: 'A1:B3' } };
+    const fn: SheetFunction = {
+      rows: [{ when: [{ sheet: SHEET, address: 'A1', value: 'blue' }], then: [num(101)] }],
+      otherwise: [num(100)],
+    };
+    const port = new FakeScenarioPort({ fn });
+    const result = await checkRule(
+      depsFor(port, { kind: 'resort', model, spec, fn, budget: 40, cap: 40, slotAddresses: cells, loads: [] }),
+      { id: 1, revision: 1, spec },
+    );
+    if (result === 'stale' || result === 'engineFailed') throw new Error(`unexpected ${result}`);
+    expect(result.status).toBe('broken');
+    const broken = result.broken;
+    if (broken === undefined) throw new Error('a Broken result has no broken detail');
+    expect(broken.inputs).toEqual(
+      cells.map((address, i) => ({ cell: cellRef(address), value: ['blue', 2, 'red', 1, 'green', 3][i] })),
+    );
+    // The first break sent was the ascending arrangement with every row moved.
+    const shapes = port.log.map((r) => cells.map((a) => r.inputs.find((x) => x.address === a)?.value ?? null));
+    const firstBreak = shapes.findIndex((s) => s[0] === 'blue');
+    expect(shapes[firstBreak]).toEqual(['blue', 2, 'green', 3, 'red', 1]);
+    // Re-run as reported: it breaks again against the Baseline_Run.
+    const again = evalSheetFunction(fn, {
+      inputs: broken.inputs.map((i) => ({ sheet: i.cell.sheet, address: i.cell.address, value: i.value })),
+      outputs: [cellRef('C1')],
+    });
+    expect(again).toEqual([num(101)]);
+    expect(broken.actual).toEqual({ kind: 'number', value: 101 });
+    expect(broken.expected).toEqual({ kind: 'observed', value: { kind: 'number', value: 100 } });
+  });
+
+  /** An offsetting rule on base 0 to 6 (load 0) and refund amounts 1 to 4, breaking when R >= 2. */
+  function offsettingCase(derived: number): Case {
+    return {
+      kind: 'offsetting',
+      model: modelOf([constant('A1', 0), constant('B1', -derived), constant('C1', derived), formula('D1', 'A1+B1+C1')]),
+      spec: {
+        kind: 'unchanged',
+        pattern: 'offsettingPair',
+        watched: cellRef('D1'),
+        base: { cell: cellRef('A1'), probe: { min: 0, max: 6, resolution: 1 } },
+        refund: cellRef('B1'),
+        rebooking: cellRef('C1'),
+        refundAmount: { min: 1, max: 4, resolution: 1 },
+      },
+      fn: { rows: [2, 3, 4].map((r) => ({ when: [asg('C1', r)], then: [num(101)] })), otherwise: [num(100)] },
+      budget: 40,
+      cap: 40,
+      slotAddresses: ['A1', 'B1', 'C1'],
+      loads: [0, -derived, derived],
+    };
+  }
+
+  it('Offsetting without a Load_Derived_Amount: R is reduced from the max to 2', async () => {
+    // The loads 0 and 0 give no Load_Derived_Amount. At X = 0, R = 1 holds and R = 4 breaks first;
+    // the refund bisection must reach R = 2.
+    const c = offsettingCase(0);
+    const { result, log } = await runCase(c);
+    expect(result.broken?.inputs.map((i) => i.value)).toEqual([0, -2, 2]);
+    expect(verify(c, result, log)).toEqual({ broken: true, improved: true });
+  });
+
+  it('Offsetting with a Load_Derived_Amount: R is reduced from the derived 3 to 2', async () => {
+    // The loads -3 and 3 give a Load_Derived_Amount of 3, which is tried first at X = 0 and breaks;
+    // the refund bisection must reach R = 2.
+    const c = offsettingCase(3);
+    const { result, log } = await runCase(c);
+    const firstChanged = log.find((r) => r.inputs.some((a) => a.address === 'C1' && a.value !== 0));
+    expect(firstChanged?.inputs.find((a) => a.address === 'C1')?.value).toBe(3);
+    expect(result.broken?.inputs.map((i) => i.value)).toEqual([0, -2, 2]);
     expect(verify(c, result, log)).toEqual({ broken: true, improved: true });
   });
 });

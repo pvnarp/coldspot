@@ -4,9 +4,12 @@
  *
  * Generator: a rule of every kind and pattern (`arbRule`), a probe budget of 0 to 30, a narrowing
  * cap of 0 to 30, a run number (1 is the Baseline_Run, later numbers are probe or Reference runs),
- * a non-empty choice of which output cells answer cannot-test in that run (so a Row_Cell of a
- * Totals rule can be the only one), and a reason for each such cell. Every other run answers with a
- * clean value, so no scenario breaks the rule before the cannot-test result appears.
+ * a non-empty choice of which output cells answer cannot-test in that run, and one to three reasons
+ * in a given order for each such cell. The choice is made per output index with no wrap, and is
+ * often a single index taken modulo the output count, so any Row_Cell of a Totals rule can be the
+ * only marked cell (PR #60 review round 1, should fix 5). Every other run answers with a clean
+ * value, so no scenario breaks the rule before the cannot-test result appears. A second property
+ * plants a break and answers cannot-test first in a narrowing run after it (should fix 1).
  *
  * Oracle, written here and not taken from the code under test: the port's request log and the
  * outputs of the request at the chosen run. When the chosen run was sent, the rule must be Can't
@@ -23,8 +26,10 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { CannotTestReason } from '../../model/findings';
 import type { CellResult, ScenarioRequest } from '../../model/results';
+import type { WorkbookModel } from '../../model/workbook';
 import { arbRule } from '../../testing/arbRules';
 import { validateBinding } from '../binding/validate';
+import { buildCellIndex } from '../cellIndex';
 import type { CellIndex } from '../cellIndex';
 import type { CheckConfig, ResolvedBinding, Rule, RuleSpec } from '../types';
 import { checkRule } from './checkRule';
@@ -41,19 +46,28 @@ const REASONS: readonly CannotTestReason[] = [
   { type: 'unusableName', name: 'Rate' },
 ];
 
+/** More than any generated rule has outputs (a Total_Cell and at most 36 Row_Cells). */
+const MAX_OUTPUTS = 64;
+
 interface Plan {
   /** The run (counted from 1) that answers cannot-test. */
   readonly run: number;
-  /** One entry per possible output (up to 9). Used modulo the output count. */
+  /** When set, only this output (modulo the output count) answers cannot-test. */
+  readonly single: number | undefined;
+  /** Otherwise, one entry per output index, with no wrap. */
   readonly mask: readonly boolean[];
-  /** The reason index of each output. */
-  readonly reasons: readonly number[];
+  /** The reason indexes of each output, in the order its Cell_Result gives them. */
+  readonly reasons: readonly (readonly number[])[];
 }
 
 const arbPlan: fc.Arbitrary<Plan> = fc.record({
   run: fc.integer({ min: 1, max: 12 }),
-  mask: fc.array(fc.boolean(), { minLength: 9, maxLength: 9 }),
-  reasons: fc.array(fc.integer({ min: 0, max: REASONS.length - 1 }), { minLength: 9, maxLength: 9 }),
+  single: fc.option(fc.nat({ max: MAX_OUTPUTS - 1 }), { nil: undefined }),
+  mask: fc.array(fc.boolean(), { minLength: MAX_OUTPUTS, maxLength: MAX_OUTPUTS }),
+  reasons: fc.array(
+    fc.uniqueArray(fc.integer({ min: 0, max: REASONS.length - 1 }), { minLength: 1, maxLength: 3 }),
+    { minLength: MAX_OUTPUTS, maxLength: MAX_OUTPUTS },
+  ),
 });
 
 /** The clean answer for every output of a request, by kind. */
@@ -67,14 +81,20 @@ function cleanAnswer(binding: ResolvedBinding, count: number): CellResult[] {
 
 /** The outputs that answer cannot-test in a request of `count` outputs: at least one. */
 function maskedIndexes(plan: Plan, count: number): number[] {
+  if (count > MAX_OUTPUTS) throw new Error(`a request has ${String(count)} outputs, more than the plan covers`);
+  if (plan.single !== undefined) return [plan.single % count];
   const picked: number[] = [];
-  for (let i = 0; i < count; i += 1) if (plan.mask[i % plan.mask.length] === true) picked.push(i);
+  for (let i = 0; i < count; i += 1) if (plan.mask[i] === true) picked.push(i);
   return picked.length > 0 ? picked : [0];
 }
 
-function reasonAt(plan: Plan, i: number): CannotTestReason {
-  const n = plan.reasons[i % plan.reasons.length] ?? 0;
-  return REASONS[n] ?? { type: 'unparsable' };
+type Reasons = [CannotTestReason, ...CannotTestReason[]];
+
+function reasonsAt(plan: Plan, i: number): Reasons {
+  const [first, ...rest] = (plan.reasons[i] ?? [0]).map(
+    (n): CannotTestReason => structuredClone(REASONS[n] ?? { type: 'unparsable' }),
+  );
+  return [first ?? { type: 'unparsable' }, ...rest];
 }
 
 class LateCannotTestPort implements ScenarioPort {
@@ -95,7 +115,7 @@ class LateCannotTestPort implements ScenarioPort {
       const masked = maskedIndexes(this.plan, count);
       results = request.outputs.map((_o, i): CellResult => {
         if (!masked.includes(i)) return { kind: 'value', value: 0 };
-        return { kind: 'cannotTest', reasons: [structuredClone(reasonAt(this.plan, i))] };
+        return { kind: 'cannotTest', reasons: reasonsAt(this.plan, i) };
       });
     } else {
       results = cleanAnswer(this.binding, count);
@@ -166,7 +186,7 @@ describe("Property 23: Can't test sends no probes and lists cells in order", () 
             if (output === undefined) throw new Error('missing output');
             return {
               cell: { sheet: output.sheet, address: output.address },
-              reasons: [reasonAt(plan, i)],
+              reasons: reasonsAt(plan, i),
             };
           });
           expect(result.cantTest?.cells).toEqual(expected);
@@ -181,5 +201,100 @@ describe("Property 23: Can't test sends no probes and lists cells in order", () 
       ),
       { numRuns: RUNS },
     );
+  });
+
+  // A Totals rule over A1 on the grid 0 to 8 (load 0). The Row_Cells C1 and C2 answer 1 each; the
+  // Total_Cell answers 2, or 3 once A1 is at least t, so a probe breaks the rule and narrowing
+  // starts. The run numbered k, a narrowing run, answers cannot-test for C2 alone with an ordered
+  // list of reasons. A cannot-test result outranks the break found earlier (design, Status), so the
+  // rule is Can't test, not Broken (PR #60 review round 1, should fix 1).
+  const totalsModel: WorkbookModel = {
+    fileName: 'totals.xlsx',
+    date1904: false,
+    sheets: [
+      {
+        name: 'Sheet1',
+        visibility: 'visible',
+        cells: [
+          { address: 'A1', kind: 'constant', value: { type: 'number', value: 0 } },
+          { address: 'C1', kind: 'formula', formula: 'A1*1' },
+          { address: 'C2', kind: 'formula', formula: 'A1*2' },
+          { address: 'D10', kind: 'formula', formula: 'C1+C2' },
+        ],
+      },
+    ],
+    names: [],
+    externalLinks: [],
+  };
+  const totalsSpec: RuleSpec = {
+    kind: 'totals',
+    total: { sheet: 'Sheet1', address: 'D10' },
+    rows: [{ sheet: 'Sheet1', range: 'C1:C2' }],
+    inputs: [{ target: { sheet: 'Sheet1', range: 'A1' }, probe: { min: 0, max: 8, resolution: 1 } }],
+  };
+  const LATE_REASONS: Reasons = [{ type: 'oneCellLookup' }, { type: 'unparsable' }];
+
+  class PlantedTotalsPort implements ScenarioPort {
+    readonly log: ScenarioRequest[] = [];
+    constructor(
+      private readonly threshold: number,
+      private readonly cannotTestRun: number,
+    ) {}
+
+    run(request: ScenarioRequest): Promise<PortResult> {
+      this.log.push(structuredClone(request));
+      const a1 = request.inputs.find((a) => a.address === 'A1')?.value ?? 0;
+      const breaks = typeof a1 === 'number' && a1 >= this.threshold;
+      const results: CellResult[] = [
+        { kind: 'value', value: breaks ? 3 : 2 },
+        { kind: 'value', value: 1 },
+        this.log.length === this.cannotTestRun
+          ? { kind: 'cannotTest', reasons: structuredClone(LATE_REASONS) }
+          : { kind: 'value', value: 1 },
+      ];
+      return Promise.resolve({ kind: 'outcome', outcome: { results, runDurationMs: 0 } });
+    }
+  }
+
+  it("a cannot-test Row_Cell in a narrowing run after a break gives Can't test, not Broken", async () => {
+    const index = buildCellIndex(totalsModel);
+    let reached = 0;
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 1, max: 8 }),
+        fc.integer({ min: 2, max: 20 }),
+        fc.integer({ min: 1, max: 10 }),
+        fc.nat(),
+        async (threshold, budget, cap, pick) => {
+          const config = { probeBudget: budget, narrowingCap: cap };
+          // First without a cannot-test answer, to find the breaking probe and the narrowing runs.
+          const clean = new PlantedTotalsPort(threshold, 0);
+          const plain = await checkRule(depsFor(clean, index, config), ruleOf(totalsSpec));
+          if (plain === 'stale' || plain === 'engineFailed') throw new Error(`unexpected ${plain}`);
+          expect(plain.status).toBe('broken');
+          const breakAt = clean.log.findIndex((r) => {
+            const a1 = r.inputs.find((a) => a.address === 'A1')?.value;
+            return typeof a1 === 'number' && a1 >= threshold;
+          });
+          expect(breakAt).toBeGreaterThan(0);
+          // Totals stops probing at the first break, so every later run is a narrowing run.
+          const narrowingRuns = clean.log.length - (breakAt + 1);
+          if (narrowingRuns === 0) return;
+          reached += 1;
+          const k = breakAt + 2 + (pick % narrowingRuns);
+
+          const port = new PlantedTotalsPort(threshold, k);
+          const result = await checkRule(depsFor(port, index, config), ruleOf(totalsSpec));
+          if (result === 'stale' || result === 'engineFailed') throw new Error(`unexpected ${result}`);
+          expect(port.log).toHaveLength(k);
+          expect(result.status).toBe('cantTest');
+          expect(result.broken).toBeUndefined();
+          expect(result.cantTest?.cells).toEqual([{ cell: { sheet: 'Sheet1', address: 'C2' }, reasons: LATE_REASONS }]);
+        },
+      ),
+      { numRuns: RUNS },
+    );
+    // Narrowing runs exist in most cases, so the late answer was really planted after a break.
+    expect(reached).toBeGreaterThan(RUNS / 2);
   });
 });

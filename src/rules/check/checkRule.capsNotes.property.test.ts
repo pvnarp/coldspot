@@ -2,16 +2,20 @@
  * Feature: rules-check, Property 18: Caps and notes
  * Validates: Requirements 10.5, 10.11, 11.6, 11.10, 11.11, 13.12
  *
- * Generator: a Direction rule or a Bounds rule over one input cell, with a generated grid (min,
+ * Generator: a Direction, Bounds or Totals rule over one input cell, with a generated grid (min,
  * step, count, a load on the grid), a sheet function as plain data (so a failing table shrinks row
  * by row), a probe budget of 2 to 40 and a narrowing cap of 0 to 30 (small caps are favoured so
- * that the cap runs out often). The table answers small whole numbers, and now and then an error
- * or text.
+ * that the cap runs out often), or now and then a budget and cap of 0. The table answers small
+ * whole numbers, and now and then an error or text. A Totals rule has one Row_Cell (PR #60 review
+ * round 1, should fix 3). The Unchanged patterns are not drawn here: they need their own workbook
+ * shapes, and Property 24 covers them with caps of 0 to 30.
  *
  * Oracle, written here and not taken from the code under test:
- * - a run counter: the narrowing runs sent are the requests the fake port logged, minus the runs
- *   that `scenariosTried` counts (the Baseline_Run, probe runs and Reference runs, never narrowing);
- * - the exact note strings, written out in this file;
+ * - a run counter: the narrowing runs sent are the requests logged beyond the log of the same rule
+ *   checked with a cap of 0, whose requests must be a prefix (PR #60 review round 1, blocking 4).
+ *   `scenariosTried` is checked against that count, never used to make it;
+ * - the exact note strings, written out in this file and compared with `NOT_NARROWED_TEXT` and
+ *   with the note the Rules_Panel view shows;
  * - the table is evaluated directly (`evalSheetFunction`) to check that a reported pair breaks.
  *
  * Checks:
@@ -25,6 +29,10 @@
  * - a result that is not Broken has no note.
  * Two fixed examples show the three outcomes (cap 0, a cap that runs out, a cap that is enough) on
  * a planted table.
+ * PR #60 review round 1, blocking 4: for Direction, the cap that a narrowing needs is exactly
+ * enough (same pair, no capRanOut) and one less runs out; fixed cap-boundary cases on grids 0 to 8
+ * and 0 to 2 pin the logged runs, the pair, the note and the shown text. Should fix 3: a Bounds
+ * baseline break with a budget and cap of 0 sends one run and carries noNarrowing.
  *
  * Limits: the answers come from a table in a fake port, not from the real engine. Only grids of 2
  * to 60 positions are generated, and the planted examples use 1,001 positions.
@@ -37,7 +45,11 @@ import { FakeScenarioPort, evalSheetFunction } from '../../testing/fakeScenarioP
 import type { SheetFunction } from '../../testing/fakeScenarioPort';
 import { buildCellIndex } from '../cellIndex';
 import type { CheckDeps } from './context';
-import type { Rule, RuleResult, RuleSpec } from '../types';
+import { NOT_NARROWED_TEXT } from '../types';
+import type { NotNarrowedNote, Rule, RuleResult, RuleSpec } from '../types';
+import { validateBinding } from '../binding/validate';
+import { noNumberFormats } from '../number/source';
+import { buildRuleView } from '../view/ruleView';
 import { checkRule } from './checkRule';
 
 const RUNS = 200;
@@ -48,9 +60,15 @@ const SHEET = 'Sheet1';
 const NO_NARROWING_TEXT = 'No narrowing was performed.';
 const CAP_RAN_OUT_TEXT =
   'Narrowing stopped before it finished. The limit on narrowing scenarios was used up.';
+const STUCK_PAIR_TEXT = 'The pair was not narrowed to neighbouring values.';
+const TEXT_OF: Record<NotNarrowedNote, string> = {
+  noNarrowing: NO_NARROWING_TEXT,
+  capRanOut: CAP_RAN_OUT_TEXT,
+  pairNotNarrowed: STUCK_PAIR_TEXT,
+};
 
 interface Case {
-  readonly kind: 'direction' | 'bounds';
+  readonly kind: 'direction' | 'bounds' | 'totals';
   readonly min: number;
   readonly step: number;
   readonly count: number;
@@ -75,15 +93,19 @@ const arbCap: fc.Arbitrary<number> = fc.oneof(
 
 const arbCase: fc.Arbitrary<Case> = fc
   .record({
-    kind: fc.constantFrom<'direction' | 'bounds'>('direction', 'bounds'),
+    kind: fc.constantFrom<'direction' | 'bounds' | 'totals'>('direction', 'bounds', 'totals'),
     min: fc.integer({ min: -20, max: 20 }),
     step: fc.constantFrom(1, 2, 0.5),
     count: fc.integer({ min: 2, max: 60 }),
     loadPick: fc.nat(),
-    rows: fc.array(fc.record({ pick: fc.nat(), answer: arbAnswer }), { maxLength: 14 }),
+    rows: fc.array(fc.record({ pick: fc.nat(), answer: arbAnswer, row: arbAnswer }), { maxLength: 14 }),
     otherwise: fc.integer({ min: -3, max: 3 }),
-    budget: fc.integer({ min: 2, max: 40 }),
-    cap: arbCap,
+    // PR #60 review round 1, should fix 3: now and then a budget and cap of 0 (the glossary makes
+    // the cap equal the budget, so a budget of 0 comes with a cap of 0).
+    limits: fc.oneof(
+      { weight: 8, arbitrary: fc.record({ budget: fc.integer({ min: 2, max: 40 }), cap: arbCap }) },
+      { weight: 1, arbitrary: fc.constant({ budget: 0, cap: 0 }) },
+    ),
   })
   .map((g): Case => {
     const loadIndex = g.loadPick % g.count;
@@ -92,17 +114,19 @@ const arbCase: fc.Arbitrary<Case> = fc
       .filter((r) => r.pick % g.count !== loadIndex)
       .map((r) => ({
         when: [{ sheet: SHEET, address: 'A1', value: g.min + (r.pick % g.count) * g.step }],
-        then: [r.answer],
+        // A Totals rule answers the Total_Cell and then its one Row_Cell.
+        then: g.kind === 'totals' ? [r.answer, r.row] : [r.answer],
       }));
+    const at = { kind: 'value', value: g.otherwise } as const;
     return {
       kind: g.kind,
       min: g.min,
       step: g.step,
       count: g.count,
       loadIndex,
-      fn: { rows, otherwise: [{ kind: 'value', value: g.otherwise }] },
-      budget: g.budget,
-      cap: g.cap,
+      fn: { rows, otherwise: [at] },
+      budget: g.limits.budget,
+      cap: g.limits.cap,
     };
   });
 
@@ -110,6 +134,7 @@ function workbookOf(load: number): WorkbookModel {
   const cells: CellModel[] = [
     { address: 'A1', kind: 'constant', value: { type: 'number', value: load } },
     { address: 'B1', kind: 'formula', formula: 'A1*2' },
+    { address: 'C1', kind: 'formula', formula: 'A1*3' },
   ];
   return {
     fileName: 'test.xlsx',
@@ -125,6 +150,14 @@ function specOf(c: Case): RuleSpec {
   const watched = { sheet: SHEET, address: 'B1' };
   if (c.kind === 'direction') {
     return { kind: 'direction', input: { cell: { sheet: SHEET, address: 'A1' }, probe }, watched };
+  }
+  if (c.kind === 'totals') {
+    return {
+      kind: 'totals',
+      total: watched,
+      rows: [{ sheet: SHEET, range: 'C1' }],
+      inputs: [{ target: { sheet: SHEET, range: 'A1' }, probe }],
+    };
   }
   return {
     kind: 'bounds',
@@ -154,16 +187,53 @@ function depsFor(port: FakeScenarioPort, c: Case, narrowingCap: number): CheckDe
 interface Run {
   readonly result: RuleResult;
   readonly requests: readonly ScenarioRequest[];
-  /** Narrowing runs sent: logged requests minus the runs `scenariosTried` counts. */
+  /**
+   * Narrowing runs sent: the requests logged beyond the log of the same rule checked with a cap of
+   * 0 (PR #60 review round 1, blocking 4). For a cap of 0 it is the log beyond the Baseline_Run and
+   * the probes `scenariosTried` counts, the only place that count is used.
+   */
   readonly narrowingSent: number;
 }
 
-async function check(c: Case, narrowingCap: number): Promise<Run> {
+async function checkOnce(c: Case, narrowingCap: number): Promise<{ result: RuleResult; requests: readonly ScenarioRequest[] }> {
   const port = new FakeScenarioPort({ fn: c.fn });
   const rule: Rule = { id: 1, revision: 1, spec: specOf(c) };
   const result = await checkRule(depsFor(port, c, narrowingCap), rule);
   if (result === 'stale' || result === 'engineFailed') throw new Error(`unexpected ${result}`);
-  return { result, requests: port.log, narrowingSent: port.log.length - result.scenariosTried };
+  return { result, requests: port.log };
+}
+
+async function check(c: Case, narrowingCap: number): Promise<Run> {
+  const probes = await checkOnce(c, 0);
+  const probeSent = probes.requests.length - probes.result.scenariosTried;
+  if (narrowingCap === 0) return { ...probes, narrowingSent: probeSent };
+  // With a cap of 0 nothing is narrowed, so its log is the Baseline_Run and the probes.
+  expect(probeSent).toBe(0);
+  const run = await checkOnce(c, narrowingCap);
+  expect(run.requests.slice(0, probes.requests.length)).toEqual(probes.requests);
+  const narrowingSent = run.requests.length - probes.requests.length;
+  // The count the result reports agrees with the log (it counts no narrowing run).
+  expect(run.result.scenariosTried).toBe(probes.requests.length);
+  return { ...run, narrowingSent };
+}
+
+/** The A1 value of each logged request, the load value for the Baseline_Run. */
+function loggedValues(c: Case, requests: readonly ScenarioRequest[]): number[] {
+  return requests.map((r) => {
+    const a = r.inputs.find((i) => i.sheet === SHEET && i.address === 'A1');
+    if (a === undefined) return gridValue(c, c.loadIndex);
+    if (typeof a.value !== 'number') throw new Error('a logged A1 value is not a number');
+    return a.value;
+  });
+}
+
+/** The note text the Rules_Panel shows for a result (PR #60 review round 1, blocking 4). */
+function shownNote(c: Case, result: RuleResult): string | null | undefined {
+  const spec = specOf(c);
+  const validated = validateBinding(spec, buildCellIndex(workbookOf(gridValue(c, c.loadIndex))));
+  if (!validated.ok) throw new Error('the rule does not validate');
+  const rule: Rule = { id: 1, revision: 1, spec };
+  return buildRuleView(rule, result, validated.binding, [], noNumberFormats).broken?.narrowingNote;
 }
 
 function numberAt(c: Case, value: number): number {
@@ -204,6 +274,10 @@ describe('Property 18: Caps and notes', () => {
         const note = broken.note;
         // Only the Baseline_Run was sent: the break was in the starting state, with no search.
         const baselineOnly = requests.length === 1;
+        // PR #60 review round 1, should fix 3: a baseline break carries noNarrowing exactly when the
+        // budget is 0, and the note shown is the exact sentence.
+        if (baselineOnly) expect(note === 'noNarrowing').toBe(c.budget === 0);
+        expect(shownNote(c, result)).toBe(note === undefined ? null : TEXT_OF[note]);
 
         if (note === 'noNarrowing') {
           expect(c.cap).toBe(0);
@@ -232,7 +306,7 @@ describe('Property 18: Caps and notes', () => {
         if (narrowingSent < c.cap) expect([undefined, 'pairNotNarrowed']).toContain(note);
 
         const pair = broken.pair;
-        if (c.kind === 'bounds') expect(pair).toBeUndefined();
+        if (c.kind !== 'direction') expect(pair).toBeUndefined();
         if (pair === undefined) return;
 
         // The narrowest pair known still breaks, and it is a pair of grid members in order.
@@ -264,6 +338,39 @@ describe('Property 18: Caps and notes', () => {
     expect(CAP_RAN_OUT_TEXT).toBe(
       'Narrowing stopped before it finished. The limit on narrowing scenarios was used up.',
     );
+    // PR #60 review round 1, blocking 4: the strings the code shows, all three.
+    expect(NOT_NARROWED_TEXT).toEqual(TEXT_OF);
+  });
+
+  it('for Direction, the cap a narrowing needs is exactly enough and one less runs out', async () => {
+    // PR #60 review round 1, blocking 4.
+    let boundaries = 0;
+    await fc.assert(
+      fc.asyncProperty(arbCase, async (c0) => {
+        const c: Case = { ...c0, kind: 'direction', budget: Math.max(c0.budget, 2) };
+        const full = await check(c, 1000);
+        const pair = full.result.broken?.pair;
+        if (pair === undefined || full.result.broken?.note === 'noNarrowing') return;
+        const needed = full.narrowingSent;
+        if (needed === 0) return;
+        boundaries += 1;
+        const enough = await check(c, needed);
+        expect(enough.narrowingSent).toBe(needed);
+        expect(enough.result).toEqual(full.result);
+        expect(enough.result.broken?.note).not.toBe('capRanOut');
+        const short = await check(c, needed - 1);
+        expect(short.narrowingSent).toBe(needed - 1);
+        expect(loggedValues(c, short.requests)).toEqual(loggedValues(c, full.requests).slice(0, -1));
+        if (needed - 1 === 0) {
+          expect(short.result.broken?.note).toBe('noNarrowing');
+        } else {
+          expect(short.result.broken?.note).toBe('capRanOut');
+          expect(shownNote(c, short.result)).toBe(CAP_RAN_OUT_TEXT);
+        }
+      }),
+      { numRuns: RUNS },
+    );
+    expect(boundaries).toBeGreaterThan(0);
   });
 });
 
@@ -315,5 +422,68 @@ describe('Property 18: Caps and notes, planted examples', () => {
     expect(narrowingSent).toBeLessThanOrEqual(10);
     expect(result.broken?.pair).toEqual({ from: 999, raised: 1000 });
     expect(result.broken?.note).toBeUndefined();
+  });
+});
+
+// PR #60 review round 1, blocking 4: a grid of 0 to N by 1, load 0, a budget of 1 (so the only
+// probe is the required max), and a drop only at N.
+function dropAtTop(top: number): Case {
+  return {
+    kind: 'direction',
+    min: 0,
+    step: 1,
+    count: top + 1,
+    loadIndex: 0,
+    fn: {
+      rows: [{ when: [{ sheet: SHEET, address: 'A1', value: top }], then: [{ kind: 'value', value: -1 }] }],
+      otherwise: [{ kind: 'value', value: 0 }],
+    },
+    budget: 1,
+    cap: 0,
+  };
+}
+
+describe('Property 18: Caps and notes, the cap boundary', () => {
+  it('(0, 8) with cap 2 runs 4 and 6 and stops at (6, 8) with capRanOut', async () => {
+    const c = dropAtTop(8);
+    const { result, requests, narrowingSent } = await check(c, 2);
+    expect(loggedValues(c, requests)).toEqual([0, 8, 4, 6]);
+    expect(narrowingSent).toBe(2);
+    expect(result.status).toBe('broken');
+    expect(result.broken?.pair).toEqual({ from: 6, raised: 8 });
+    expect(result.broken?.note).toBe('capRanOut');
+    expect(shownNote(c, result)).toBe(CAP_RAN_OUT_TEXT);
+  });
+
+  it('(0, 2) with cap 1 runs 1 and finishes at (1, 2) with no note', async () => {
+    const c = dropAtTop(2);
+    const { result, requests, narrowingSent } = await check(c, 1);
+    expect(loggedValues(c, requests)).toEqual([0, 2, 1]);
+    expect(narrowingSent).toBe(1);
+    expect(result.status).toBe('broken');
+    expect(result.broken?.pair).toEqual({ from: 1, raised: 2 });
+    expect(result.broken?.note).toBeUndefined();
+    expect(shownNote(c, result)).toBeNull();
+  });
+
+  it('a Bounds baseline break with a budget and cap of 0 sends one run and says no narrowing', async () => {
+    // PR #60 review round 1, should fix 3: Bounds [-1, 1], baseline output 2.
+    const c: Case = {
+      kind: 'bounds',
+      min: 0,
+      step: 1,
+      count: 9,
+      loadIndex: 3,
+      fn: { rows: [], otherwise: [{ kind: 'value', value: 2 }] },
+      budget: 0,
+      cap: 0,
+    };
+    const { result, requests } = await check(c, 0);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.inputs).toEqual([]);
+    expect(result.status).toBe('broken');
+    expect(result.broken?.inputs).toEqual([{ cell: { sheet: SHEET, address: 'A1' }, value: 3 }]);
+    expect(result.broken?.note).toBe('noNarrowing');
+    expect(shownNote(c, result)).toBe(NO_NARROWING_TEXT);
   });
 });

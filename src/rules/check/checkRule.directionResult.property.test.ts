@@ -20,8 +20,18 @@
  * inside the probed pair. A break on an error or text output has no pair and is skipped here
  * (Requirement 10.7 is covered by the unit tests of task 16.4).
  *
+ * An independent oracle (PR #60 review round 1, blocking 2): the probed values are read from the
+ * port's log of the same rule checked with a cap of 0, their outputs are evaluated from the table,
+ * the first breaking pair in ascending order of value (Requirement 10.1) is found here, and the
+ * bisection of Requirement 10.2 to 10.5 is run here over the listed grid with the cap. The verdict,
+ * the pair, the note, the expected and actual values and the narrowing requests must all equal the
+ * oracle's, so a Holds result where the oracle finds a break fails. A second generator branch
+ * draws small grids with a budget above the grid size, so every member is probed, and a drop at
+ * the lower range end.
+ *
  * Limits: the answers come from a table in a fake port, not from the real engine. Only grids of
- * 2 to 60 positions are generated.
+ * 2 to 60 positions are generated. The probed values come from the run with a cap of 0, so the
+ * oracle trusts that run to send no narrowing request (Property 18 checks that).
  */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -65,7 +75,11 @@ const arbCase: fc.Arbitrary<Case> = fc
     rows: fc.array(fc.record({ pick: fc.nat(), answer: arbAnswer }), { maxLength: 14 }),
     otherwise: fc.integer({ min: -3, max: 3 }),
     budget: fc.integer({ min: 2, max: 40 }),
-    cap: fc.integer({ min: 0, max: 40 }),
+    // Small caps are favoured so that the cap runs out (PR #60 review round 1, blocking 2).
+    cap: fc.oneof(
+      { weight: 1, arbitrary: fc.integer({ min: 0, max: 3 }) },
+      { weight: 2, arbitrary: fc.integer({ min: 0, max: 40 }) },
+    ),
   })
   .map((g): Case => {
     const loadIndex = g.loadPick % g.count;
@@ -91,6 +105,49 @@ const arbCase: fc.Arbitrary<Case> = fc
       cap: g.cap,
     };
   });
+
+// PR #60 review round 1, blocking 2: small grids with a budget above the grid size, so every
+// member is probed, and a drop at the lower range end (the output at min is above the output at the
+// next member). The other members answer drawn whole numbers, so later drops are drawn too.
+const arbLowEnd: fc.Arbitrary<Case> = fc
+  .record({
+    min: fc.integer({ min: -20, max: 20 }),
+    step: fc.constantFrom(1, 2, 0.5),
+    count: fc.integer({ min: 2, max: 12 }),
+    others: fc.array(fc.integer({ min: -3, max: 3 }), { minLength: 12, maxLength: 12 }),
+    otherwise: fc.integer({ min: -3, max: 3 }),
+    drop: fc.integer({ min: 1, max: 3 }),
+    cap: fc.integer({ min: 0, max: 40 }),
+  })
+  .map((g): Case => {
+    // The load is the top member, so it has no row; the next member up from min answers `otherwise`
+    // when it is the load or zero off the series, and a drawn number otherwise.
+    const loadIndex = g.count - 1;
+    const second = g.count === 2 ? g.otherwise : (g.others[1] ?? 0);
+    const rows = Array.from({ length: loadIndex }, (_unused, i) => ({
+      when: [{ sheet: SHEET, address: 'A1', value: g.min + i * g.step }],
+      then: [
+        {
+          kind: 'value',
+          value: i === 0 ? Math.max(second, g.otherwise) + g.drop : (g.others[i] ?? 0),
+        } as CellResult,
+      ],
+    }));
+    return {
+      min: g.min,
+      step: g.step,
+      count: g.count,
+      loadIndex,
+      fn: { rows, otherwise: [{ kind: 'value', value: g.otherwise }] },
+      budget: 40,
+      cap: g.cap,
+    };
+  });
+
+const arbAny: fc.Arbitrary<Case> = fc.oneof(
+  { weight: 3, arbitrary: arbCase },
+  { weight: 1, arbitrary: arbLowEnd },
+);
 
 const cellModel = (address: string, load: number): CellModel =>
   address === 'A1'
@@ -134,11 +191,133 @@ function depsFor(port: FakeScenarioPort, c: Case, narrowingCap: number): CheckDe
   };
 }
 
-async function check(c: Case, narrowingCap: number): Promise<RuleResult> {
+async function checkLogged(
+  c: Case,
+  narrowingCap: number,
+): Promise<{ result: RuleResult; requests: readonly ScenarioRequest[] }> {
   const rule: Rule = { id: 1, revision: 1, spec: specOf(c) };
-  const result = await checkRule(depsFor(new FakeScenarioPort({ fn: c.fn }), c, narrowingCap), rule);
+  const port = new FakeScenarioPort({ fn: c.fn });
+  const result = await checkRule(depsFor(port, c, narrowingCap), rule);
   if (result === 'stale' || result === 'engineFailed') throw new Error(`unexpected ${result}`);
-  return result;
+  return { result, requests: port.log };
+}
+
+async function check(c: Case, narrowingCap: number): Promise<RuleResult> {
+  return (await checkLogged(c, narrowingCap)).result;
+}
+
+// ---- The independent oracle (PR #60 review round 1, blocking 2) ----
+
+/** The grid listed from min, step and count, plus zero when in range, sorted. */
+function gridOf(c: Case): number[] {
+  const series = Array.from({ length: c.count }, (_unused, i) => gridValue(c, i));
+  const max = gridValue(c, c.count - 1);
+  const extra = c.min <= 0 && 0 <= max ? [0] : [];
+  return [...new Set([...series, ...extra])].sort((x, y) => x - y);
+}
+
+/** The A1 value a logged request sets, or the load value when it sets none (the Baseline_Run). */
+function valueOf(c: Case, request: ScenarioRequest): number {
+  const a = request.inputs.find((i) => i.sheet === SHEET && i.address === 'A1');
+  if (a === undefined) return gridValue(c, c.loadIndex);
+  if (typeof a.value !== 'number') throw new Error('a logged A1 value is not a number');
+  return a.value;
+}
+
+/** The table's number at one A1 value, or undefined when it answers an error or text. */
+function tableNumber(c: Case, value: number): number | undefined {
+  const request: ScenarioRequest = {
+    inputs: [{ sheet: SHEET, address: 'A1', value }],
+    outputs: [{ sheet: SHEET, address: 'B1' }],
+  };
+  const answer = evalSheetFunction(c.fn, request)[0];
+  return answer?.kind === 'value' && typeof answer.value === 'number' ? answer.value : undefined;
+}
+
+type Expected =
+  | { readonly kind: 'holds' }
+  | { readonly kind: 'nonNumber' }
+  | {
+      readonly kind: 'pair';
+      readonly probedFrom: number;
+      readonly from: number;
+      readonly raised: number;
+      readonly outFrom: number;
+      readonly outRaised: number;
+      readonly note: 'noNarrowing' | 'capRanOut' | 'pairNotNarrowed' | undefined;
+      /** The A1 values of the narrowing runs, in order. */
+      readonly mids: readonly number[];
+    };
+
+/**
+ * Judges the probes in the order they were sent, finds the first breaking pair in ascending order
+ * of value and bisects it over the listed grid: the lower half first, a value already known costs
+ * nothing, a run past the cap stops with capRanOut, a non-number middle or neither half breaking
+ * stops with pairNotNarrowed, and a cap of 0 keeps the probed pair with noNarrowing.
+ */
+function expectedOf(c: Case, probed: readonly number[], cap: number): Expected {
+  const known = new Map<number, number>();
+  for (const value of probed) {
+    const out = tableNumber(c, value);
+    if (out === undefined) return { kind: 'nonNumber' };
+    known.set(value, out);
+  }
+  const sorted = [...known.keys()].sort((x, y) => x - y);
+  const outOf = (value: number): number => {
+    const out = known.get(value);
+    if (out === undefined) throw new Error('internal: an unknown value');
+    return out;
+  };
+  let first = -1;
+  for (let i = 1; i < sorted.length; i += 1) {
+    if (outOf(sorted[i - 1] as number) - outOf(sorted[i] as number) > TOLERANCE) {
+      first = i;
+      break;
+    }
+  }
+  if (first < 0) return { kind: 'holds' };
+
+  const grid = gridOf(c);
+  const probedFrom = sorted[first - 1] as number;
+  let lo = grid.indexOf(probedFrom);
+  let hi = grid.indexOf(sorted[first] as number);
+  let outLo = outOf(grid[lo] as number);
+  let outHi = outOf(grid[hi] as number);
+  const mids: number[] = [];
+  const done = (note?: 'noNarrowing' | 'capRanOut' | 'pairNotNarrowed'): Expected => ({
+    kind: 'pair',
+    probedFrom,
+    from: grid[lo] as number,
+    raised: grid[hi] as number,
+    outFrom: outLo,
+    outRaised: outHi,
+    note,
+    mids,
+  });
+  if (cap === 0) return done('noNarrowing');
+  while (hi - lo > 1) {
+    const mid = lo + Math.floor((hi - lo) / 2);
+    const value = grid[mid] as number;
+    let out = known.get(value);
+    if (out === undefined) {
+      if (mids.length >= cap) return done('capRanOut');
+      mids.push(value);
+      const got = tableNumber(c, value);
+      if (got === undefined) return done('pairNotNarrowed');
+      out = got;
+      known.set(value, got);
+    }
+    if (outLo - out > TOLERANCE) {
+      hi = mid;
+      outHi = out;
+    } else if (out - outHi > TOLERANCE) {
+      lo = mid;
+      outLo = out;
+    } else {
+      return done('pairNotNarrowed');
+    }
+  }
+  return done();
 }
 
 /** Re-runs one value of the input cell through a fresh fake port and returns the B1 answer. */
@@ -159,7 +338,7 @@ describe('Property 16: A Direction result is an adjacent grid pair that breaks a
   it('a reported pair is a pair of grid members, adjacent unless a note applies, and it breaks on a re-run', async () => {
     let pairsChecked = 0;
     await fc.assert(
-      fc.asyncProperty(arbCase, async (c) => {
+      fc.asyncProperty(arbAny, async (c) => {
         const result = await check(c, c.cap);
         if (result.status !== 'broken') return;
         const broken = result.broken;
@@ -199,7 +378,7 @@ describe('Property 16: A Direction result is an adjacent grid pair that breaks a
 
   it('the narrowed pair lies inside the lowest-higher-value pair that the probes found', async () => {
     await fc.assert(
-      fc.asyncProperty(arbCase, async (c) => {
+      fc.asyncProperty(arbAny, async (c) => {
         const narrowed = await check(c, c.cap);
         const probed = await check(c, 0);
         expect(narrowed.status).toBe(probed.status);
@@ -218,5 +397,105 @@ describe('Property 16: A Direction result is an adjacent grid pair that breaks a
       }),
       { numRuns: RUNS },
     );
+  });
+  it('the verdict, pair, note and narrowing runs equal an independent scan and bisection of the logged probes', async () => {
+    // PR #60 review round 1, blocking 2.
+    const seen = { holds: 0, pair: 0, nonNumber: 0, capRanOut: 0, stuck: 0, allProbedLowEnd: 0 };
+    await fc.assert(
+      fc.asyncProperty(arbAny, async (c) => {
+        const probeLog = (await checkLogged(c, 0)).requests;
+        const { result, requests } = await checkLogged(c, c.cap);
+        // The probes do not depend on the cap.
+        expect(requests.slice(0, probeLog.length)).toEqual(probeLog);
+        const probed = probeLog.map((r) => valueOf(c, r));
+        const want = expectedOf(c, probed, c.cap);
+
+        if (want.kind === 'holds') {
+          seen.holds += 1;
+          expect(result.status).toBe('holds');
+          expect(requests.length).toBe(probeLog.length);
+          return;
+        }
+        expect(result.status).toBe('broken');
+        const broken = result.broken;
+        if (broken === undefined) throw new Error('a Broken result has no broken detail');
+        if (want.kind === 'nonNumber') {
+          // An error or text output breaks its own scenario: no pair (Requirement 10.7).
+          seen.nonNumber += 1;
+          expect(broken.pair).toBeUndefined();
+          expect(broken.expected).toEqual({ kind: 'aNumber' });
+          expect(broken.actual.kind).not.toBe('number');
+          return;
+        }
+        seen.pair += 1;
+        if (want.note === 'capRanOut') seen.capRanOut += 1;
+        if (want.note === 'pairNotNarrowed') seen.stuck += 1;
+        const grid = gridOf(c);
+        if (want.probedFrom === grid[0] && grid.every((v) => probed.includes(v))) seen.allProbedLowEnd += 1;
+        expect(broken.pair).toEqual({ from: want.from, raised: want.raised });
+        expect(broken.note).toBe(want.note);
+        expect(broken.inputs).toEqual([{ cell: { sheet: SHEET, address: 'A1' }, value: want.raised }]);
+        expect(broken.expected).toEqual({ kind: 'notBelow', value: want.outFrom });
+        expect(broken.actual).toEqual({ kind: 'number', value: want.outRaised });
+        expect(requests.slice(probeLog.length).map((r) => valueOf(c, r))).toEqual(want.mids);
+      }),
+      { numRuns: RUNS },
+    );
+    // Guard against a vacuous run: each outcome is reached.
+    expect(seen.holds).toBeGreaterThan(0);
+    expect(seen.pair).toBeGreaterThan(0);
+    expect(seen.nonNumber).toBeGreaterThan(0);
+    expect(seen.capRanOut).toBeGreaterThan(0);
+    expect(seen.allProbedLowEnd).toBeGreaterThan(0);
+  });
+
+  it('a text middle stops narrowing with the stuck-pair note, as the oracle says', async () => {
+    // PR #60 review round 1, blocking 2: grid 0 to 4, load 0, one probe at 4 that drops, text at 2.
+    const c: Case = {
+      min: 0,
+      step: 1,
+      count: 5,
+      loadIndex: 0,
+      fn: {
+        rows: [
+          { when: [{ sheet: SHEET, address: 'A1', value: 4 }], then: [{ kind: 'value', value: -1 }] },
+          { when: [{ sheet: SHEET, address: 'A1', value: 2 }], then: [{ kind: 'value', value: 'text' }] },
+        ],
+        otherwise: [{ kind: 'value', value: 0 }],
+      },
+      budget: 1,
+      cap: 5,
+    };
+    const probeLog = (await checkLogged(c, 0)).requests;
+    expect(probeLog.map((r) => valueOf(c, r))).toEqual([0, 4]);
+    const want = expectedOf(c, [0, 4], c.cap);
+    expect(want).toMatchObject({ kind: 'pair', from: 0, raised: 4, note: 'pairNotNarrowed', mids: [2] });
+    const { result, requests } = await checkLogged(c, c.cap);
+    expect(requests.map((r) => valueOf(c, r))).toEqual([0, 4, 2]);
+    expect(result.broken?.pair).toEqual({ from: 0, raised: 4 });
+    expect(result.broken?.note).toBe('pairNotNarrowed');
+  });
+
+  it('the first pair is the lowest drop when every member is probed (Requirement 10.1)', async () => {
+    // PR #60 review round 1, blocking 2: probes 0, 1, 2 and 3 answer 2, 0, 2 and 0.
+    const c: Case = {
+      min: 0,
+      step: 1,
+      count: 4,
+      loadIndex: 3,
+      fn: {
+        rows: [0, 1, 2].map((i) => ({
+          when: [{ sheet: SHEET, address: 'A1', value: i }],
+          then: [{ kind: 'value', value: i % 2 === 0 ? 2 : 0 } as CellResult],
+        })),
+        otherwise: [{ kind: 'value', value: 0 }],
+      },
+      budget: 10,
+      cap: 10,
+    };
+    const result = await check(c, c.cap);
+    expect(result.status).toBe('broken');
+    expect(result.broken?.pair).toEqual({ from: 0, raised: 1 });
+    expect(result.broken?.note).toBeUndefined();
   });
 });

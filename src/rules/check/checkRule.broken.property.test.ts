@@ -7,28 +7,40 @@
  * function answers each request from the effective value of every Input_Cell (the assignment when
  * the request has one, otherwise the load value), so the answer to one scenario never depends on
  * the order of runs. In "clean" mode no scenario can break the rule; in "noisy" mode the picks give
- * numbers, errors and text, so many functions break and many do not. A run number for a
- * cannot-test answer and one for a rejection (0 means none) are generated too.
+ * numbers, errors and text, so many functions break and many do not. Direction outputs are scaled
+ * by 1 or by a millionth or half a millionth, and a "drift" mode lowers the output by exactly one
+ * millionth per grid step, so drops equal to the tolerance (0.000002, 0.000001, 0) occur. Bounds
+ * outputs include values one millionth and half a millionth outside each bound, and Unchanged
+ * outputs include error values, so two matching #N/A results must hold (PR #60 review round 1,
+ * should fix 6). A run number for a cannot-test answer and one for a rejection (0 means none) are
+ * generated too.
  *
  * Oracle, written here and not taken from the code under test: a judge over the port's request log
- * and its answers. It finds a break when some run sent has an output outside the bounds, a total
- * that is not the sum of its rows, a row or output that is not a number where one is needed, a
- * Direction pair of sent values where the higher value gives a lower output (outputs are whole
- * numbers, so the tolerance never matters), a changed Resort run that differs from the Baseline_Run,
- * or a changed Offsetting run that differs from the Reference run sent for the same X. The rule must
- * then be Broken, unless a cannot-test answer or a rejection came at a run that was sent, in which
- * case it must be Can't test or Not_Run and never Broken. Otherwise it must hold. A rule with a
- * failed binding sends nothing and is never Broken.
+ * and its answers. It finds a break when some run sent has an output below the lower bound or above
+ * the upper bound by more than the tolerance (`lower - out > TOL`, `out - upper > TOL`), a total that
+ * is not the sum of its rows, a row or output that is not a number where one is needed, a Direction
+ * pair of adjacent probed values (in value order) whose output drops by more than the tolerance
+ * (`atLower - atHigher > TOL`), a changed Resort run whose output is not equal to the Baseline_Run's,
+ * or a changed Offsetting run whose output is not equal to that of the explicit Reference request
+ * (X, 0, 0) sent before it for the same X. Equal means numbers within the tolerance, errors with the
+ * same code, the same text or boolean, or both empty. The rule must then be Broken, unless a
+ * cannot-test answer or a rejection came at a run that was sent, in which case it must be Can't
+ * test or Not_Run and never Broken. Otherwise it must hold. A rule with a failed binding sends
+ * nothing and is never Broken.
  *
- * Limits: answers come from a double port, not the real engine. The Direction oracle works because
- * a pair of sent values with a lower output at the higher value always implies an adjacent such pair
- * among the sent values. Shrinks to the smallest function, rule and budget.
+ * Limits: answers come from a double port, not the real engine. The Direction judge looks only at
+ * the Baseline_Run and the probe runs, since narrowing runs between a pair can split one drop into
+ * drops within the tolerance. It takes the number of those runs from a second run of the same rule
+ * and budget against a constant function, which sends every probe and no narrowing run; that leans
+ * on the probe stream not depending on the answers (Property 2 covers the stream itself). Shrinks to
+ * the smallest function, rule and budget.
  */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { CellResult, InputAssignment, ScalarValue, ScenarioRequest } from '../../model/results';
 import { arbFaultyRule, arbRule } from '../../testing/arbRules';
 import { validateBinding } from '../binding/validate';
+import { buildCellIndex } from '../cellIndex';
 import type { CellIndex } from '../cellIndex';
 import type { CheckConfig, ResolvedBinding, ResolvedCell, Rule, RuleSpec } from '../types';
 import { checkRule } from './checkRule';
@@ -38,8 +50,11 @@ const RUNS = 200;
 const TOL = 0.000001;
 
 interface Fn {
-  readonly mode: 'clean' | 'noisy';
+  /** "drift" is Direction only; other kinds answer as in "clean". */
+  readonly mode: 'clean' | 'noisy' | 'drift';
   readonly salt: number;
+  /** The factor on noisy Direction numbers. */
+  readonly scale: number;
   /** Each pick is 0 to 9. Used modulo the list length. */
   readonly picks: readonly number[];
 }
@@ -51,8 +66,9 @@ const arbPick: fc.Arbitrary<number> = fc.oneof(
 );
 
 const arbFn: fc.Arbitrary<Fn> = fc.record({
-  mode: fc.constantFrom<'clean' | 'noisy'>('clean', 'noisy', 'noisy'),
+  mode: fc.constantFrom<'clean' | 'noisy' | 'drift'>('clean', 'noisy', 'noisy', 'drift'),
   salt: fc.integer({ min: 0, max: 1000 }),
+  scale: fc.constantFrom(1, 0.000001, 0.0000005),
   picks: fc.array(arbPick, { minLength: 1, maxLength: 6 }),
 });
 
@@ -113,13 +129,18 @@ function answer(binding: ResolvedBinding, fn: Fn, request: ScenarioRequest): Cel
   const noisy = fn.mode === 'noisy';
   const num = (value: number): CellResult => ({ kind: 'value', value });
   const err: CellResult = { kind: 'error', code: '#DIV/0!' };
+  const na: CellResult = { kind: 'error', code: '#N/A' };
   const text: CellResult = { kind: 'value', value: 'x' };
 
   switch (binding.kind) {
     case 'direction': {
+      if (fn.mode === 'drift') {
+        // One millionth lower per grid step, so adjacent grid values drop by the tolerance itself.
+        return [num(-Math.round(Number(state[0]) / binding.input.probe.resolution) * 0.000001)];
+      }
       if (!noisy) return [num(Math.floor(Number(state[0])))];
       const p = pick(0);
-      return [p === 8 ? err : p === 9 ? text : num(p)];
+      return [p === 8 ? err : p === 9 ? text : num(p * fn.scale)];
     }
     case 'bounds': {
       const mid = (binding.lower + binding.upper) / 2;
@@ -129,11 +150,11 @@ function answer(binding: ResolvedBinding, fn: Fn, request: ScenarioRequest): Cel
         num(binding.lower),
         num(binding.upper),
         num(mid),
-        num(mid),
-        num(mid),
+        num(binding.lower - 0.000001),
+        num(binding.upper + 0.000001),
         num(binding.lower - 1),
         num(binding.upper + 1),
-        num(mid),
+        num(binding.lower - 0.0000005),
         err,
         text,
       ];
@@ -152,12 +173,17 @@ function answer(binding: ResolvedBinding, fn: Fn, request: ScenarioRequest): Cel
       const total: CellResult = q === 8 ? num(sum + 1) : q === 9 ? err : num(sum);
       return [total, ...rows];
     }
-    case 'resort':
-      return [num(noisy ? pick(0) % 8 : 0)];
+    case 'resort': {
+      // A clean function with an odd salt answers #N/A everywhere, which must hold.
+      if (!noisy) return [fn.salt % 2 === 1 ? na : num(0)];
+      const p = pick(0);
+      return [p <= 5 ? num(p) : p <= 7 ? na : p === 8 ? err : text];
+    }
     case 'offsetting': {
+      if (!noisy && fn.salt % 2 === 1) return [na];
       const base = Math.floor(Number(state[0]));
-      const bump = noisy ? hashOf([state[1] ?? null, state[2] ?? null], fn.salt) % 3 : 0;
-      return [num(base + bump)];
+      const bump = noisy ? hashOf([state[1] ?? null, state[2] ?? null], fn.salt) % 4 : 0;
+      return [bump === 3 ? na : num(base + bump)];
     }
   }
 }
@@ -217,12 +243,29 @@ function numberOf(r: CellResult | undefined): number | undefined {
   return r !== undefined && r.kind === 'value' && typeof r.value === 'number' ? r.value : undefined;
 }
 
-function sentBreaks(binding: ResolvedBinding, sent: readonly Sent[]): boolean {
+/** Equal as Requirement 9 says: numbers within the tolerance, errors by code, the rest exactly. */
+function same(a: CellResult | undefined, b: CellResult | undefined): boolean {
+  if (a === undefined || b === undefined || a.kind === 'cannotTest' || b.kind === 'cannotTest') return false;
+  if (a.kind === 'error' || b.kind === 'error') return a.kind === 'error' && b.kind === 'error' && a.code === b.code;
+  if (typeof a.value === 'number' && typeof b.value === 'number') return Math.abs(a.value - b.value) <= TOL;
+  return a.value === b.value;
+}
+
+/** The value a request assigns to a cell, or undefined when it assigns none. */
+function assigned(request: ScenarioRequest, cell: ResolvedCell): ScalarValue | undefined {
+  return request.inputs.find((i) => i.sheet === cell.sheet && i.address === cell.address)?.value;
+}
+
+/**
+ * Whether the runs sent break the rule. `probed` is the number of leading runs that are the
+ * Baseline_Run and the probe runs; only the Direction judge uses it.
+ */
+function sentBreaks(binding: ResolvedBinding, sent: readonly Sent[], probed: number): boolean {
   switch (binding.kind) {
     case 'bounds':
       return sent.some((s) => {
         const v = numberOf(s.results[0]);
-        return v === undefined || v < binding.lower - TOL || v > binding.upper + TOL;
+        return v === undefined || binding.lower - v > TOL || v - binding.upper > TOL;
       });
     case 'totals':
       return sent.some((s) => {
@@ -239,42 +282,66 @@ function sentBreaks(binding: ResolvedBinding, sent: readonly Sent[]): boolean {
       });
     case 'direction': {
       const points: { v: number; out: number }[] = [];
-      for (const s of sent) {
+      for (const s of sent.slice(0, probed)) {
         const out = numberOf(s.results[0]);
         if (out === undefined) return true;
         const v = effective(s.request, binding.input.cell, binding.input.load);
         points.push({ v: Number(v), out });
       }
-      return points.some((a) => points.some((b) => a.v < b.v && b.out < a.out - TOL));
+      // Adjacent probed values in value order only, with the difference compared as written.
+      points.sort((a, b) => a.v - b.v);
+      return points.some((higher, i) => {
+        const lower = points[i - 1];
+        return lower !== undefined && lower.out - higher.out > TOL;
+      });
     }
     case 'resort': {
-      const first = numberOf(sent[0]?.results[0]);
-      return sent.slice(1).some((s) => {
-        const v = numberOf(s.results[0]);
-        return first === undefined || v === undefined || Math.abs(v - first) > TOL;
-      });
+      const first = sent[0]?.results[0];
+      return sent.slice(1).some((s) => !same(s.results[0], first));
     }
-    case 'offsetting': {
-      const view = (s: Sent): { x: number; refund: number; rebooking: number; out: number | undefined } => ({
-        x: Number(effective(s.request, binding.base.cell, binding.base.load)),
-        refund: Number(effective(s.request, binding.refund, binding.refundLoad)),
-        rebooking: Number(effective(s.request, binding.rebooking, binding.rebookingLoad)),
-        out: numberOf(s.results[0]),
+    case 'offsetting':
+      return sent.some((c, i) => {
+        const refund = assigned(c.request, binding.refund);
+        if (refund === undefined || refund === 0) return false;
+        const x = assigned(c.request, binding.base.cell);
+        // The explicit Reference request (X, 0, 0) sent before this changed run, never the
+        // Baseline_Run, even when the loads make the baseline look the same.
+        const ref = sent
+          .slice(0, i)
+          .find(
+            (r) =>
+              r.request.inputs.length > 0 &&
+              assigned(r.request, binding.base.cell) === x &&
+              assigned(r.request, binding.refund) === 0 &&
+              assigned(r.request, binding.rebooking) === 0,
+          );
+        if (ref === undefined) throw new Error('a changed run was sent with no Reference request for its X');
+        return !same(c.results[0], ref.results[0]);
       });
-      const views = sent.map(view);
-      return views.slice(1).some((c) => {
-        if (c.refund === 0) return false;
-        const ref = views.find((r) => r.x === c.x && r.refund === 0 && r.rebooking === 0);
-        if (ref === undefined) throw new Error('a changed run was sent with no Reference run for its X');
-        return c.out === undefined || ref.out === undefined || Math.abs(c.out - ref.out) > TOL;
-      });
-    }
   }
+}
+
+/** The number of runs a Direction rule sends against a constant function: the Baseline_Run and its probes. */
+async function probedRuns(binding: ResolvedBinding, index: CellIndex, spec: RuleSpec, config: CheckConfig): Promise<number> {
+  if (binding.kind !== 'direction') return Number.POSITIVE_INFINITY;
+  let runs = 0;
+  // A constant output never drops, so the rule holds and no narrowing run is sent.
+  const flat: ScenarioPort = {
+    run: () => {
+      runs += 1;
+      return Promise.resolve({ kind: 'outcome', outcome: { results: [{ kind: 'value', value: 0 }], runDurationMs: 0 } });
+    },
+  };
+  const result = await checkRule(depsFor(flat, index, config), ruleOf(spec));
+  if (result === 'stale' || result === 'engineFailed' || result.status !== 'holds') {
+    throw new Error('a constant Direction function did not hold');
+  }
+  return runs;
 }
 
 describe('Property 24: Broken exactly when a scenario breaks', () => {
   it('a rule is Broken exactly when the binding passed, a scenario sent breaks it, and no cannot-test answer or rejection came', async () => {
-    const tally = { broken: 0, holds: 0 };
+    const tally = { broken: 0, holds: 0, errorHolds: 0 };
     await fc.assert(
       fc.asyncProperty(
         arbRule,
@@ -303,8 +370,13 @@ describe('Property 24: Broken exactly when a scenario breaks', () => {
             return;
           }
 
-          const breaks = sentBreaks(binding, port.sent);
+          const config = { probeBudget: budget, narrowingCap: cap };
+          const breaks = sentBreaks(binding, port.sent, await probedRuns(binding, index, spec, config));
           tally[breaks ? 'broken' : 'holds'] += 1;
+          const firstOut = port.sent[0]?.results[0];
+          if (!breaks && (binding.kind === 'resort' || binding.kind === 'offsetting') && firstOut?.kind === 'error') {
+            tally.errorHolds += 1;
+          }
           expect(result.status).toBe(breaks ? 'broken' : 'holds');
           expect(result.broken !== undefined).toBe(breaks);
           expect(result.cantTest).toBeUndefined();
@@ -316,6 +388,8 @@ describe('Property 24: Broken exactly when a scenario breaks', () => {
     // The generator reaches both outcomes, so the property is not true by emptiness.
     expect(tally.broken).toBeGreaterThan(0);
     expect(tally.holds).toBeGreaterThan(0);
+    // Unchanged rules whose outputs are matching errors were judged and held (should fix 6).
+    expect(tally.errorHolds).toBeGreaterThan(0);
   });
 
   it('a rule with a failed binding sends nothing and is never Broken', async () => {
@@ -340,7 +414,6 @@ describe('Property 24: Broken exactly when a scenario breaks', () => {
   });
 
   it('a planted Bounds break is Broken and a clean function holds', async () => {
-    const { buildCellIndex } = await import('../cellIndex');
     const index = buildCellIndex({
       fileName: 'test.xlsx',
       date1904: false,
@@ -367,13 +440,70 @@ describe('Property 24: Broken exactly when a scenario breaks', () => {
     const validated = validateBinding(spec, index);
     if (!validated.ok) throw new Error('the planted rule does not validate');
     // Picks 5 (below the lower bound) everywhere: the Baseline_Run breaks.
-    const broken = new TablePort(validated.binding, { fn: { mode: 'noisy', salt: 0, picks: [5] }, cannotTestAt: 0, rejectAt: 0 });
+    const broken = new TablePort(validated.binding, { fn: { mode: 'noisy', salt: 0, scale: 1, picks: [5] }, cannotTestAt: 0, rejectAt: 0 });
     const r1 = await checkRule(depsFor(broken, index, { probeBudget: 5, narrowingCap: 5 }), ruleOf(spec));
     if (r1 === 'stale' || r1 === 'engineFailed') throw new Error(`unexpected ${r1}`);
     expect(r1.status).toBe('broken');
-    const clean = new TablePort(validated.binding, { fn: { mode: 'clean', salt: 0, picks: [5] }, cannotTestAt: 0, rejectAt: 0 });
+    const clean = new TablePort(validated.binding, { fn: { mode: 'clean', salt: 0, scale: 1, picks: [5] }, cannotTestAt: 0, rejectAt: 0 });
     const r2 = await checkRule(depsFor(clean, index, { probeBudget: 5, narrowingCap: 5 }), ruleOf(spec));
     if (r2 === 'stale' || r2 === 'engineFailed') throw new Error(`unexpected ${r2}`);
     expect(r2.status).toBe('holds');
+  });
+
+  // Fixed cases at the tolerance (PR #60 review round 1, should fix 6). B1 answers by A1 alone.
+  const fixedIndex = buildCellIndex({
+    fileName: 'tolerance.xlsx',
+    date1904: false,
+    sheets: [
+      {
+        name: 'Sheet1',
+        visibility: 'visible',
+        cells: [
+          { address: 'A1', kind: 'constant', value: { type: 'number', value: 0 } },
+          { address: 'B1', kind: 'formula', formula: 'A1*2' },
+        ],
+      },
+    ],
+    names: [],
+    externalLinks: [],
+  });
+  const byA1 = (out: (a1: number) => number): ScenarioPort => ({
+    run: (request) => {
+      const a1 = request.inputs.find((a) => a.address === 'A1')?.value ?? 0;
+      const value = out(Number(a1));
+      return Promise.resolve({ kind: 'outcome', outcome: { results: [{ kind: 'value', value }], runDurationMs: 0 } });
+    },
+  });
+  const statusOf = async (port: ScenarioPort, spec: RuleSpec): Promise<string> => {
+    const r = await checkRule(depsFor(port, fixedIndex, { probeBudget: 10, narrowingCap: 10 }), ruleOf(spec));
+    if (r === 'stale' || r === 'engineFailed') throw new Error(`unexpected ${r}`);
+    return r.status;
+  };
+  const directionOn = (resolution: number): RuleSpec => ({
+    kind: 'direction',
+    input: { cell: { sheet: 'Sheet1', address: 'A1' }, probe: { min: 0, max: 2, resolution } },
+    watched: { sheet: 'Sheet1', address: 'B1' },
+  });
+  const micro = (a1: number): number => [0.000002, 0.000001, 0][a1] ?? 0;
+
+  it('Direction outputs 0.000002, 0.000001, 0 at adjacent values hold, and 0.000002 then 0 breaks', async () => {
+    // Each adjacent drop equals the tolerance, so the rule holds; an all-pairs judge would say Broken.
+    expect(await statusOf(byA1(micro), directionOn(1))).toBe('holds');
+    // With only 0 and 2 on the grid, the one drop is 0.000002, above the tolerance.
+    expect(await statusOf(byA1(micro), directionOn(2))).toBe('broken');
+  });
+
+  it('Bounds lower 1 breaks at 0.999999 and holds at 0.9999995', async () => {
+    const bounds: RuleSpec = {
+      kind: 'bounds',
+      watched: { sheet: 'Sheet1', address: 'B1' },
+      lower: 1,
+      upper: 2,
+      inputs: [{ target: { sheet: 'Sheet1', range: 'A1' }, probe: { min: 0, max: 2, resolution: 1 } }],
+    };
+    // 1 - 0.999999 is 0.0000010000000000287557, above the tolerance; a judge that shifts the bound
+    // to 1 - 0.000001 sees 0.999999 inside it.
+    expect(await statusOf(byA1(() => 0.999999), bounds)).toBe('broken');
+    expect(await statusOf(byA1(() => 0.9999995), bounds)).toBe('holds');
   });
 });

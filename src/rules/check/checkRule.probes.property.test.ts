@@ -17,10 +17,17 @@
  *   Resort; the load scenario is the Baseline_Run and is not sent again);
  * - `scenariosTried` equals the runs sent, Baseline_Run included.
  *
- * Limits: the completeness check for Direction, Bounds and Totals uses `buildGrid` for the grid
- * sizes (checked by Property 9) and applies only when the product of the grid sizes is at most 60
- * and every grid has distinct members. The Offsetting_Pair_Pattern has no completeness check here.
- * The test runs `checkRule` through a fake port, not the real engine.
+ * Grids are listed here from the range (series, max, load, and 0 when in range; for the refund
+ * amount the series, max and Load_Derived_Amount, never 0), in decimal arithmetic as the design's
+ * `String(n)` decimals define them, without `buildGrid`. Every numeric value sent must be a member,
+ * every Resort run a rearrangement of the load rows, and every Offsetting run a member X with
+ * R = 0 or a member R. A space is counted in distinct values, so repeated grid doubles count once;
+ * when it is listed (at most ENUM_LIMIT = 4,000 scenarios) exactly min(budget, size) probes are
+ * sent. An Offsetting space whose pairs and Reference runs fit in the budget is sent whole, and
+ * otherwise the budget is used to within one run (PR #60 review round 1, blocking 3).
+ *
+ * Limits: the test runs `checkRule` through a fake port, not the real engine. Drawn spaces above
+ * ENUM_LIMIT are held only to the budget and to membership.
  */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -29,8 +36,7 @@ import { arbRule } from '../../testing/arbRules';
 import { FakeScenarioPort } from '../../testing/fakeScenarioPort';
 import type { SheetFunction } from '../../testing/fakeScenarioPort';
 import { validateBinding } from '../binding/validate';
-import type { CellIndex } from '../cellIndex';
-import { buildGrid } from '../probe/grid';
+import { buildCellIndex, type CellIndex } from '../cellIndex';
 import type { CheckConfig, ResolvedBinding, ResolvedInput, ResolvedProbe, Rule, RuleSpec, Slot } from '../types';
 import { checkRule } from './checkRule';
 import type { CheckDeps } from './context';
@@ -187,21 +193,6 @@ function permutations<T>(items: readonly T[]): T[][] {
 
 /** The number of distinct scenarios other than the load one, when the space is small enough to count. */
 function smallSpaceSize(binding: ResolvedBinding): number | undefined {
-  if (binding.kind === 'direction' || binding.kind === 'bounds' || binding.kind === 'totals') {
-    const inputs = binding.kind === 'direction' ? [binding.input] : binding.inputs;
-    let product = 1;
-    for (const input of inputs) {
-      const grid = buildGrid(input.probe, input.load);
-      if (grid.size > 60n) return undefined;
-      const size = Number(grid.size);
-      const distinct = new Set<number>();
-      for (let i = 0; i < size; i += 1) distinct.add(grid.at(BigInt(i)));
-      if (distinct.size !== size) return undefined;
-      product *= size;
-      if (product > 60) return undefined;
-    }
-    return product - 1;
-  }
   if (binding.kind === 'resort') {
     if (binding.block.rows > 6) return undefined;
     const rows = rowsOf(resortLoads(binding), binding.block.cols).map((r) => JSON.stringify(r));
@@ -209,6 +200,134 @@ function smallSpaceSize(binding: ResolvedBinding): number | undefined {
     return keys.size - 1;
   }
   return undefined;
+}
+
+// ---- Grid members, listed from the range (PR #60 review round 1, blocking 3) ----
+
+const ENUM_LIMIT = 4000;
+
+/** A finite double as an exact decimal: digits x 10^-scale. */
+function decimalOf(n: number): { int: bigint; scale: number } {
+  const m = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(String(n));
+  if (m === null) throw new Error(`not a finite decimal: ${String(n)}`);
+  const frac = m[3] ?? '';
+  let scale = frac.length - Number(m[4] ?? '0');
+  let int = BigInt(`${m[2] ?? '0'}${frac}`);
+  if (scale < 0) {
+    int *= 10n ** BigInt(-scale);
+    scale = 0;
+  }
+  return { int: m[1] === '-' ? -int : int, scale };
+}
+
+function rescaled(d: { int: bigint; scale: number }, scale: number): bigint {
+  return d.int * 10n ** BigInt(scale - d.scale);
+}
+
+function decimalText(int: bigint, scale: number): number {
+  const negative = int < 0n;
+  const digits = (negative ? -int : int).toString().padStart(scale + 1, '0');
+  const text = scale === 0 ? digits : `${digits.slice(0, digits.length - scale)}.${digits.slice(digits.length - scale)}`;
+  return Number(negative ? `-${text}` : text);
+}
+
+/** The series of a range as doubles, or undefined when it has more than `limit` points. */
+function seriesOf(p: ResolvedProbe, limit: number): number[] | undefined {
+  const scale = Math.max(...[p.min, p.max, p.resolution].map((v) => decimalOf(v).scale));
+  const min = rescaled(decimalOf(p.min), scale);
+  const max = rescaled(decimalOf(p.max), scale);
+  const res = rescaled(decimalOf(p.resolution), scale);
+  const out: number[] = [];
+  for (let v = min; v <= max; v += res) {
+    if (out.length >= limit) return undefined;
+    out.push(decimalText(v, scale));
+  }
+  return out;
+}
+
+/** The distinct members of an Input_Cell grid: series, max, load, and 0 when it lies in the range. */
+function gridMembers(p: ResolvedProbe, load: number): Set<number> | undefined {
+  const series = seriesOf(p, 100000);
+  if (series === undefined) return undefined;
+  const members = new Set<number>([...series, p.max, load]);
+  if (p.min <= 0 && p.max >= 0) members.add(0);
+  return members;
+}
+
+/** The distinct members of the refund-amount grid: series, max and loadDerived, never 0. */
+function refundMembers(p: ResolvedProbe, loadDerived: number | undefined): Set<number> | undefined {
+  const series = seriesOf(p, 100000);
+  if (series === undefined) return undefined;
+  const members = new Set<number>([...series, p.max]);
+  if (loadDerived !== undefined) members.add(loadDerived);
+  members.delete(0);
+  return members;
+}
+
+/** The slot values a request sets, starting from the load values. */
+function slotsOf(request: ScenarioRequest, cells: readonly { sheet: string; address: string }[], loads: readonly Slot[]): Slot[] {
+  return cells.map((cell, i) => {
+    const hit = request.inputs.find((a) => a.sheet === cell.sheet && a.address === cell.address);
+    return (hit === undefined ? loads[i] : hit.value) as Slot;
+  });
+}
+
+/** Every probe sent is a member of its space; returns the distinct space size when it can be listed. */
+function checkMembersAndSize(binding: ResolvedBinding, probes: readonly ScenarioRequest[]): number | undefined {
+  if (binding.kind === 'direction' || binding.kind === 'bounds' || binding.kind === 'totals') {
+    const inputs = binding.kind === 'direction' ? [binding.input] : binding.inputs;
+    const grids = inputs.map((input) => gridMembers(input.probe, input.load));
+    const cells = inputs.map((input) => input.cell);
+    const loads = inputs.map((input) => input.load);
+    const seen = new Set<string>([JSON.stringify(loads)]);
+    for (const request of probes) {
+      const slots = slotsOf(request, cells, loads);
+      slots.forEach((slot, i) => {
+        const grid = grids[i];
+        if (grid !== undefined) expect(grid.has(slot as number)).toBe(true);
+      });
+      // A distinct scenario, never the load one.
+      const key = JSON.stringify(slots);
+      expect(seen.has(key)).toBe(false);
+      seen.add(key);
+    }
+    let product = 1;
+    for (const grid of grids) {
+      if (grid === undefined) return undefined;
+      product *= grid.size;
+      if (product > ENUM_LIMIT) return undefined;
+    }
+    return product - 1;
+  }
+  if (binding.kind === 'resort') {
+    const loads = resortLoads(binding);
+    const sorted = (rows: Slot[][]): string => JSON.stringify(rows.map((r) => JSON.stringify(r)).sort());
+    const loadRows = sorted(rowsOf(loads, binding.block.cols));
+    for (const request of probes) {
+      // Only the block's own rows, moved.
+      expect(sorted(rowsOf(slotsOf(request, binding.block.cells, loads), binding.block.cols))).toBe(loadRows);
+    }
+    return smallSpaceSize(binding);
+  }
+  const base = gridMembers(binding.base.probe, binding.base.load);
+  const refund = refundMembers(binding.refundAmount, binding.loadDerived);
+  for (const request of probes) {
+    const [x, refundValue, rebooking] = request.inputs.map((a) => a.value);
+    expect(request.inputs.map((a) => a.address)).toEqual([binding.base.cell.address, binding.refund.address, binding.rebooking.address]);
+    if (base !== undefined) expect(base.has(x as number)).toBe(true);
+    expect(refundValue).toBe(0 - (rebooking as number));
+    if (rebooking !== 0 && refund !== undefined) expect(refund.has(rebooking as number)).toBe(true);
+  }
+  return undefined;
+}
+
+/** The Offsetting space, counted: base members, refund members and pairs. */
+function offsetCounts(binding: Extract<ResolvedBinding, { kind: 'offsetting' }>): { xs: number; pairs: number } | undefined {
+  const base = gridMembers(binding.base.probe, binding.base.load);
+  const refund = refundMembers(binding.refundAmount, binding.loadDerived);
+  if (base === undefined || refund === undefined) return undefined;
+  // No refund amount above 0 leaves no pair, so no Reference either.
+  return { xs: refund.size === 0 ? 0 : base.size, pairs: base.size * refund.size };
 }
 
 // ---- Offsetting: the expected run sequence of the required pairs ----
@@ -249,7 +368,8 @@ function offsettingRequired(binding: Extract<ResolvedBinding, { kind: 'offsettin
   return out;
 }
 
-const arbBudget = fc.integer({ min: 0, max: 50 });
+// Budgets of 0, 1 and 2 are drawn on purpose (PR #60 review round 1, blocking 3).
+const arbBudget = fc.oneof(fc.constantFrom(0, 1, 2), fc.integer({ min: 0, max: 50 }));
 
 describe('Property 11: Probes never repeat and respect the budget and order', () => {
   it('requests are different, within the budget, in the required order, complete for small spaces and counted', async () => {
@@ -288,9 +408,19 @@ describe('Property 11: Probes never repeat and respect the budget and order', ()
           expected.forEach((inputs, i) => expect(probes[i]?.inputs).toEqual(inputs));
         }
 
-        // A space that fits in the budget is tried completely, once each.
-        const size = smallSpaceSize(binding);
+        // Every probe is a member of its space. A listed space is tried completely when it fits,
+        // and otherwise uses the whole budget (PR #60 review round 1, blocking 3).
+        const size = checkMembersAndSize(binding, probes);
         if (size !== undefined) expect(probes.length).toBe(Math.min(budget, size));
+        if (binding.kind === 'offsetting') {
+          // Budget 1 fits neither a Reference with its changed run nor any probe.
+          if (budget === 1) expect(probes).toHaveLength(0);
+          const counts = offsetCounts(binding);
+          if (counts !== undefined && counts.pairs <= ENUM_LIMIT) {
+            if (counts.pairs + counts.xs <= budget) expect(probes).toHaveLength(counts.pairs + counts.xs);
+            else expect(probes.length).toBeGreaterThanOrEqual(budget - 1);
+          }
+        }
       }),
       { numRuns: RUNS },
     );
@@ -309,5 +439,54 @@ describe('Property 11: Probes never repeat and respect the budget and order', ()
       }),
       { numRuns: RUNS },
     );
+  });
+
+  // One X (the Base_Cell range is the load alone) and refund amounts 1, 2 and 3 with no
+  // Load_Derived_Amount: the Reference, the required R values 1 (min) and 3 (max), then the one
+  // drawn pair, 2. The space is then used up (PR #60 review round 1, blocking 3).
+  const oneX: RuleSpec = {
+    kind: 'unchanged',
+    pattern: 'offsettingPair',
+    watched: { sheet: 'Sheet1', address: 'D1' },
+    base: { cell: { sheet: 'Sheet1', address: 'A1' }, probe: { min: 5, max: 5, resolution: 1 } },
+    refund: { sheet: 'Sheet1', address: 'B1' },
+    rebooking: { sheet: 'Sheet1', address: 'C1' },
+    refundAmount: { min: 1, max: 3, resolution: 1 },
+  };
+  const oneXIndex = buildCellIndex({
+    fileName: 'test.xlsx',
+    date1904: false,
+    sheets: [
+      {
+        name: 'Sheet1',
+        visibility: 'visible',
+        cells: [
+          { address: 'A1', kind: 'constant', value: { type: 'number', value: 5 } },
+          { address: 'B1', kind: 'constant', value: { type: 'number', value: 0 } },
+          { address: 'C1', kind: 'constant', value: { type: 'number', value: 0 } },
+          { address: 'D1', kind: 'formula', formula: 'A1+B1+C1' },
+        ],
+      },
+    ],
+    names: [],
+    externalLinks: [],
+  });
+  const shape = (r: ScenarioRequest): string =>
+    r.inputs.length === 0 ? 'none' : r.inputs.map((a) => String(a.value)).join(',');
+  const constant: SheetFunction = { rows: [], otherwise: [{ kind: 'value', value: 1 }] };
+
+  it.each([
+    [5, ['none', '5,0,0', '5,-1,1', '5,-3,3', '5,-2,2']],
+    [4, ['none', '5,0,0', '5,-1,1', '5,-3,3', '5,-2,2']],
+    [3, ['none', '5,0,0', '5,-1,1', '5,-3,3']],
+    [2, ['none', '5,0,0', '5,-1,1']],
+    // Budget 1 fits neither a Reference with its changed run nor any probe.
+    [1, ['none']],
+  ])('an Offsetting rule with one X and refunds 1 to 3 at budget %i sends the whole space in order', async (budget, expected) => {
+    const port = new FakeScenarioPort({ fn: constant });
+    const result = await checkRule(depsFor(port, oneXIndex, { probeBudget: budget, narrowingCap: budget }), ruleOf(oneX));
+    if (result === 'stale' || result === 'engineFailed') throw new Error(`unexpected ${result}`);
+    expect(port.log.map(shape)).toEqual(expected);
+    expect(result.scenariosTried).toBe(expected.length);
   });
 });
