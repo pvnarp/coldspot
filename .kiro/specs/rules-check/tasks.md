@@ -304,7 +304,7 @@ Conventions that apply to every task:
     - Unit tests with the fake port: the planted-shaped table (one breaking adjacent pair) gives the pair 100,001 from 100,000; a break only in a drawn probe; an error output; a text output; a cap of 0; no break gives Holds with the right `scenariosTried`; a later cannot-test response (a clean baseline, then a probe that returns cannot-test) gives Can't_Test, and does so also after a break was found earlier.
     - _Requirements: 7.6, 9.5, 9.9, 9.10, 10.1, 10.4, 10.6, 10.7, 10.8, 10.10, 10.11, 12.5, 13.5, 13.6_
 
-  - [ ] 16.5 Implement the Bounds and Totals paths
+  - [x] 16.5 Implement the Bounds and Totals paths
     - In `checkRule.ts`, add the probes for Bounds and Totals, stopping at the first break, then `shrinkScenario`. Bounds expected value `between {lower} and {upper}`. Totals expected value is the sum of the Row_Cells in the breaking scenario and the actual value is the Total_Cell, or `notCalculable` naming the first Row_Cell that is an error, text or boolean.
     - Unit tests with the fake port: a Bounds break at one cell; a Totals break; an empty Row_Cell counted as 0; an error Row_Cell; no break gives Holds; the shrunk result has fewer changed cells than the first break.
     - _Requirements: 7.7, 9.6, 9.7, 11.1, 13.7, 13.8_

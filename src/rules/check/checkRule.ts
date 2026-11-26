@@ -3,10 +3,10 @@
 //
 // This task covers the binding check, the Baseline_Run, a rejection, an engine failure, a cannot-test
 // result in the baseline, a break in the baseline (Direction, Bounds and Totals) and a stale rule.
-// The probe loops of tasks 16.5 to 16.7 are not here yet: until they are added, a Bounds, Totals or
-// Unchanged rule whose Baseline_Run is clean ends as Holds with `scenariosTried` 1, which is not a
-// claim that any probe ran. The Direction path is built (task 16.4). An exception is not caught here
-// (task 18.2).
+// The probe loops of tasks 16.6 and 16.7 are not here yet: until they are added, an Unchanged rule
+// whose Baseline_Run is clean ends as Holds with `scenariosTried` 1, which is not a
+// claim that any probe ran. The Direction path (task 16.4) and the Bounds and Totals paths (task
+// 16.5) are built. An exception is not caught here (task 18.2).
 
 import type { ScenarioRejection } from '../../model/rejections';
 import type { CellResult, OutputCell, ScenarioRequest } from '../../model/results';
@@ -152,10 +152,13 @@ export async function checkRule(
     };
   }
 
-  // Step 4: the probes. Only the Direction path exists so far (task 16.4); tasks 16.5 to 16.7 add
-  // the others, which use the same `runProbes` loop.
+  // Step 4: the probes. Direction (task 16.4) and Bounds and Totals (task 16.5) exist so far;
+  // tasks 16.6 and 16.7 add the others, which use the same `runProbes` loop.
   if (binding.kind === 'direction') {
     return directionPath({ ctx, base, tried }, binding, results);
+  }
+  if (binding.kind === 'bounds' || binding.kind === 'totals') {
+    return boundsTotalsPath({ ctx, base, tried }, binding);
   }
 
   return {
@@ -243,6 +246,52 @@ async function runProbes(
     if (onProbe(probe, sent.outcome.results) === 'stop') return undefined;
   }
   return undefined;
+}
+
+/**
+ * Bounds and Totals (task 16.5; design, "Check of one rule" step 4 and N2). Sends the probes and
+ * stops at the first break, then shrinks it. The expected value is `between` for Bounds, and for
+ * Totals the sum of the Row_Cells in the breaking scenario or `notCalculable` naming the first
+ * Row_Cell that is an error, text or a boolean (both come from the judging functions).
+ */
+async function boundsTotalsPath(
+  env: PathEnv,
+  binding: Extract<ResolvedBinding, { kind: 'bounds' | 'totals' }>,
+): Promise<Early> {
+  const { ctx } = env;
+  const outputs: OutputCell[] = watchedCells(binding).map((c) => ({ sheet: c.sheet, address: c.address }));
+  const found: { scenario?: Scenario; judgement?: BrokenJudgement } = {};
+
+  const halt = await runProbes(ctx, binding, outputs, (probe, answer) => {
+    if (!('slots' in probe)) throw new Error('internal: a bounds or totals rule got a pair');
+    const judgement = judgeBaseline(binding, answer);
+    if (!judgement.broken) return 'continue';
+    found.scenario = probe;
+    found.judgement = judgement;
+    return 'stop';
+  });
+  if (halt !== undefined) return haltResult(env, halt);
+  if (found.scenario === undefined || found.judgement === undefined) return holdsResult(env);
+
+  const judge: ScenarioJudge = {
+    outputs,
+    judge: (answer) => (cannotTestCells(outputs, answer).length > 0 ? 'cannotTest' : judgeBaseline(binding, answer)),
+  };
+  const shrunk = await shrinkScenario(ctx, binding, found.scenario, judge, found.judgement);
+  if (shrunk.kind !== 'shrunk') return haltResult(env, shrunk);
+
+  const watched = watchedCells(binding)[0];
+  if (watched === undefined) throw new Error('internal: a rule with no watched cell');
+  return brokenResult(env, {
+    cell: watched,
+    inputs: binding.inputs.map((input, i) => ({
+      cell: input.cell,
+      value: shrunk.scenario.slots[i] ?? input.load,
+    })),
+    expected: shrunk.judgement.expected,
+    actual: shrunk.judgement.actual,
+    ...(shrunk.note === undefined ? {} : { note: shrunk.note }),
+  });
 }
 
 /**
