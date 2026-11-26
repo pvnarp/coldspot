@@ -32,7 +32,18 @@ export interface CheckDeps {
   readonly clock: () => number;
   readonly yieldToPage: () => Promise<void>;
   readonly untilNotLoading: () => Promise<void>;
+  /**
+   * True while a file opens (`phase` is loading). `send` reads it right before posting, so a second
+   * open that starts while the Check waits is waited for too (PR #49 review round 1, blocking 2).
+   */
+  readonly isLoading: () => boolean;
   readonly isCurrent: (ruleId: RuleId, revision: number) => boolean;
+  /**
+   * True while this Check is the store's running Check on the same workbook. False once the
+   * workbook is replaced or the Check has ended, so the controller stops and sends nothing more
+   * (PR #49 review round 1, blocking 3).
+   */
+  readonly isCheckCurrent: () => boolean;
   readonly report: (event: CheckEvent) => void;
   /** The id of this Check. The design's `runCheck(deps, rules)` has no id and events need one. */
   readonly checkId: number;
@@ -145,7 +156,7 @@ export class CheckContext {
   }
 
   private current(): boolean {
-    return this.deps.isCurrent(this.ruleId, this.revision);
+    return this.deps.isCheckCurrent() && this.deps.isCurrent(this.ruleId, this.revision);
   }
 
   /**
@@ -171,11 +182,24 @@ export class CheckContext {
       if (!this.current()) return { kind: 'stale' };
       const hit = this.cache.get(request);
       if (hit !== undefined) return { ...hit, cached: true };
-      await this.deps.untilNotLoading();
-      if (!this.current()) return { kind: 'stale' };
+      // Wait while a file opens, and read the phase again after each wait: a second open can start
+      // before this continues. Nothing is awaited between the last read and the post.
+      while (this.deps.isLoading()) {
+        await this.deps.untilNotLoading();
+        if (!this.current()) return { kind: 'stale' };
+        // The wait settled but the open goes on: give the page a turn, so a waiter that settles at
+        // once cannot starve the event that ends the open (PR #49 review round 2, should fix 2).
+        if (this.deps.isLoading()) {
+          await this.deps.yieldToPage();
+          if (!this.current()) return { kind: 'stale' };
+        }
+      }
 
-      const result = await this.deps.port.run(request);
+      // A run counts once the port has taken it, even when its answer then fails (Requirement 6,
+      // Decision R7 "Counting"; round 2, blocking 3). A port that throws before taking it sent nothing.
+      const sending = this.deps.port.run(request);
       this.counts[purpose] += 1;
+      const result = await sending;
       if (result.kind === 'engineFailed') return { kind: 'engineFailed' };
 
       const now = this.deps.clock();

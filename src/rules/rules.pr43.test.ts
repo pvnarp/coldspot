@@ -92,6 +92,12 @@ function breach(fromFile: string, ref: Ref): string | undefined {
   const only = (names: readonly string[]): boolean => ref.names !== 'all' && ref.names.every((n) => names.includes(n));
   if (target === 'src/engine/lookup/order') return only(['compareValues']) ? undefined : 'more than compareValues';
   if (target === 'src/samples/manifest') return ref.typeOnly && only(['SampleId']) ? undefined : 'more than the SampleId type';
+  // Task 18.2 (Requirement 17.4, design CR-5): runCheck.ts is the only file in src/rules that logs,
+  // and it imports only logFault from safeLog.
+  if (target === 'src/log/safeLog') {
+    const fromRunCheck = relative(process.cwd(), fromFile).replace(/\\/g, '/') === 'src/rules/check/runCheck.ts';
+    return fromRunCheck && only(['logFault']) ? undefined : 'only runCheck.ts may import logFault from safeLog';
+  }
   if (relative(join(process.cwd(), 'src/rules'), fromFile).startsWith('wiring')) {
     const errorClass = ERROR_CLASSES[target];
     if (errorClass !== undefined && only([errorClass])) return undefined;
@@ -143,6 +149,16 @@ describe('blocking 2: src/rules imports only what the design allows', () => {
     ['an error class outside wiring', "import { EngineFailureError } from '../client/EngineClient';"],
   ])('reports %s', (_name, code) => {
     expect(at('', code)).not.toEqual([]);
+  });
+
+  it('allows logFault from safeLog in runCheck.ts only (task 18.2)', () => {
+    const run = join(process.cwd(), 'src/rules/check/runCheck.ts');
+    const other = join(process.cwd(), 'src/rules/check/checkRule.ts');
+    const ok = "import { logFault } from '../../log/safeLog';";
+    const flagged = (file: string, code: string): string[] => refsOf(file, code).flatMap((r) => breach(file, r) ?? []);
+    expect(flagged(run, ok)).toEqual([]);
+    expect(flagged(other, ok)).not.toEqual([]);
+    expect(flagged(run, "import { logFault, LOG_CODES } from '../../log/safeLog';")).not.toEqual([]);
   });
 
   it('allows the narrow exceptions', () => {

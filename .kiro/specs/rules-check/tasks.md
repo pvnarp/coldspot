@@ -284,7 +284,7 @@ Conventions that apply to every task:
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 16. The check of one rule (`src/rules/check`, `src/rules/wiring`)
-  - [ ] 16.1 Implement the engine port adapter (`src/rules/wiring/enginePort.ts`)
+  - [x] 16.1 Implement the engine port adapter (`src/rules/wiring/enginePort.ts`)
     - Create the adapter from spec 1's `EngineClient` (through the service's `runScenario` of task 3.1) to `ScenarioPort`. `ScenarioRejectedError` becomes `{ kind: 'rejected', rejection }`, `EngineFailureError` becomes `{ kind: 'engineFailed' }`, and an outcome becomes `{ kind: 'outcome', outcome }`. This is the only file under `src/rules` that imports spec 1's client error classes.
     - Unit tests with spec 1's fake worker: each of the three results; a late answer from a terminated worker is dropped by spec 1 and never reaches the port.
     - _Requirements: 8.3, 15.3, 15.4_
@@ -294,27 +294,27 @@ Conventions that apply to every task:
     - Unit tests: a small workbook loads and a run returns the expected values; a rejected request returns `rejected`; a run leaves the workbook unchanged.
     - _Requirements: 8.4_
 
-  - [ ] 16.3 Implement the check of one rule: validation, baseline and statuses (`src/rules/check/checkRule.ts`)
+  - [x] 16.3 Implement the check of one rule: validation, baseline and statuses (`src/rules/check/checkRule.ts`)
     - Create `checkRule(deps, rule): Promise<RuleResult | 'stale' | 'engineFailed'>`. Step one validates the binding with `validateBinding`, before any run. A failed binding gives Not_Run with the issues and no run. Step two sends the Baseline_Run (empty assignments, the watched cells: the Watched_Cell, or the Total_Cell then every Row_Cell). A rejection gives Not_Run with `describeRejection` text; `engineFailed` returns `'engineFailed'`; any cannot-test result gives Can't_Test with the cells and reasons in the order Total_Cell or Watched_Cell then Row_Cells and sends no probe. A Direction, Bounds or Totals rule whose Baseline_Run itself breaks reports the load values of its Input_Cells as the Breaking_Input, with the note `noNarrowing` when the budget is 0. Check `isCurrent` after every `await` and return `'stale'` when the revision changed. Count `scenariosTried`: the Baseline_Run, every probe run and every Reference run sent, never narrowing runs. Resolve the status with `resolveStatus`. An exception is not caught here (task 18.2).
     - Unit tests with the fake port: a failed binding sends nothing; a baseline rejection; a baseline cannot-test in a Row_Cell; a baseline break; a stale revision; `scenariosTried` for a clean run. The later cannot-test response needs a second request, so it is tested in task 16.4.
     - _Requirements: 4.17, 4.18, 4.19, 8.1, 12.2, 12.3, 12.4, 12.12, 12.14, 13.11_
 
-  - [ ] 16.4 Implement the Direction path
+  - [x] 16.4 Implement the Direction path
     - In `checkRule.ts`, add the Direction probes from `ProbeStream` through `ctx.send`. Probes continue to the end unless a probe gives an error value or a non-number, which stops the probes and sends the break to `shrinkScenario` (no "from" value). Otherwise find the lowest-higher-value Breaking_Pair with `findBreakingPair`, call `narrowPair`, and build `BrokenDetail` with `pair`, the expected value `notBelow` the output at the from value, and the actual value at the raised value. A stuck pair or a cap that ran out carries the matching note. Holds when no probe breaks. This is the first path that sends a request after the Baseline_Run, so it also adds the later cannot-test handling to the shared probe loop of `checkRule.ts`: a probe or narrowing run that returns `cannotTest` for a watched cell stops the loop, discards any break found so far, and gives Can't_Test with the cells and reasons in the order of task 16.3. The Bounds, Totals and Unchanged paths (tasks 16.5 to 16.7) use the same loop.
     - Unit tests with the fake port: the planted-shaped table (one breaking adjacent pair) gives the pair 100,001 from 100,000; a break only in a drawn probe; an error output; a text output; a cap of 0; no break gives Holds with the right `scenariosTried`; a later cannot-test response (a clean baseline, then a probe that returns cannot-test) gives Can't_Test, and does so also after a break was found earlier.
     - _Requirements: 7.6, 9.5, 9.9, 9.10, 10.1, 10.4, 10.6, 10.7, 10.8, 10.10, 10.11, 12.5, 13.5, 13.6_
 
-  - [ ] 16.5 Implement the Bounds and Totals paths
+  - [x] 16.5 Implement the Bounds and Totals paths
     - In `checkRule.ts`, add the probes for Bounds and Totals, stopping at the first break, then `shrinkScenario`. Bounds expected value `between {lower} and {upper}`. Totals expected value is the sum of the Row_Cells in the breaking scenario and the actual value is the Total_Cell, or `notCalculable` naming the first Row_Cell that is an error, text or boolean.
     - Unit tests with the fake port: a Bounds break at one cell; a Totals break; an empty Row_Cell counted as 0; an error Row_Cell; no break gives Holds; the shrunk result has fewer changed cells than the first break.
     - _Requirements: 7.7, 9.6, 9.7, 11.1, 13.7, 13.8_
 
-  - [ ] 16.6 Implement the Unchanged path for the Resort_Pattern
+  - [x] 16.6 Implement the Unchanged path for the Resort_Pattern
     - In `checkRule.ts`, add the Resort probes (the Reference is the Baseline_Run) stopping at the first break, then `shrinkScenario` with the swap pass. The expected value is the Reference and the actual value is the changed output.
     - Unit tests with the fake port: a break on one arrangement; a block with all rows equal (one arrangement, no probe); a space smaller than the budget tried once each; a break reduced by swaps.
     - _Requirements: 7.8, 8.6, 9.8, 11.1, 13.4_
 
-  - [ ] 16.7 Implement the Unchanged path for the Offsetting_Pair_Pattern
+  - [x] 16.7 Implement the Unchanged path for the Offsetting_Pair_Pattern
     - In `checkRule.ts`, add the offsetting probes. Send the Reference run (X, 0, 0) once per X immediately before the first changed run at that X, only when two runs of budget remain, cache it, reuse it for every R at that X (narrowing included), and count it once. Send the changed run (X, -R, +R). Compare with `judgeUnchanged` against the cached Reference. On a break call `shrinkOffsetting`. Report the Base_Cell, Refund_Cell and Rebooking_Cell values as the Breaking_Input.
     - Unit tests with the fake port: the exact run order for a small range including `loadDerived`; a Reference never sent twice; R never 0; a break at the first changed run needs no narrowing; the budget stopping before a Reference; a Holds run counts Reference runs once in `scenariosTried`.
     - _Requirements: 7.9, 8.2, 8.5, 9.8, 11.5, 14.2_
@@ -371,12 +371,12 @@ Conventions that apply to every task:
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: table functions with and without breaks. Oracle: an independent judge over the request log. Checks that a rule is Broken exactly when the binding passed, some scenario sent breaks it, and no cannot-test result or rejection occurred. Shrinks to the smallest function.
 
 - [ ] 18. The Check (`src/rules/check/runCheck.ts`)
-  - [ ] 18.1 Implement `runCheck`: order, progress and yielding
+  - [x] 18.1 Implement `runCheck`: order, progress and yielding
     - Create `runCheck(deps: CheckDeps, rules: readonly Rule[]): Promise<CheckEnd>`. Check each rule one after another in the order given, report `ruleStarted` (check id and rule id) and `ruleChecked` (check id, rule id and rule revision) events, and report `checkEnded`. The result of one rule (Not_Run, Can't_Test or Broken) never stops the next rule. There is no cancel. A rule added during a Check is not part of it. Yielding to the page is done by `CheckContext.send` (task 13.4), so the page gets control at least every 100 ms.
     - Unit tests with a fake clock and fake port: rules run in order; a Broken or Not_Run rule does not stop the next; events carry the check id (and the rule revision on `ruleChecked`); the number of events matches the rules; a yield happens during a long rule.
     - _Requirements: 6.3, 6.5, 6.6, 6.9, 6.10_
 
-  - [ ] 18.2 Implement `runCheck`: stale results, pause, failure and exceptions
+  - [x] 18.2 Implement `runCheck`: stale results, pause, failure and exceptions
     - In `runCheck.ts`, add: after every `await`, read `isCurrent(ruleId, revision)`; when a rule changed or was removed drop that rule's work and go on with the others; when the workbook was replaced stop and send nothing more; while `phase` is loading wait (report `checkPaused`) and resume when it is not; on `'engineFailed'` end the Check with `engineFailed` and report no result; a late result from an ended Check is dropped. Wrap each rule: an unexpected exception gives that rule Not_Run with `{ internal: true }` (shown as "This rule could not be checked."), one `safeLog.logFault({ category: 'rules', code: 'rules_exception' })`, and the Check goes on. This is the only `safeLog` call site in `src/rules`.
     - Unit tests: a rule edited mid-check drops only its result; a replaced workbook ends the Check with no further run; a file open pauses and then resumes on the same workbook (rejected open) or ends the Check (new workbook); an engine failure ends the Check with no partial result and no Holds; a thrown error gives Not_Run, one log record with only the category and code, and the next rule still runs; a marker string in the thrown message never reaches the log.
     - _Requirements: 6.3, 15.1, 15.2, 15.3, 15.4, 15.5, 15.6, 17.4_
@@ -471,7 +471,7 @@ Conventions that apply to every task:
 
 - [ ] 23. The Rules_Panel (`src/app`)
   - [ ] 23.1 Implement the rules hook (`src/app/useRules.ts`)
-    - Bind the `rulesState` reducer to React. Feed it `workbookChanged` from the loaded workbook's `model` identity and `sampleId`, read `phase` and `findings` from the workbook state, build a `CellIndex` from the model, create the `CheckDeps` (the `enginePort` of task 16.1, the clock of task 13.4, `isCurrent` from the store, `untilNotLoading` from `phase`), start `runCheck` only from the `checkStarted` call that the button makes, and expose add, change, remove and start functions. No Check starts on load, on add or on change.
+    - Bind the `rulesState` reducer to React. Feed it `workbookChanged` from the loaded workbook's `model` identity and `sampleId`, read `phase` and `findings` from the workbook state, build a `CellIndex` from the model, create the `CheckDeps` (the `enginePort` of task 16.1, the clock of task 13.4, `isCurrent` from the store, `untilNotLoading` from `phase`, `isLoading` from `phase`, `isCheckCurrent` from the store (false once the workbook is replaced or the Check ended)), start `runCheck` only from the `checkStarted` call that the button makes, and expose add, change, remove and start functions. No Check starts on load, on add or on change.
     - Component tests with fake workers: loading a sample adds its Bundled_Rules and starts no Check; a user file adds none; a rejected open keeps rules; pressing start runs one Check; add, change and remove never start one.
     - _Requirements: 3.4, 3.5, 3.7, 5.2, 6.8, 15.1_
 
