@@ -2,8 +2,8 @@
  * Unit tests for the check of one rule: validation, the Baseline_Run and the statuses (task 16.3).
  * Requirements 4.17, 4.18, 4.19, 8.1, 12.2, 12.3, 12.4, 12.12, 12.14 and 13.11.
  *
- * Limit: the probe loops (tasks 16.4 to 16.7) do not exist yet, so no test here covers a probe, and
- * a later cannot-test response is tested in task 16.4.
+ * Limit: the Direction probe loop exists since task 16.4 (see checkRule.direction.test.ts); the
+ * other probe loops (tasks 16.5 to 16.7) do not exist yet, so no test here covers them.
  */
 import { describe, expect, it } from 'vitest';
 import { isPlainData } from '../../model/isPlainData';
@@ -115,7 +115,7 @@ describe('checkRule: the Baseline_Run (Requirement 8.1)', () => {
   it('sends empty assignments with the Watched_Cell as output', async () => {
     const port = portOf(constantFn(value(10)));
     await resultOf(port, directionSpec);
-    expect(port.log).toEqual([{ inputs: [], outputs: [cell('B1')] }]);
+    expect(port.log[0]).toEqual({ inputs: [], outputs: [cell('B1')] });
   });
 
   it('lists the Total_Cell then every Row_Cell for Totals', async () => {
@@ -127,7 +127,7 @@ describe('checkRule: the Baseline_Run (Requirement 8.1)', () => {
 
   it('a clean baseline counts one scenario and the result is plain data', async () => {
     const port = portOf(constantFn(value(10)));
-    const result = await resultOf(port, directionSpec);
+    const result = await resultOf(port, directionSpec, { config: { probeBudget: 0, narrowingCap: 0 } });
     expect(result.scenariosTried).toBe(1);
     expect(result.status).toBe('holds');
     expect(isPlainData(result)).toBe(true);

@@ -3,17 +3,37 @@
 //
 // This task covers the binding check, the Baseline_Run, a rejection, an engine failure, a cannot-test
 // result in the baseline, a break in the baseline (Direction, Bounds and Totals) and a stale rule.
-// The probe loops of tasks 16.4 to 16.7 are not here yet: until they are added, a rule whose
-// Baseline_Run is clean ends as Holds with `scenariosTried` 1, which is not a claim that any probe
-// ran. An exception is not caught here (task 18.2).
+// The probe loops of tasks 16.5 to 16.7 are not here yet: until they are added, a Bounds, Totals or
+// Unchanged rule whose Baseline_Run is clean ends as Holds with `scenariosTried` 1, which is not a
+// claim that any probe ran. The Direction path is built (task 16.4). An exception is not caught here
+// (task 18.2).
 
+import type { ScenarioRejection } from '../../model/rejections';
 import type { CellResult, OutputCell, ScenarioRequest } from '../../model/results';
 import { validateBinding } from '../binding/validate';
 import { cannotTestCells, toObserved } from '../compare/observed';
 import type { Observed } from '../compare/observed';
 import { judgeBounds, judgeDirectionOutput, judgeTotals } from '../compare/judge';
 import type { Judgement } from '../compare/judge';
-import type { ResolvedBinding, ResolvedCell, ResolvedInput, Rule, RuleResult } from '../types';
+import { findBreakingPair, narrowPair } from '../narrow/direction';
+import type { ProbePoint } from '../narrow/direction';
+import { shrinkScenario } from '../narrow/shrink';
+import type { BrokenJudgement, ScenarioJudge } from '../narrow/shrink';
+import { buildGrid } from '../probe/grid';
+import { probeStream, toRequest } from '../probe/plan';
+import type { Probe } from '../probe/plan';
+import type {
+  BrokenDetail,
+  CantTestDetail,
+  ResolvedBinding,
+  ResolvedCell,
+  ResolvedInput,
+  Rule,
+  RuleId,
+  RuleResult,
+  Scenario,
+  Slot,
+} from '../types';
 import { CheckContext } from './context';
 import type { CheckDeps } from './context';
 import { resolveStatus } from './status';
@@ -132,10 +152,174 @@ export async function checkRule(
     };
   }
 
-  // Tasks 16.4 to 16.7 add the probe loops here.
+  // Step 4: the probes. Only the Direction path exists so far (task 16.4); tasks 16.5 to 16.7 add
+  // the others, which use the same `runProbes` loop.
+  if (binding.kind === 'direction') {
+    return directionPath({ ctx, base, tried }, binding, results);
+  }
+
   return {
     ...base,
     status: resolveStatus({ bindingFailed: false, rejected: false, cantTest: false, broken: false }),
     scenariosTried: tried(),
   };
+}
+
+type Early = RuleResult | 'stale' | 'engineFailed';
+
+/** What a check path needs to build its result. */
+interface PathEnv {
+  readonly ctx: CheckContext;
+  readonly base: { ruleId: RuleId; revision: number };
+  /** Scenarios_Tried so far: Baseline_Run, probes and Reference runs, never narrowing runs. */
+  readonly tried: () => number;
+}
+
+/** A run that ends the check of a rule without a break: shared by every probe path. */
+type Halt =
+  | { kind: 'stale' }
+  | { kind: 'engineFailed' }
+  | { kind: 'rejected'; rejection: ScenarioRejection }
+  | { kind: 'cannotTest'; cells: CantTestDetail['cells'] };
+
+function haltResult(env: PathEnv, halt: Halt): Early {
+  switch (halt.kind) {
+    case 'stale':
+      return 'stale';
+    case 'engineFailed':
+      return 'engineFailed';
+    case 'rejected':
+      return {
+        ...env.base,
+        status: resolveStatus({ bindingFailed: false, rejected: true, cantTest: false, broken: false }),
+        scenariosTried: env.tried(),
+        notRun: { rejection: halt.rejection },
+      };
+    case 'cannotTest':
+      return {
+        ...env.base,
+        status: resolveStatus({ bindingFailed: false, rejected: false, cantTest: true, broken: false }),
+        scenariosTried: env.tried(),
+        cantTest: { cells: halt.cells },
+      };
+  }
+}
+
+function brokenResult(env: PathEnv, broken: BrokenDetail): RuleResult {
+  return {
+    ...env.base,
+    status: resolveStatus({ bindingFailed: false, rejected: false, cantTest: false, broken: true }),
+    scenariosTried: env.tried(),
+    broken,
+  };
+}
+
+function holdsResult(env: PathEnv): RuleResult {
+  return {
+    ...env.base,
+    status: resolveStatus({ bindingFailed: false, rejected: false, cantTest: false, broken: false }),
+    scenariosTried: env.tried(),
+  };
+}
+
+/**
+ * The shared probe loop. Sends each probe of the stream as a 'probe' run and hands the answer to
+ * `onProbe`, which says whether to go on. A stale rule, an engine failure, a rejection or a
+ * cannot-test cell in any answer stops the loop and is returned as a `Halt`; the caller then
+ * discards any break it had found so far (Requirement 12, criterion 4).
+ */
+async function runProbes(
+  ctx: CheckContext,
+  binding: ResolvedBinding,
+  outputs: OutputCell[],
+  onProbe: (probe: Probe, results: readonly CellResult[]) => 'continue' | 'stop',
+): Promise<Halt | undefined> {
+  for (const probe of probeStream(binding, ctx.deps.config.probeBudget)) {
+    const sent = await ctx.send(toRequest(binding, probe, outputs), 'probe');
+    if (sent.kind === 'stale' || sent.kind === 'engineFailed') return { kind: sent.kind };
+    if (sent.kind === 'rejected') return { kind: 'rejected', rejection: sent.rejection };
+    const cells = cannotTestCells(outputs, sent.outcome.results);
+    if (cells.length > 0) return { kind: 'cannotTest', cells };
+    if (onProbe(probe, sent.outcome.results) === 'stop') return undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Direction (task 16.4; design, "Check of one rule" step 4 and N1). Judges each probe output on its
+ * own first. An output that is not a number stops the probes and goes to `shrinkScenario`. Otherwise
+ * the probes run to the end, the lowest-higher-value Breaking_Pair is found and narrowed.
+ */
+async function directionPath(
+  env: PathEnv,
+  binding: Extract<ResolvedBinding, { kind: 'direction' }>,
+  baselineResults: readonly CellResult[],
+): Promise<Early> {
+  const { ctx } = env;
+  const outputs: OutputCell[] = [{ sheet: binding.watched.sheet, address: binding.watched.address }];
+
+  // The load value is a probed point too: the Baseline_Run answered it, and it was a number.
+  const atLoad = observedAt(baselineResults, 0);
+  if (atLoad.kind !== 'number') throw new Error('internal: a non-number baseline reached the pair scan');
+  const points: ProbePoint[] = [{ value: binding.input.load, out: atLoad.value }];
+  const brokenProbe: { found?: { scenario: Scenario; judgement: BrokenJudgement } } = {};
+
+  const halt = await runProbes(ctx, binding, outputs, (probe, answer) => {
+    if (!('slots' in probe)) throw new Error('internal: a direction rule got a pair');
+    const value = probe.slots[0];
+    if (typeof value !== 'number') throw new Error('internal: a direction probe is not a number');
+    const observed = observedAt(answer, 0);
+    const judgement = judgeDirectionOutput(observed);
+    if (judgement.broken) {
+      brokenProbe.found = { scenario: probe, judgement };
+      return 'stop';
+    }
+    if (observed.kind !== 'number') throw new Error('internal: a number was expected');
+    points.push({ value, out: observed.value });
+    return 'continue';
+  });
+  if (halt !== undefined) return haltResult(env, halt);
+
+  const cell = binding.watched;
+  const input = binding.input.cell;
+
+  if (brokenProbe.found !== undefined) {
+    const found = brokenProbe.found;
+    const judge: ScenarioJudge = {
+      outputs,
+      judge: (answer) => {
+        const first = answer[0];
+        if (first === undefined) throw new Error('internal: the engine answered fewer cells than asked');
+        const observed = toObserved(first);
+        return observed === 'cannotTest' ? 'cannotTest' : judgeDirectionOutput(observed);
+      },
+    };
+    const shrunk = await shrinkScenario(ctx, binding, found.scenario, judge, found.judgement);
+    if (shrunk.kind !== 'shrunk') return haltResult(env, shrunk);
+    return brokenResult(env, {
+      cell,
+      inputs: [{ cell: input, value: shrunk.scenario.slots[0] as Slot }],
+      expected: shrunk.judgement.expected,
+      actual: shrunk.judgement.actual,
+      ...(shrunk.note === undefined ? {} : { note: shrunk.note }),
+    });
+  }
+
+  const pair = findBreakingPair(points);
+  if (pair === undefined) return holdsResult(env);
+
+  const grid = buildGrid(binding.input.probe, binding.input.load);
+  const a = grid.indexOf(pair.lower.value);
+  const b = grid.indexOf(pair.higher.value);
+  if (a === undefined || b === undefined) throw new Error('internal: a probed value is not a grid member');
+  const narrowed = await narrowPair(ctx, grid, a, b, { binding, points });
+  if (narrowed.kind !== 'pair') return haltResult(env, narrowed);
+  return brokenResult(env, {
+    cell,
+    inputs: [{ cell: input, value: narrowed.raised }],
+    pair: { from: narrowed.from, raised: narrowed.raised },
+    expected: { kind: 'notBelow', value: narrowed.outFrom },
+    actual: { kind: 'number', value: narrowed.outRaised },
+    ...(narrowed.note === undefined ? {} : { note: narrowed.note }),
+  });
 }
