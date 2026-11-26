@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // Task 22.1 (CR-4, part one): each sample shows its description under its label.
-// Spec 1's SampleList test in importPanel.test.tsx covers the label and the
-// "Invented test material" mark, but not the description.
+// Spec 1's SampleList test in importPanel.test.tsx ("lists every manifest entry in order, each with
+// the label Invented test material") covers the count, the order, the button text and the mark, so
+// this file checks only the description and where it sits (PR #51 review round 1).
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SAMPLE_WORKBOOKS } from '../samples/manifest';
@@ -10,43 +11,20 @@ import { SampleList } from './SampleList';
 afterEach(cleanup);
 
 describe('SampleList descriptions', () => {
-  it('shows each sample label, the mark and its description', () => {
-    render(<SampleList onOpenSample={() => undefined} disabled={false} />);
-    const items = screen.getAllByRole('listitem');
-    expect(items).toHaveLength(SAMPLE_WORKBOOKS.length);
-    SAMPLE_WORKBOOKS.forEach((sample, index) => {
-      const item = items[index];
-      if (item === undefined) {
-        throw new Error('missing item');
-      }
-      expect(within(item).getByRole('button').textContent).toBe(sample.label);
-      expect(within(item).getByText('Invented test material')).toBeTruthy();
-      expect(within(item).getByText(sample.description)).toBeTruthy();
-    });
-  });
-
-  it('puts the description after the label button in the same item', () => {
-    render(<SampleList onOpenSample={() => undefined} disabled={false} />);
-    const items = screen.getAllByRole('listitem');
-    SAMPLE_WORKBOOKS.forEach((sample, index) => {
-      const item = items[index];
-      if (item === undefined) {
-        throw new Error('missing item');
-      }
-      const button = within(item).getByRole('button');
-      const description = within(item).getByText(sample.description);
-      expect(
-        button.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-    });
-  });
-
-  it('keeps the button label unchanged by every description', () => {
+  it('puts each description in its own paragraph under the label and the mark of the same entry', () => {
     render(<SampleList onOpenSample={() => undefined} disabled={false} />);
     for (const sample of SAMPLE_WORKBOOKS) {
       const button = screen.getByRole('button', { name: sample.label });
-      expect(button.textContent).toBe(sample.label);
-      expect(button.textContent).not.toContain(sample.description);
+      const item = button.closest('li');
+      if (item === null) throw new Error(`no list item for ${sample.label}`);
+      const description = within(item).getByText(sample.description);
+      // A block of its own, a child of the entry, right after the mark, which follows the button.
+      expect(description.tagName).toBe('P');
+      expect(description.parentElement).toBe(item);
+      const mark = description.previousElementSibling;
+      expect(mark?.textContent?.trim()).toBe('Invented test material');
+      expect(mark?.previousElementSibling).toBe(button);
+      expect(button.contains(description)).toBe(false);
     }
   });
 });
