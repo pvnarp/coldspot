@@ -491,7 +491,7 @@ Conventions that apply to every task:
     - _Requirements: 3.10, 3.11, 6.1, 6.2, 6.5, 6.7, 6.8, 6.10, 14.3, 14.4, 16.1_
 
 - [ ] 24. Privacy and network checks
-  - [ ] 24.1 Write the scan tests for the rules code
+  - [x] 24.1 Write the scan tests for the rules code
     - Create `src/security/rulesScan.test.ts`: fail when `Math.random` or `Date.now` appears under `src/rules` outside `wiring/clock.ts`; when `localStorage`, `sessionStorage`, `indexedDB`, `document.cookie`, `caches`, `showSaveFilePicker` or `createObjectURL` appears in `src/rules` or the Rules_Panel files; when a network API, `console.` or a dynamic `import(` of a non-relative specifier appears in `src/rules` or the Rules_Panel files; or when `src/rules` outside `wiring/` imports anything except `src/model/**`, `src/engine/lookup/order.ts`, the `SampleId` type from `src/samples/manifest.ts`, and itself. Test files and `src/testing/` are excluded. Include a self-test that catches a planted violation of each kind.
     - _Requirements: 3.3, 17.5_
 
