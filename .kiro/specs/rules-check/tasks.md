@@ -211,7 +211,7 @@ Conventions that apply to every task:
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 13. Comparison, status and the run context (`src/rules/compare`, `src/rules/check`, `src/rules/wiring`)
-  - [ ] 13.1 Implement observed values and equality (`src/rules/compare/observed.ts`)
+  - [x] 13.1 Implement observed values and equality (`src/rules/compare/observed.ts`)
     - Create `toObserved(result: CellResult): Observed | 'cannotTest'` and `valuesEqual(a: Observed, b: Observed): boolean`. Numbers are equal when `Math.abs(a - b) <= EQUALITY_TOLERANCE`. Text and booleans compare exactly with letter case counted. Errors are equal when codes are equal. Different kinds are unequal, an empty value equals only an empty value, and zero-length text is text, not empty. A cannot-test result never becomes an `Observed`. Re-export `Observed` from `types.ts`.
     - Unit tests: a difference of exactly 0.000001 is equal and 0.0000011 is not; `"a"` against `"A"`; `true` against `1`; empty against `""`; two `#N/A` errors; `#N/A` against `#DIV/0!`; a cannot-test result maps to `'cannotTest'`.
     - _Requirements: 9.1, 9.2, 9.3, 9.4_
