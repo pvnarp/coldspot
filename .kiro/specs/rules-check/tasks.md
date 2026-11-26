@@ -138,7 +138,7 @@ Conventions that apply to every task:
     - Unit tests: every sheet and cell that `arbRule` names exists in the generated index, `arbRule` output is plain data, and `arbFaultyRule` output differs from its valid source in at least one injected fault. The check that a valid rule validates and a faulty one does not is Property 7 (task 8.5).
     - _Requirements: 1.8, 4.16_
 
-  - [ ] 8.2 Implement reason codes and plain-words text (`src/rules/binding/reasons.ts`)
+  - [x] 8.2 Implement reason codes and plain-words text (`src/rules/binding/reasons.ts`)
     - Create `BINDING_REASON_ORDER` (a list of `BindingReasonCode` in the order of Requirement 4, criteria 1 to 15) and `describeBindingIssue(issue: BindingIssue): string`. Each text names the item as written or by Cell_Label, and gives every reason in plain words, with the count and limit for `too_many_cells` and the constant type for `not_a_number`.
     - Unit tests: one text per reason code; an issue with two reasons lists both in `BINDING_REASON_ORDER`; no text holds a dash or the words "Error:" from a library.
     - _Requirements: 4.16_
