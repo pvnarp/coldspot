@@ -1,5 +1,5 @@
-// Binding validation, part 1: sheets, cells and values (task 8.3). Part 2 (task 8.4) adds the
-// number checks and the cross checks to this file.
+// Binding validation: part 1 (sheets, cells and values, task 8.3) and part 2 (numbers and cross
+// checks, task 8.4).
 //
 // Placement: `BindingReasonCode` and `BindingIssue` are declared in `../types` (task 1.2) so the
 // result types there can use them without an import cycle. They are re-exported here, where the
@@ -413,12 +413,184 @@ function resolveSpec(spec: RuleSpec, index: CellIndex, issues: Issues): Resolved
   }
 }
 
-// Checks the sheets, cells and values of a rule against the cell index and resolves it. Every
-// invalid item is listed once with every reason that applies, in the order of the rule's
-// parameters (Requirement 4, criterion 16). The number checks and the cross checks come in task 8.4.
+// ---- Part 2: numbers and cross checks (task 8.4) ----
+// These checks read the spec directly and add no cell reads of their own, so they run on the whole
+// binding even when part 1 rejected some of its cells (Requirement 4, criterion 16). An item that
+// part 1 also rejected gets the same subject, so its reasons join one issue.
+
+/** One cell of the rule as the cross checks see it. `id` is left out when the cell does not resolve. */
+interface Item {
+  subject: string;
+  id?: string;
+  order: number;
+}
+
+/** An item with the parameter it belongs to and that parameter's place in the rule's order. */
+interface Placed {
+  rank: number;
+  parameter: string;
+  item: Item;
+}
+
+const cellId = (key: string, address: string): string => `${key}\u0000${address}`;
+
+// One cell, read silently. A cell that does not resolve is named as written.
+function silentCell(index: CellIndex, input: CellInput): Item {
+  const key = sheetKey(input.sheet);
+  const name = index.sheetNameOf(key);
+  const rect = readRect(input.address);
+  if (name === undefined || rect === null || rectSize(rect) !== 1) {
+    return { subject: written(input.sheet, input.address), order: 0 };
+  }
+  const address = formatCellAddress(rect.column1, rect.row1);
+  return { subject: cellLabel({ sheet: name, address }), id: cellId(key, address), order: 0 };
+}
+
+// The cells of a list, read silently, one array per entry. Expanded only when every entry reads and
+// the whole list fits in 1,000 cells; otherwise an entry stands for itself as written.
+function silentList(index: CellIndex, ranges: readonly RangeInput[]): Item[][] {
+  const reads = ranges.map((range) => {
+    const key = sheetKey(range.sheet);
+    const name = index.sheetNameOf(key);
+    const rect = readRect(range.range);
+    return { key, name, rect };
+  });
+  let total = 0;
+  for (const read of reads) if (read.name !== undefined && read.rect !== null) total += rectSize(read.rect);
+  return ranges.map((range, i): Item[] => {
+    const read = reads[i];
+    const asWritten: Item[] = [{ subject: written(range.sheet, range.range), order: i * ENTRY_STRIDE }];
+    if (read === undefined || read.name === undefined || read.rect === null || total > MAX_RANGE_CELLS) return asWritten;
+    const expanded = expandRange(read.key, range.range);
+    if (!expanded.ok) return asWritten;
+    const name = read.name;
+    return expanded.cells.map((address, position) => ({
+      subject: cellLabel({ sheet: name, address }),
+      id: cellId(read.key, address),
+      order: i * ENTRY_STRIDE + position,
+    }));
+  });
+}
+
+const place = (rank: number, parameter: string, items: readonly Item[]): Placed[] =>
+  items.map((item) => ({ rank, parameter, item }));
+
+// A probe range: non-finite numbers, min above max, resolution not above 0, and (for the refund
+// amount) a min below 0. The item is the cell the probe belongs to.
+function checkProbe(
+  issues: Issues,
+  target: Placed,
+  probe: ProbeRangeInput | undefined,
+  isRefundAmount: boolean,
+): void {
+  if (probe === undefined) return;
+  const { rank, parameter, item } = target;
+  const add = (code: BindingReasonCode): void => issues.add(rank, item.order, parameter, item.subject, code);
+  if (![probe.min, probe.max, probe.resolution].every(Number.isFinite)) add('non_finite_number');
+  if (probe.min > probe.max) add('min_above_max');
+  if (probe.resolution <= 0) add('resolution_not_positive');
+  if (isRefundAmount && probe.min < 0) add('negative_refund_amount');
+}
+
+// A cell that appears twice among the given cells is listed once, at its second place.
+function checkDuplicates(issues: Issues, cells: readonly Placed[]): void {
+  const seen = new Set<string>();
+  const reported = new Set<string>();
+  for (const { rank, parameter, item } of cells) {
+    if (item.id === undefined) continue;
+    if (!seen.has(item.id)) {
+      seen.add(item.id);
+    } else if (!reported.has(item.id)) {
+      reported.add(item.id);
+      issues.add(rank, item.order, parameter, item.subject, 'duplicate_cell');
+    }
+  }
+}
+
+// A cell of `cells` that is also one of `against` is listed once, on its own parameter.
+function checkUsedTwice(issues: Issues, cells: readonly Placed[], against: readonly Placed[]): void {
+  const ids = new Set<string>();
+  for (const { item } of against) if (item.id !== undefined) ids.add(item.id);
+  const reported = new Set<string>();
+  for (const { rank, parameter, item } of cells) {
+    if (item.id === undefined || !ids.has(item.id) || reported.has(item.id)) continue;
+    reported.add(item.id);
+    issues.add(rank, item.order, parameter, item.subject, 'cell_used_twice');
+  }
+}
+
+// One number of a Bounds_Rule: the reasons attach to the number as written.
+function checkBound(issues: Issues, rank: number, parameter: string, value: number): void {
+  if (!Number.isFinite(value)) issues.add(rank, 0, parameter, String(value), 'non_finite_number');
+}
+
+function crossChecks(spec: RuleSpec, index: CellIndex, issues: Issues): void {
+  switch (spec.kind) {
+    case 'unchanged': {
+      if (spec.pattern === 'resort') return;
+      const watched = place(0, 'watched', [silentCell(index, spec.watched)]);
+      const base = place(1, 'base', [silentCell(index, spec.base.cell)]);
+      const refund = place(2, 'refund', [silentCell(index, spec.refund)]);
+      const rebooking = place(3, 'rebooking', [silentCell(index, spec.rebooking)]);
+      const inputs = [...base, ...refund, ...rebooking];
+      if (base[0] !== undefined) checkProbe(issues, base[0], spec.base.probe, false);
+      if (refund[0] !== undefined) {
+        checkProbe(issues, { ...refund[0], rank: 4, parameter: 'refundAmount' }, spec.refundAmount, true);
+      }
+      checkDuplicates(issues, inputs);
+      checkUsedTwice(issues, watched, inputs);
+      return;
+    }
+    case 'direction': {
+      const input = place(0, 'input', [silentCell(index, spec.input.cell)]);
+      const watched = place(1, 'watched', [silentCell(index, spec.watched)]);
+      if (input[0] !== undefined) checkProbe(issues, input[0], spec.input.probe, false);
+      checkUsedTwice(issues, watched, input);
+      return;
+    }
+    case 'bounds': {
+      const watched = place(0, 'watched', [silentCell(index, spec.watched)]);
+      checkBound(issues, 1, 'lower', spec.lower);
+      checkBound(issues, 2, 'upper', spec.upper);
+      if (spec.lower > spec.upper) issues.add(1, 0, 'lower', String(spec.lower), 'lower_above_upper');
+      const lists = silentList(index, spec.inputs.map((e) => e.target));
+      const inputs: Placed[] = [];
+      spec.inputs.forEach((entry, i) => {
+        for (const cell of place(3, 'inputs', lists[i] ?? [])) {
+          checkProbe(issues, cell, entry.probe, false);
+          inputs.push(cell);
+        }
+      });
+      checkDuplicates(issues, inputs);
+      checkUsedTwice(issues, watched, inputs);
+      return;
+    }
+    case 'totals': {
+      const total = place(0, 'total', [silentCell(index, spec.total)]);
+      const rows = place(1, 'rows', silentList(index, spec.rows).flat());
+      const inputs: Placed[] = [];
+      const lists = silentList(index, spec.inputs.map((e) => e.target));
+      spec.inputs.forEach((entry, i) => {
+        for (const cell of place(2, 'inputs', lists[i] ?? [])) {
+          checkProbe(issues, cell, entry.probe, false);
+          inputs.push(cell);
+        }
+      });
+      checkDuplicates(issues, rows);
+      checkDuplicates(issues, inputs);
+      checkUsedTwice(issues, total, rows);
+      checkUsedTwice(issues, [...total, ...rows], inputs);
+      return;
+    }
+  }
+}
+
+// Checks a rule against the cell index and resolves it. Every invalid item is listed once with
+// every reason that applies, in the order of the rule's parameters (Requirement 4, criterion 16).
 export function validateBinding(spec: RuleSpec, index: CellIndex): BindingResult {
   const issues = new Issues();
   const binding = resolveSpec(spec, index, issues);
+  crossChecks(spec, index, issues);
   const list = issues.list();
   const [first, ...rest] = list;
   if (first !== undefined) return { ok: false, issues: [first, ...rest] };

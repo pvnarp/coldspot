@@ -110,7 +110,9 @@ describe('validateBinding part 1: single cells', () => {
       ['E3', 'not_a_number', 'boolean'],
     ];
     for (const [address, code, detail] of cases) {
-      const issues = issuesOf(validateBinding(direction({ sheet: 'Sheet1', address }), index));
+      // The watched cell is G3, not the default C1: this fixture predates part 2, and C1 as both
+      // the watched cell and an input broke Requirement 4, criterion 11 (cell used twice).
+      const issues = issuesOf(validateBinding(direction({ sheet: 'Sheet1', address }, { sheet: 'Sheet1', address: 'G3' }), index));
       expect(issues).toHaveLength(1);
       expect(issues[0]?.reasons).toEqual([code]);
       expect(issues[0]?.detail).toBe(detail);
@@ -139,9 +141,9 @@ describe('validateBinding part 1: single cells', () => {
 });
 
 describe('validateBinding part 1: lists of cells', () => {
-  const bounds = (inputs: [InputListEntry, ...InputListEntry[]]): RuleSpec => ({
+  const bounds = (inputs: [InputListEntry, ...InputListEntry[]], watchedAddress = 'C1'): RuleSpec => ({
     kind: 'bounds',
-    watched: { sheet: 'Sheet1', address: 'C1' },
+    watched: { sheet: 'Sheet1', address: watchedAddress },
     lower: 0,
     upper: 10,
     inputs,
@@ -155,7 +157,9 @@ describe('validateBinding part 1: lists of cells', () => {
   });
 
   it('gives a range of three bad cells three issues in expansion order', () => {
-    const issues = issuesOf(validateBinding(bounds([entry('Sheet1', 'C1:C3')]), index));
+    // The watched cell is G3, not the default C1: this fixture predates part 2, and C1 as both
+    // the watched cell and an input broke Requirement 4, criterion 11 (cell used twice).
+    const issues = issuesOf(validateBinding(bounds([entry('Sheet1', 'C1:C3')], 'G3'), index));
     expect(issues.map((i) => i.subject)).toEqual(['Sheet1!C1', 'Sheet1!C2', 'Sheet1!C3']);
     expect(issues.every((i) => i.reasons.length === 1 && i.reasons[0] === 'formula_cell')).toBe(true);
   });
@@ -283,10 +287,10 @@ describe('validateBinding part 1: Sort_Block', () => {
 });
 
 describe('validateBinding part 1: Offsetting_Pair_Pattern and loadDerived', () => {
-  const offsetting = (refundCell: string, rebookingCell: string, withAmount = true): RuleSpec => ({
+  const offsetting = (refundCell: string, rebookingCell: string, withAmount = true, watchedAddress = 'C1'): RuleSpec => ({
     kind: 'unchanged',
     pattern: 'offsettingPair',
-    watched: { sheet: 'Sheet1', address: 'C1' },
+    watched: { sheet: 'Sheet1', address: watchedAddress },
     base: { cell: { sheet: 'Sheet1', address: 'A1' }, probe },
     refund: { sheet: 'Sheet1', address: refundCell },
     rebooking: { sheet: 'Sheet1', address: rebookingCell },
@@ -319,7 +323,9 @@ describe('validateBinding part 1: Offsetting_Pair_Pattern and loadDerived', () =
   });
 
   it('rejects bad refund and rebooking cells in parameter order', () => {
-    const issues = issuesOf(validateBinding(offsetting('B2', 'C1'), index));
+    // The watched cell is G3, not the default C1: this fixture predates part 2, and C1 as both
+    // the watched cell and the rebooking cell broke Requirement 4, criterion 11 (cell used twice).
+    const issues = issuesOf(validateBinding(offsetting('B2', 'C1', true, 'G3'), index));
     expect(issues.map((i) => [i.parameter, [...i.reasons], i.detail])).toEqual([
       ['refund', ['not_a_number'], 'text'],
       ['rebooking', ['formula_cell'], undefined],
@@ -332,5 +338,203 @@ describe('validateBinding part 1: Offsetting_Pair_Pattern and loadDerived', () =
     expect(issues[0]?.parameter).toBe('refundAmount');
     expect(issues[0]?.subject).toBe('Sheet1!A2');
     expect(issues[0]?.reasons).toEqual(['probe_range_missing']);
+  });
+});
+
+describe('validateBinding part 2: numbers and cross checks', () => {
+  const cellA1 = { sheet: 'Sheet1', address: 'A1' };
+  const watchedC1 = { sheet: 'Sheet1', address: 'C1' };
+  const withProbe = (p: { min: number; max: number; resolution: number }): RuleSpec => ({
+    kind: 'direction',
+    input: { cell: cellA1, probe: p },
+    watched: watchedC1,
+  });
+  const bounds = (lower: number, upper: number, inputs: [InputListEntry, ...InputListEntry[]] = [entry('Sheet1', 'A1')]): RuleSpec => ({
+    kind: 'bounds',
+    watched: watchedC1,
+    lower,
+    upper,
+    inputs,
+  });
+  const offsetting = (refundAmount: { min: number; max: number; resolution: number } | undefined, refund = 'A2', rebooking = 'A3'): RuleSpec => ({
+    kind: 'unchanged',
+    pattern: 'offsettingPair',
+    watched: watchedC1,
+    base: { cell: cellA1, probe },
+    refund: { sheet: 'Sheet1', address: refund },
+    rebooking: { sheet: 'Sheet1', address: rebooking },
+    ...(refundAmount === undefined ? {} : { refundAmount }),
+  });
+  const totals = (rows: Array<{ sheet: string; range: string }>, inputs: [InputListEntry, ...InputListEntry[]], total = 'C3'): RuleSpec => ({
+    kind: 'totals',
+    total: { sheet: 'Sheet1', address: total },
+    rows: rows as [{ sheet: string; range: string }, ...Array<{ sheet: string; range: string }>],
+    inputs,
+  });
+
+  it('rejects a probe with min above max, naming the cell', () => {
+    const issues = issuesOf(validateBinding(withProbe({ min: 5, max: 1, resolution: 1 }), index));
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.reasons).toEqual(['min_above_max']);
+    expect(issues[0]?.subject).toBe('Sheet1!A1');
+    expect(issues[0]?.parameter).toBe('input');
+  });
+
+  it('accepts min equal to max', () => {
+    expect(validateBinding(withProbe({ min: 3, max: 3, resolution: 1 }), index).ok).toBe(true);
+  });
+
+  it('rejects a resolution of 0 and a negative resolution', () => {
+    for (const resolution of [0, -1]) {
+      expect(reasonsOf(validateBinding(withProbe({ min: 0, max: 5, resolution }), index))).toEqual([['resolution_not_positive']]);
+    }
+  });
+
+  it('rejects NaN, Infinity and -Infinity in any probe number', () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      for (const field of ['min', 'max', 'resolution'] as const) {
+        const result = validateBinding(withProbe({ min: 0, max: 5, resolution: 1, [field]: bad }), index);
+        expect(issuesOf(result)[0]?.reasons).toContain('non_finite_number');
+      }
+    }
+  });
+
+  it('rejects a non-finite lower or upper value on its own parameter', () => {
+    const lower = issuesOf(validateBinding(bounds(Number.NaN, 5), index));
+    expect(lower.map((i) => [i.parameter, [...i.reasons]])).toEqual([['lower', ['non_finite_number']]]);
+    const upper = issuesOf(validateBinding(bounds(0, Number.POSITIVE_INFINITY), index));
+    expect(upper.map((i) => [i.parameter, [...i.reasons]])).toEqual([['upper', ['non_finite_number']]]);
+  });
+
+  it('rejects lower above upper and accepts lower equal to upper', () => {
+    expect(issuesOf(validateBinding(bounds(5, 1), index))[0]?.reasons).toEqual(['lower_above_upper']);
+    expect(validateBinding(bounds(4, 4), index).ok).toBe(true);
+  });
+
+  it('accepts a refund-amount min of 0 and rejects -1 with the refund cell named', () => {
+    expect(validateBinding(offsetting({ min: 0, max: 5, resolution: 1 }), index).ok).toBe(true);
+    const issues = issuesOf(validateBinding(offsetting({ min: -1, max: 5, resolution: 1 }), index));
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.parameter).toBe('refundAmount');
+    expect(issues[0]?.subject).toBe('Sheet1!A2');
+    expect(issues[0]?.reasons).toEqual(['negative_refund_amount']);
+  });
+
+  it('lists several faults of one probe on one cell, in reason order', () => {
+    const issues = issuesOf(validateBinding(withProbe({ min: 5, max: 1, resolution: -1 }), index));
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.reasons).toEqual(['min_above_max', 'resolution_not_positive']);
+    const refund = issuesOf(validateBinding(offsetting({ min: -3, max: -5, resolution: 0 }), index));
+    expect(refund).toHaveLength(1);
+    expect(refund[0]?.reasons).toEqual(['min_above_max', 'resolution_not_positive', 'negative_refund_amount']);
+  });
+
+  it('joins a probe fault to the cell issue of part 1', () => {
+    const spec: RuleSpec = { kind: 'direction', input: { cell: { sheet: 'Sheet1', address: 'Z50' }, probe: { min: 5, max: 1, resolution: 1 } }, watched: watchedC1 };
+    const issues = issuesOf(validateBinding(spec, index));
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.reasons).toEqual(['empty_cell', 'min_above_max']);
+  });
+
+  it('names each cell of a range for a probe fault, in expansion order', () => {
+    const bad = { target: { sheet: 'Sheet1', range: 'A1:A2' }, probe: { min: 2, max: 1, resolution: 1 } };
+    const issues = issuesOf(validateBinding(bounds(0, 10, [bad]), index));
+    expect(issues.map((i) => [i.subject, [...i.reasons]])).toEqual([
+      ['Sheet1!A1', ['min_above_max']],
+      ['Sheet1!A2', ['min_above_max']],
+    ]);
+  });
+
+  it('rejects every kind without its Probe_Range, naming the cell', () => {
+    const direction: RuleSpec = { kind: 'direction', input: { cell: cellA1 }, watched: watchedC1 };
+    expect(issuesOf(validateBinding(direction, index))[0]?.subject).toBe('Sheet1!A1');
+    expect(issuesOf(validateBinding(offsetting(undefined), index))[0]?.subject).toBe('Sheet1!A2');
+    expect(issuesOf(validateBinding(bounds(0, 1, [entry('Sheet1', 'A1', false)]), index))[0]?.subject).toBe('Sheet1!A1');
+    expect(issuesOf(validateBinding(totals([{ sheet: 'Sheet1', range: 'C1' }], [entry('Sheet1', 'A1', false)]), index))[0]?.subject).toBe('Sheet1!A1');
+    const base: RuleSpec = { ...offsetting({ min: 0, max: 1, resolution: 1 }), base: { cell: cellA1 } } as RuleSpec;
+    const baseIssues = issuesOf(validateBinding(base, index));
+    expect(baseIssues[0]?.parameter).toBe('base');
+    expect(baseIssues[0]?.reasons).toEqual(['probe_range_missing']);
+  });
+
+  it('rejects a duplicate Input_Cell once, across entries', () => {
+    const issues = issuesOf(validateBinding(bounds(0, 10, [entry('Sheet1', 'A1:A2'), entry('Sheet1', 'A2'), entry('sheet1', '$A$2')]), index));
+    expect(issues.map((i) => [i.subject, [...i.reasons]])).toEqual([['Sheet1!A2', ['duplicate_cell']]]);
+  });
+
+  it('keeps the same address on two sheets as two cells', () => {
+    expect(validateBinding(bounds(0, 10, [entry('Sheet1', 'A1'), entry('Other', 'A1')]), index).ok).toBe(true);
+  });
+
+  it('rejects a duplicate Row_Cell', () => {
+    const issues = issuesOf(validateBinding(totals([{ sheet: 'Sheet1', range: 'C1:C2' }, { sheet: 'Sheet1', range: 'C2' }], [entry('Sheet1', 'A1')]), index));
+    expect(issues.map((i) => [i.parameter, i.subject, [...i.reasons]])).toEqual([['rows', 'Sheet1!C2', ['duplicate_cell']]]);
+  });
+
+  it('rejects a duplicate among the offsetting Input_Cells', () => {
+    const issues = issuesOf(validateBinding(offsetting({ min: 0, max: 1, resolution: 1 }, 'A1', 'A3'), index));
+    expect(issues.map((i) => [i.parameter, [...i.reasons]])).toEqual([['refund', ['duplicate_cell']]]);
+  });
+
+  it('rejects a watched cell that is also an Input_Cell', () => {
+    const spec: RuleSpec = { kind: 'direction', input: { cell: cellA1, probe }, watched: cellA1 };
+    const issues = issuesOf(validateBinding(spec, index));
+    expect(issues.map((i) => [i.parameter, i.subject, [...i.reasons]])).toEqual([['watched', 'Sheet1!A1', ['cell_used_twice']]]);
+  });
+
+  it('rejects a Total_Cell or Row_Cell that is also an Input_Cell, and a Total_Cell that is also a Row_Cell', () => {
+    const inputTotal = issuesOf(validateBinding(totals([{ sheet: 'Sheet1', range: 'C1' }], [entry('Sheet1', 'A1')], 'A1'), index));
+    expect(inputTotal.map((i) => [i.parameter, [...i.reasons]])).toEqual([['total', ['cell_used_twice']]]);
+    const inputRow = issuesOf(validateBinding(totals([{ sheet: 'Sheet1', range: 'A1' }], [entry('Sheet1', 'A1')]), index));
+    expect(inputRow.map((i) => [i.parameter, [...i.reasons]])).toEqual([['rows', ['cell_used_twice']]]);
+    const totalRow = issuesOf(validateBinding(totals([{ sheet: 'Sheet1', range: 'C1:C3' }], [entry('Sheet1', 'A1')]), index));
+    expect(totalRow.map((i) => [i.parameter, i.subject, [...i.reasons]])).toEqual([['total', 'Sheet1!C3', ['cell_used_twice']]]);
+  });
+
+  it('rejects an offsetting watched cell that is also one of its inputs', () => {
+    const spec: RuleSpec = { ...offsetting({ min: 0, max: 1, resolution: 1 }), watched: { sheet: 'Sheet1', address: 'A3' } } as RuleSpec;
+    const issues = issuesOf(validateBinding(spec, index));
+    expect(issues.map((i) => [i.parameter, [...i.reasons]])).toEqual([['watched', ['cell_used_twice']]]);
+  });
+
+  it('checks the whole binding: part 1 and part 2 issues together, in parameter order', () => {
+    const spec: RuleSpec = {
+      kind: 'bounds',
+      watched: { sheet: 'Nope', address: 'A1' },
+      lower: 9,
+      upper: 1,
+      inputs: [{ target: { sheet: 'Sheet1', range: 'C1' }, probe: { min: 3, max: 1, resolution: 0 } }],
+    };
+    const issues = issuesOf(validateBinding(spec, index));
+    expect(issues.map((i) => [i.parameter, [...i.reasons]])).toEqual([
+      ['watched', ['unknown_sheet']],
+      ['lower', ['lower_above_upper']],
+      ['inputs', ['formula_cell', 'min_above_max', 'resolution_not_positive']],
+    ]);
+  });
+
+  // Learning loop: three part 1 tests used the formula cell C1 as both the watched cell and the
+  // rejected input. Requirement 4, criterion 11 makes that a second fault, so this test pins it.
+  it('reports a watched cell that is also a rejected input as two separate items', () => {
+    const issues = issuesOf(validateBinding(direction({ sheet: 'Sheet1', address: 'C1' }), index));
+    expect(issues.map((i) => [i.parameter, [...i.reasons]])).toEqual([
+      ['input', ['formula_cell']],
+      ['watched', ['cell_used_twice']],
+    ]);
+  });
+
+  it('resolves a fully valid rule of each kind', () => {
+    const specs: RuleSpec[] = [
+      withProbe({ min: 0, max: 5, resolution: 1 }),
+      offsetting({ min: 0, max: 5, resolution: 1 }),
+      bounds(0, 10, [entry('Sheet1', 'A1:A2'), entry('Other', 'A1')]),
+      totals([{ sheet: 'Sheet1', range: 'C1:C2' }], [entry('Sheet1', 'A1:A2')]),
+      { kind: 'unchanged', pattern: 'resort', watched: watchedC1, sortBlock: { sheet: 'Sheet1', range: 'E1:E3' } },
+    ];
+    for (const spec of specs) {
+      const result = validateBinding(spec, index);
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(isPlainData(result.binding)).toBe(true);
+    }
   });
 });
