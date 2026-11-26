@@ -3,6 +3,15 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: PR #61 review calls
+
+Spec 1 group 25 (browser tests). Claude Code wrote the review fixes in `e2e/` only; no `src/` file changed. Each fix was shown to catch a wrong app that the earlier test passed.
+
+- **Round 1 (five blocking, four should fix).** The worker tests now start the workers shipped in `dist/`, not the harness's own copies. The no-network test permits only exact URLs of served files and scans every header, cookies included, with a control for a request made inside a worker. The lockdown test covers both workers' request-handler and top-level faults and reads the real banner. The near-limit workbook is deflated (9.96 MiB on disk) and its import is timed on its own against 30 s. The sample test compares the full URL, the responsiveness test times input against the engine load, CSP waits wait for the violation event, and 404 and 405 answers carry the policy headers.
+- **Round 2 (four blocking, six should fix).** The banner must be visible and shown once; the worker's own fault reply must carry the right category; no new request may start during a fault; the import stopwatch stops on the `imported` reply with the request id. The permitted sets now name only the two shipped worker URLs, and the marker scan reads header names too. The responsiveness test requires one handled event, as task 25.5 says.
+- **Dense test timing (round 2, should fix 5), decided by Claude.** The dense test can fail on a correct engine when the container is busy, because the 10-second engine deadline is a product requirement. The deadline stays; the test now prints its transfer, load and scenario times before any assertion. No run has timed out, so that print has not been seen on a real failure. The owner may override this call.
+- There was no round 3; Claude Code reviewed the round 2 fixes against the review.
+
 ## 2026-11-26: Refresh the stale steering files
 
 The owner asked for this after the `.kiro` inventory: "fix the stale steering files you found in the .kiro inventory." `product.md`, `tech.md` and `engine.md` were to drop "scaffold only, no engine or import code yet" and describe what is built on main. `structure.md` was to match the Nov 25 split and keep the repo map current. "Kiro CLI makes the edits through the coldspot agent, since steering is Kiro's to write." "Keep wording succinct and factual; nothing that claims hooks or agents ran unless the logs show it." Tracked in IAC-625.
