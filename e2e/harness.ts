@@ -53,9 +53,22 @@ export interface ImportHold {
   readonly terminate?: boolean;
 }
 
+export interface ImportTiming {
+  /** performance.now() when the ImportClient posted the bytes to the Import_Worker. */
+  readonly postedAt: number;
+  /** performance.now() when the worker's first answer reached the page, or null before it. */
+  answeredAt: number | null;
+}
+
 export interface ColdspotHarness {
   /** Absolute URLs of the shipped worker scripts that the clients start. */
   shippedWorkers: ShippedWorkerUrls;
+  /**
+   * One entry per Import_Worker request, in order: from the post of the bytes to the worker's
+   * answer, the span the ImportClient's 30 000 ms limit covers. It holds neither reading the file
+   * on the page nor the engine load.
+   */
+  importTimings: ImportTiming[];
   /** Holds the next Import_Worker that the service makes, as the options say. */
   holdNextImport: (hold: ImportHold) => void;
   /** Lets every held request and termination go. */
@@ -160,8 +173,40 @@ function heldWorker(inner: WorkerLike, hold: ImportHold): WorkerLike {
   };
 }
 
+const importTimings: ImportTiming[] = [];
+
+// Notes when the bytes are handed to the real worker and when its first answer arrives. It passes
+// every call and event through unchanged.
+function timedWorker(inner: WorkerLike): WorkerLike {
+  let timing: ImportTiming | null = null;
+  return {
+    connect(handlers: WorkerHandlers): void {
+      inner.connect({
+        message(data: unknown): void {
+          if (timing !== null && timing.answeredAt === null) timing.answeredAt = performance.now();
+          handlers.message(data);
+        },
+        error(): void {
+          handlers.error();
+        },
+        messageerror(): void {
+          handlers.messageerror();
+        },
+      });
+    },
+    postMessage(message: unknown, transfer?: Transferable[]): void {
+      timing = { postedAt: performance.now(), answeredAt: null };
+      importTimings.push(timing);
+      inner.postMessage(message, transfer);
+    },
+    terminate(): void {
+      inner.terminate();
+    },
+  };
+}
+
 function createImportWorker(): WorkerLike {
-  const worker = shippedWorker(shippedWorkers.import);
+  const worker = timedWorker(shippedWorker(shippedWorkers.import));
   const hold = nextHold;
   nextHold = null;
   return hold === null ? worker : heldWorker(worker, hold);
@@ -235,6 +280,7 @@ function probeFetch(workerUrl: string, target: string): Promise<ProbeResult> {
 
 window.coldspotHarness = {
   shippedWorkers,
+  importTimings,
   holdNextImport: (hold) => {
     nextHold = hold;
   },
