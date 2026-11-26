@@ -3,6 +3,22 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: Steering after the browser tests
+
+The follow-up named in PR #62: after spec 1 group 25 merged (PR #61), Kiro CLI updated the steering lines that still said only the smoke test exists and task 25.4 is not written (PR #63, IAC-625).
+
+- Codex round 1 found two blocking items (the e2e targets and the lockdown summary were stated too broadly) and four should fix; round 2 found the same two lines still too detailed to be exact. Kiro CLI shortened them to the shape of each test and points to each e2e file's header for the method. There was no round 3; Claude Code checked the last pass.
+- Spec 1 task 27.2 ("Update the steering files for the new app code") still runs as a spec task.
+
+## 2026-11-26: PR #61 review calls
+
+Spec 1 group 25 (browser tests). Claude Code wrote the review fixes in `e2e/` only; no `src/` file changed. Each fix was shown to catch a wrong app that the earlier test passed.
+
+- **Round 1 (five blocking, four should fix).** The worker tests now start the workers shipped in `dist/`, not the harness's own copies. The no-network test permits only exact URLs of served files and scans every header, cookies included, with a control for a request made inside a worker. The lockdown test covers both workers' request-handler and top-level faults and reads the real banner. The near-limit workbook is deflated (9.96 MiB on disk) and its import is timed on its own against 30 s. The sample test compares the full URL, the responsiveness test times input against the engine load, CSP waits wait for the violation event, and 404 and 405 answers carry the policy headers.
+- **Round 2 (four blocking, six should fix).** The banner must be visible and shown once; the worker's own fault reply must carry the right category; no new request may start during a fault; the import stopwatch stops on the `imported` reply with the request id. The permitted sets now name only the two shipped worker URLs, and the marker scan reads header names too. The responsiveness test requires one handled event, as task 25.5 says.
+- **Dense test timing (round 2, should fix 5), decided by Claude.** The dense test can fail on a correct engine when the container is busy, because the 10-second engine deadline is a product requirement. The deadline stays; the test now prints its transfer, load and scenario times before any assertion. No run has timed out, so that print has not been seen on a real failure. The owner may override this call.
+- There was no round 3; Claude Code reviewed the round 2 fixes against the review.
+
 ## 2026-11-26: Refresh the stale steering files
 
 The owner asked for this after the `.kiro` inventory: "fix the stale steering files you found in the .kiro inventory." `product.md`, `tech.md` and `engine.md` were to drop "scaffold only, no engine or import code yet" and describe what is built on main. `structure.md` was to match the Nov 25 split and keep the repo map current. "Kiro CLI makes the edits through the coldspot agent, since steering is Kiro's to write." "Keep wording succinct and factual; nothing that claims hooks or agents ran unless the logs show it." Tracked in IAC-625.
@@ -32,6 +48,25 @@ Decided by Claude under the owner's standing go-ahead, Nov 25.
 - **Kiro tests strengthened, none weakened (blocking 2 to 5, should fix 1 to 8).** Each change adds checks or cases; no Kiro assertion was removed. Properties 11, 12 and 22 list grid members from the range instead of reading `buildGrid`, and 22 adds answers that depend on the inputs. Property 14 keeps Resort constants to the block's own rows and treats A1 and $A$1 as one cell. Property 16 gets its first pair and bisection from the logged probes, and Property 18 pins the cap boundary cases. Property 20 replays the reported cells and checks `actual` on every branch, with one known improvement per narrowing path. Properties 8, 23 and 24 add a rejection and a cannot-test result inside narrowing, an exact per-cell reason order, exact tolerance oracles and matching error values.
 - **Mutants.** 21 mutants of production code each failed a test. One more, H1, edited `judgeDirectionPair`, which has no production caller; `checkRule` judges Direction pairs in `narrow/direction.ts`, so H1 was moved there (H1b, H1c). S4 (a Resort swap never kept) first survived because the three-row example reaches its best in one swap; a four-row example that needs two swaps in turn now catches it.
 - **Not done.** The Unchanged patterns are not in Property 18's cap generator (Property 24 covers their caps); listed under Follow-ups with the nits.
+
+## 2026-11-26: Submission target Wed Dec 2, spec 1 groups 25 to 28 in parallel
+
+The owner moved the submission target to Wed Dec 2 and set the plan, in their words: "Run spec 1 groups 25 to 28 in parallel with spec 2 batches D and E, with these guardrails:
+
+1. Build spec 1 in a second git worktree (separate folder, own branch off main), through kiro-cli as usual, with the same Kiro prompt rules and Codex review process. The two Kiro runs never share a folder.
+2. One gate at a time. Never run local-ci/gate.sh in both worktrees at once (use a lock file or run them in turn), so container and CPU contention can't push property tests past their time limits.
+3. One merge at a time. Before the second PR merges, merge main into its branch (a merge, not a rebase, so no force-push), rerun the gate, then squash merge and check Verified as usual.
+4. Spec 2 tasks 28.1 to 28.4 start only after spec 1 group 25 has merged. Spec 1 27.2 still lands before spec 2 29.1.
+5. Spec 2 groups 24 to 26 stay serial after batch E, not in parallel with anything that touches the gate.
+6. docs/decisions.md and .kiro/steering/structure.md are the shared files: append only, and resolve any conflict by keeping both entries.
+
+All hard stops stay the same."
+
+How it runs:
+
+- Spec 1 is built in a sibling folder outside the repository folder, on its own branch, so the main folder's container mount, Kiro's file tools and the gate's snapshot never see it. Its Compose project, and so its `node_modules` volume, is named after that folder.
+- One lock folder outside the repository serializes every gate in both worktrees. A lock whose holder process is gone is cleared. Mutation runs take the same lock.
+- Spec 1 pull requests use the Linear issue IAC-516, spec 2 pull requests IAC-624.
 
 ## 2026-11-26: PR #59 review calls
 

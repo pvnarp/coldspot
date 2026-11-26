@@ -1,22 +1,22 @@
 # Tech
 
 ## Current state
-The repo holds a Vite, React and TypeScript app (`package.json`, `src/`, `e2e/`, `public/samples/`, `vite.config.ts`, `vitest.config.ts`, `playwright.config.ts`, `eslint.config.js`, `tsconfig.json`), docs, the Kiro agents and hooks, a git hook, the gate and its tests. The gate runs the app checks (npm ci, typecheck, lint, test, the Playwright smoke test, build) in the container. It needs bash, git, grep, tar, jq and Docker.
+The repo holds a Vite, React and TypeScript app (`package.json`, `src/`, `e2e/`, `public/samples/`, `vite.config.ts`, `vitest.config.ts`, `playwright.config.ts`, `eslint.config.js`, `tsconfig.json`), docs, the Kiro agents and hooks, a git hook, the gate and its tests. The gate runs the app checks (npm ci, typecheck, lint, test, the Playwright tests in `e2e/`, build) in the container. It needs bash, git, grep, tar, jq and Docker.
 
-## Stack (from `docs/decisions.md`; confirm against `package.json`). Spec 1 groups 1 to 24 and most of spec 2 are built (see `product.md`).
+## Stack (from `docs/decisions.md`; confirm against `package.json`). Spec 1 groups 1 to 26 and most of spec 2 are built (see `product.md`).
 - TypeScript 7.0.2 (the `typescript7` package, run by `npm run typecheck`), React 19.3.1, Vite 8.3.8, Vitest 5.1.1, fast-check 4.11.0
 - HyperFormula 3.5.0 as the formula engine (`GPL-3.0-only`, `licenseKey: 'gpl-v3'` in `src/engine/config.ts`)
 - SheetJS 0.20.3 from the SheetJS CDN tarball, pinned with its integrity hash in `package-lock.json`, for .xlsx import (not the npm 0.18.5 copy)
 - Netlify hosting, with the Content Security Policy sent through a `_headers` file that `src/security/cspPlugin.ts` emits on every `vite build`
-- Playwright 1.64.1 with Chromium in the dev image. Only the smoke test `e2e/smoke.spec.ts` exists; the browser test groups of both specs are not built.
+- Playwright 1.64.1 with Chromium in the dev image. `e2e/` holds the spec 1 group 25 browser tests: the harness checks, the CSP canary, the no-network-request test, the worker lockdown test, the sample request and responsiveness tests, the SheetJS bundle and large-file test, and the server header test. It also holds the Chromium smoke test, which task 2.2 added to check the dev image. Chromium is the only browser project in `playwright.config.ts`. Most specs drive the production build that `e2e/server.ts` serves from `dist/`, and the worker tests use the worker scripts shipped there. Some cases use the test harness page or make HTTP requests without a page (the server header tests, a CSP control with `?nocsp=1`, a sample cookie and referrer control). Each spec file's header names its target and limits. `playwright.config.ts` sets one worker and runs files in turn, because the specs share one external-origin hit log. The spec 2 browser tests (group 28) are not built.
 - App `package.json` license: `GPL-3.0-only`
-- Property-based tests with fast-check under Vitest. They run through `npm test` in the container and in the gate. The held property tests of both specs were built headless through kiro-cli (`docs/decisions.md`, "2026-11-26: PR #57 review calls").
+- Property-based tests with fast-check under Vitest. They run through `npm test` in the container and in the gate. The held property tests built so far were built headless through kiro-cli (`docs/decisions.md`, "2026-11-26: PR #57 review calls").
 
 ## Rules
 - **Every node, npm or test command runs as `docker compose run --rm dev <command>`** (OrbStack, `compose.yaml`, service `dev`). Never run node, npm, npx or tests on the Mac, and never install anything on the Mac. `node_modules` lives in a named volume. Pin exact versions.
 - Secrets are never committed. Read them at runtime. Neither `.env.example` nor `.kiro/settings/mcp.json` exists yet. When added, `.env.example` lists names with fake values, and the MCP config names environment variables only.
 - Every non-trivial change has tests. Never edit or delete a test to make it pass; stop and say why it looks wrong.
-- The gate's app check (`check_app` in `local-ci/gate.sh`) runs typecheck, lint, tests, the e2e smoke test and the build.
+- The gate's app check (`check_app` in `local-ci/gate.sh`) runs typecheck, lint, tests, `npm run test:e2e` (the whole `e2e/` folder) and the build.
 
 ## Commands
 - Dev server (the owner runs this in a terminal; Kiro cannot run it, because the guard blocks `--service-ports` before `dev` and options after `dev` go to the container): `docker compose run --rm --service-ports dev npm run dev -- --host` (port 5173, published on 127.0.0.1 only)
@@ -43,7 +43,7 @@ The repo holds a Vite, React and TypeScript app (`package.json`, `src/`, `e2e/`,
 - Never claim something ran, passed or was verified unless it did. State the limits of a result.
 
 ## Git
-- One Linear issue, one branch, one pull request, merged before the next starts.
+- One Linear issue, one branch, one pull request, merged before the next starts. Exception (`docs/decisions.md`, "2026-11-26: Submission target Wed Dec 2, spec 1 groups 25 to 28 in parallel"): spec 1 groups 25 to 28 run in a second worktree beside spec 2 batches D and E. Spec 2 groups 24 to 26 stay serial after batch E. Gates and merges stay one at a time.
 - Stage by explicit path. Never force push. Never use Kiro's "Run all" tasks.
 - Commits are authored as Pavan Aripakula, `36963345+pvnarp@users.noreply.github.com`.
 - Subject: imperative, about 50 characters, ends with the Linear id, e.g. `Add the formula engine wrapper (IAC-514)`.

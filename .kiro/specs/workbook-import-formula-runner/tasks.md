@@ -591,38 +591,38 @@ Conventions that apply to every task:
     - Run `docker compose run --rm dev npm run build` to confirm the production bundle builds with both workers.
     - _Requirements: 1.1, 1.2, 1.4, 1.5, 5.2, 13.4_
 
-- [ ] 25. Browser tests (Playwright with Chromium, depends on task 2)
-  - [ ] 25.1 Build the browser test harness
+- [x] 25. Browser tests (Playwright with Chromium, depends on task 2)
+  - [x] 25.1 Build the browser test harness
     - Create `e2e/harness.html` (not part of the production build; exposes the real `EngineClient` so scenario runs can execute), `e2e/probe.worker.ts` (a test-only worker without the lockdown module), `e2e/server.ts` (a test-only static server for `dist/` that reads the built `dist/_headers` and applies its `/*` rule to every response, including worker scripts, and a second local origin to act as the external target), and `e2e/fixtures.ts` (a marker workbook builder that puts unique marker strings in the file name, sheet names, defined names, values and formulas). Update `playwright.config.ts` to build first and serve the production build. Record requests from the page and from each worker, listening on both the page and the browser context, because which one reports dedicated-worker requests was not confirmed.
     - Note: the server applies one `/*` rule only. It cannot reproduce Netlify's own rule matching.
     - _Requirements: 16.9, 16.10, 16.11_
 
-  - [ ] 25.2 Write the CSP canary test
+  - [x] 25.2 Write the CSP canary test
     - Create `e2e/csp-canary.spec.ts`: against the production build served with its own `_headers`, the page and the probe worker each try to fetch an external URL carrying a marker; both must be blocked and raise a `securitypolicyviolation`. A second canary serves the probe worker without the header and expects its fetch to succeed, which shows the test can tell the difference. If the worker canary is not blocked, report that the header route does not govern the worker and that the design's inline `blob:` worker fallback is needed.
     - Do not report this as passing until it has run in the image of task 2. Only Chromium is covered.
     - _Requirements: 16.9, 16.10_
 
-  - [ ] 25.3 Write the no-network-request test
+  - [x] 25.3 Write the no-network-request test
     - Create `e2e/no-network.spec.ts`: open the marker workbook through the harness, run scenarios, and assert that every request from the page and from both workers is same-origin and on the allowed list (the built files and the fixed sample path), and that no URL, header or body holds a marker.
     - Do not report this as passing until it has run in the image of task 2.
     - _Requirements: 16.1, 16.2, 16.7, 16.11, 5.3_
 
-  - [ ] 25.4 Write the worker lockdown test in a real browser
+  - [x] 25.4 Write the worker lockdown test in a real browser
     - Create `e2e/lockdown.spec.ts`: the same set as the Node lockdown tests, run against the real Engine_Worker and Import_Worker of the build. Each of the five Disabled_Network_APIs throws in the worker's global scope, the messages hold no marker string, an uncaught error leads to exactly one console record made only of the category and `network_disabled`, the UI shows only the generic failure message, and no request is recorded.
     - Do not report this as passing until it has run in the image of task 2.
     - _Requirements: 5.6, 16.5, 16.8_
 
-  - [ ] 25.5 Write the sample request and responsiveness tests
+  - [x] 25.5 Write the sample request and responsiveness tests
     - Create `e2e/sample-and-responsiveness.spec.ts`: opening a sample sends exactly one request, to the fixed path under `/samples/`, with `credentials` omitted and no referrer; a missing sample file (a 404 for the manifest path) shows the "fetching the sample" message and a second selection fetches again from the beginning; during a large load an input event is dispatched and handled before the load ends.
     - Do not report this as passing until it has run in the image of task 2. The 404 and fetch-abort behavior were not run in any browser when the design was written.
     - _Requirements: 2.3, 2.5, 3.15, 3.17, 5.2, 16.3_
 
-  - [ ] 25.6 Check SheetJS inside the Vite worker bundle and on a large file
+  - [x] 25.6 Check SheetJS inside the Vite worker bundle and on a large file
     - Create `e2e/import-bundle.spec.ts`: import `findings-tour.xlsx` through the built Import_Worker and assert the model matches the Node result of task 13.10; then import a generated workbook near 10 MiB (built at test time, never stored in the repo) and assert it imports within the 30 second limit. The timing covers the two inflate passes (`CFB.read` of the entries, then the SheetJS parse) and the restore passes that read the worksheet entries. Print the measured time and memory. Do not state any threshold the run did not measure. Also time the engine build of a dense sheet near the 2 000 000 slot limit under the threshold address mapping policy (design step 4), because dense-sheet speed under that policy was not measured.
     - Do not report this as passing until it has run in the image of task 2. The ESM build of SheetJS in a Vite worker bundle and the 10 MiB cost were not checked when the design was written.
     - _Requirements: 3.3, 3.5, 3.10, 5.2_
 
-- [ ] 26. Checkpoint - Browser tests
+- [x] 26. Checkpoint - Browser tests
   - Rebuild the image if needed, then run `docker compose run --rm dev npm run build` and `docker compose run --rm dev npm run test:e2e`. Report which browser specs ran and which did not.
   - Ensure all tests pass, ask the user if questions arise.
 
