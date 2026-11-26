@@ -3,6 +3,15 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: PR #60 review calls
+
+Decided by Claude under the owner's standing go-ahead, Nov 25.
+
+- **A lone narrowing Reference (round 1, blocking 1).** Offsetting narrowing could spend its last run on a Reference with no changed run after it, against Requirement 7, criterion 9. `shrinkOffsetting` now stops with the cap note when a new Reference and its changed run do not both fit. `check.pr60.test.ts` failed first with the extra request `5,0,0`, and Property 12 now checks the pairing over the whole log, narrowing included. This is the one production change.
+- **Kiro tests strengthened, none weakened (blocking 2 to 5, should fix 1 to 8).** Each change adds checks or cases; no Kiro assertion was removed. Properties 10 to 12, 18 and 22 list grid members from the range instead of reading `buildGrid`. Property 13 gets its first pair and bisection from the logged probes, and Property 14 pins the cap boundary cases. Property 16 replays the reported cells and checks `actual` on every branch, with one known improvement per narrowing path. Properties 20, 21 and 23 add a rejection and a cannot-test result inside narrowing, an exact per-cell reason order, exact tolerance oracles and matching error values.
+- **Mutants.** 21 mutants of production code each failed a test. One more, H1, edited `judgeDirectionPair`, which has no production caller; `checkRule` judges Direction pairs in `narrow/direction.ts`, so H1 was moved there (H1b, H1c). S4 (a Resort swap never kept) first survived because the three-row example reaches its best in one swap; a four-row example that needs two swaps in turn now catches it.
+- **Not done.** The Unchanged patterns are not in Property 14's cap generator (Property 24 covers their caps); listed under Follow-ups with the nits.
+
 ## 2026-11-26: PR #59 review calls
 
 Decided by Claude under the owner's standing go-ahead, Nov 25.
