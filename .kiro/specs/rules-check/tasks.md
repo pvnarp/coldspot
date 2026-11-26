@@ -247,7 +247,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 12.1, 12.6, 12.12, 12.13, 12.14**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: all 16 combinations, and random traces: generated sequences of the facts a check can meet (a failed binding, a rejection, a cannot-test result, a break), folded into the four flags of `resolveStatus` by a fold written in the test. This task does not run `checkRule`; it uses only `resolveStatus` and the folded flags. (In the owner's order the held property tests run after group 27, so `checkRule` of group 16 exists by then.) Oracle: a precedence table (Not_Run, Can't test, Broken, Holds); a Not_Run from a rejection outranks anything found before it; each rule has exactly one status. Shrinks to the smallest trace.
 
-- [ ] 14. Narrowing (`src/rules/narrow`)
+- [x] 14. Narrowing (`src/rules/narrow`)
   - [x] 14.1 Implement the Smallness_Order and the best-scenario holder (`src/rules/narrow/smallness.ts`)
     - Create `ScenarioSize`, `OffsetSize`, `compareSmallness(a, b): -1 | 0 | 1` (changed count, then total distance, then the changed indexes compared lexicographically so the earlier cell wins, then `tryOrder`), `compareOffsetSmallness` (R, then distance of X from the load value, then `tryOrder`) and a `Best` holder that keeps the smallest breaking scenario offered to it. Number distance is `abs(value - load)` summed in Rule_Cell_Order. Text and boolean distance is 0 when equal to the load value and 1 otherwise. For the offsetting pair the load values are those of the Reference scenario of X.
     - Unit tests: each criterion decides in turn; ties in earlier fields fall through; text and boolean distance 0 and 1; `Best` keeps the smaller of two offers and the earlier tried on a full tie.
@@ -264,7 +264,7 @@ Conventions that apply to every task:
     - The design names `findBreakingPair` only in prose (N1 step 1). Report that this task exports it.
     - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.5, 10.9, 10.10, 10.11_
 
-  - [ ] 14.4 Write property test for Direction bisection
+  - [x] 14.4 Write property test for Direction bisection
     - **Property 17: Bisection keeps the lower half and terminates**
     - **Validates: Requirements 10.2, 10.3, 10.9**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: tables where both halves break, one half breaks, or neither (tolerance effects). Oracle: a separate bisection written over a list. Checks that each step tests `(a, m)` first, the gap at least halves, the loop ends in at most `ceil(log2 g)` steps, and no pair is reported unless it is a Breaking_Pair of values that were run. Shrinks to the smallest gap.
