@@ -438,7 +438,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 11.7, 12.10, 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 13.7, 13.9, 13.10, 13.11, 14.1, 14.2, 19.7, 2.15, 2.16**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: results of every kind and format source. Oracle: a separate text builder written in the test. Checks the Holds sentence with N grouped (singular for 1), the Broken lines in the forms of Requirement 13 with Display_Numbers in the right cell's format, the sentence of Requirement 13 criterion 10, the load values when the break is in the Baseline_Run, the cannot-test cells with reasons, the Not_Run reasons in plain words, the three note texts exactly, that a Broken result says the Breaking_Input is the smallest the search found within the scenarios and range tried and not a proof, and that a Not_Run rule never shows as holding. A result states only what was tried. Shrinks to the smallest result.
 
-  - [ ] 20.6 Write property test for Findings and notes
+  - [x] 20.6 Write property test for Findings and notes
     - **Property 30: Findings are untouched and the note keeps the status**
     - **Validates: Requirements 14.3, 16.1, 16.2, 16.3, 16.4**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: Findings lists and rules, with the Findings list deep-frozen during a Check and a view build. Oracle: deep equality of the Findings before and after, status comparison with and without a Lookup_Warning on a watched cell, and a check that no Rule_Result text appears in `buildFindingsView` output. Shrinks to the smallest list.
