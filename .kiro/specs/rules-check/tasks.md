@@ -206,7 +206,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 7.8, 8.6**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: Sort_Blocks of 2 to 8 rows with many duplicate rows. Oracle: row multiset comparison, and a separately written stable sort for the ascending and descending arrangements. Checks that every changed run assigns constants only inside the block, that no arrangement repeats or equals the load one, and that no formula cell is assigned. Shrinks to the fewest rows.
 
-- [ ] 12. Checkpoint - Probe generation
+- [x] 12. Checkpoint - Probe generation
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 
