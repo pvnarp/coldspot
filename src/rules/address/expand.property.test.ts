@@ -7,6 +7,10 @@
  */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import type { WorkbookModel } from '../../model/workbook';
+import { validateBinding } from '../binding/validate';
+import { buildCellIndex } from '../cellIndex';
+import type { InputListEntry, RuleSpec } from '../types';
 import { expandRange } from './expand';
 
 const LIMIT = 1000;
@@ -105,6 +109,68 @@ describe('Property 6: range expansion order and the cap', () => {
         expect(expandRange('s', `${a}:${b}:${a}`)).toEqual({ ok: false, reason: 'invalid_address' });
       }),
       { numRuns: 200 },
+    );
+  });
+});
+
+// PR #57 review round 1, blocking 4. Property 6 also says a range where none is allowed gives
+// invalid_address, and the cap counts a whole list (Requirement 4, criteria 4 and 5). These go
+// through validateBinding, since expandRange has no parameter context. The expected issues are
+// worked from the requirement text.
+describe('Property 6: no range where one cell is asked, and the cap on a whole list', () => {
+  const model: WorkbookModel = {
+    fileName: 'x.xlsx',
+    date1904: false,
+    names: [],
+    externalLinks: [],
+    sheets: [{ name: 'S', visibility: 'visible', cells: [{ address: 'Z1', kind: 'constant', value: { type: 'number', value: 1 } }] }],
+  };
+  const index = buildCellIndex(model);
+  const probe = { min: 0, max: 10, resolution: 1 };
+
+  it('gives invalid_address, naming the text, for any range written as a single cell', () => {
+    fc.assert(
+      // One-cell ranges such as A1:A1 are drawn as often as the others.
+      fc.property(fc.oneof(arbRect, arbCorner.map((c) => ({ first: c, second: c }))), fc.boolean(), ({ first, second }, asInput) => {
+        const text = `${address(first.column, first.row)}:${address(second.column, second.row)}`;
+        const spec: RuleSpec = asInput
+          ? { kind: 'direction', input: { cell: { sheet: 'S', address: text }, probe }, watched: { sheet: 'S', address: 'Z1' } }
+          : { kind: 'direction', input: { cell: { sheet: 'S', address: 'Z1' }, probe }, watched: { sheet: 'S', address: text } };
+        const result = validateBinding(spec, index);
+        expect(result.ok).toBe(false);
+        if (result.ok) return;
+        const issue = result.issues.find((i) => i.parameter === (asInput ? 'input' : 'watched'));
+        expect(issue?.subject).toBe(`S!${text}`);
+        expect(issue?.reasons[0]).toBe('invalid_address');
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it('counts every entry of a list against the cap of 1,000, with the count', () => {
+    fc.assert(
+      fc.property(fc.array(fc.integer({ min: 1, max: 600 }), { minLength: 2, maxLength: 4 }), (heights) => {
+        let row = 1;
+        const entries = heights.map((h): InputListEntry => {
+          const range = `A${String(row)}:A${String(row + h - 1)}`;
+          row += h;
+          return { target: { sheet: 'S', range }, probe };
+        });
+        const [head, ...rest] = entries;
+        if (head === undefined) return;
+        const spec: RuleSpec = { kind: 'bounds', watched: { sheet: 'S', address: 'Z1' }, lower: 0, upper: 1, inputs: [head, ...rest] };
+        const total = heights.reduce((a, b) => a + b, 0);
+        const result = validateBinding(spec, index);
+        expect(result.ok).toBe(false);
+        if (result.ok) return;
+        const capped = result.issues.filter((i) => i.reasons.includes('too_many_cells'));
+        if (total > LIMIT) {
+          expect(capped).toEqual([{ parameter: 'inputs', subject: 'the list', reasons: ['too_many_cells'], detail: String(total) }]);
+        } else {
+          expect(capped).toEqual([]);
+        }
+      }),
+      { numRuns: 300 },
     );
   });
 });

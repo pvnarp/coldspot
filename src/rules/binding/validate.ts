@@ -483,6 +483,13 @@ function meet(p: Rect, q: Rect): Rect | null {
   return r.column1 <= r.column2 && r.row1 <= r.row2 ? r : null;
 }
 
+const sameRect = (p: Rect, q: Rect): boolean =>
+  p.column1 === q.column1 && p.row1 === q.row1 && p.column2 === q.column2 && p.row2 === q.row2;
+
+// Whether `outer` holds every cell of `inner`.
+const contains = (outer: Rect, inner: Rect): boolean =>
+  outer.column1 <= inner.column1 && outer.row1 <= inner.row1 && outer.column2 >= inner.column2 && outer.row2 >= inner.row2;
+
 const cellId = (key: string, column: number, row: number): string => `${key}\u0000${column},${row}`;
 
 // The areas seen so far, for overlap lookups: single cells in a map, larger rectangles in a list.
@@ -499,27 +506,35 @@ class Areas {
     else this.rects.push(area);
   }
 
-  // The cells `area` shares with the first area seen that meets it, or null.
-  shared(area: Area): Rect | null {
+  // Every part `area` shares with the areas seen, so each repeated cell is named (Requirement 4,
+  // criterion 10; PR #57 review round 1, blocking 1). A part inside another part is left out, and
+  // the parts are in row then column order of their top-left cell. Empty when nothing is shared.
+  shared(area: Area): Rect[] {
     const { key, rect } = area;
+    const large: Rect[] = [];
     for (const other of this.rects) {
       if (other.key !== key) continue;
       const common = meet(rect, other.rect);
-      if (common !== null) return common;
+      if (common !== null && !large.some((r) => sameRect(r, common))) large.push(common);
     }
+    const singles: Rect[] = [];
     if (sizeOf(rect) <= this.cells.size) {
       for (let row = rect.row1; row <= rect.row2; row += 1) {
         for (let column = rect.column1; column <= rect.column2; column += 1) {
           const hit = this.cells.get(cellId(key, column, row));
-          if (hit !== undefined) return hit;
+          if (hit !== undefined) singles.push(hit);
         }
       }
-      return null;
+    } else {
+      for (const [id, cell] of this.cells) {
+        if (id.startsWith(`${key}\u0000`) && meet(rect, cell) !== null) singles.push(cell);
+      }
     }
-    for (const [id, cell] of this.cells) {
-      if (id.startsWith(`${key}\u0000`) && meet(rect, cell) !== null) return cell;
-    }
-    return null;
+    const kept = [
+      ...large.filter((r) => !large.some((o) => o !== r && contains(o, r))),
+      ...singles.filter((c) => !large.some((o) => contains(o, c))),
+    ];
+    return kept.sort((a, b) => a.row1 - b.row1 || a.column1 - b.column1 || a.row2 - b.row2 || a.column2 - b.column2);
   }
 }
 
@@ -528,16 +543,18 @@ const formatRect = (r: Rect): string =>
     ? formatCellAddress(r.column1, r.row1)
     : `${formatCellAddress(r.column1, r.row1)}:${formatCellAddress(r.column2, r.row2)}`;
 
-// Adds `code` for the cells an item shares with another. When it shares all of itself, the item is
-// named and the reason joins its other reasons. When it shares only part, which happens only for an
-// entry that is not expanded, the shared cells are named as their own item right after the entry,
-// so the message does not call the whole range repeated (PR #45 review round 2, blocking 3).
-function addShared(issues: Issues, placed: Placed, area: Area, common: Rect, code: BindingReasonCode): void {
+// Adds `code` for the cells an item shares with others. When it shares all of itself, the item is
+// named and the reason joins its other reasons. When it shares only parts, which happens only for an
+// entry that is not expanded, each shared part is named as its own item right after the entry, so
+// the message does not call the whole range repeated (PR #45 review round 2, blocking 3) and names
+// every repeated cell (PR #57 review round 1, blocking 1).
+function addShared(issues: Issues, placed: Placed, area: Area, parts: readonly Rect[], code: BindingReasonCode): void {
   const { rank, parameter, item } = placed;
-  const r = area.rect;
-  const whole = common.column1 === r.column1 && common.row1 === r.row1 && common.column2 === r.column2 && common.row2 === r.row2;
-  if (whole) issues.add(rank, item.order, parameter, item.subject, code);
-  else issues.add(rank, item.order + 1, parameter, cellLabel({ sheet: area.sheet, address: formatRect(common) }), code);
+  if (parts.some((part) => sameRect(part, area.rect))) {
+    issues.add(rank, item.order, parameter, item.subject, code);
+    return;
+  }
+  for (const part of parts) issues.add(rank, item.order + 1, parameter, cellLabel({ sheet: area.sheet, address: formatRect(part) }), code);
 }
 
 // The sheet an item is shown on: the workbook's name for a known sheet, else the name as written.
@@ -619,8 +636,8 @@ function checkDuplicates(issues: Issues, cells: readonly Placed[]): void {
   for (const placed of cells) {
     const { area } = placed.item;
     if (area === undefined) continue;
-    const common = seen.shared(area);
-    if (common !== null) addShared(issues, placed, area, common, 'duplicate_cell');
+    const parts = seen.shared(area);
+    if (parts.length > 0) addShared(issues, placed, area, parts, 'duplicate_cell');
     seen.add(area);
   }
 }
@@ -633,8 +650,8 @@ function checkUsedTwice(issues: Issues, cells: readonly Placed[], against: reado
   for (const placed of cells) {
     const { area } = placed.item;
     if (area === undefined) continue;
-    const common = others.shared(area);
-    if (common !== null) addShared(issues, placed, area, common, 'cell_used_twice');
+    const parts = others.shared(area);
+    if (parts.length > 0) addShared(issues, placed, area, parts, 'cell_used_twice');
   }
 }
 

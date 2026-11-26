@@ -14,6 +14,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { Observed } from '../types';
 import { displayNumber, displayValue } from './format';
+import { noNumberFormats } from './source';
 
 function pow10(k: number): bigint {
   return 10n ** BigInt(k);
@@ -83,8 +84,9 @@ function referenceFormatted(n: number, p: Parts): string {
   return `${sign}${prefix}${digits}${suffix}`;
 }
 
+// An empty literal is supported too (design grammar; PR #57 review round 1, should fix 4).
 const arbLiteral: fc.Arbitrary<{ readonly literal: string }> = fc
-  .string({ unit: fc.constantFrom('a', 'B', ' ', 'E', 'U', 'R', '-', '.', '#', '0', '%', '$', ','), minLength: 1, maxLength: 5 })
+  .string({ unit: fc.constantFrom('a', 'B', ' ', 'E', 'U', 'R', '-', '.', '#', '0', '%', '$', ','), minLength: 0, maxLength: 5 })
   .map((literal) => ({ literal }));
 
 const arbParts: fc.Arbitrary<Parts> = fc.record({
@@ -127,6 +129,15 @@ const arbNearMiss: fc.Arbitrary<string> = fc.oneof(
   fc
     .tuple(arbParts, fc.constantFrom(';0.00', ';@', '[Red]', '_)', '*x', '?', 'E+00', '0000000'))
     .map(([parts, extra]) => (extra === '[Red]' ? `${extra}${codeOf(parts)}` : `${codeOf(parts)}${extra}`)),
+  // A literal holding a semicolon or a quote, as the prefix or the suffix (PR #57 review round 1,
+  // should fix 4).
+  fc
+    .tuple(arbParts, arbLiteral, fc.constantFrom(';', '"'), arbLiteral, fc.boolean())
+    .map(([parts, before, bad, after, asPrefix]) => {
+      const literal = `"${before.literal}${bad}${after.literal}"`;
+      const body = codeOf({ ...parts, prefix: '', suffix: '' });
+      return asPrefix ? `${literal}${body}` : `${body}${literal}`;
+    }),
 );
 
 const arbGeneral: fc.Arbitrary<string | undefined> = fc.oneof(
@@ -196,6 +207,18 @@ describe('Property 4: Formats apply only when supported', () => {
                 ? 'empty'
                 : String((observed as { readonly code: unknown }).code);
         expect(displayValue(observed, code)).toBe(expected);
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it('gives no code for any cell from noNumberFormats, so each number reads as a Plain_Number', () => {
+    // PR #57 review round 1, blocking 5: the format source used today is part of Property 4.
+    fc.assert(
+      fc.property(fc.string({ maxLength: 12 }), fc.string({ maxLength: 8 }), arbNumber, (sheet, address, n) => {
+        const code = noNumberFormats.formatOf(sheet, address);
+        expect(code).toBeUndefined();
+        expect(displayNumber(n, code)).toBe(referencePlain(n));
       }),
       { numRuns: 200 },
     );

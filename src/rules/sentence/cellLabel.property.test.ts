@@ -11,6 +11,8 @@ import { cellLabel, joinLabels, parseCellLabel } from './cellLabel';
 
 const NAME_CHARS: readonly string[] = [
   'a', 'Z', 'q', '0', '7', '_', ' ', "'", '!', ':', '-', '.', ',', '"', '\u00dc', '\u00e9', '\u65e5', '\u0663',
+  // Numbers that are not decimal digits force quoting (PR #57 review round 1, should fix 3).
+  '\u00b2', '\u00bd', '\u216b',
 ];
 
 // Sheet names of 1 to 12 characters, mixing plain characters and ones that force quoting.

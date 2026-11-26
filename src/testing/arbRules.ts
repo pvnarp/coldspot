@@ -48,7 +48,9 @@ export const arbProbeRange: fc.Arbitrary<ResolvedProbe> = fc
   .map(([min, span, resolution]): ResolvedProbe => ({ min, max: min + span, resolution }));
 
 const arbSheetName: fc.Arbitrary<string> = fc.oneof(
-  fc.constantFrom('Sheet1', 'My Sheet', "O'Brien", 'Data_2', '\u00c9t\u00e9', 'Sales 2026', "''"),
+  // `Q\u00b2` needs quotes: superscript two is a number but not a decimal digit (PR #57 review
+  // round 1, should fix 3).
+  fc.constantFrom('Sheet1', 'My Sheet', "O'Brien", 'Data_2', '\u00c9t\u00e9', 'Sales 2026', "''", 'Q\u00b2'),
   fc.stringMatching(/^[A-Za-z0-9_ ']{1,12}$/).filter((name) => name.trim() !== ''),
 );
 

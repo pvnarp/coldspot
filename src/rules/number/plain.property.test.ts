@@ -103,10 +103,8 @@ describe('Property 3: Plain_Number matches a decimal reference', () => {
   it('never writes a minus sign for a result that is all zeros', () => {
     fc.assert(
       fc.property(arbTiny, (n) => {
-        const text = formatPlainNumber(n);
-        if (!/[1-9]/.test(text)) {
-          expect(text).toBe('0.00');
-        }
+        // Every arbTiny value rounds to zero at six decimals (PR #57 review round 1, nit 1).
+        expect(formatPlainNumber(n)).toBe('0.00');
       }),
       { numRuns: 200 },
     );
