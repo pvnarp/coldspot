@@ -66,13 +66,13 @@ Conventions that apply to every task:
   - Run `typecheck`, `lint` and `test` in the container (`docker compose run --rm dev npm run <script>`). State which spec 1 tests were updated (tasks 2.1, 2.2 and 3.2), if any.
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 5. Addresses, cell labels and the cell index (`src/rules`)
+- [x] 5. Addresses, cell labels and the cell index (`src/rules`)
   - [x] 5.1 Implement range expansion (`src/rules/address/expand.ts`)
     - Create `expandRange(sheetKey: string, range: string)` and `expandList(...)` as the design gives them: row by row, left to right, canonical addresses, built on spec 1's `parseCellAddress`. A range is two valid addresses on one sheet joined by a colon, first corner not below and not to the right of the second. Return `invalid_address` for a reversed range or a range where none is allowed, and `too_many_cells` with the count above 1,000.
     - Unit tests: `B2` alone; `B2:C3` order; `$B$2:c3` canonical; reversed corners; `A1:B2:C3`; a range with a sheet prefix inside; 1,000 cells accepted and 1,001 rejected with the count; a single column of 1,000 cells.
     - _Requirements: 4.3, 4.4, 4.5_
 
-  - [ ] 5.2 Write property test for range expansion
+  - [x] 5.2 Write property test for range expansion
     - **Property 6: Range expansion order and the cap**
     - **Validates: Requirements 4.3, 4.4, 4.5**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: corner pairs near the 1,000 limit and in both orders. Oracle: a nested loop reference. Shrinks to the smallest rectangle.
@@ -88,19 +88,19 @@ Conventions that apply to every task:
     - Unit tests: `Sheet1!E12`; `'My Sheet'!E12`; a name with an apostrophe; a non-ASCII letter name; an underscore name; join of 1, 2, 3 and 6 labels; order kept when the labels are not alphabetical.
     - _Requirements: 2.2, 2.7_
 
-  - [ ] 5.5 Write property test for Cell_Label
+  - [x] 5.5 Write property test for Cell_Label
     - **Property 2: Cell_Label round trip and list joining**
     - **Validates: Requirements 2.2, 2.7**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: random names and addresses, lists of 1 to 6 labels. Oracle: the round trip `parseCellLabel(cellLabel(c))` equals `c`, and a string reference for joining. Shrinks to the shortest name or list.
 
-- [ ] 6. Number display (`src/rules/number`)
+- [x] 6. Number display (`src/rules/number`)
   - [x] 6.1 Implement Plain_Number (`src/rules/number/plain.ts`)
     - Create `formatPlainNumber(n: number): string` and `roundDecimalString(text: string, decimals: number): string` by the six steps of the design's "Plain_Number": shortest decimal text of the magnitude, exponent forms expanded by string moves, round half away from zero at six decimals, at least two decimals with trailing zeros beyond the second removed, thousands grouping, hyphen-minus only when the rounded text is not all zeros.
     - Unit tests: 10052.89 reads `10,052.89`; 2.5 reads `2.50`; 0.1234567 reads `0.123457`; 1.2300004 reads `1.23`; -5000000 reads `-5,000,000.00`; -0.0000004 reads `0.00`; 1e-7; 1.5e21; a tie at the seventh decimal; 999999.9999995 carries into the integer part; 0 and -0.
     - Limit to state in the test header: rounding works on the shortest decimal text of the double, not on its exact binary value.
     - _Requirements: 2.9, 2.10, 2.11_
 
-  - [ ] 6.2 Write property test for Plain_Number
+  - [x] 6.2 Write property test for Plain_Number
     - **Property 3: Plain_Number matches a decimal reference**
     - **Validates: Requirements 2.9, 2.10, 2.11**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: doubles, and numbers built from digit strings (exponent forms, ties at the seventh decimal, negatives that round to zero). Oracle: an independent `bigint` reference that scales the shortest decimal text by 10^6, divides half up on the magnitude, then applies grouping, padding and sign. Shrinks to the smallest magnitude that differs.
@@ -111,12 +111,12 @@ Conventions that apply to every task:
     - Unit tests: each grammar case; `0.00`, `#,##0`, `$#,##0.00`, `0.0%`, `"EUR "0.00`; each rejected form falls back to the Plain_Number; `General`, `general`, `` and `undefined`; negative and rounded-to-zero values; `noNumberFormats.formatOf` for any cell.
     - _Requirements: 2.12, 2.14, 2.18_
 
-  - [ ] 6.4 Write property test for number formats
+  - [x] 6.4 Write property test for number formats
     - **Property 4: Formats apply only when supported**
     - **Validates: Requirements 2.12, 2.14, 2.15, 2.16, 2.17, 2.18**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: format codes from the grammar plus near misses (`;`, `[Red]`, `@`, `0.0000000`), and numbers. Oracle: a reference formatter that uses the Property 3 `bigint` reference. Shrinks to the shortest code. This test covers parsing, applying and the fallback. Which cell's format a displayed value takes (2.15 to 2.17) is also checked in Property 28 (task 20.5).
 
-- [ ] 7. Rule sentences (`src/rules/sentence/ruleSentence.ts`)
+- [x] 7. Rule sentences (`src/rules/sentence/ruleSentence.ts`)
   - [x] 7.1 Add generators for resolved bindings
     - Create `src/testing/arbRules.ts` with `arbProbeRange` (decimals, negatives, large counts, load outside the range), `arbResolvedCell` (names with spaces, quotes, non-ASCII) and `arbBinding` (a `ResolvedBinding` of every kind, with random labels and numbers; an offsetting binding leaves the `loadDerived` key out when it has no derived amount, never sets it to `undefined`, and the generator produces both an absent and a positive derived amount). Later tasks add `arbCellIndex`, `arbRule` and `arbFaultyRule` to this file.
     - Unit tests: generated bindings satisfy the type's invariants (min not above max, resolution above 0, non-empty lists) and pass `isPlainData`.
@@ -127,12 +127,12 @@ Conventions that apply to every task:
     - Unit tests: one exact sentence per kind and pattern, including `Sheet1!A2:C20`, the Direction example `Sheet1!E12 should never go down when Sheet1!B2 goes up.`, a Totals sentence with three Row_Cells, a Bounds sentence with two Input_Cells and a format source that gives the Watched_Cell a format, and the same rule built twice.
     - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8_
 
-  - [ ] 7.3 Write property test for Rule_Sentence
+  - [x] 7.3 Write property test for Rule_Sentence
     - **Property 1: Rule_Sentence is the template, and deterministic**
     - **Validates: Requirements 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.8**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: resolved bindings of every kind with random labels and numbers. Oracle: a template builder written separately in the test. Shrinks to the smallest rule that differs.
 
-- [ ] 8. Binding validation (`src/rules/binding`)
+- [x] 8. Binding validation (`src/rules/binding`)
   - [x] 8.1 Add generators for cell indexes and rules
     - Extend `src/testing/arbRules.ts` with `arbCellIndex` (constants, formulas, empties, array ranges, several sheets), `arbRule` (a valid `RuleSpec` of every kind and pattern against a generated index) and `arbFaultyRule` (a valid rule with injected faults at random positions, several per item).
     - Unit tests: every sheet and cell that `arbRule` names exists in the generated index, `arbRule` output is plain data, and `arbFaultyRule` output differs from its valid source in at least one injected fault. The check that a valid rule validates and a faulty one does not is Property 7 (task 8.5).
@@ -155,7 +155,7 @@ Conventions that apply to every task:
     - Unit tests: one case per reason; several faults at once on one cell; a Bounds rule with lower equal to upper accepted; a refund-amount min of 0 accepted and -1 rejected; every kind without its Probe_Range rejected with the cell named; a fully valid rule of each kind resolves.
     - _Requirements: 1.8, 4.9, 4.10, 4.11, 4.12, 4.13, 4.14, 4.15, 4.16_
 
-  - [ ] 8.5 Write property test for binding validation
+  - [x] 8.5 Write property test for binding validation
     - **Property 7: Binding validation lists every reason once, in order**
     - **Validates: Requirements 1.8, 4.1, 4.2, 4.6, 4.7, 4.8, 4.9, 4.10, 4.11, 4.12, 4.13, 4.14, 4.15, 4.16**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: models with constants, formulas, empties and array ranges, then rules with injected faults at random positions (several per item), and valid rules. Oracle: a reference validator written separately in the test, which follows the model-only reading of design Decision R2 (a cell that a dynamic array formula spills into, with no cell of its own and outside every array range, is empty for the oracle too, as an unannotated spill cell); a missing Probe_Range where one is needed is rejected, and a valid rule resolves. Shrinks to the fewest faults.
