@@ -65,7 +65,9 @@ function depsFor(
     clock: () => 0,
     yieldToPage: () => Promise.resolve(),
     untilNotLoading: () => Promise.resolve(),
+    isLoading: () => false,
     isCurrent: options.current ?? (() => true),
+    isCheckCurrent: () => true,
     report: () => undefined,
     checkId: 1,
   };
@@ -153,6 +155,9 @@ describe('Direction path: the Breaking_Pair (Requirements 9.5, 10.1, 10.4, 13.5)
     });
     if (result === 'stale' || result === 'engineFailed') throw new Error(result);
     expect(result.broken?.note).toBe('capRanOut');
+    // The two narrowing runs are the midpoints 85 (drops) and 72 (does not), so the pair known when
+    // the cap runs out is (72, 85) (PR #49 review round 1, should fix 5).
+    expect(result.broken?.pair).toEqual({ from: 72, raised: 85 });
     expect(port.log).toHaveLength(5);
     expect(result.scenariosTried).toBe(3);
   });
@@ -281,6 +286,9 @@ describe('Direction path: a later cannot-test response (Requirements 12.3, 12.4)
     if (result === 'stale' || result === 'engineFailed') throw new Error(result);
     expect(result.status).toBe('cantTest');
     expect(result.broken).toBeUndefined();
+    // Run 4 is a probe, not a narrowing run, so it counts: the Baseline_Run and three probes (PR #49
+    // review round 1, should fix 5).
+    expect(result.scenariosTried).toBe(4);
   });
 });
 

@@ -33,7 +33,7 @@ import type {
   Slot,
 } from '../types';
 import { CheckContext } from './context';
-import type { CheckDeps } from './context';
+import type { CheckDeps, RunCounts } from './context';
 import { resolveStatus } from './status';
 
 /** The watched cells of the Baseline_Run: the Watched_Cell, or the Total_Cell then every Row_Cell. */
@@ -81,9 +81,26 @@ function judgeBaseline(binding: ResolvedBinding, results: readonly CellResult[])
   }
 }
 
+/**
+ * The check of one rule. `observe`, when given, receives the rule's live run counts as soon as its
+ * CheckContext exists, so `runCheck` can still report Scenarios_Tried when an exception ends the
+ * rule (PR #49 review round 1, blocking 1). A result is returned only when the rule is still
+ * current after the last `await` (should fix 1).
+ */
 export async function checkRule(
   deps: CheckDeps,
   rule: Rule,
+  observe?: (counts: Readonly<RunCounts>) => void,
+): Promise<RuleResult | 'stale' | 'engineFailed'> {
+  const result = await checkRuleSteps(deps, rule, observe);
+  if (typeof result === 'object' && !deps.isCurrent(rule.id, rule.revision)) return 'stale';
+  return result;
+}
+
+async function checkRuleSteps(
+  deps: CheckDeps,
+  rule: Rule,
+  observe: ((counts: Readonly<RunCounts>) => void) | undefined,
 ): Promise<RuleResult | 'stale' | 'engineFailed'> {
   if (!deps.isCurrent(rule.id, rule.revision)) return 'stale';
 
@@ -103,6 +120,7 @@ export async function checkRule(
 
   // Step 2: the Baseline_Run, with no assignments and the watched cells as outputs.
   const ctx = new CheckContext(deps, rule.id, rule.revision);
+  observe?.(ctx.counts);
   const outputs: OutputCell[] = watchedCells(binding).map((c) => ({ sheet: c.sheet, address: c.address }));
   const request: ScenarioRequest = { inputs: [], outputs };
   const sent = await ctx.send(request, 'baseline');

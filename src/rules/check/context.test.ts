@@ -64,9 +64,15 @@ function harness(portImpl?: (r: ScenarioRequest) => Promise<PortResult>): Harnes
     },
     untilNotLoading: () => {
       events.push('wait');
-      return loading ?? Promise.resolve();
+      // The phase leaves loading when the open settles (PR #49 review round 1, blocking 2: `send`
+      // now reads `isLoading` again after each wait).
+      return (loading ?? Promise.resolve()).then(() => {
+        loading = null;
+      });
     },
+    isLoading: () => loading !== null,
     isCurrent: () => current,
+    isCheckCurrent: () => true,
     report: () => undefined,
     checkId: 1,
   };

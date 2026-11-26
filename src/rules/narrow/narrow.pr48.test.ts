@@ -35,7 +35,9 @@ function deps(port: ScenarioPort, config: CheckConfig, isCurrent: () => boolean 
     clock: () => 0,
     yieldToPage: () => Promise.resolve(),
     untilNotLoading: () => Promise.resolve(),
+    isLoading: () => false,
     isCurrent,
+    isCheckCurrent: () => true,
     report: () => undefined,
     checkId: 1,
   };

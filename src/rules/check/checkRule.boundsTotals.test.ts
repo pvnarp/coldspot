@@ -70,7 +70,9 @@ function depsFor(port: FakeScenarioPort, config: CheckConfig): CheckDeps {
     clock: () => 0,
     yieldToPage: () => Promise.resolve(),
     untilNotLoading: () => Promise.resolve(),
+    isLoading: () => false,
     isCurrent: () => true,
+    isCheckCurrent: () => true,
     report: () => undefined,
     checkId: 1,
   };

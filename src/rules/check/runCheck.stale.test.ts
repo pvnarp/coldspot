@@ -66,7 +66,10 @@ function harness(portOptions: ConstructorParameters<typeof FakeScenarioPort>[0] 
     clock: () => 0,
     yieldToPage: () => Promise.resolve(),
     untilNotLoading: () => loading.gate ?? Promise.resolve(),
+    isLoading: () => loading.gate !== undefined,
     isCurrent: (id) => !replaced && !stale.has(id),
+    // A replaced workbook also ends the store's Check (PR #49 review round 1, blocking 3).
+    isCheckCurrent: () => !replaced,
     report: (e) => events.push(e),
     checkId: 7,
   };

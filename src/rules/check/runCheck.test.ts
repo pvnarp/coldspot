@@ -77,7 +77,9 @@ function setup(options: { tick?: number } = {}): {
       return Promise.resolve();
     },
     untilNotLoading: () => Promise.resolve(),
+    isLoading: () => false,
     isCurrent: () => true,
+    isCheckCurrent: () => true,
     report: (e) => events.push(e),
     checkId: 4,
   };

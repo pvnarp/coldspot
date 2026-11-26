@@ -65,8 +65,15 @@ describe('createEnginePort', () => {
     await client.load(model, []);
     const bad: ScenarioRequest = { inputs: [{ sheet: 'Nope', address: 'A1', value: 1 }], outputs: request.outputs };
     const result = await createEnginePort(client).run(bad);
-    expect(result.kind).toBe('rejected');
-    if (result.kind === 'rejected') expect(result.rejection.code).toBe('invalid_request');
+    // The whole rejection, since its items give the plain-language text (PR #49 review round 1,
+    // should fix 5).
+    expect(result).toEqual({
+      kind: 'rejected',
+      rejection: {
+        code: 'invalid_request',
+        items: [{ list: 'inputs', position: 1, requestPosition: 1, sheet: 'Nope', address: 'A1', reasons: ['unknown_sheet'] }],
+      },
+    });
   });
 
   it('turns an EngineFailureError into an engineFailed result', async () => {

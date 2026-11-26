@@ -7,33 +7,36 @@
 //
 // Task 18.2 adds:
 // - Stale work. `checkRule` answers `stale` when `isCurrent` turned false. A stale rule is dropped
-//   and the Check goes on. `CheckDeps` has no workbook key, so a replaced workbook is read as
-//   "no rule of the list is current any more" (a replaced workbook clears every rule): the Check
-//   then ends with `stale`, sends nothing more and reports nothing more but `checkEnded`.
-// - Pause. While a file opens (`phase` is loading), `send` waits on `untilNotLoading`. This module
-//   wraps that function so the wait is reported as `checkPaused` true, then false. A wait counts as
-//   a pause when the promise is not already settled when asked. After the wait `send` reads
-//   `isCurrent`, so a new workbook ends the Check and a rejected open resumes it.
+//   and the Check goes on. When `isCheckCurrent` turns false (the workbook was replaced, or the
+//   store ended this Check), the Check ends with `stale`, sends nothing more and reports nothing
+//   more but `checkEnded`. PR #49 review round 1 (blocking 3) replaced Kiro's first reading, "no
+//   rule of the list is current any more", which also ended a Check whose only rule was edited.
+// - Pause. While a file opens, `send` waits on `untilNotLoading` and reads `isLoading` again after
+//   each wait (blocking 2). This module wraps `untilNotLoading` so the wait is reported as
+//   `checkPaused` true, then false once nothing is loading. `send` calls it only while `isLoading`
+//   is true, so a ready workbook never shows a pause (should fix 3).
 // - Engine failure. The Check ends with `engineFailed` and the failing rule reports no result.
-// - Exceptions. An unexpected exception gives the rule Not_Run with `{ internal: true }`, one
-//   `logFault` record of the category and code only, and the Check goes on. This is the only
+// - Exceptions. An unexpected exception anywhere in a rule's turn gives the rule Not_Run with
+//   `{ internal: true }` and the Scenarios_Tried of the runs it sent, one `logFault` record of the
+//   category and code only, and the Check goes on (blocking 1, should fix 4). This is the only
 //   `safeLog` call site in `src/rules`. The error object is never read, so its text cannot reach
 //   the log or a result.
 // - Late reports. Nothing is reported after `checkEnded`.
+// - Yielding between rules. A rule that sends nothing never reaches the yield in `send`, so the
+//   Check also yields between rules when YIELD_INTERVAL_MS has passed (should fix 2).
 
 import { logFault } from '../../log/safeLog';
 import type { Rule, RuleResult } from '../types';
 import { checkRule } from './checkRule';
-import type { CheckDeps, CheckEnd, CheckEvent } from './context';
+import { YIELD_INTERVAL_MS } from './context';
+import type { CheckDeps, CheckEnd, CheckEvent, RunCounts } from './context';
 
-type Paused = 'waiting';
-
-function internalResult(rule: Rule): RuleResult {
+function internalResult(rule: Rule, counts: Readonly<RunCounts> | undefined): RuleResult {
   return {
     ruleId: rule.id,
     revision: rule.revision,
     status: 'notRun',
-    scenariosTried: 0,
+    scenariosTried: counts === undefined ? 0 : counts.baseline + counts.probe + counts.reference,
     notRun: { internal: true },
   };
 }
@@ -50,12 +53,9 @@ export async function runCheck(deps: CheckDeps, rules: readonly Rule[]): Promise
   };
 
   const untilNotLoading = async (): Promise<void> => {
-    const wait = deps.untilNotLoading();
-    const first = await Promise.race<void | Paused>([wait, Promise.resolve<Paused>('waiting')]);
-    if (first !== 'waiting') return;
     report({ type: 'checkPaused', checkId, paused: true });
-    await wait;
-    report({ type: 'checkPaused', checkId, paused: false });
+    await deps.untilNotLoading();
+    if (!deps.isLoading() && deps.isCheckCurrent()) report({ type: 'checkPaused', checkId, paused: false });
   };
 
   const inner: CheckDeps = { ...deps, report, untilNotLoading };
@@ -65,29 +65,34 @@ export async function runCheck(deps: CheckDeps, rules: readonly Rule[]): Promise
     return end;
   };
 
-  const anyCurrent = (): boolean => list.some((r) => deps.isCurrent(r.id, r.revision));
+  let lastYield = deps.clock();
 
   for (const rule of list) {
-    if (!deps.isCurrent(rule.id, rule.revision)) {
-      if (!anyCurrent()) return finish('stale');
-      continue;
-    }
-    report({ type: 'ruleStarted', checkId, id: rule.id });
-
+    if (!deps.isCheckCurrent()) return finish('stale');
+    let counts: Readonly<RunCounts> | undefined;
     let result: Awaited<ReturnType<typeof checkRule>>;
     try {
-      result = await checkRule(inner, rule);
+      if (!deps.isCurrent(rule.id, rule.revision)) continue;
+      report({ type: 'ruleStarted', checkId, id: rule.id });
+      result = await checkRule(inner, rule, (c) => {
+        counts = c;
+      });
+      if (result === 'engineFailed') return finish('engineFailed');
+      if (!deps.isCheckCurrent()) return finish('stale');
+      if (result !== 'stale' && !deps.isCurrent(rule.id, rule.revision)) result = 'stale';
     } catch {
       logFault({ category: 'rules', code: 'rules_exception' });
-      result = internalResult(rule);
+      result = internalResult(rule, counts);
+    }
+    if (result !== 'stale') {
+      report({ type: 'ruleChecked', checkId, id: rule.id, revision: rule.revision, result });
     }
 
-    if (result === 'engineFailed') return finish('engineFailed');
-    if (result === 'stale' || !deps.isCurrent(rule.id, rule.revision)) {
-      if (!anyCurrent()) return finish('stale');
-      continue;
+    if (deps.clock() - lastYield >= YIELD_INTERVAL_MS) {
+      await deps.yieldToPage();
+      lastYield = deps.clock();
     }
-    report({ type: 'ruleChecked', checkId, id: rule.id, revision: rule.revision, result });
   }
+  if (!deps.isCheckCurrent()) return finish('stale');
   return finish('finished');
 }
