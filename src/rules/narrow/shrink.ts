@@ -424,8 +424,17 @@ export async function shrinkOffsetting(
     const key = JSON.stringify([x, r]);
     const known = seen.get(key);
     if (known !== undefined) return known;
+    // A Reference is sent only immediately before a changed run at its X (Requirement 7,
+    // criterion 9), so a Reference that needs a run also needs room for the changed run after it.
+    // Otherwise the search stops here, as when the cap is used (PR #60 review round 1, blocking 1).
+    const referenceRequest = toRequest(binding, { x, r: 0 }, outputs);
+    const changedRequest = toRequest(binding, { x, r }, outputs);
+    if (!references.has(x) && !ctx.isCached(referenceRequest)) {
+      const needed = ctx.isCached(changedRequest) ? 1 : 2;
+      if (cap - ctx.counts.narrowing < needed) throw new OffsetStop({ kind: 'cap' });
+    }
     const reference = await referenceOf(x);
-    const changed = await sendOne(toRequest(binding, { x, r }, outputs));
+    const changed = await sendOne(changedRequest);
     const verdict = judgeUnchanged(changed, reference);
     const order = nextOrder;
     nextOrder += 1;

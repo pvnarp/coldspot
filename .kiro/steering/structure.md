@@ -3,26 +3,47 @@
 | Path | Purpose |
 | --- | --- |
 | `AGENTS.md` | Rules for every agent. Read first. |
-| `CLAUDE.md` | Imports `AGENTS.md`. Claude Code only researches and reviews; it does not write app code, specs or steering. |
+| `CLAUDE.md` | Imports `AGENTS.md`. Claude Code runs the gate, git and pull requests, handles the Codex reviews, and writes review fixes, carried items, gate fixes and small follow-ups. It never edits `.kiro/specs`. For a spec 2 judgment call it may decide only when its own review and the Codex review agree on the option (see Conventions). |
 | `README.md` | Overview, setup, source disclaimers (SEC filing), license. |
-| `docs/rules.md` | Contest rules, dates, compliance checklist. |
-| `docs/decisions.md` | Owner decisions, newest first, with date and the owner's words. Add new decisions here. |
-| `docs/research.md` | Prior art, outside reviews, the hero bug, open checks. |
-| `local-ci/` | `gate.sh` project gate and its `README.md`. |
+| `docs/` | `rules.md` (contest rules, compliance checklist), `decisions.md` (owner decisions, newest first, with date and the owner's words; add new decisions here), `research.md` (prior art, outside reviews, the hero bug, open checks). |
+| `local-ci/` | `gate.sh` project gate, its test and `README.md`. |
 | `.githooks/` | `commit-msg` hook that refuses tool signatures and dashes. |
 | `.github/` | Pull request template. |
 | `.kiro/` | Kiro specs, steering, agents and hooks. Always committed. |
+| `.kiro/specs/` | `workbook-import-formula-runner` (spec 1) and `rules-check` (spec 2), each with requirements, design and tasks. |
 | `.kiro/agents/` | `coldspot.json` (main agent) and `reviewer.json` (read-only sub-agent). |
-| `.kiro/hooks/` | The four hook definitions the owner made in the Hook editor, committed: `guard-host-shell.json`, `engine-tests-after-edits.json`, `app-checks-after-task.json`, `no-tasks-on-main.json`. |
-| `.kiro/hooks/scripts/` | Bash scripts the hook definitions run. |
-| `scripts/` | `test-hooks.sh`, which tests the four hook scripts in the dev container. |
+| `.kiro/hooks/` | The four hook definitions made in the Hook editor: `guard-host-shell.json`, `engine-tests-after-edits.json`, `app-checks-after-task.json`, `no-tasks-on-main.json`. Their bash scripts are in `.kiro/hooks/scripts/`. |
+| `scripts/` | `test-hooks.sh` and the guard cases it runs, `guard-ai-eval.sh`, `check-lockfile-integrity.sh`, and `make-samples.ts` with its `samples/` folder. |
+| `public/samples/` | The six invented sample workbooks (.xlsx) the app offers. |
+| `e2e/` | Playwright tests. Only the Chromium smoke test exists. |
+| `src/` | The app. See the next table. |
 | `.kiroignore` | Keeps `local/`, env files, keys and build output away from Kiro. |
-| `local/` | Git-ignored private notes, ideation, Devpost assets, scratch. Do not commit or cite as public. |
+| `local/` | Git-ignored private notes and scratch. Do not commit or cite as public. |
+
+Config files (`vite.config.ts`, `vitest.config.ts`, `playwright.config.ts`, `eslint.config.js`, `tsconfig.json`, `compose.yaml`) sit at the repo root. Tests sit next to the code they test.
+
+## `src/` folders
+
+| Folder | Purpose |
+| --- | --- |
+| `src/app` | React UI: drop zone, sample list, workbook summary, findings panel, rules panel and rule editor. |
+| `src/client` | Main-thread clients for the two workers and the workbook service. |
+| `src/config` | Tests that pin `package.json`, the lockfile, the ESLint config and the Playwright version. |
+| `src/engine` | Formula engine over HyperFormula: load, scenario runs, analysis (`analyze`, `formula`, `graph`, `lookup`). No DOM or React imports. Worker messages are plain data. |
+| `src/import` | .xlsx import over SheetJS: package checks, shared formulas, array covers, the workbook model. |
+| `src/log` | `safeLog`, which records only an error category and code. |
+| `src/model` | Plain data types and helpers: workbook, addresses, findings, rejections, results. |
+| `src/net` | Fetch of the bundled sample workbooks. |
+| `src/rules` | The rules check: rule types, addresses, number display, rule sentences, binding validation, probe generation, comparison, narrowing, the check of one rule, state, result views, bundled sample rules. |
+| `src/samples` | The sample manifest. |
+| `src/security` | Content Security Policy, its Vite plugin, and source and import scans. |
+| `src/testing` | Shared test helpers: generators, fakes, a reference evaluator, an in-process engine port. |
+| `src/worker` | Import and engine worker entry points, protocol, network lockdown. |
 
 ## Conventions
-- Kiro writes all specs, steering, hooks, custom agents and app code. Planning and bug causes live in Kiro specs (`.kiro/specs/`), not chat.
+- Kiro (IDE and CLI) writes all spec text, steering, hooks and custom agents. Kiro CLI builds every spec task. Planning and bug causes live in Kiro specs (`.kiro/specs/`), not chat.
+- Claude Code runs the gate, git and pull requests, handles the Codex reviews, and writes review fixes, carried items, gate fixes and small follow-ups. It never edits `.kiro/specs`. A fix that needs spec text to change stops for the owner (`docs/decisions.md`, "2026-11-25: Claude Code writes review fixes"). The exception is a spec 2 judgment call under the standing go-ahead. Claude Code takes it only when its own review and the Codex review agree on the option. It records the call, and Kiro writes any spec text ("2026-11-25: Standing go-ahead for spec 2"). The hard stops in that entry still apply: spend, a new dependency, anything installed on the host, a force push or history rewrite, a main commit that is not Verified, and a secret anywhere.
 - Never add `.kiro` or anything under it to `.gitignore`. That can disqualify the entry (the gate checks it).
-- App code follows the standard Vite layout: `src/` with tests next to the code, config files at the repo root. Only a scaffold exists so far (`src/main.tsx`, `src/config/`). Update this file as folders are added.
-- Agents: `coldspot` does the work. `reviewer` is read only and runs as a sub-agent after each spec task and before a pull request.
+- Agents: `coldspot` does the work. `reviewer` is read only and is configured as a sub-agent for review after each spec task and before a pull request.
 - Host denies for built-in agents live in the owner's Kiro user permissions, outside the repo.
 - Open work is tracked in the Linear project "Coldspot (Kiroween 2026)".

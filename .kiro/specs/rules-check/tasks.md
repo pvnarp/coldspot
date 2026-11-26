@@ -319,53 +319,53 @@ Conventions that apply to every task:
     - Unit tests with the fake port: the exact run order for a small range including `loadDerived`; a Reference never sent twice; R never 0; a break at the first changed run needs no narrowing; the budget stopping before a Reference; a Holds run counts Reference runs once in `scenariosTried`.
     - _Requirements: 7.9, 8.2, 8.5, 9.8, 11.5, 14.2_
 
-- [ ] 17. Properties of the check of one rule
-  - [ ] 17.1 Write property test for a rejected binding
+- [x] 17. Properties of the check of one rule
+  - [x] 17.1 Write property test for a rejected binding
     - **Property 8: A rejected binding sends nothing**
     - **Validates: Requirements 4.17, 4.18, 4.19, 12.12, 12.14**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: rules with faults, and a port that rejects at a random run. Oracle: the port's call counter (no run for a failed binding, validation before the Baseline_Run, a rejection at any run gives Not_Run with no break and no Holds). Shrinks to the earliest rejecting run.
 
-  - [ ] 17.2 Write property test for probe order and budget
+  - [x] 17.2 Write property test for probe order and budget
     - **Property 11: Probes never repeat and respect the budget and order**
     - **Validates: Requirements 7.1, 7.2, 7.3, 7.5, 7.6, 7.7, 7.8, 7.9**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: rules of every kind with small and large spaces, budgets 0 to 50. Oracle: the request log of the fake port and a separately written required-order list. Checks that requests are pairwise different, probe and Reference runs are at most the budget, required Probes come first in the order of Requirement 7, a space smaller than the budget is tried completely once, and `scenariosTried` equals the runs sent (Baseline_Run included, narrowing not). Shrinks to the smallest rule and budget.
 
-  - [ ] 17.3 Write property test for offsetting runs
+  - [x] 17.3 Write property test for offsetting runs
     - **Property 12: Offsetting pair runs**
     - **Validates: Requirements 7.9, 8.2, 8.5, 14.2**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: base and refund ranges, load values with and without a derived amount. Oracle: the request log. Checks that a Reference run is sent exactly once for each X and before the first changed run at that X, the changed run assigns X, -R and +R, R is never 0, `loadDerived` comes first when it exists, a reused Reference counts once, every drawn pair comes after every required pair, and a drawn X is a member of the Base_Cell grid. Shrinks to the fewest X and R values.
 
-  - [ ] 17.4 Write property test for well-formed runs
+  - [x] 17.4 Write property test for well-formed runs
     - **Property 14: Every run is a well-formed Scenario_Run**
     - **Validates: Requirements 8.1, 8.2, 8.3**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: rules and workbooks. Oracle: request log checks. Checks that the first run of a rule has an empty assignment list and the watched cells as outputs, every later run has at most one assignment per cell with finite numbers, outputs are the watched cells, and the controller uses `ScenarioPort.run` only. Shrinks to the first bad request.
 
-  - [ ] 17.5 Write property test for a Direction result
+  - [x] 17.5 Write property test for a Direction result
     - **Property 16: A Direction result is an adjacent grid pair that breaks again**
     - **Validates: Requirements 10.1, 10.4, 10.7, 10.8, 10.10, 19.3**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: grids and piecewise tables as sheet functions (data, so they shrink). Oracle: re-run through the fake port. Checks that the rule is Broken, the reported `raised` and `from` are adjacent grid members unless a note applies, the pair comes from narrowing the lowest-higher-value pair, and re-running both values gives the output at `raised` below the output at `from` by more than the tolerance. Shrinks to the smallest table and grid.
 
-  - [ ] 17.6 Write property test for caps and notes
+  - [x] 17.6 Write property test for caps and notes
     - **Property 18: Caps and notes**
     - **Validates: Requirements 10.5, 10.11, 11.6, 11.10, 11.11, 13.12**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: caps 0 to 30, rules that need more or fewer runs. Oracle: a run counter and the exact note strings. Checks that narrowing sends at most `cap` runs, a cap of 0 sends none and gives "No narrowing was performed.", a cap that runs out gives "Narrowing stopped before it finished. The limit on narrowing scenarios was used up." with the narrowest pair or scenario known, and a finished narrowing has no note except the stuck-pair note. Shrinks to the smallest cap that shows the fault.
 
-  - [ ] 17.7 Write property test for shrinking
+  - [x] 17.7 Write property test for shrinking
     - **Property 20: Shrinking never ends with a larger scenario**
     - **Validates: Requirements 10.6, 11.1, 11.5, 11.8, 11.9, 19.3**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: Bounds, Totals, Resort and offsetting rules over table functions. Oracle: a log of all runs plus a reference order. Checks that the reported Breaking_Input breaks again when re-run, its actual value equals the re-run value, no tried breaking scenario is smaller under the Smallness_Order, and the reported scenario is not larger than the one narrowing started from (for the offsetting pair under `compareOffsetSmallness`). A Direction break by an error or non-number is shrunk by the same procedure and shows no from value. Shrinks to the smallest inputs and table.
 
-  - [ ] 17.8 Write property test for Holds
+  - [x] 17.8 Write property test for Holds
     - **Property 22: Holds is clean**
     - **Validates: Requirements 12.2, 12.11, 14.4, 19.4, 19.5**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: rules over sheet functions that never break. Oracle: an independent evaluation of every request sent. Checks that Holds comes only with a passed binding, a Baseline_Run and every budgeted probe run, no cannot-test result, no rejection and no break, and that when every scenario is clean no rule is Broken, Can't test or Not_Run. Shrinks to the smallest rule that gets a wrong status.
 
-  - [ ] 17.9 Write property test for Can't test
+  - [x] 17.9 Write property test for Can't test
     - **Property 23: Can't test sends no probes and lists cells in order**
     - **Validates: Requirements 9.4, 12.4, 12.5, 12.7, 12.8, 12.9**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: ports returning cannot-test at a random run and cell (including any Row_Cell, and a result that appears only in a later run). Oracle: the request log and the `CellResult` order. Checks that the status is Can't test, no probe follows a cannot-test Baseline_Run, no break is shown, and the cells and reasons are listed in the order Total_Cell or Watched_Cell then Row_Cells, with the reasons as the Cell_Results give them. Shrinks to the earliest run.
 
-  - [ ] 17.10 Write property test for Broken
+  - [x] 17.10 Write property test for Broken
     - **Property 24: Broken exactly when a scenario breaks**
     - **Validates: Requirements 12.3, 19.4**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: table functions with and without breaks. Oracle: an independent judge over the request log. Checks that a rule is Broken exactly when the binding passed, some scenario sent breaks it, and no cannot-test result or rejection occurred. Shrinks to the smallest function.
