@@ -6,12 +6,16 @@
  * the Check and that rule's spec added again at the end, so some rules bind and the rest may end
  * Not_Run), a sheet function over the request slots (`arbSheetFunction`), a probe budget of 0 to 30
  * and a narrowing cap of 0 to 30. A second list is a random permutation of a random non-empty
- * subset of the first (`fc.shuffledSubarray`). Rule ids and revisions travel with the rules.
+ * subset of the first (`fc.shuffledSubarray`), drawn from the final list, so the repeated rule can be
+ * picked (PR #64 review round 1, should fix 1). Rule ids and revisions travel with the rules; each
+ * rule has its own revision of 0 to 9.
  *
  * Oracle: run the full list, then the permuted subset, on fresh doubles. The Rule_Result of every
  * rule in the subset must equal its Rule_Result in the full run (a map keyed by rule id). In each
  * run, every rule gets exactly one `ruleStarted` and one `ruleChecked` in list order, whatever the
  * status of the rules before it, so a Not_Run, Can't test or Broken rule never stops the next.
+ * Every reported Rule_Result carries its own rule's id and revision, in both runs, so a result
+ * copied from another rule with the same spec fails (should fix 1).
  *
  * Limits: answers come from a function in a double port, not the real engine, and the port has no
  * injected rejection or cannot-test run, since a run counter that spans the Check would depend on
@@ -78,23 +82,27 @@ describe('Property 26: Rule order and other rules do not matter', () => {
       fc.asyncProperty(
         fc
           .array(arbRule, { minLength: 1, maxLength: 6 })
-          .chain((cases) =>
-            fc.tuple(
+          .chain((cases) => {
+            // The final list has the repeated spec at the end, so picks are drawn over all of it
+            // (PR #64 review round 1, should fix 1).
+            const length = cases.length + 1;
+            return fc.tuple(
               fc.constant(cases),
               fc.shuffledSubarray(
-                cases.map((_, i) => i),
+                Array.from({ length }, (_, i) => i),
                 { minLength: 1 },
               ),
-            ),
-          ),
+              fc.array(fc.integer({ min: 0, max: 9 }), { minLength: length, maxLength: length }),
+            );
+          }),
         arbSheetFunction,
         fc.integer({ min: 0, max: 30 }),
         fc.integer({ min: 0, max: 30 }),
-        async ([cases, picks], fn, budget, cap) => {
+        async ([cases, picks, revisions], fn, budget, cap) => {
           const first = cases[0];
           if (first === undefined) throw new Error('no rule case');
           const specs = [...cases.map((c) => c.spec), first.spec];
-          const rules: Rule[] = specs.map((spec, i) => ({ id: i + 1, revision: 1, spec }));
+          const rules: Rule[] = specs.map((spec, i) => ({ id: i + 1, revision: revisions[i] ?? 0, spec }));
           const picked: Rule[] = [];
           for (const i of picks) {
             const rule = rules[i];
@@ -115,6 +123,15 @@ describe('Property 26: Rule order and other rules do not matter', () => {
           // Same result per rule, whatever the order and the other rules.
           for (const rule of picked) {
             expect(part.results.get(rule.id)).toEqual(full.results.get(rule.id));
+          }
+
+          // Each result is its own rule's, by id and revision, in both runs (should fix 1).
+          for (const [run, list] of [[full, rules], [part, picked]] as const) {
+            for (const rule of list) {
+              const result = run.results.get(rule.id);
+              expect(result?.ruleId).toBe(rule.id);
+              expect(result?.revision).toBe(rule.revision);
+            }
           }
         },
       ),
