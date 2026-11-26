@@ -5,7 +5,9 @@ import { importWorkbook } from '../src/import/importWorkbook';
 import { buildZip } from '../src/testing/packageBuilder';
 import { worksheetXml, xlsxParts } from '../src/testing/xlsxParts';
 import type { ColdspotHarness } from './harness';
+import { recordRequests } from './fixtures';
 import { HARNESS_PAGE_PATH } from './server';
+import { expectNoHarnessWorkerCopy, expectShipped, harnessWorkers } from './shipped';
 
 // SheetJS inside the built Vite worker bundle, and cost on large inputs (task 25.6, requirements
 // 3.3, 3.5, 3.10 and 5.2).
@@ -76,12 +78,22 @@ test.describe('SheetJS in the built worker bundle', () => {
     const expected = importWorkbook(bytes, 'findings-tour.xlsx');
     if (!expected.ok) throw new Error(`the Node importer rejected the sample with ${expected.rejection.code}`);
 
+    const recorder = recordRequests(page);
     await page.goto(HARNESS_PAGE_PATH);
     await page.waitForSelector('html[data-harness="ready"]');
+    // SheetJS runs in the Import_Worker shipped in dist/, and the model crosses the shipped
+    // Engine_Worker: each is picked by its creation event (PR #61 review round 1, blocking 1).
+    const urls = await harnessWorkers(page);
+    expectShipped(urls);
+    const importCreated = page.waitForEvent('worker', { predicate: (worker) => worker.url() === urls.import });
+    const engineCreated = page.waitForEvent('worker', { predicate: (worker) => worker.url() === urls.engine });
     const state = await page.evaluate(
       ({ name, data }) => (window.coldspotHarness as ColdspotHarness).openBytes(name, data),
       { name: 'findings-tour.xlsx', data: [...bytes] },
     );
+    await Promise.all([importCreated, engineCreated]);
+    await recorder.settle();
+    expectNoHarnessWorkerCopy(recorder);
     expect(state.rejection).toBeNull();
     expect(state.engineFailure).toBeNull();
     expect(state.phase).toBe('ready');

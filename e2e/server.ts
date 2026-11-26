@@ -2,9 +2,13 @@
 //
 // It serves two origins on 127.0.0.1:
 //   app origin       the production build in `dist/`, with the `/*` rule of the built
-//                    `dist/_headers` file applied to every response, worker scripts included.
-//                    The test-only harness page and probe worker are built into a cache folder and
-//                    served under `/__e2e/`, never from `dist/`.
+//                    `dist/_headers` file applied to every response of this origin: files, worker
+//                    scripts, and the 404 and 405 answers. The test-only harness page and probe
+//                    worker are built into a cache folder and served under `/__e2e/`, never from
+//                    `dist/`. The harness page is served with a meta tag naming the two worker
+//                    scripts that the built app entry in `dist/` starts, so the harness runs the
+//                    shipped workers and not copies from its own build (PR #61 review round 1,
+//                    blocking 1).
 //   external origin  stands in for any other site. It records each request it receives, so a test
 //                    can show whether anything reached it. `/__hits` lists the records and
 //                    `/__reset` clears them (neither is recorded).
@@ -26,6 +30,8 @@ export const EXTERNAL_PORT = 4174;
 export const HARNESS_PREFIX = '/__e2e/';
 export const PROBE_WORKER_PATH = `${HARNESS_PREFIX}probe.worker.js`;
 export const HARNESS_PAGE_PATH = `${HARNESS_PREFIX}harness.html`;
+/** The meta tag of the harness page that names the shipped worker scripts, as JSON. */
+export const SHIPPED_WORKERS_META = 'coldspot-shipped-workers';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
@@ -91,6 +97,38 @@ export function resolveFile(base: string, urlPath: string): string | undefined {
   return candidate;
 }
 
+export interface ShippedWorkers {
+  /** Path of the Engine_Worker script that the built app entry starts, for example `/assets/engine.worker-abc.js`. */
+  readonly engine: string;
+  /** Path of the Import_Worker script that the built app entry starts. */
+  readonly import: string;
+}
+
+// The worker scripts that the production app starts: the module entry named by `dist/index.html`
+// is read, and each worker must be named there exactly once, under `/assets/`, and exist in
+// `dist/`. Throws otherwise, so a build that changes how workers are named fails loudly instead of
+// letting the harness fall back to another copy.
+export function shippedWorkers(distDir: string = DEFAULT_DIST): ShippedWorkers {
+  const html = readFileSync(join(distDir, 'index.html'), 'utf8');
+  const entries = [...html.matchAll(/<script\b[^>]*\btype="module"[^>]*\bsrc="([^"]+)"/g)].map((match) => match[1] ?? '');
+  if (entries.length !== 1) throw new Error(`dist/index.html names ${String(entries.length)} module scripts, expected 1.`);
+  const entryPath = resolveFile(distDir, entries[0] ?? '');
+  if (entryPath === undefined) throw new Error('The module script of dist/index.html is not in dist/.');
+  const code = readFileSync(entryPath, 'utf8');
+  const find = (kind: 'engine' | 'import'): string => {
+    const names = new Set([...code.matchAll(new RegExp(`/assets/${kind}\\.worker-[A-Za-z0-9_-]+\\.js`, 'g'))].map((match) => match[0]));
+    if (names.size !== 1) throw new Error(`The app entry names ${String(names.size)} ${kind} worker scripts, expected 1.`);
+    const [path] = [...names];
+    if (path === undefined || resolveFile(distDir, path) === undefined) throw new Error(`The ${kind} worker script is not in dist/.`);
+    return path;
+  };
+  return { engine: find('engine'), import: find('import') };
+}
+
+function escapeAttribute(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 export interface ExternalHit {
   readonly method: string;
   readonly url: string;
@@ -116,9 +154,13 @@ export interface RunningServers {
 // can ask for it with and without the header.
 async function buildHarness(outDir: string): Promise<void> {
   const { build } = await import('vite');
+  // The React plugin of the production config, so the App that a lockdown test mounts is compiled
+  // as in the app build.
+  const { default: react } = await import('@vitejs/plugin-react');
   await build({
     configFile: false,
     root: HERE,
+    plugins: [react()],
     base: HARNESS_PREFIX,
     logLevel: 'warn',
     worker: { format: 'es' },
@@ -181,6 +223,7 @@ export async function startServers(options: ServerOptions = {}): Promise<Running
     throw new Error(`No ${headersPath}. Run "npm run build" before the browser tests.`);
   }
   const policyHeaders = parseHeadersFile(readFileSync(headersPath, 'utf8'));
+  const workersMeta = `<meta name="${SHIPPED_WORKERS_META}" content="${escapeAttribute(JSON.stringify(shippedWorkers(distDir)))}" />`;
 
   if (options.skipHarnessBuild !== true) await buildHarness(harnessDir);
 
@@ -212,7 +255,14 @@ export async function startServers(options: ServerOptions = {}): Promise<Running
       ? resolveFile(harnessDir, parsed.pathname.slice(HARNESS_PREFIX.length))
       : resolveFile(distDir, parsed.pathname);
     if (file === undefined || (request.method !== 'GET' && request.method !== 'HEAD')) {
-      response.writeHead(file === undefined ? 404 : 405, { 'content-type': 'text/plain' });
+      // The policy headers go on the error answers too (PR #61 review round 1, should fix 4). A
+      // request body is read to its end and dropped.
+      request.resume();
+      response.writeHead(file === undefined ? 404 : 405, {
+        'content-type': 'text/plain; charset=utf-8',
+        'cache-control': 'no-store',
+        ...policyHeaders,
+      });
       response.end(file === undefined ? 'not found' : 'method not allowed');
       return;
     }
@@ -224,7 +274,11 @@ export async function startServers(options: ServerOptions = {}): Promise<Running
       'cache-control': 'no-store',
       ...(withoutPolicy ? {} : policyHeaders),
     });
-    response.end(request.method === 'HEAD' ? undefined : readFileSync(file));
+    const isHarnessPage = isHarness && file === join(resolve(harnessDir), 'harness.html');
+    const body = isHarnessPage
+      ? Buffer.from(readFileSync(file, 'utf8').replace('</head>', `  ${workersMeta}\n  </head>`), 'utf8')
+      : readFileSync(file);
+    response.end(request.method === 'HEAD' ? undefined : body);
   });
 
   await listen(external, externalPort);
