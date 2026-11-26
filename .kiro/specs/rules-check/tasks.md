@@ -72,7 +72,7 @@ Conventions that apply to every task:
     - Unit tests: `B2` alone; `B2:C3` order; `$B$2:c3` canonical; reversed corners; `A1:B2:C3`; a range with a sheet prefix inside; 1,000 cells accepted and 1,001 rejected with the count; a single column of 1,000 cells.
     - _Requirements: 4.3, 4.4, 4.5_
 
-  - [ ] 5.2 Write property test for range expansion
+  - [x] 5.2 Write property test for range expansion
     - **Property 6: Range expansion order and the cap**
     - **Validates: Requirements 4.3, 4.4, 4.5**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: corner pairs near the 1,000 limit and in both orders. Oracle: a nested loop reference. Shrinks to the smallest rectangle.
