@@ -350,7 +350,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 10.5, 10.11, 11.6, 11.10, 11.11, 13.12**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: caps 0 to 30, rules that need more or fewer runs. Oracle: a run counter and the exact note strings. Checks that narrowing sends at most `cap` runs, a cap of 0 sends none and gives "No narrowing was performed.", a cap that runs out gives "Narrowing stopped before it finished. The limit on narrowing scenarios was used up." with the narrowest pair or scenario known, and a finished narrowing has no note except the stuck-pair note. Shrinks to the smallest cap that shows the fault.
 
-  - [ ] 17.7 Write property test for shrinking
+  - [x] 17.7 Write property test for shrinking
     - **Property 20: Shrinking never ends with a larger scenario**
     - **Validates: Requirements 10.6, 11.1, 11.5, 11.8, 11.9, 19.3**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: Bounds, Totals, Resort and offsetting rules over table functions. Oracle: a log of all runs plus a reference order. Checks that the reported Breaking_Input breaks again when re-run, its actual value equals the re-run value, no tried breaking scenario is smaller under the Smallness_Order, and the reported scenario is not larger than the one narrowing started from (for the offsetting pair under `compareOffsetSmallness`). A Direction break by an error or non-number is shrunk by the same procedure and shows no from value. Shrinks to the smallest inputs and table.
