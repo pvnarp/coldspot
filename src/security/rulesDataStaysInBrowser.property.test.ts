@@ -21,8 +21,8 @@ import { CONSOLE_WRITERS } from '../testing/consoleWriters';
 import { FLOOR_SEED } from '../testing/fixedSample';
 import { createInProcessEnginePort } from '../testing/inProcessEnginePort';
 import { isScannedPath } from '../testing/sourceScan';
-// Task 24.3 uses the scan of task 24.1 (PR #66 review round 1, should fix 2). Importing a test file
-// also registers its tests in this file, so the 24.1 scan tests run twice in the suite.
+// Task 24.3 uses the scan of task 24.1 (PR #66 review round 1, should fix 2), from its helper
+// module, which declares no tests.
 import { scanRulesFile } from '../testing/rulesScan';
 
 // Task 24.3. Property 31: No Workbook_Data leaves the page.
@@ -457,6 +457,10 @@ describe(TITLE, () => {
     expect(observed.bound).toEqual([true, true, true, true, true, true, false, true]);
     const statuses = observed.state.rules.map((entry) => entry.result?.status);
     expect(statuses.filter((_, at) => observed.bound[at] === true).every((status) => status === 'holds' || status === 'broken')).toBe(true);
+    // Every rule got a result, and the missing-sheet rule ended Not_Run (PR #66 review round 2,
+    // should fix 1).
+    expect(observed.state.rules.every((entry) => entry.result !== null)).toBe(true);
+    expect(statuses[observed.bound.indexOf(false)]).toBe('notRun');
     expectNoLeak(input, observed);
   });
 

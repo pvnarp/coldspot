@@ -36,6 +36,10 @@ import { FakeWorker } from '../testing/fakeWorker';
 const TITLE = 'Property 31: No Workbook_Data leaves the page, through the Rules_Panel';
 
 const FAULTS = ['none', 'workerError'] as const;
+
+// What the console holds after an engine worker error event: the one record that
+// src/client/WorkbookService.ts writes for an engine failure, observed in this test.
+const WORKER_ERROR_RECORDS: readonly unknown[][] = [[{ category: 'engine', code: 'worker_error' }]];
 type PanelFault = (typeof FAULTS)[number];
 
 interface PanelCase {
@@ -204,9 +208,31 @@ function addDirectionRule(inputSheet: string, watchedSheet: string): void {
   fireEvent.click(within(screen.getByRole('form', { name: 'New rule' })).getByRole('button', { name: 'Add rule' }));
 }
 
+// One rule's list item in the panel: its result view's sentence, status label and whole text.
+interface PanelItem {
+  readonly sentence: string | null;
+  readonly status: string | null;
+  readonly text: string;
+}
+
 interface PanelObserved {
   readonly panelText: string;
+  readonly items: readonly PanelItem[];
   readonly runs: number;
+}
+
+// The top-level list items of the Rules region, one per rule (src/app/RulesPanel.tsx), read from
+// each item's own result view, so a check on one rule cannot be met by another rule's text
+// (PR #66 review round 2, should fix 2).
+function itemsOf(region: HTMLElement): PanelItem[] {
+  return [...region.querySelectorAll(':scope > ol > li')].map((item) => {
+    const view = item.querySelector('.rule-result');
+    return {
+      sentence: view?.querySelector('.rule-sentence')?.textContent ?? null,
+      status: view?.querySelector('.rule-status')?.textContent ?? null,
+      text: view?.textContent ?? '',
+    };
+  });
 }
 
 async function runPanelCase(input: PanelCase): Promise<PanelObserved> {
@@ -230,7 +256,8 @@ async function runPanelCase(input: PanelCase): Promise<PanelObserved> {
       // A worker error stops the engine: the App drops the workbook and its rules.
       await screen.findByText('The engine stopped because of an internal fault. Open the file again.');
     }
-    return { panelText: screen.getByRole('region', { name: 'Rules' }).textContent ?? '', runs: counter.runs };
+    const region = screen.getByRole('region', { name: 'Rules' });
+    return { panelText: region.textContent ?? '', items: itemsOf(region), runs: counter.runs };
   } finally {
     cleanup();
   }
@@ -243,10 +270,14 @@ function expectNoLeak(input: PanelCase, observed: PanelObserved): void {
   expect(sinks.webSocketCalls).toEqual([]);
   expect(sinks.beaconCalls).toEqual([]);
   expect(sinks.storageTouches).toEqual([]);
-  // Nothing reaches the console on the clean path. On a worker error, only records of an error
-  // category and code, with no marker.
+  // Nothing reaches the console on the clean path. On a worker error, exactly the one engine
+  // failure record, compared as a whole call list, so a record holding a cell address, an Error
+  // object, an extra record or a missing one fails (PR #66 review round 2, blocking 2).
   for (const [name, spy] of consoleSpies) {
     if (name !== 'error' || input.fault === 'none') expect(spy.mock.calls, name).toEqual([]);
+  }
+  if (input.fault === 'workerError') {
+    expect(consoleSpies.get('error')?.mock.calls).toEqual(WORKER_ERROR_RECORDS);
   }
   const written = JSON.stringify([...consoleSpies.values()].map((spy) => spy.mock.calls));
   expect(written).not.toContain(markerOf(input.tag));
@@ -258,15 +289,31 @@ function expectNoLeak(input: PanelCase, observed: PanelObserved): void {
   expect(observed.runs).toBeGreaterThan(0);
 }
 
+// On the clean path each rule's own list item shows its own result: the valid rule its sentence on
+// the marker sheet and Holds, the missing-sheet rule Not run with that sheet named
+// (PR #66 review round 2, should fix 2).
+function expectRuleItems(input: PanelCase, observed: PanelObserved): void {
+  const sheet = sheetOf(input.tag);
+  expect(observed.items).toHaveLength(2);
+  const [valid, missing] = observed.items;
+  expect(valid?.sentence).toContain(sheet);
+  expect(valid?.sentence).not.toContain(`${sheet}_missing`);
+  expect(valid?.status).toBe('Holds');
+  expect(missing?.status).toBe('Not run');
+  expect(missing?.text).toContain(`${sheet}_missing`);
+}
+
 describe(TITLE, () => {
   it('Feature: rules-check, ' + TITLE, async () => {
     await fc.assert(
       fc.asyncProperty(arbPanelCase, async (input) => {
         const observed = await runPanelCase(input);
         expectNoLeak(input, observed);
+        if (input.fault === 'none') expectRuleItems(input, observed);
       }),
       {
-        numRuns: 6,
+        // The tasks.md minimum of 100 runs (PR #66 review round 2, blocking 1).
+        numRuns: 100,
         examples: FAULTS.map((fault): [PanelCase] => [{ tag: 'abc123', fault, a1: 3 }]),
       },
     );
@@ -279,6 +326,7 @@ describe(TITLE, () => {
     expect(observed.panelText).toContain(sheetOf(input.tag));
     expect(observed.panelText).toContain(`${sheetOf(input.tag)}_missing`);
     expect(observed.panelText).toContain('Holds');
+    expectRuleItems(input, observed);
     expectNoLeak(input, observed);
   });
 
