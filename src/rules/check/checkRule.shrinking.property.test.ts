@@ -738,6 +738,45 @@ describe('Property 20: Shrinking never ends with a larger scenario, fixed exampl
     expect(broken.expected).toEqual({ kind: 'observed', value: { kind: 'number', value: 100 } });
   });
 
+  it('Resort: a kept swap is built on, so two swaps in turn reach the fewest rows moved', async () => {
+    // Rows yellow, amber, blue, red; the output changes whenever the first row is neither yellow
+    // nor red, and a break moves at least two rows. Reversed (red first) holds; ascending (amber,
+    // blue, red, yellow) breaks and moves every row in one cycle. One swap from there leaves three
+    // rows moved; only a second swap made on the kept first one reaches two. A pass that never
+    // keeps a swap ends with three (PR #60 mutant S4: the three-row case above reaches its best in
+    // one swap).
+    const textCell = (address: string, value: string): CellModel => ({ address, kind: 'constant', value: { type: 'text', value } });
+    const cells = ['A1', 'A2', 'A3', 'A4'];
+    const load = ['yellow', 'amber', 'blue', 'red'];
+    const model = modelOf([...cells.map((a, i) => textCell(a, load[i] as string)), formula('C1', 'A1')]);
+    const spec: RuleSpec = { kind: 'unchanged', pattern: 'resort', watched: cellRef('C1'), sortBlock: { sheet: SHEET, range: 'A1:A4' } };
+    const fn: SheetFunction = {
+      rows: [
+        { when: [{ sheet: SHEET, address: 'A1', value: 'yellow' }], then: [num(100)] },
+        { when: [{ sheet: SHEET, address: 'A1', value: 'red' }], then: [num(100)] },
+      ],
+      otherwise: [num(101)],
+    };
+    const port = new FakeScenarioPort({ fn });
+    const result = await checkRule(
+      depsFor(port, { kind: 'resort', model, spec, fn, budget: 40, cap: 40, slotAddresses: cells, loads: [] }),
+      { id: 1, revision: 1, spec },
+    );
+    if (result === 'stale' || result === 'engineFailed') throw new Error(`unexpected ${result}`);
+    expect(result.status).toBe('broken');
+    const broken = result.broken;
+    if (broken === undefined) throw new Error('a Broken result has no broken detail');
+    // The example is not vacuous: the first break moved every row.
+    const shapes = port.log.map((r) => cells.map((a) => r.inputs.find((x) => x.address === a)?.value ?? null));
+    const firstBreak = shapes.find((s) => s[0] !== null && s[0] !== 'yellow' && s[0] !== 'red');
+    expect(firstBreak).toEqual(['amber', 'blue', 'red', 'yellow']);
+    // The fewest rows a break can move is two, and the report moves exactly two.
+    const reported = cells.map((a) => broken.inputs.find((i) => i.cell.address === a)?.value);
+    expect(reported.filter((v, i) => v !== load[i])).toHaveLength(2);
+    expect(['yellow', 'red']).not.toContain(reported[0]);
+    expect([...reported].sort()).toEqual([...load].sort());
+  });
+
   /** An offsetting rule on base 0 to 6 (load 0) and refund amounts 1 to 4, breaking when R >= 2. */
   function offsettingCase(derived: number): Case {
     return {
