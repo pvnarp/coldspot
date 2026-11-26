@@ -309,7 +309,7 @@ Conventions that apply to every task:
     - Unit tests with the fake port: a Bounds break at one cell; a Totals break; an empty Row_Cell counted as 0; an error Row_Cell; no break gives Holds; the shrunk result has fewer changed cells than the first break.
     - _Requirements: 7.7, 9.6, 9.7, 11.1, 13.7, 13.8_
 
-  - [ ] 16.6 Implement the Unchanged path for the Resort_Pattern
+  - [x] 16.6 Implement the Unchanged path for the Resort_Pattern
     - In `checkRule.ts`, add the Resort probes (the Reference is the Baseline_Run) stopping at the first break, then `shrinkScenario` with the swap pass. The expected value is the Reference and the actual value is the changed output.
     - Unit tests with the fake port: a break on one arrangement; a block with all rows equal (one arrangement, no probe); a space smaller than the budget tried once each; a break reduced by swaps.
     - _Requirements: 7.8, 8.6, 9.8, 11.1, 13.4_

@@ -3,17 +3,17 @@
 //
 // This task covers the binding check, the Baseline_Run, a rejection, an engine failure, a cannot-test
 // result in the baseline, a break in the baseline (Direction, Bounds and Totals) and a stale rule.
-// The probe loops of tasks 16.6 and 16.7 are not here yet: until they are added, an Unchanged rule
+// The probe loop of task 16.7 (Offsetting) is not here yet: until it is added, an Offsetting rule
 // whose Baseline_Run is clean ends as Holds with `scenariosTried` 1, which is not a
-// claim that any probe ran. The Direction path (task 16.4) and the Bounds and Totals paths (task
-// 16.5) are built. An exception is not caught here (task 18.2).
+// claim that any probe ran. The Direction path (task 16.4), the Bounds and Totals paths (task
+// 16.5) and the Resort path (task 16.6) are built. An exception is not caught here (task 18.2).
 
 import type { ScenarioRejection } from '../../model/rejections';
 import type { CellResult, OutputCell, ScenarioRequest } from '../../model/results';
 import { validateBinding } from '../binding/validate';
 import { cannotTestCells, toObserved } from '../compare/observed';
 import type { Observed } from '../compare/observed';
-import { judgeBounds, judgeDirectionOutput, judgeTotals } from '../compare/judge';
+import { judgeBounds, judgeDirectionOutput, judgeTotals, judgeUnchanged } from '../compare/judge';
 import type { Judgement } from '../compare/judge';
 import { findBreakingPair, narrowPair } from '../narrow/direction';
 import type { ProbePoint } from '../narrow/direction';
@@ -161,6 +161,10 @@ export async function checkRule(
     return boundsTotalsPath({ ctx, base, tried }, binding);
   }
 
+  if (binding.kind === 'resort') {
+    return resortPath({ ctx, base, tried }, binding, observedAt(results, 0));
+  }
+
   return {
     ...base,
     status: resolveStatus({ bindingFailed: false, rejected: false, cantTest: false, broken: false }),
@@ -246,6 +250,52 @@ async function runProbes(
     if (onProbe(probe, sent.outcome.results) === 'stop') return undefined;
   }
   return undefined;
+}
+
+/**
+ * Unchanged, Resort_Pattern (task 16.6; design, "Check of one rule" step 4 and N2). The Baseline_Run
+ * is the Reference. Each arrangement of the Sort_Block is a probe, judged with `judgeUnchanged`
+ * against the Reference. The first break is shrunk by the reset and swap passes. The expected value
+ * is the Reference and the actual value is the changed output. A block whose rows are all equal has
+ * one arrangement, so the stream is empty and the rule holds with no probe.
+ */
+async function resortPath(
+  env: PathEnv,
+  binding: Extract<ResolvedBinding, { kind: 'resort' }>,
+  reference: Observed,
+): Promise<Early> {
+  const { ctx } = env;
+  const outputs: OutputCell[] = [{ sheet: binding.watched.sheet, address: binding.watched.address }];
+  const judgeOne = (answer: readonly CellResult[]): Judgement | 'cannotTest' => {
+    if (cannotTestCells(outputs, answer).length > 0) return 'cannotTest';
+    return judgeUnchanged(observedAt(answer, 0), reference);
+  };
+  const found: { scenario?: Scenario; judgement?: BrokenJudgement } = {};
+
+  const halt = await runProbes(ctx, binding, outputs, (probe, answer) => {
+    if (!('slots' in probe)) throw new Error('internal: a resort rule got a pair');
+    const judgement = judgeUnchanged(observedAt(answer, 0), reference);
+    if (!judgement.broken) return 'continue';
+    found.scenario = probe;
+    found.judgement = judgement;
+    return 'stop';
+  });
+  if (halt !== undefined) return haltResult(env, halt);
+  if (found.scenario === undefined || found.judgement === undefined) return holdsResult(env);
+
+  const shrunk = await shrinkScenario(ctx, binding, found.scenario, { outputs, judge: judgeOne }, found.judgement);
+  if (shrunk.kind !== 'shrunk') return haltResult(env, shrunk);
+
+  return brokenResult(env, {
+    cell: binding.watched,
+    inputs: binding.block.cells.map((cell, i) => ({
+      cell,
+      value: shrunk.scenario.slots[i] as Slot,
+    })),
+    expected: shrunk.judgement.expected,
+    actual: shrunk.judgement.actual,
+    ...(shrunk.note === undefined ? {} : { note: shrunk.note }),
+  });
 }
 
 /**
