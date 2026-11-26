@@ -452,7 +452,7 @@ Conventions that apply to every task:
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 22. Sample workbooks and their manifest entries (CR-4)
+- [x] 22. Sample workbooks and their manifest entries (CR-4)
   - [x] 22.1 Verify that each sample's description shows under its label (CR-4, part one)
     - On main, `src/app/SampleList.tsx` already renders each manifest entry's `description` in a paragraph under the button, next to the label "Invented test material". Read it to confirm, and change it only if a check below fails. No manifest entry is added here.
     - Component tests (Testing Library, jsdom), added only where spec 1's tests do not already cover the point (name the spec 1 test that does): every sample shows its label and its description; the label text is unchanged; a long description does not remove the label.
@@ -469,23 +469,23 @@ Conventions that apply to every task:
     - Unit tests: spec 1's manifest test still passes with the new entries; every file exists; each new entry is labelled invented test material; the two commission descriptions hold the document description and the date read; no `PENDING` cell remains; `NEW_SAMPLE_IDS` and `WidenedSampleId` no longer exist; the two commission entries bind the same cells (the rules built from `AI_BUILT_CELLS` and `CORRECT_CELLS` are equal values, as Requirement 18, criterion 1 says, since the correct sheet has the same sheet name and cell addresses as the AI-built sheet) and use the same two probe ranges.
     - _Requirements: 18.1, 18.2, 18.21_
 
-- [ ] 23. The Rules_Panel (`src/app`)
-  - [ ] 23.1 Implement the rules hook (`src/app/useRules.ts`)
+- [x] 23. The Rules_Panel (`src/app`)
+  - [x] 23.1 Implement the rules hook (`src/app/useRules.ts`)
     - Bind the `rulesState` reducer to React. Feed it `workbookChanged` from the loaded workbook's `model` identity and `sampleId`, read `phase` and `findings` from the workbook state, build a `CellIndex` from the model, create the `CheckDeps` (the `enginePort` of task 16.1, the clock of task 13.4, `isCurrent` from the store, `untilNotLoading` from `phase`, `isLoading` from `phase`, `isCheckCurrent` from the store (false once the workbook is replaced or the Check ended)), start `runCheck` only from the `checkStarted` call that the button makes, and expose add, change, remove and start functions. No Check starts on load, on add or on change.
     - Component tests with fake workers: loading a sample adds its Bundled_Rules and starts no Check; a user file adds none; a rejected open keeps rules; pressing start runs one Check; add, change and remove never start one.
     - _Requirements: 3.4, 3.5, 3.7, 5.2, 6.8, 15.1_
 
-  - [ ] 23.2 Implement the rule editor (`src/app/RuleEditor.tsx`)
+  - [x] 23.2 Implement the rule editor (`src/app/RuleEditor.tsx`)
     - A form to add and change a rule: a kind choice (Unchanged with its two patterns, Direction, Bounds, Totals) and the parameter fields of that kind, with cell and range text fields, a Probe_Range (min, max, resolution) field for each cell that needs one with no default value, and a remove button. It offers no add while no workbook is loaded. It sends the entered text to the hook unchanged; validation is the job of `validateBinding`, so a bad entry shows as Not_Run after a Check and never as a status while editing.
     - Component tests: every kind and pattern shows its fields; no Probe_Range field has a default value; add is disabled with no workbook; a changed rule calls change once; remove calls remove once; a Bundled_Rule can be changed and removed.
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 3.1, 3.2, 3.8_
 
-  - [ ] 23.3 Implement the result view component (`src/app/RuleResultView.tsx`)
+  - [x] 23.3 Implement the result view component (`src/app/RuleResultView.tsx`)
     - Render the plain structure that `buildRuleView` returns: sentence, status (the label "Can't test" for Can't_Test, "Not checked yet" with no status for a rule with no result), the Holds text, the Broken lines, the Can't test cells, the Not_Run reasons and the Lookup_Warning notes. Render the text as given, with no extra wording that claims a pass.
     - Component tests: each status renders its exact text; no element says "passed" or "verified"; the Not_Narrowed_Note sits beside the Breaking_Input; a Lookup_Warning note renders beside the status.
     - _Requirements: 12.7, 12.8, 12.9, 12.10, 13.1, 13.10, 13.12, 14.1, 16.3_
 
-  - [ ] 23.4 Implement the Rules_Panel and mount it (`src/app/RulesPanel.tsx`, `src/app/App.tsx`)
+  - [x] 23.4 Implement the Rules_Panel and mount it (`src/app/RulesPanel.tsx`, `src/app/App.tsx`)
     - Create `RulesPanel.tsx`: the list in order added with Bundled_Rules first, one `RuleResultView` per rule, the editor, the "Check rules" button (shown only while a workbook is loaded, at least one rule exists and no Check is running), the text that there are no rules to check when there are none, and while a Check runs the text "{finished} of {total} rules" with the name of the running rule and no second start and no cancel. Keep it separate from the `FindingsPanel`: it shows no Rule_Result in the Findings panel, and it does not change a Finding. When every rule of a Check Holds, show no flag. In `src/app/App.tsx`, mount `<RulesPanel/>` with `useRules` (CR-3, second part).
     - Component tests: no rules shows the message and no button; the button appears with a rule and disappears while a Check runs; progress text; a second press is not possible; no cancel control exists; results appear only in this panel; a clean Check shows no Broken, Can't test or Not_Run result; rules are listed in the right order.
     - _Requirements: 3.10, 3.11, 6.1, 6.2, 6.5, 6.7, 6.8, 6.10, 14.3, 14.4, 16.1_
