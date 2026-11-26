@@ -102,7 +102,8 @@ export function makeRng(seed: readonly [number, number, number, number]): Rng {
 
   const nextBelow = (n: bigint): bigint => {
     if (n <= 0n) throw new RangeError('nextBelow needs n above 0');
-    if (n === 1n) return 0n;
+    // No shortcut for n of 1: every draw takes its bitLength(n) + 64 bits, as Decision R7 says,
+    // so the stream moves the same way for every n (PR #58 review round 1, should fix 1).
     const bits = bitLength(n) + 64;
     const words = Math.ceil(bits / 32);
     let acc = 0n;
