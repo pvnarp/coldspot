@@ -45,8 +45,10 @@ interface IssueRecord {
   detail?: string;
 }
 
-// Collects issues. An item is one parameter and one subject, so a second reason for the same item
-// joins its issue instead of making another (Requirement 4, criterion 16).
+// Collects issues. An item is one parameter, one position in it (a list entry or an expanded cell)
+// and one subject, so a second reason for the same item joins its issue instead of making another
+// (Requirement 4, criterion 16), and the same cell named twice in a list stays two items (PR #45
+// review round 1, blocking 4).
 class Issues {
   private readonly records = new Map<string, IssueRecord>();
 
@@ -55,7 +57,7 @@ class Issues {
   }
 
   add(rank: number, order: number, parameter: string, subject: string, code: BindingReasonCode, detail?: string): void {
-    const key = `${rank}\u0000${subject}`;
+    const key = `${rank}\u0000${order}\u0000${subject}`;
     const found = this.records.get(key);
     if (found !== undefined) {
       found.codes.add(code);
@@ -138,7 +140,9 @@ function readTarget(
   const key = sheetKey(sheet);
   const name = index.sheetNameOf(key);
   const rect = readRect(text);
-  const rectOk = rect !== null && (rangeAllowed || rectSize(rect) === 1);
+  // A single-cell parameter is written as exactly one cell, so `A1:A1` is a range there
+  // (Requirement 4, criteria 2 and 4; PR #45 review round 1, blocking 2).
+  const rectOk = rect !== null && (rangeAllowed || !text.includes(':'));
   if (name === undefined) issues.add(slot.rank, order, slot.parameter, label, 'unknown_sheet');
   if (!rectOk) issues.add(slot.rank, order, slot.parameter, label, 'invalid_address');
   if (name === undefined || !rectOk || rect === null) return undefined;
@@ -222,15 +226,17 @@ function resolveNumericCell(issues: Issues, index: CellIndex, slot: Place, input
   return load === undefined ? undefined : { cell, load };
 }
 
-// An Input_Cell with its probe. A missing probe is rejected with the cell named.
+// An Input_Cell with its probe. A missing probe is rejected with the cell named, beside any other
+// reason the cell has (PR #45 review round 1, blocking 3).
 function resolveInput(issues: Issues, index: CellIndex, slot: Place, input: InputSpec): ResolvedInput | undefined {
-  const numeric = resolveNumericCell(issues, index, slot, input.cell);
-  if (numeric === undefined) return undefined;
+  const cell = resolveWatched(issues, index, slot, input.cell);
+  const load = cell === undefined ? undefined : numericLoad(issues, slot, 0, cell, index.entryAt(sheetKey(cell.sheet), cell.address));
   if (input.probe === undefined) {
-    issues.add(slot.rank, 0, slot.parameter, cellLabel(numeric.cell), 'probe_range_missing');
-    return undefined;
+    const subject = cell === undefined ? written(input.cell.sheet, input.cell.address) : cellLabel(cell);
+    issues.add(slot.rank, 0, slot.parameter, subject, 'probe_range_missing');
   }
-  return { cell: numeric.cell, load: numeric.load, probe: copyProbe(input.probe) };
+  if (cell === undefined || load === undefined || input.probe === undefined) return undefined;
+  return { cell, load, probe: copyProbe(input.probe) };
 }
 
 // ---- Lists of cells ----
@@ -245,8 +251,10 @@ const ENTRY_STRIDE = 2000;
 const LIST_LEVEL = Number.MAX_SAFE_INTEGER;
 
 // A list of ranges, each with its own sheet (and probe, for an input list). Count pass first, by
-// rectangle size. Only a list that fits in 1,000 cells is expanded (Requirement 4, criterion 5).
-// Every bad entry and cell gets its own issue. Undefined when anything in the list is rejected.
+// the size of each written rectangle, also on an unknown sheet. Only a list that fits in 1,000
+// cells is expanded (Requirement 4, criterion 5). Every bad entry and cell gets its own issue, and
+// an entry that is not expanded is named as written, with its missing probe (PR #45 review round
+// 1, blocking 3 and 6). Undefined when anything in the list is rejected.
 function resolveList(
   issues: Issues,
   index: CellIndex,
@@ -257,15 +265,27 @@ function resolveList(
   const before = issues.count;
   const targets: Array<{ entry: number; target: Target; probe?: ProbeRangeInput }> = [];
   let total = 0;
+  const missingProbe = (i: number, entry: { target: RangeInput }): void => {
+    issues.add(slot.rank, i * ENTRY_STRIDE, slot.parameter, written(entry.target.sheet, entry.target.range), 'probe_range_missing');
+  };
   entries.forEach((entry, i) => {
+    const rect = readRect(entry.target.range);
+    if (rect !== null) total += rectSize(rect);
     const target = readTarget(issues, index, slot, i * ENTRY_STRIDE, entry.target.sheet, entry.target.range, true);
-    if (target === undefined) return;
-    total += rectSize(target.rect);
+    if (target === undefined) {
+      if (kind === 'input' && entry.probe === undefined) missingProbe(i, entry);
+      return;
+    }
     targets.push(entry.probe === undefined ? { entry: i, target } : { entry: i, target, probe: entry.probe });
   });
   if (total > MAX_RANGE_CELLS) {
-    const subject = entries.length === 1 ? written(entries[0]?.target.sheet ?? '', entries[0]?.target.range ?? '') : 'the list';
-    issues.add(slot.rank, LIST_LEVEL, slot.parameter, subject, 'too_many_cells', String(total));
+    // A list of one entry is that entry, so its reasons join one issue.
+    const single = entries.length === 1;
+    const subject = single ? written(entries[0]?.target.sheet ?? '', entries[0]?.target.range ?? '') : 'the list';
+    issues.add(slot.rank, single ? 0 : LIST_LEVEL, slot.parameter, subject, 'too_many_cells', String(total));
+    if (kind === 'input') {
+      for (const { entry, probe } of targets) if (probe === undefined) missingProbe(entry, entries[entry] ?? { target: { sheet: '', range: '' } });
+    }
     return undefined;
   }
   const cells: ListCell[] = [];
@@ -319,15 +339,19 @@ function resolveRowCells(
 function resolveBlock(issues: Issues, index: CellIndex, slot: Place, input: RangeInput): ResolvedBlock | undefined {
   const before = issues.count;
   const target = readTarget(issues, index, slot, 0, input.sheet, input.range, true);
-  if (target === undefined) return undefined;
-  const { rect } = target;
+  // The row count and the size come from the written rectangle, also on an unknown sheet (PR #45
+  // review round 1, blocking 6).
+  const rect = readRect(input.range);
+  if (rect === null) return undefined;
+  const label = written(input.sheet, input.range);
   const rows = rect.row2 - rect.row1 + 1;
   const cols = rect.column2 - rect.column1 + 1;
-  if (rows < 2) issues.add(slot.rank, 0, slot.parameter, target.label, 'too_few_rows');
+  if (rows < 2) issues.add(slot.rank, 0, slot.parameter, label, 'too_few_rows');
   if (rectSize(rect) > MAX_RANGE_CELLS) {
-    issues.add(slot.rank, 0, slot.parameter, target.label, 'too_many_cells', String(rectSize(rect)));
+    issues.add(slot.rank, 0, slot.parameter, label, 'too_many_cells', String(rectSize(rect)));
     return undefined;
   }
+  if (target === undefined) return undefined;
   const expanded = expandRange(target.key, target.text);
   if (!expanded.ok) return undefined;
   const cells: ResolvedCell[] = [];
@@ -418,10 +442,19 @@ function resolveSpec(spec: RuleSpec, index: CellIndex, issues: Issues): Resolved
 // binding even when part 1 rejected some of its cells (Requirement 4, criterion 16). An item that
 // part 1 also rejected gets the same subject, so its reasons join one issue.
 
-/** One cell of the rule as the cross checks see it. `id` is left out when the cell does not resolve. */
+/** Where an item sits: its sheet key and its rectangle. */
+interface Area {
+  key: string;
+  rect: Rect;
+}
+
+/**
+ * One item of the rule as the cross checks see it: a cell, or an entry named as written when it is
+ * not expanded. `area` is left out when the text does not read as a rectangle.
+ */
 interface Item {
   subject: string;
-  id?: string;
+  area?: Area;
   order: number;
 }
 
@@ -432,43 +465,56 @@ interface Placed {
   item: Item;
 }
 
-const cellId = (key: string, address: string): string => `${key}\u0000${address}`;
+// Two items share a cell when their rectangles meet on one sheet. An entry that is not expanded is
+// compared by its written rectangle, so an overlap is found without building the cells (PR #45
+// review round 1, blocking 1 and 6).
+function overlaps(a: Item, b: Item): boolean {
+  if (a.area === undefined || b.area === undefined || a.area.key !== b.area.key) return false;
+  const p = a.area.rect;
+  const q = b.area.rect;
+  return p.column1 <= q.column2 && q.column1 <= p.column2 && p.row1 <= q.row2 && q.row1 <= p.row2;
+}
 
 // One cell, read silently. A cell that does not resolve is named as written.
 function silentCell(index: CellIndex, input: CellInput): Item {
   const key = sheetKey(input.sheet);
   const name = index.sheetNameOf(key);
-  const rect = readRect(input.address);
-  if (name === undefined || rect === null || rectSize(rect) !== 1) {
-    return { subject: written(input.sheet, input.address), order: 0 };
-  }
-  const address = formatCellAddress(rect.column1, rect.row1);
-  return { subject: cellLabel({ sheet: name, address }), id: cellId(key, address), order: 0 };
+  const rect = input.address.includes(':') ? null : readRect(input.address);
+  if (rect === null) return { subject: written(input.sheet, input.address), order: 0 };
+  const area = { key, rect };
+  if (name === undefined) return { subject: written(input.sheet, input.address), area, order: 0 };
+  return { subject: cellLabel({ sheet: name, address: formatCellAddress(rect.column1, rect.row1) }), area, order: 0 };
 }
 
-// The cells of a list, read silently, one array per entry. Expanded only when every entry reads and
-// the whole list fits in 1,000 cells; otherwise an entry stands for itself as written.
+// A rectangle read silently, with its area when the text reads.
+function silentRange(range: RangeInput, order: number): Item {
+  const rect = readRect(range.range);
+  const subject = written(range.sheet, range.range);
+  return rect === null ? { subject, order } : { subject, area: { key: sheetKey(range.sheet), rect }, order };
+}
+
+// The cells of a list, read silently, one array per entry. Expanded only when the entry reads and
+// the whole list fits in 1,000 cells, counted as in part 1; otherwise an entry stands for itself
+// as written, with its written rectangle.
 function silentList(index: CellIndex, ranges: readonly RangeInput[]): Item[][] {
-  const reads = ranges.map((range) => {
+  let total = 0;
+  for (const range of ranges) {
+    const rect = readRect(range.range);
+    if (rect !== null) total += rectSize(rect);
+  }
+  return ranges.map((range, i): Item[] => {
     const key = sheetKey(range.sheet);
     const name = index.sheetNameOf(key);
-    const rect = readRect(range.range);
-    return { key, name, rect };
-  });
-  let total = 0;
-  for (const read of reads) if (read.name !== undefined && read.rect !== null) total += rectSize(read.rect);
-  return ranges.map((range, i): Item[] => {
-    const read = reads[i];
-    const asWritten: Item[] = [{ subject: written(range.sheet, range.range), order: i * ENTRY_STRIDE }];
-    if (read === undefined || read.name === undefined || read.rect === null || total > MAX_RANGE_CELLS) return asWritten;
-    const expanded = expandRange(read.key, range.range);
+    const asWritten = [silentRange(range, i * ENTRY_STRIDE)];
+    if (name === undefined || total > MAX_RANGE_CELLS) return asWritten;
+    const expanded = expandRange(key, range.range);
     if (!expanded.ok) return asWritten;
-    const name = read.name;
-    return expanded.cells.map((address, position) => ({
-      subject: cellLabel({ sheet: name, address }),
-      id: cellId(read.key, address),
-      order: i * ENTRY_STRIDE + position,
-    }));
+    return expanded.cells.map((address, position): Item => {
+      const parsed = parseCellAddress(address);
+      const item: Item = { subject: cellLabel({ sheet: name, address }), order: i * ENTRY_STRIDE + position };
+      if (parsed.ok) item.area = { key, rect: { column1: parsed.column, row1: parsed.row, column2: parsed.column, row2: parsed.row } };
+      return item;
+    });
   });
 }
 
@@ -488,34 +534,33 @@ function checkProbe(
   const add = (code: BindingReasonCode): void => issues.add(rank, item.order, parameter, item.subject, code);
   if (![probe.min, probe.max, probe.resolution].every(Number.isFinite)) add('non_finite_number');
   if (probe.min > probe.max) add('min_above_max');
-  if (probe.resolution <= 0) add('resolution_not_positive');
+  // NaN is not above zero either (PR #45 review round 1, blocking 7).
+  if (!(probe.resolution > 0)) add('resolution_not_positive');
   if (isRefundAmount && probe.min < 0) add('negative_refund_amount');
 }
 
-// A cell that appears twice among the given cells is listed once, at its second place.
+// An item that shares a cell with an earlier item of the same list is a duplicate, at its own place.
+// The same cell or rectangle named a third time is not reported again: the reason names the cell
+// once, at its second appearance (task 8.4 as Kiro read it).
 function checkDuplicates(issues: Issues, cells: readonly Placed[]): void {
-  const seen = new Set<string>();
   const reported = new Set<string>();
-  for (const { rank, parameter, item } of cells) {
-    if (item.id === undefined) continue;
-    if (!seen.has(item.id)) {
-      seen.add(item.id);
-    } else if (!reported.has(item.id)) {
-      reported.add(item.id);
+  cells.forEach(({ rank, parameter, item }, i) => {
+    const { area } = item;
+    if (area === undefined) return;
+    const same = `${area.key}\u0000${area.rect.column1},${area.rect.row1},${area.rect.column2},${area.rect.row2}`;
+    if (reported.has(same)) return;
+    if (cells.slice(0, i).some((earlier) => overlaps(earlier.item, item))) {
+      reported.add(same);
       issues.add(rank, item.order, parameter, item.subject, 'duplicate_cell');
     }
-  }
+  });
 }
 
-// A cell of `cells` that is also one of `against` is listed once, on its own parameter.
+// An item of `cells` that shares a cell with one of `against` is listed on its own parameter, each
+// item for itself (PR #45 review round 1, blocking 5).
 function checkUsedTwice(issues: Issues, cells: readonly Placed[], against: readonly Placed[]): void {
-  const ids = new Set<string>();
-  for (const { item } of against) if (item.id !== undefined) ids.add(item.id);
-  const reported = new Set<string>();
   for (const { rank, parameter, item } of cells) {
-    if (item.id === undefined || !ids.has(item.id) || reported.has(item.id)) continue;
-    reported.add(item.id);
-    issues.add(rank, item.order, parameter, item.subject, 'cell_used_twice');
+    if (against.some((other) => overlaps(item, other.item))) issues.add(rank, item.order, parameter, item.subject, 'cell_used_twice');
   }
 }
 
@@ -527,7 +572,12 @@ function checkBound(issues: Issues, rank: number, parameter: string, value: numb
 function crossChecks(spec: RuleSpec, index: CellIndex, issues: Issues): void {
   switch (spec.kind) {
     case 'unchanged': {
-      if (spec.pattern === 'resort') return;
+      if (spec.pattern === 'resort') {
+        // The cells of the Sort_Block are the pattern's Input_Cells (glossary, Rule_Cell_Order).
+        const watched = place(0, 'watched', [silentCell(index, spec.watched)]);
+        checkUsedTwice(issues, watched, place(1, 'sortBlock', [silentRange(spec.sortBlock, 0)]));
+        return;
+      }
       const watched = place(0, 'watched', [silentCell(index, spec.watched)]);
       const base = place(1, 'base', [silentCell(index, spec.base.cell)]);
       const refund = place(2, 'refund', [silentCell(index, spec.refund)]);

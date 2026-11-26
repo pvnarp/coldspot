@@ -203,7 +203,9 @@ describe('validateBinding part 1: lists of cells', () => {
       kind: 'totals',
       total: { sheet: 'Sheet1', address: 'C1' },
       rows: [{ sheet: 'Sheet1', range: 'A1:A1001' }],
-      inputs: [entry('Sheet1', 'A1')],
+      // The input is B1, not A1: A1 is inside the Row_Cell range, which broke Requirement 4,
+      // criterion 11, now found without expanding the range (PR #45 review round 1, blocking 6).
+      inputs: [entry('Sheet1', 'B1')],
     };
     const issues = issuesOf(validateBinding(spec, index));
     expect(issues).toHaveLength(1);
@@ -240,10 +242,10 @@ describe('validateBinding part 1: lists of cells', () => {
 });
 
 describe('validateBinding part 1: Sort_Block', () => {
-  const resort = (sheet: string, range: string): RuleSpec => ({
+  const resort = (sheet: string, range: string, watched = 'C1'): RuleSpec => ({
     kind: 'unchanged',
     pattern: 'resort',
-    watched: { sheet: 'Sheet1', address: 'C1' },
+    watched: { sheet: 'Sheet1', address: watched },
     sortBlock: { sheet, range },
   });
 
@@ -267,7 +269,10 @@ describe('validateBinding part 1: Sort_Block', () => {
   });
 
   it('rejects formula, empty and error cells with their reasons', () => {
-    const issues = issuesOf(validateBinding(resort('Sheet1', 'C1:F2'), index));
+    // The watched cell is G3, not the default C1: C1 is inside the block, and the block's cells are
+    // the Resort pattern's Input_Cells, so C1 broke Requirement 4, criterion 11 (PR #45 review
+    // round 1, blocking 1).
+    const issues = issuesOf(validateBinding(resort('Sheet1', 'C1:F2', 'G3'), index));
     expect(issues.map((i) => [i.subject, [...i.reasons]])).toEqual([
       ['Sheet1!C1', ['formula_cell']],
       ['Sheet1!D1', ['empty_cell']],
