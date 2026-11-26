@@ -536,7 +536,7 @@ Conventions that apply to every task:
     - Create `src/rules/bundled/plantedSweep.test.ts`: outside any Check, run every member of the planted Direction rule's deal grid (min 0, max 200,000, resolution 1) through the Formula_Engine with the in-process port, for both planted copies. Assert exactly one adjacent Breaking_Pair, 100,000 and 100,001, in the planted copy, and none in the clean copy, with the same rule and Probe_Range for both. This is a slow test. Report its run time. The sweep stays in `npm test`: Requirements 20.1 and 20.2 need it there. If it takes more than 60 seconds in the container, stop and ask the owner. Do not exclude it from the Vitest config, add a `test:sweep` script, or change the Probe_Range or the assertions.
     - _Requirements: 18.16, 18.17, 18.18_
 
-  - [ ] 27.3 Validate each bundled rule against its sample, and check the manifest labels
+  - [x] 27.3 Validate each bundled rule against its sample, and check the manifest labels
     - Runs only once the sample files of task 22.2 exist. It cannot be run before the sheets are built, and must not be reported as passing until it ran.
     - This is the part of Property 32 that waits for the sample sheets. The property test of task 20.3 covers the rest, and in the owner's order it runs after this group, so this task does not depend on it. Create `src/rules/bundled/bundledSamples.test.ts`: each of the four bundled rules passes `validateBinding` against its own sample; each of the four manifest entries is labelled invented test material; the two commission entries carry the Source_Plan description and the date it was read; the planted pair's table has three tiers.
     - _Requirements: 5.7, 18.1, 18.2_
