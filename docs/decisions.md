@@ -18,6 +18,12 @@ Decided by Claude under the owner's standing go-ahead, Nov 25.
 - **Property 9 (round 1, blocking 3, should fix 2 and 3).** Degenerate grids now check the double at every position. Every grid also checks a value between each pair of members, and 0.1 + 0.2 against 0.3. Two new properties cover a refund range with no series point above 0, and 2^53 + 1 positions.
 - **Property 13 (round 1, blocking 4, should fix 4 and 5).** The test now counts the arrangements tried against an independent multinomial: every changed arrangement once, up to the budget. Blocks of seven or eight distinct rows pass `ENUM_LIMIT`, so the draw path runs. A mutant draw that never shuffled passed until those blocks were added. Values include 10, -1, 2.5 and letters with accents. Blocks sit on another sheet at an offset. Each request must assign exactly the changed cells, compared by full cell identity.
 - **The checks were run.** Fifteen mutants of the code under test were each run against its test, and each failed it. They include the cases Codex named.
+- **Round 2: the test inputs stay valid (round 2, blocking 1 to 3, should fix 1 and 2).**
+  - **Drawn Resort counts.** A drawn Resort space may stop at its draw cap, so the property holds it only to the budget. Three fixed blocks of seven or eight distinct rows must give 200 distinct changed arrangements. The mutant draw that never shuffles fails them. That check covers three blocks, not a property.
+  - **Seed inputs.** Seed changes now move a cell to a sheet key no cell uses, and widen a Sort_Block by a column. Value changes now give only offsetting loads the validator gives: `loadDerived` is the rebooking load exactly when the refund load is its negative and above 0.
+  - **Assignment order.** Resort assignments are compared in any order.
+
+  Three more mutants each failed their test. My own review replaced a third Codex round.
 
 ## 2026-11-26: PR #57 review calls
 
