@@ -232,7 +232,7 @@ Conventions that apply to every task:
     - Unit tests with a fake clock and fake port: a cached request is not sent twice; a stale check sends nothing; a run while `phase` is loading waits; a second concurrent send throws; a yield happens at 50 ms and not before; counters stay separate.
     - _Requirements: 6.6, 7.3, 8.3, 8.5, 15.3_
 
-  - [ ] 13.5 Add the fake scenario port and sheet functions
+  - [x] 13.5 Add the fake scenario port and sheet functions
     - Create `src/testing/fakeScenarioPort.ts` (`FakeScenarioPort`: answers from an `arbSheetFunction`, logs every request in order, can reject, fail the engine, return cannot-test at a chosen run, or answer late) and add `arbSheetFunction` (a piecewise table over the input slots giving numbers, errors, text or cannot-test, as plain data so it shrinks) to `src/testing/arbRules.ts`.
     - Unit tests: the same request gives the same answer; the log keeps order; each injected failure fires at the chosen run only; a table function shrinks to fewer rows in a hand-made counterexample.
     - _Requirements: 8.3_

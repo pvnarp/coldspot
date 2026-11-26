@@ -2,6 +2,9 @@ import fc from 'fast-check';
 import { formatColumn } from '../model/address';
 import { buildCellIndex, sheetKey } from '../rules/cellIndex';
 import type { CellIndex } from '../rules/cellIndex';
+import type { CellResult, InputAssignment } from '../model/results';
+import type { ErrorCode } from '../model/findings';
+import type { SheetFunction, SheetFunctionRow } from './fakeScenarioPort';
 import type { CellModel, ConstantValue, WorkbookModel } from '../model/workbook';
 import type {
   BindingReasonCode,
@@ -657,4 +660,43 @@ export const arbFaultyRule: fc.Arbitrary<FaultyRuleCase> = arbRule.chain(({ mode
       }
       return { model, index, valid: spec, faulty, faults: codes };
     });
+});
+
+// A sheet function (task 13.5): a piecewise table over a few input slots, giving numbers, errors,
+// text or cannot-test. Plain data, so a failing table shrinks to fewer rows and simpler answers.
+const SHEET_FUNCTION_ERRORS: readonly ErrorCode[] = ['#DIV/0!', '#N/A', '#VALUE!', '#REF!', '#NUM!'];
+
+const arbCellResult: fc.Arbitrary<CellResult> = fc.oneof(
+  { arbitrary: arbFinite.map((value): CellResult => ({ kind: 'value', value })), weight: 6 },
+  {
+    arbitrary: fc.constantFrom(...SHEET_FUNCTION_ERRORS).map((code): CellResult => ({ kind: 'error', code })),
+    weight: 1,
+  },
+  {
+    arbitrary: fc.constantFrom('x', 'Y', '').map((value): CellResult => ({ kind: 'value', value })),
+    weight: 1,
+  },
+  {
+    arbitrary: fc.constant<CellResult>({ kind: 'cannotTest', reasons: [{ type: 'unparsable' }] }),
+    weight: 1,
+  },
+);
+
+const arbSlotAssignment: fc.Arbitrary<InputAssignment> = fc.record({
+  sheet: fc.constantFrom('Sheet1', 'Sheet2'),
+  address: fc.constantFrom('A1', 'B1', 'C2'),
+  value: fc.oneof(fc.integer({ min: -3, max: 3 }), fc.constantFrom('x', true, false, null)),
+});
+
+const arbAnswers: fc.Arbitrary<CellResult[]> = fc.array(arbCellResult, { minLength: 1, maxLength: 3 });
+
+export const arbSheetFunction: fc.Arbitrary<SheetFunction> = fc.record({
+  rows: fc.array(
+    fc.record({
+      when: fc.array(arbSlotAssignment, { maxLength: 2 }),
+      then: arbAnswers,
+    }) as fc.Arbitrary<SheetFunctionRow>,
+    { maxLength: 6 },
+  ),
+  otherwise: arbAnswers,
 });
