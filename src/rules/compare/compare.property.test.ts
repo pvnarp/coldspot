@@ -12,7 +12,7 @@
  * Number pairs are often drawn one tolerance step apart, around zero, at large magnitudes and
  * at -0, and Totals rows include sums that overflow (PR #59 review round 1, blocking 1 and 2).
  * Limit: the overflow oracle uses integer rows only, so its exact sum is a bigint rounded once by
- * Number(). That a rule with a cannot-test result becomes Can't test is
+ * Number(), and a total that is not finite is not drawn. That a rule with a cannot-test result becomes Can't test is
  * checked in Property 23, not here; this file checks only that a cannot-test result never becomes
  * a value that a comparison could use.
  */
@@ -276,22 +276,42 @@ describe('Feature: rules-check, Property 15: Comparison follows the rules', () =
     // round 2, blocking 1; PR #59 review round 1, blocking 2).
     const M = Number.MAX_VALUE;
     const arbBig = fc.constantFrom(M, -M, 2 ** 1023, -(2 ** 1023), 1e308, -1e308, 1e16, -1e16, 1, -1, 0);
+    // The total is aimed at the sum, or one double below it, or drawn on its own, so a judge that
+    // accepts any total after the retry fails (PR #59 review round 2, blocking 1).
+    const below = (x: number): number => {
+      if (!Number.isFinite(x) || x === 0) return x - 1;
+      const view = new DataView(new ArrayBuffer(8));
+      view.setFloat64(0, x);
+      const bits = view.getBigUint64(0);
+      view.setBigUint64(0, x > 0 ? bits - 1n : bits + 1n);
+      return view.getFloat64(0);
+    };
     fc.assert(
-      fc.property(fc.array(arbBig, { minLength: 1, maxLength: 6 }), fc.constantFrom(0, TOL, 2 * TOL, -2 * TOL), (values, step) => {
-        let inOrder = 0;
-        for (const v of values) inOrder += v;
-        const expectedSum = Number.isFinite(inOrder) ? inOrder : Number(values.reduce((s, v) => s + BigInt(v), 0n));
-        // An exact sum past the largest double stays Infinity, a spec gap recorded in PR #48, so it
-        // is left out here.
-        fc.pre(Number.isFinite(expectedSum));
-        const rows = values.map((value, i) => ({ cell: { sheet: 'Sheet1', address: `B${String(i + 1)}` }, value: { kind: 'number', value } as Observed }));
-        const total: Observed = { kind: 'number', value: expectedSum + step };
-        const got = judgeTotals(rows, total);
-        if (Number.isFinite(expectedSum) && Math.abs(total.value - expectedSum) <= TOL) same(got, { broken: false });
-        else same(got, { broken: true, expected: { kind: 'sum', value: expectedSum }, actual: total });
-      }),
+      fc.property(
+        fc.array(arbBig, { minLength: 1, maxLength: 6 }),
+        fc.oneof(fc.constantFrom(0, TOL, 2 * TOL, -2 * TOL).map((step) => ({ step })), fc.constant({ step: 'below' as const }), arbBig.map((value) => ({ value }))),
+        (values, aim) => {
+          let inOrder = 0;
+          for (const v of values) inOrder += v;
+          // Past the largest double the exact sum rounds to Infinity, and a finite total then breaks.
+          const expectedSum = Number.isFinite(inOrder) ? inOrder : Number(values.reduce((s, v) => s + BigInt(v), 0n));
+          const rows = values.map((value, i) => ({ cell: { sheet: 'Sheet1', address: `B${String(i + 1)}` }, value: { kind: 'number', value } as Observed }));
+          const totalValue =
+            'value' in aim ? aim.value : aim.step === 'below' ? below(expectedSum) : expectedSum + aim.step;
+          fc.pre(Number.isFinite(totalValue));
+          const total: Observed = { kind: 'number', value: totalValue };
+          const got = judgeTotals(rows, total);
+          if (Math.abs(total.value - expectedSum) <= TOL) same(got, { broken: false });
+          else same(got, { broken: true, expected: { kind: 'sum', value: expectedSum }, actual: total });
+        },
+      ),
       { numRuns: RUNS },
     );
+    expect(judgeTotals([M, M, -M].map((value, i) => ({ cell: { sheet: 'S', address: `A${String(i + 1)}` }, value: { kind: 'number', value } as Observed })), { kind: 'number', value: 0 })).toEqual({
+      broken: true,
+      expected: { kind: 'sum', value: M },
+      actual: { kind: 'number', value: 0 },
+    });
     // The two named cases.
     expect(judgeTotals([M, M, 1, -M, -M].map((value, i) => ({ cell: { sheet: 'S', address: `A${String(i + 1)}` }, value: { kind: 'number', value } as Observed })), { kind: 'number', value: 1 }).broken).toBe(false);
     expect(judgeTotals([1e16, 1, -1e16].map((value, i) => ({ cell: { sheet: 'S', address: `A${String(i + 1)}` }, value: { kind: 'number', value } as Observed })), { kind: 'number', value: 0 }).broken).toBe(false);

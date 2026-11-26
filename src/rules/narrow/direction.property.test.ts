@@ -49,6 +49,18 @@ function valuesOf(grid: Grid): number[] {
   return values;
 }
 
+/**
+ * The expected input values, written from the range and not read from the grid: min + i x
+ * resolution in doubles (PR #59 review round 2, should fix 3). The load is the min, so the grid
+ * has no extra member.
+ */
+function listedValues(b: DirectionBinding): number[] {
+  const { min, max, resolution } = b.input.probe;
+  const values: number[] = [];
+  for (let i = 0; min + i * resolution <= max; i += 1) values.push(min + i * resolution);
+  return values;
+}
+
 function fnOf(values: readonly number[], outs: readonly number[]): SheetFunction {
   const rows = [];
   for (let i = 1; i < values.length; i += 1) {
@@ -58,7 +70,7 @@ function fnOf(values: readonly number[], outs: readonly number[]): SheetFunction
   return { rows, otherwise: [{ kind: 'value', value: outs[0] as number }] };
 }
 
-function makeCtx(values: readonly number[], outs: readonly number[]): { ctx: CheckContext; port: FakeScenarioPort } {
+function makeCtx(values: readonly number[], outs: readonly number[], cap = defaultCheckConfig.narrowingCap): { ctx: CheckContext; port: FakeScenarioPort } {
   const port = new FakeScenarioPort({ fn: fnOf(values, outs) });
   const ctx = new CheckContext(
     {
@@ -70,7 +82,7 @@ function makeCtx(values: readonly number[], outs: readonly number[]): { ctx: Che
         names: [],
         externalLinks: [],
       }),
-      config: defaultCheckConfig,
+      config: { ...defaultCheckConfig, narrowingCap: cap },
       clock: () => 0,
       yieldToPage: () => Promise.resolve(),
       untilNotLoading: () => Promise.resolve(),
@@ -93,6 +105,8 @@ interface Oracle {
   readonly hi: number;
   readonly notNarrowed: boolean;
   readonly steps: readonly number[];
+  /** The pair kept after each completed step, in order. */
+  readonly kept: readonly (readonly [number, number])[];
 }
 
 /** Separate bisection over a list: try (lo, m) first, then (m, hi), else stop. */
@@ -100,14 +114,16 @@ function oracle(outs: readonly number[], a: number, b: number): Oracle {
   let lo = a;
   let hi = b;
   const steps: number[] = [];
+  const kept: [number, number][] = [];
   while (hi - lo > 1) {
     const m = lo + Math.floor((hi - lo) / 2);
     steps.push(m);
     if (drops(outs[lo] as number, outs[m] as number)) hi = m;
     else if (drops(outs[m] as number, outs[hi] as number)) lo = m;
-    else return { lo, hi, notNarrowed: true, steps };
+    else return { lo, hi, notNarrowed: true, steps, kept };
+    kept.push([lo, hi]);
   }
-  return { lo, hi, notNarrowed: false, steps };
+  return { lo, hi, notNarrowed: false, steps, kept };
 }
 
 const arbCase = fc
@@ -126,10 +142,11 @@ const arbCase = fc
   .filter(({ outs, a, b }) => drops(outs[a] as number, outs[b] as number));
 
 /** Runs narrowPair on a pair of grid indexes and checks every request it sent. */
-async function narrow(binding: DirectionBinding, outs: readonly number[], a: number, b: number) {
+async function narrow(binding: DirectionBinding, outs: readonly number[], a: number, b: number, cap?: number) {
   const grid = gridOf(binding);
-  const values = valuesOf(grid);
-  const { ctx, port } = makeCtx(values, outs);
+  const values = listedValues(binding);
+  expect(valuesOf(grid)).toEqual(values);
+  const { ctx, port } = makeCtx(values, outs, cap);
   const points = [
     { value: values[a] as number, out: outs[a] as number },
     { value: values[b] as number, out: outs[b] as number },
@@ -168,9 +185,27 @@ describe('Property 17: Bisection keeps the lower half and terminates', () => {
         // Each completed step at least halves the gap (rounding up). A run that stops with
         // pairNotNarrowed sent one last middle that did not narrow, so that step is not counted.
         const completed = port.log.length - (expected.notNarrowed ? 1 : 0);
+        expect(expected.kept).toHaveLength(completed);
         let bound = g;
         for (let i = 0; i < completed; i += 1) bound = Math.ceil(bound / 2);
         expect(expected.hi - expected.lo).toBeLessThanOrEqual(Math.max(1, bound));
+        // The pair kept after each completed step: a cap of k runs stops with capRanOut on the pair
+        // the oracle kept after step k, when another run was due (PR #59 review round 2, should fix 1).
+        for (let k = 1; k < port.log.length; k += 1) {
+          const [lo, hi] = expected.kept[k - 1] as readonly [number, number];
+          const capped = await narrow(binding, outs, a, b, k);
+          expect(capped.port.log).toHaveLength(k);
+          expect(capped.result).toEqual({
+            kind: 'pair',
+            a: BigInt(lo),
+            b: BigInt(hi),
+            from: values[lo],
+            raised: values[hi],
+            outFrom: outs[lo],
+            outRaised: outs[hi],
+            note: 'capRanOut',
+          });
+        }
         // The reported pair is a Breaking_Pair of values that were run or given.
         expect(result.outFrom).toBe(outs[expected.lo]);
         expect(result.outRaised).toBe(outs[expected.hi]);
