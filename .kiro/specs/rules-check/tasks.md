@@ -279,7 +279,7 @@ Conventions that apply to every task:
     - Unit tests with the fake port: R reduced to the grid minimum; X reduced toward the load value from above and below; a Reference for a new X sent once; the cap running out; a pair that cannot be reduced.
     - _Requirements: 8.5, 11.1, 11.5, 11.6, 11.11_
 
-- [ ] 15. Checkpoint - Comparison and narrowing
+- [x] 15. Checkpoint - Comparison and narrowing
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 
