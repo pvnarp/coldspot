@@ -355,7 +355,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 10.6, 11.1, 11.5, 11.8, 11.9, 19.3**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: Bounds, Totals, Resort and offsetting rules over table functions. Oracle: a log of all runs plus a reference order. Checks that the reported Breaking_Input breaks again when re-run, its actual value equals the re-run value, no tried breaking scenario is smaller under the Smallness_Order, and the reported scenario is not larger than the one narrowing started from (for the offsetting pair under `compareOffsetSmallness`). A Direction break by an error or non-number is shrunk by the same procedure and shows no from value. Shrinks to the smallest inputs and table.
 
-  - [ ] 17.8 Write property test for Holds
+  - [x] 17.8 Write property test for Holds
     - **Property 22: Holds is clean**
     - **Validates: Requirements 12.2, 12.11, 14.4, 19.4, 19.5**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: rules over sheet functions that never break. Oracle: an independent evaluation of every request sent. Checks that Holds comes only with a passed binding, a Baseline_Run and every budgeted probe run, no cannot-test result, no rejection and no break, and that when every scenario is clean no rule is Broken, Can't test or Not_Run. Shrinks to the smallest rule that gets a wrong status.
