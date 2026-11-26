@@ -221,7 +221,7 @@ Conventions that apply to every task:
     - Unit tests: each kind with a break, no break and a boundary case; an empty Row_Cell; an error Row_Cell naming the first; an Unchanged Reference error with the same code in the changed run; a Direction output that is text.
     - _Requirements: 9.5, 9.6, 9.7, 9.8, 9.9, 9.10, 13.8_
 
-  - [ ] 13.3 Implement status resolution (`src/rules/check/status.ts`)
+  - [x] 13.3 Implement status resolution (`src/rules/check/status.ts`)
     - Create `resolveStatus(f: { bindingFailed: boolean; rejected: boolean; cantTest: boolean; broken: boolean }): RuleStatus` with the precedence Not_Run, then Can't_Test, then Broken, then Holds. A rejection ranks as a failed binding.
     - Unit tests: all 16 combinations against a precedence table written in the test.
     - _Requirements: 12.1, 12.6, 12.12, 12.13, 12.14_
