@@ -633,6 +633,59 @@ describe('Property 11: Probes never repeat and respect the budget and order', ()
     expect(result.scenariosTried).toBe(4);
   });
 
+  // Several X (load 0, so the middle X are not required and their pairs are drawn) and refunds 1
+  // to 3 or 4. The full order comes from a run whose budget fits the whole space. For each smaller
+  // budget the run must be that order cut where the Decision R7 walk stops: at the first pair that
+  // does not fit, a new X costing two. A walk that skipped a new X that does not fit and went on
+  // to a later pair at an old X must differ for at least one rule and budget (PR #60 round 2
+  // mutant R2B1). The oracle assumes the stream for a budget is a prefix of the full stream.
+  it('an Offsetting rule with drawn X stops at the first pair that does not fit', async () => {
+    let differs = 0;
+    for (const baseMax of [2, 3, 4]) {
+      for (const refundMax of [3, 4]) {
+        const spec: RuleSpec = {
+          ...oneX,
+          base: { cell: { sheet: 'Sheet1', address: 'A1' }, probe: { min: 0, max: baseMax, resolution: 1 } },
+          refundAmount: { min: 1, max: refundMax, resolution: 1 },
+        };
+        const full = new FakeScenarioPort({ fn: constant });
+        await checkRule(depsFor(full, twoXIndex, { probeBudget: 1000, narrowingCap: 0 }), ruleOf(spec));
+        const pairs = full.log
+          .slice(1)
+          .map(shape)
+          .filter((s) => !s.endsWith(',0,0'));
+        expect(pairs).toHaveLength((baseMax + 1) * refundMax);
+        const walk = (budget: number, skip: boolean): string[] => {
+          const out = ['none'];
+          const referenced = new Set<string>();
+          let used = 0;
+          for (const pair of pairs) {
+            const x = pair.split(',')[0] as string;
+            const need = referenced.has(x) ? 1 : 2;
+            if (budget - used < need) {
+              if (skip) continue;
+              break;
+            }
+            if (!referenced.has(x)) {
+              referenced.add(x);
+              out.push(`${x},0,0`);
+            }
+            out.push(pair);
+            used += need;
+          }
+          return out;
+        };
+        for (let budget = 6; budget < pairs.length + baseMax + 1; budget += 1) {
+          const port = new FakeScenarioPort({ fn: constant });
+          await checkRule(depsFor(port, twoXIndex, { probeBudget: budget, narrowingCap: 0 }), ruleOf(spec));
+          expect(port.log.map(shape)).toEqual(walk(budget, false));
+          if (walk(budget, true).length !== walk(budget, false).length) differs += 1;
+        }
+      }
+    }
+    expect(differs).toBeGreaterThan(0);
+  });
+
   // Base, refund and rebooking at A1 on three sheets: every value is read by its sheet, so a run
   // that put the refund on the rebooking's sheet fails (PR #60 review round 2, should fix 1).
   it('an Offsetting rule with its cells on three sheets at one address sends each pair by cell identity', async () => {
