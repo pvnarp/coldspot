@@ -501,7 +501,7 @@ Conventions that apply to every task:
     - Record the scope of each browser observation in the report. Spec 1 task 25.3 (`e2e/no-network.spec.ts`) observes workbook loads and raw scenarios, so it does not exercise the Rules_Panel. Task 28.1 exercises the rule markers. Spec 1's marker test in `src/security/dataStaysInBrowser.property.test.ts` (around line 410) calls `WorkbookService.runScenario` directly, so it is not credited with exercising the Rules_Panel.
     - _Requirements: 17.1, 17.2, 17.3, 17.5_
 
-  - [ ] 24.3 Write property test for data staying in the browser
+  - [x] 24.3 Write property test for data staying in the browser
     - **Property 31: No Workbook_Data leaves the page**
     - **Validates: Requirements 3.3, 5.3, 17.1, 17.2, 17.3, 17.4, 17.5, 17.6**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: marker-bearing workbooks (unique marker strings in sheet names, cell values, format codes and rule parameters), plus injected exceptions. Oracle: spies on `fetch`, `XMLHttpRequest`, `WebSocket`, `sendBeacon`, the console and the storage APIs, plus the source scan. Checks that loading Bundled_Rules, validating, checking and showing the rules produce no request (beyond the sample load of spec 1), console write or log entry that holds a marker, that rule data is not written to any storage API, and that `src/rules` and the Rules_Panel contain none of the forbidden APIs. Shrinks to the smallest marker input. The in-browser request observation is a Browser_Rule_Test (task 28.1).
