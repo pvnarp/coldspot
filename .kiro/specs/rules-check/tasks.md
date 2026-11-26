@@ -160,7 +160,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 1.8, 4.1, 4.2, 4.6, 4.7, 4.8, 4.9, 4.10, 4.11, 4.12, 4.13, 4.14, 4.15, 4.16**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: models with constants, formulas, empties and array ranges, then rules with injected faults at random positions (several per item), and valid rules. Oracle: a reference validator written separately in the test, which follows the model-only reading of design Decision R2 (a cell that a dynamic array formula spills into, with no cell of its own and outside every array range, is empty for the oracle too, as an unannotated spill cell); a missing Probe_Range where one is needed is rejected, and a valid rule resolves. Shrinks to the fewest faults.
 
-- [ ] 9. Checkpoint - Pure modules
+- [x] 9. Checkpoint - Pure modules
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 
