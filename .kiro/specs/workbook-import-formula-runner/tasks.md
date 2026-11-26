@@ -597,7 +597,7 @@ Conventions that apply to every task:
     - Note: the server applies one `/*` rule only. It cannot reproduce Netlify's own rule matching.
     - _Requirements: 16.9, 16.10, 16.11_
 
-  - [ ] 25.2 Write the CSP canary test
+  - [x] 25.2 Write the CSP canary test
     - Create `e2e/csp-canary.spec.ts`: against the production build served with its own `_headers`, the page and the probe worker each try to fetch an external URL carrying a marker; both must be blocked and raise a `securitypolicyviolation`. A second canary serves the probe worker without the header and expects its fetch to succeed, which shows the test can tell the difference. If the worker canary is not blocked, report that the header route does not govern the worker and that the design's inline `blob:` worker fallback is needed.
     - Do not report this as passing until it has run in the image of task 2. Only Chromium is covered.
     - _Requirements: 16.9, 16.10_
