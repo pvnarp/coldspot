@@ -3,6 +3,13 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: PR #46 review calls
+
+Decided by Claude under the owner's standing go-ahead, Nov 25.
+
+- **The offsetting pair at the load values is sent (round 1, blocking 3).** With loads (100, -5, 5) the first required pair (X = 100, R = 5) assigns exactly the load values. Decision R7 said a scenario equal to the load scenario is skipped, while Requirement 7, criterion 9 lists that pair first. The pair is compared with its Reference (100, 0, 0), not with the Baseline_Run, so dropping it could miss a break. Under the glossary a Scenario_Run is its list of Input_Assignments, so the pair's three assignments are not the Baseline_Run's empty list and criterion 3 holds. The code already sent it. Kiro changed the Decision R7 bullet "Order of probes" to say so (`design.md` only, requirements.md unchanged), and a test pins it. The cost is one run of budget, and only for a rule with a Load_Derived_Amount. Codex offered this or reusing the Baseline_Run's result. Sending it needs no change to the later controller tasks.
+- **Five of Kiro's task 10.1 and 10.3 tests corrected (round 1, blocking 1 and 5).** Kiro's reference `sfc32` in `prng.test.ts` had the same early counter step as the production code, so three tests agreed with the bug. Its step order now matches the published code, and a new test pins the published first words for seed 1, 2, 3, 4 (417285410, 1196253302). Two refund grid cases in `grid.test.ts` expected the member 0, which the glossary leaves out ("a member equal to 0 is left out, because R is above 0"). Their expectations drop the 0. No other assertion changed. The owner may want to look at these.
+
 ## 2026-11-26: Owner calls on the PR #43 requirements change and worker_terminated
 
 - **Requirement 4, criteria 6 and 8 (PR #43): approved.** In the owner's words: "The requirements.md change in PR #43 (Requirement 4, criteria 6 and 8, spill cells count as empty and are rejected with the real reason) is approved as is." The change was made under the standing go-ahead (entry "PR #43 review calls" below) and is now the owner's.
