@@ -556,7 +556,7 @@ Conventions that apply to every task:
     - Create `e2e-rules/rules-no-network.spec.ts` using spec 1's harness and marker workbook fixture (`e2e/harness.html`, `e2e/fixtures.ts`), and, in this same task, the config, script and `tsconfig.json` include named above: add rules whose parameters hold marker strings, run a Check, and assert that every request from the page and from both workers is same-origin and on the allowed list, and that no URL, header or body holds a marker. Do not report this as passing until it has run with spec 1's harness. It is not part of the Gate.
     - _Requirements: 17.2, 17.6, 20.4_
 
-  - [ ] 28.2 Write the responsiveness test
+  - [x] 28.2 Write the responsiveness test
     - Create `e2e-rules/rules-responsiveness.spec.ts`: during a long Check (a rule with a large space and the real workers), dispatch input events and assert that each is handled within 100 ms of dispatch, recording the measured values. State no threshold that the run did not measure. Do not report this as passing until it has run. It is not part of the Gate.
     - _Requirements: 6.6, 20.4_
 
