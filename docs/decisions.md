@@ -3,6 +3,14 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: PR #49 review calls
+
+Decided by Claude under the owner's standing go-ahead, Nov 25.
+
+- **`CheckDeps` gains `isLoading` and `isCheckCurrent` (round 1, blocking 2 and 3, should fix 3).** Design step 4 says `send` "checks `isCurrent` and `phase` before posting", but `CheckDeps` had no way to read the phase, so a second file open that started before the Check went on could let a run post while it loaded, and Kiro's pause test raced promise timing instead of reading the phase. Without a Check-level signal, Kiro read "no rule of the list is current any more" as a replaced workbook, which also ended a Check whose only rule had been edited. `send` now waits while `isLoading()` is true and posts right after it reads false, and `isCheckCurrent()` ends the Check. Kiro changed design.md (the `CheckDeps` block, "Pause while a file opens", "Yielding" and Decision R10) and task 23.1's list of `CheckDeps` members. requirements.md is unchanged.
+- **`checkRule` takes an optional `observe` parameter (round 1, blocking 1).** It receives the rule's run counts, so a rule ended by an exception reports the Scenarios_Tried of the runs it sent (Decision R7, "Counting") instead of 0.
+- **Kiro's test fixtures gain the two members.** Twelve `CheckDeps` fixtures add `isLoading: () => false` and `isCheckCurrent: () => true`. Kiro's context harness now leaves loading when its open settles, and its runCheck harness makes a replaced workbook end the Check, as the store will. Three tests gain assertions (the Direction pair known when the cap runs out, the count of a cannot-test probe, and the full adapter rejection). No assertion was weakened.
+
 ## 2026-11-26: PR #48 review calls
 
 Decided by Claude under the owner's standing go-ahead, Nov 25.
