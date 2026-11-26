@@ -15,16 +15,23 @@
  *   must give the same final state as with the real table.
  * - the table is exactly the four entries.
  *
- * Limits: the Check runs against a generated index and a function double, not the real sample
- * sheets, so the specs mostly end Not_Run there. Running `validateBinding` against the real sample
- * sheets is task 27.3 and is not covered here.
+ * - binding-valid check (PR #64 review round 1, blocking 1): a hand-built workbook holds every cell
+ *   the four specs name (Tracker!B19:B21 and M21, Deals!B13 and Statement!C8), so each bundled rule
+ *   passes `validateBinding` and its Check sends requests. Every `expectedStatus` getter read is
+ *   counted, so a read whose exception is caught still fails the property.
+ *
+ * Limits: the generated-index cases still mostly end Not_Run; the binding-valid cases use one
+ * hand-built workbook and a function double, not the real sample sheets. Running
+ * `validateBinding` against the real sample sheets is task 27.3 and is not covered here.
  */
 import fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CellModel, WorkbookModel } from '../../model/workbook';
 import { SAMPLE_WORKBOOKS, type SampleId } from '../../samples/manifest';
 import { arbRule, arbSheetFunction } from '../../testing/arbRules';
 import { FakeScenarioPort, type SheetFunction } from '../../testing/fakeScenarioPort';
-import type { CellIndex } from '../cellIndex';
+import { validateBinding } from '../binding/validate';
+import { buildCellIndex, type CellIndex } from '../cellIndex';
 import type { CheckDeps, CheckEvent } from '../check/context';
 import { runCheck } from '../check/runCheck';
 import {
@@ -47,6 +54,32 @@ const EXPECTED_TABLE: ReadonlyArray<readonly [SampleId, string]> = [
 ];
 
 const POOL: object[] = [{}, {}, {}];
+
+// A workbook that holds every cell the bundled specs name, so each passes binding validation and
+// its Check reaches the engine port (PR #64 review round 1, blocking 1).
+const num = (address: string, value: number): CellModel => ({
+  address,
+  kind: 'constant',
+  value: { type: 'number', value },
+});
+const formula = (address: string, text: string): CellModel => ({ address, kind: 'formula', formula: text });
+const VALID_MODEL: WorkbookModel = {
+  fileName: 'bundled-valid.xlsx',
+  date1904: false,
+  sheets: [
+    {
+      name: 'Tracker',
+      visibility: 'visible',
+      cells: [num('B19', 15_000_000), num('B20', 0), num('B21', 0), formula('M21', 'SUM(B19:B21)*0.1')],
+    },
+    { name: 'Deals', visibility: 'visible', cells: [num('B13', 1000)] },
+    { name: 'Statement', visibility: 'visible', cells: [formula('C8', 'Deals!B13*0.1')] },
+  ],
+  names: [],
+  externalLinks: [],
+};
+const VALID_INDEX: CellIndex = buildCellIndex(VALID_MODEL);
+const BUNDLED_SAMPLE_IDS: SampleId[] = BUNDLED_RULES.map((b) => b.sampleId);
 
 const arbWorkbookEvent: fc.Arbitrary<RulesEvent> = fc.oneof(
   fc.record({
@@ -122,6 +155,44 @@ describe('Property 32: bundled rules validate and carry their status', () => {
     );
   });
 
+  it('every bundled spec passes binding validation on the hand-built workbook', () => {
+    for (const entry of BUNDLED_RULES) {
+      const result = validateBinding(entry.spec, VALID_INDEX);
+      expect(result.ok ? 'ok' : result.issues).toBe('ok');
+    }
+  });
+
+  it('a binding-valid bundled rule is checked like an ordinary rule with its own equal spec', async () => {
+    const seen = new Set<SampleId>();
+    await fc.assert(
+      fc.asyncProperty(arbSheetFunction, fc.constantFrom(...BUNDLED_SAMPLE_IDS), async (fn, sampleId) => {
+        seen.add(sampleId);
+        const bundled = rulesReducer(initialRulesState, { type: 'workbookChanged', key: {}, sampleId });
+        const entry = bundled.rules[0];
+        if (entry === undefined) throw new Error('no bundled rule');
+        // The ordinary rule gets its own copy, so a check keyed on the spec object cannot match both.
+        let ordinary = rulesReducer(initialRulesState, { type: 'workbookChanged', key: {} });
+        ordinary = rulesReducer(ordinary, { type: 'ruleAdded', spec: structuredClone(entry.rule.spec) });
+        const ordinaryRule = ordinary.rules[0]?.rule;
+        if (ordinaryRule === undefined) throw new Error('no ordinary rule');
+        expect(ordinaryRule.spec).not.toBe(entry.rule.spec);
+        expect(ordinaryRule).toEqual(entry.rule);
+
+        const a = await checkRun(VALID_INDEX, fn, [entry.rule]);
+        const b = await checkRun(VALID_INDEX, fn, [ordinaryRule]);
+        // The binding is valid, so the Check reached the engine port.
+        expect(a.requests.length).toBeGreaterThan(0);
+        expect(b.requests).toEqual(a.requests);
+        expect(b.events).toEqual(a.events);
+        const checked = a.events.find((e) => e.type === 'ruleChecked');
+        if (checked?.type !== 'ruleChecked') throw new Error('no ruleChecked event');
+        expect(checked.result.notRun?.issues).toBeUndefined();
+      }),
+      RUNS,
+    );
+    expect([...seen].sort()).toEqual([...BUNDLED_SAMPLE_IDS].sort());
+  });
+
   it('a bundled rule is checked like an ordinary rule with the same spec', async () => {
     await fc.assert(
       fc.asyncProperty(
@@ -160,6 +231,9 @@ describe('Property 32: nothing on the check path reads expectedStatus', () => {
   });
 
   it('a frozen table with throwing expectedStatus getters gives identical results', async () => {
+    // Every read is counted, so a read inside a try block still fails (PR #64 review round 1,
+    // blocking 1).
+    let reads = 0;
     const poisoned: readonly BundledRuleEntry[] = Object.freeze(
       BUNDLED_RULES.map((entry) => {
         const copy = {
@@ -169,6 +243,7 @@ describe('Property 32: nothing on the check path reads expectedStatus', () => {
         Object.defineProperty(copy, 'expectedStatus', {
           enumerable: true,
           get: (): never => {
+            reads += 1;
             throw new Error('expectedStatus was read on the check path');
           },
         });
@@ -187,6 +262,8 @@ describe('Property 32: nothing on the check path reads expectedStatus', () => {
     expect(poisonedState.rulesReducer).not.toBe(rulesReducer);
     const poisonedBundled = await import('./bundledRules');
     expect(() => poisonedBundled.BUNDLED_RULES[0]?.expectedStatus).toThrow();
+    expect(reads).toBe(1);
+    reads = 0;
 
     await fc.assert(
       fc.asyncProperty(
@@ -207,6 +284,33 @@ describe('Property 32: nothing on the check path reads expectedStatus', () => {
       ),
       RUNS,
     );
+    expect(reads).toBe(0);
+
+    // The same comparison on the binding-valid workbook, where every bundled rule reaches the
+    // engine port, so a read after a successful validation is on the path (blocking 1).
+    const seen = new Set<SampleId>();
+    await fc.assert(
+      fc.asyncProperty(arbSheetFunction, fc.constantFrom(...BUNDLED_SAMPLE_IDS), async (fn, sampleId) => {
+        seen.add(sampleId);
+        const real = await wholeFlow(rulesReducer, runCheck, VALID_INDEX, fn, sampleId);
+        const frozen = await wholeFlow(
+          poisonedState.rulesReducer,
+          poisonedCheck.runCheck,
+          VALID_INDEX,
+          fn,
+          sampleId,
+        );
+        expect(real.requests).toBeGreaterThan(0);
+        expect(frozen).toEqual(real);
+        for (const result of frozen.results) {
+          expect(result).not.toBeNull();
+          expect((result as { notRun?: { issues?: unknown } }).notRun?.issues).toBeUndefined();
+        }
+      }),
+      RUNS,
+    );
+    expect(reads).toBe(0);
+    expect([...seen].sort()).toEqual([...BUNDLED_SAMPLE_IDS].sort());
   });
 });
 
@@ -243,15 +347,27 @@ async function checkEvents(
   fn: SheetFunction,
   rules: readonly Rule[],
 ): Promise<CheckEvent[]> {
+  return (await checkRun(index, fn, rules)).events;
+}
+
+/** A Check with its events and every request its port received. */
+async function checkRun(
+  index: CellIndex,
+  fn: SheetFunction,
+  rules: readonly Rule[],
+): Promise<{ events: CheckEvent[]; requests: unknown[] }> {
   const events: CheckEvent[] = [];
-  await runCheck(depsFor(index, fn, (e) => events.push(e), 1), rules);
-  return events;
+  const deps = depsFor(index, fn, (e) => events.push(e), 1);
+  await runCheck(deps, rules);
+  return { events, requests: (deps.port as FakeScenarioPort).log };
 }
 
 interface Flow {
   specs: RuleSpec[];
   results: Array<unknown>;
   events: CheckEvent[];
+  /** How many requests the port received. */
+  requests: number;
 }
 
 /** Loads a sample into the state, starts a Check, runs it and feeds its events back to the state. */
@@ -267,17 +383,20 @@ async function wholeFlow(
   const checkId = state.check?.id ?? 0;
   const events: CheckEvent[] = [];
   const rules = state.rules.map((e) => e.rule);
-  await check(
-    depsFor(
-      index,
-      fn,
-      (e) => {
-        events.push(e);
-        state = reducer(state, e);
-      },
-      checkId,
-    ),
-    rules,
+  const deps = depsFor(
+    index,
+    fn,
+    (e) => {
+      events.push(e);
+      state = reducer(state, e);
+    },
+    checkId,
   );
-  return { specs: specsOf(state), results: state.rules.map((e) => e.result), events };
+  await check(deps, rules);
+  return {
+    specs: specsOf(state),
+    results: state.rules.map((e) => e.result),
+    events,
+    requests: (deps.port as FakeScenarioPort).log.length,
+  };
 }

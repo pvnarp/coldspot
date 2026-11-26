@@ -9,9 +9,14 @@
  * status comparison of the view built with and without the Lookup_Warnings on the watched cell,
  * the exact note lines written by a separate builder, and a text scan of `buildFindingsView`
  * output for any Rule_Result text.
- * Limits: this builds views and the Findings view only. It does not run `checkRule` or an engine,
- * so "during a Check" is covered by the frozen list through the view build, not by a run. The
- * Findings_Panel component is not rendered here. Shrinks to the smallest Findings list.
+ * During a Check (PR #64 review round 1, blocking 5): a hand-built workbook with its Findings
+ * deep-frozen beside it, a Direction rule and a Totals rule (rows B2 and C3) checked by `runCheck`
+ * through a fake port, each event fed to the rules reducer. The complete Findings view is built
+ * from a separate copy before the Check and compared with the view built after it and after the
+ * rule views; the notes of each rule are its Lookup_Warnings on every watched cell, Totals rows
+ * included, and each view keeps the status the Check gave.
+ * Limits: the answers come from a fake port, not the real engine. The Findings_Panel component is
+ * not rendered here. Shrinks to the smallest Findings list.
  */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -28,8 +33,16 @@ import {
   type Finding,
 } from '../../model/findings';
 import { buildFindingsView } from '../../model/findingsView';
+import type { CellModel, WorkbookModel } from '../../model/workbook';
+import { arbSheetFunctionOver } from '../../testing/arbRules';
+import { FakeScenarioPort, type SheetFunction } from '../../testing/fakeScenarioPort';
+import { validateBinding } from '../binding/validate';
+import { buildCellIndex } from '../cellIndex';
+import type { CheckDeps } from '../check/context';
+import { runCheck } from '../check/runCheck';
 import { noNumberFormats } from '../number/source';
-import type { ResolvedBinding, Rule, RuleResult } from '../types';
+import { initialRulesState, rulesReducer } from '../state/rulesState';
+import { defaultCheckConfig, type ResolvedBinding, type Rule, type RuleResult, type RuleSpec } from '../types';
 import { buildRuleView, type RuleView } from './ruleView';
 
 const WATCHED: CellRef = { sheet: 'Sheet1', address: 'E12' };
@@ -203,4 +216,139 @@ describe('Feature: rules-check, Property 30: Findings are untouched and the note
       { numRuns: 200 },
     );
   });
+
+  it('a Check and the rule views leave the loaded Findings and their complete view unchanged', async () => {
+    const statuses = new Set<string>();
+    await fc.assert(
+      fc.asyncProperty(arbFindings, arbCheckFunction, async (findings, fn) => {
+        // The complete Findings view and list, from a separate copy, before anything runs.
+        const before = JSON.stringify(findings);
+        const viewBefore = buildFindingsView(structuredClone(findings), null);
+        const loaded = deepFreeze({ model: CHECK_MODEL, findings });
+
+        let state = rulesReducer(initialRulesState, { type: 'workbookChanged', key: loaded.model });
+        state = rulesReducer(state, { type: 'ruleAdded', spec: DIRECTION_SPEC });
+        state = rulesReducer(state, { type: 'ruleAdded', spec: TOTALS_SPEC });
+        state = rulesReducer(state, { type: 'checkStarted' });
+        const port = new FakeScenarioPort({ fn });
+        await runCheck(
+          checkDeps(port, (e) => {
+            state = rulesReducer(state, e);
+          }, state.check?.id ?? 0),
+          state.rules.map((e) => e.rule),
+        );
+        expect(port.log.length).toBeGreaterThan(0);
+
+        for (const entry of state.rules) {
+          const result = entry.result;
+          if (result === null) throw new Error('a rule of the Check has no result');
+          statuses.add(result.status);
+          const validated = validateBinding(entry.rule.spec, CHECK_INDEX);
+          if (!validated.ok) throw new Error('the fixture binding is invalid');
+          const view = buildRuleView(entry.rule, result, validated.binding, loaded.findings, noNumberFormats);
+          // The note keeps the status the Check gave.
+          expect(view.status).toBe(result.status);
+          const watched = entry.rule.spec.kind === 'totals' ? ['E12', 'B2', 'C3'] : ['E12'];
+          const want = loaded.findings
+            .filter((f) => f.kind === 'lookupWarning' && f.cell.sheet === 'Sheet1' && watched.includes(f.cell.address))
+            .map((f) => (f.kind === 'lookupWarning' ? `Sheet1!${f.cell.address}: ${f.message}` : ''));
+          expect(view.notes).toEqual(want);
+        }
+
+        expect(loaded.findings).toBe(findings);
+        expect(JSON.stringify(loaded.findings)).toBe(before);
+        expect(buildFindingsView(loaded.findings, null)).toEqual(viewBefore);
+      }),
+      { numRuns: 200 },
+    );
+    // The Check gave more than one status over the runs, so the notes were checked beside each.
+    expect(statuses.size).toBeGreaterThan(1);
+  });
+
+  it('notes a Lookup_Warning on a Totals row cell and on the total, in Findings order', () => {
+    fc.assert(
+      fc.property(arbFindings, arbResult, (findings, result) => {
+        const frozen = deepFreeze(findings);
+        const view = buildRuleView(TOTALS_RULE, result, TOTALS_BINDING, frozen, noNumberFormats);
+        const want = frozen
+          .filter((f) => f.kind === 'lookupWarning' && f.cell.sheet === 'Sheet1' && ['E12', 'B2', 'C3'].includes(f.cell.address))
+          .map((f) => (f.kind === 'lookupWarning' ? `Sheet1!${f.cell.address}: ${f.message}` : ''));
+        expect(view.notes).toEqual(result === null ? [] : want);
+        expect(view.status).toBe(result === null ? null : result.status);
+      }),
+      { numRuns: 200 },
+    );
+  });
 });
+
+// ---- A real Check (PR #64 review round 1, blocking 5) ----
+
+const num = (address: string, value: number): CellModel => ({
+  address,
+  kind: 'constant',
+  value: { type: 'number', value },
+});
+const formula = (address: string, text: string): CellModel => ({ address, kind: 'formula', formula: text });
+
+const CHECK_MODEL: WorkbookModel = {
+  fileName: 'findings-check.xlsx',
+  date1904: false,
+  sheets: [
+    {
+      name: 'Sheet1',
+      visibility: 'visible',
+      cells: [num('A1', 10), formula('B2', 'A1*2'), formula('C3', 'A1*3'), formula('E12', 'B2+C3')],
+    },
+  ],
+  names: [],
+  externalLinks: [],
+};
+const CHECK_INDEX = buildCellIndex(CHECK_MODEL);
+const CHECK_PROBE = { min: 0, max: 6, resolution: 1 };
+
+const DIRECTION_SPEC: RuleSpec = {
+  kind: 'direction',
+  input: { cell: { sheet: 'Sheet1', address: 'A1' }, probe: CHECK_PROBE },
+  watched: WATCHED,
+};
+const TOTALS_SPEC: RuleSpec = {
+  kind: 'totals',
+  total: WATCHED,
+  rows: [
+    { sheet: 'Sheet1', range: 'B2' },
+    { sheet: 'Sheet1', range: 'C3' },
+  ],
+  inputs: [{ target: { sheet: 'Sheet1', range: 'A1' }, probe: CHECK_PROBE }],
+};
+// Id 1, the id of the generated results.
+const TOTALS_RULE: Rule = { id: 1, revision: 0, spec: TOTALS_SPEC };
+const TOTALS_BINDING: ResolvedBinding = {
+  kind: 'totals',
+  total: WATCHED,
+  rows: [
+    { sheet: 'Sheet1', address: 'B2' },
+    { sheet: 'Sheet1', address: 'C3' },
+  ],
+  inputs: [{ cell: { sheet: 'Sheet1', address: 'A1' }, load: 10, probe: CHECK_PROBE }],
+};
+
+const arbCheckFunction: fc.Arbitrary<SheetFunction> = arbSheetFunctionOver(
+  [{ sheet: 'Sheet1', address: 'A1' }],
+  fc.integer({ min: 0, max: 6 }),
+);
+
+function checkDeps(port: FakeScenarioPort, report: CheckDeps['report'], checkId: number): CheckDeps {
+  return {
+    port,
+    index: CHECK_INDEX,
+    config: { ...defaultCheckConfig, probeBudget: 20, narrowingCap: 20 },
+    clock: () => 0,
+    yieldToPage: () => Promise.resolve(),
+    untilNotLoading: () => Promise.resolve(),
+    isLoading: () => false,
+    isCurrent: () => true,
+    isCheckCurrent: () => true,
+    report,
+    checkId,
+  };
+}
