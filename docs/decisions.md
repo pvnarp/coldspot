@@ -3,6 +3,10 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: The planted sweep runs as two files
+
+Owner's call, words "Split into two files". Task 27.2's sweep passed but took about 104 s in the container: two sweeps of 200,001 engine runs, about 52 s each, against the task's 60-second limit. A probe found that the in-process port adds nothing (about 5.2 s for 20,000 runs, directly on the engine and through the port alike), so the time is the engine's. Kiro splits the sweep into one test file per planted copy, which Vitest runs in parallel. The Probe_Range, the assertions and the port stay as the task gives them, and both files stay in `npm test`. The cost: each gate run is about 52 s slower.
+
 ## 2026-11-26: PR #55 review calls
 
 Decided by Claude under the owner's standing go-ahead, Nov 25.
