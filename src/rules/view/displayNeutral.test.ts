@@ -15,7 +15,9 @@
  * Limits: the Findings list is empty here (Findings do not carry display data). The displayed
  * Broken values are compared with `displayValue` and `displayNumber` of the saved values in each
  * view's own format: those encoders are the display unit, tested by its own properties; the
- * separate text oracle is Property 28.
+ * separate text oracle is Property 28. Cell_Labels are written by `labelOf` below, not by the
+ * production `cellLabel`, so a quoting error on a sheet such as O'Brien fails here (PR #64 review
+ * round 2, should fix 5).
  *
  * PR #64 review round 1, blocking 6: the result is deep-frozen while both views are built, so a view
  * that changes it in place fails here (two in-place reversals would leave it equal).
@@ -30,7 +32,6 @@ import { describe, expect, it } from 'vitest';
 import { arbRule } from '../../testing/arbRules';
 import { createInProcessEnginePort } from '../../testing/inProcessEnginePort';
 import { displayNumber, displayValue } from '../number/format';
-import { cellLabel } from '../sentence/cellLabel';
 import type { RuleView } from './ruleView';
 import type { InProcessEnginePort } from '../../testing/inProcessEnginePort';
 import { validateBinding } from '../binding/validate';
@@ -40,7 +41,7 @@ import { noNumberFormats } from '../number/source';
 import type { NumberFormatSource } from '../number/source';
 import { ruleSentence } from '../sentence/ruleSentence';
 import { defaultCheckConfig } from '../types';
-import type { CheckConfig, ExpectedValue, Rule, RuleResult, Slot } from '../types';
+import type { CheckConfig, ExpectedValue, Rule, RuleResult, RuleSpec, Slot } from '../types';
 import { buildRuleView } from './ruleView';
 
 const RUNS = 100;
@@ -92,14 +93,31 @@ function makeSource(spec: SourceSpec): NumberFormatSource {
 // PR #64 review round 1, should fix 4: the declared types, not only the fixture's values. A
 // NumberFormatSource member (optional or not) of CheckDeps, CheckConfig or an argument of
 // checkRule makes `npm run typecheck` fail on these lines.
-type FormatKeys<T> = {
-  [K in keyof T]-?: [NonNullable<T[K]>] extends [NumberFormatSource] ? K : never;
-}[keyof T];
+// PR #64 review round 2, should fix 5: each named type is checked member by member, and a union
+// such as RuleSpec member by member of each of its variants.
+type FormatKeys<T> = T extends unknown
+  ? { [K in keyof T]-?: [NonNullable<T[K]>] extends [NumberFormatSource] ? K : never }[keyof T]
+  : never;
 type HasNoFormat<T> = [FormatKeys<T>] extends [never] ? true : false;
 type ArgIsFormat = Extract<Parameters<typeof checkRule>[number], NumberFormatSource>;
 const depsHaveNoFormat: HasNoFormat<CheckDeps> = true;
 const configHasNoFormat: HasNoFormat<CheckConfig> = true;
+const ruleHasNoFormat: HasNoFormat<Rule> = true;
+const specHasNoFormat: HasNoFormat<RuleSpec> = true;
 const argsHaveNoFormat: [ArgIsFormat] extends [never] ? true : false = true;
+
+/**
+ * Cell_Label written from its definition: the sheet name in single quotes, with each apostrophe
+ * doubled, when it has a character that is not a Unicode letter, a decimal digit or an underscore.
+ */
+function labelOf(cell: { sheet: string; address: string }): string {
+  let plain = true;
+  for (const ch of cell.sheet) {
+    if (!/\p{L}/u.test(ch) && !/\p{Nd}/u.test(ch) && ch !== '_') plain = false;
+  }
+  const sheet = plain ? cell.sheet : `'${cell.sheet.split("'").join("''")}'`;
+  return `${sheet}!${cell.address}`;
+}
 
 function deepFreeze<T>(value: T): T {
   if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
@@ -128,26 +146,29 @@ function expectedText(e: ExpectedValue, code: string | undefined): string {
     case 'sum':
       return displayNumber(e.value, code);
     case 'notCalculable':
-      return `not calculable because ${cellLabel(e.cell)} gives ${displayValue(e.got, code)}`;
+      return `not calculable because ${labelOf(e.cell)} gives ${displayValue(e.got, code)}`;
   }
 }
 
 /** The Broken lines of `view` are the saved values of `result`, written in `src`'s formats. */
 function expectEncodings(view: RuleView, result: RuleResult, src: NumberFormatSource): void {
   const d = result.broken;
-  if (view.broken === null || d === undefined) return;
+  if (d === undefined) return;
+  // A saved Broken detail must be shown (PR #64 review round 2, should fix 5).
+  expect(view.broken).not.toBeNull();
+  if (view.broken === null) return;
   const code = src.formatOf(d.cell.sheet, d.cell.address);
-  expect(view.broken.cell).toBe(cellLabel(d.cell));
+  expect(view.broken.cell).toBe(labelOf(d.cell));
   expect(view.broken.actual).toBe(displayValue(d.actual, code));
   expect(view.broken.expected).toBe(expectedText(d.expected, code));
   const first = d.inputs[0];
   const lines =
     d.pair !== undefined && first !== undefined
       ? [
-          `${cellLabel(first.cell)} raised to ${displayNumber(d.pair.raised, src.formatOf(first.cell.sheet, first.cell.address))} (from ${displayNumber(d.pair.from, src.formatOf(first.cell.sheet, first.cell.address))})`,
+          `${labelOf(first.cell)} raised to ${displayNumber(d.pair.raised, src.formatOf(first.cell.sheet, first.cell.address))} (from ${displayNumber(d.pair.from, src.formatOf(first.cell.sheet, first.cell.address))})`,
         ]
       : d.inputs.map(
-          (i) => `${cellLabel(i.cell)} set to ${slotText(i.value, src.formatOf(i.cell.sheet, i.cell.address))}`,
+          (i) => `${labelOf(i.cell)} set to ${slotText(i.value, src.formatOf(i.cell.sheet, i.cell.address))}`,
         );
   expect(view.broken.inputs).toEqual(lines);
 }
@@ -158,7 +179,13 @@ function isFormatSource(value: unknown): boolean {
 
 describe('Property 5: Display never changes a result', () => {
   it('a result is the same with any number format source, and the views differ only in text', async () => {
-    expect([depsHaveNoFormat, configHasNoFormat, argsHaveNoFormat]).toEqual([true, true, true]);
+    expect([depsHaveNoFormat, configHasNoFormat, ruleHasNoFormat, specHasNoFormat, argsHaveNoFormat]).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
     let loaded = 0;
     await fc.assert(
       fc.asyncProperty(

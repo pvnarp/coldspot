@@ -395,7 +395,7 @@ const REASONS: CannotTestReason[] = [
 /** A Finding of the same reason type with another payload, or the same reason on another cell. */
 const DECOY_CELL: ResolvedCell = { sheet: 'Data', address: 'Z99' };
 function decoysFor(cell: ResolvedCell, reason: CannotTestReason): Finding[] {
-  const out: Finding[] = [cannotTestFinding(DECOY_CELL, '=1', reason)];
+  const out: Finding[] = [cannotTestFinding(DECOY_CELL, '=1', structuredClone(reason))];
   if (reason.type === 'upstream') {
     out.push(cannotTestFinding(cell, '=1', { type: 'upstream', upstream: DECOY_CELL }));
   }
@@ -592,7 +592,9 @@ function findingsFor(result: RuleResult | null): Finding[] {
     for (const reason of entry.reasons) out.push(...decoysFor(entry.cell, reason));
     if (index % 2 === 0) {
       for (const reason of entry.reasons) {
-        out.push(cannotTestFinding(entry.cell, '=1', reason));
+        // A separate copy of the reason, as a real Finding is built apart from the result, so a
+        // matcher that compares by identity fails (PR #64 review round 2, should fix 4).
+        out.push(cannotTestFinding({ ...entry.cell }, '=1', structuredClone(reason)));
       }
     }
   });
@@ -693,7 +695,25 @@ describe('Feature: rules-check, Property 28: Result views are exact', () => {
         const fmt: NumberFormatSource = { formatOf: (s, a) => formats.get(`${s}!${a}`) };
         const lines = inputs.map((i) => `${label(i.cell)} set to ${numberText(i.load, formats.get(label(i.cell)))}`);
         deepFreeze(result);
-        const view = buildRuleView(rule, result, bounds, [], fmt);
+        // The rule's own spec is a Bounds spec that names the same cells (PR #64 review round 2,
+        // should fix 4), as the binding of a real rule is resolved from its spec.
+        const first = inputs[0];
+        if (first === undefined) throw new Error('arbInputs gives at least one input');
+        const boundsRule: Rule = {
+          id: 1,
+          revision: 0,
+          spec: {
+            kind: 'bounds',
+            watched: { sheet: 'Sheet1', address: 'E12' },
+            lower: 0,
+            upper: 5,
+            inputs: [
+              { target: { sheet: first.cell.sheet, range: first.cell.address } },
+              ...inputs.slice(1).map((i) => ({ target: { sheet: i.cell.sheet, range: i.cell.address } })),
+            ],
+          },
+        };
+        const view = buildRuleView(boundsRule, result, bounds, [], fmt);
         expect(view.broken?.inputs).toEqual(lines);
         expect(view.sentence).toBe(sentenceText(bounds, formats));
       }),
