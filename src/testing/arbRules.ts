@@ -1,5 +1,6 @@
 import fc from 'fast-check';
 import { formatColumn } from '../model/address';
+import { sheetKey } from '../rules/cellIndex';
 import type { ConstantValue } from '../model/workbook';
 import type {
   ResolvedBinding,
@@ -49,6 +50,15 @@ export const arbResolvedCell: fc.Arbitrary<ResolvedCell> = fc
   .tuple(arbSheetName, arbAddressText)
   .map(([sheet, address]): ResolvedCell => ({ sheet, address }));
 
+// The refund-amount Probe_Range: its min is never below 0 (Requirement 4.13), and 0 is drawn.
+const arbRefundProbe: fc.Arbitrary<ResolvedProbe> = fc
+  .tuple(
+    fc.oneof(fc.constant(0), fc.double({ min: 0, max: 1e6, noNaN: true, noDefaultInfinity: true })),
+    fc.oneof(fc.double({ min: 0, max: 1000, noNaN: true, noDefaultInfinity: true }), fc.constantFrom(0, 1, 1e9)),
+    arbResolution,
+  )
+  .map(([min, span, resolution]): ResolvedProbe => ({ min, max: min + span, resolution }));
+
 // A load value is any number, in or out of the probe range.
 const arbLoad: fc.Arbitrary<number> = arbFinite;
 
@@ -94,35 +104,35 @@ const arbResort: fc.Arbitrary<ResolvedBinding> = fc
   .tuple(arbResolvedCell, arbBlock)
   .map(([watched, block]): ResolvedBinding => ({ kind: 'resort', watched, block }));
 
-// The key `loadDerived` is left out when there is no derived amount, never set to undefined.
+// The key `loadDerived` is left out when there is no derived amount, never set to undefined. It
+// is the rebooking load when that is above 0 and the refund load is its negation (design,
+// ResolvedBinding; PR #44 review round 1, blocking 1), so the loads are drawn as a matching pair
+// half the time and independently otherwise.
 const arbOffsetting: fc.Arbitrary<ResolvedBinding> = fc
   .tuple(
     arbResolvedCell,
     arbResolvedInput,
     arbResolvedCell,
     arbResolvedCell,
+    fc.oneof(arbLoad, fc.double({ min: 0.01, max: 1e6, noNaN: true, noDefaultInfinity: true })),
+    fc.boolean(),
     arbLoad,
-    arbLoad,
-    arbProbeRange,
-    fc.option(fc.double({ min: 0.01, max: 1e6, noNaN: true, noDefaultInfinity: true }), {
-      nil: undefined,
-    }),
+    arbRefundProbe,
   )
-  .map(
-    ([watched, base, refund, rebooking, refundLoad, rebookingLoad, refundAmount, derived]): ResolvedBinding => {
-      const binding: ResolvedBinding = {
-        kind: 'offsetting',
-        watched,
-        base,
-        refund,
-        rebooking,
-        refundLoad,
-        rebookingLoad,
-        refundAmount,
-      };
-      return derived === undefined ? binding : { ...binding, loadDerived: derived };
-    },
-  );
+  .map(([watched, base, refund, rebooking, rebookingLoad, matching, otherLoad, refundAmount]): ResolvedBinding => {
+    const refundLoad = matching ? (rebookingLoad === 0 ? 0 : -rebookingLoad) : otherLoad;
+    const binding: ResolvedBinding = {
+      kind: 'offsetting',
+      watched,
+      base,
+      refund,
+      rebooking,
+      refundLoad,
+      rebookingLoad,
+      refundAmount,
+    };
+    return rebookingLoad > 0 && refundLoad === -rebookingLoad ? { ...binding, loadDerived: rebookingLoad } : binding;
+  });
 
 const arbDirection: fc.Arbitrary<ResolvedBinding> = fc
   .tuple(arbResolvedInput, arbResolvedCell)
@@ -151,11 +161,41 @@ const arbTotals: fc.Arbitrary<ResolvedBinding> = fc
   )
   .map(([total, rows, inputs]): ResolvedBinding => ({ kind: 'totals', total, rows, inputs }));
 
+// Every cell a binding names, in its parts.
+function cellsOf(binding: ResolvedBinding): ResolvedCell[] {
+  switch (binding.kind) {
+    case 'resort':
+      return [binding.watched, ...binding.block.cells];
+    case 'offsetting':
+      return [binding.watched, binding.base.cell, binding.refund, binding.rebooking];
+    case 'direction':
+      return [binding.input.cell, binding.watched];
+    case 'bounds':
+      return [binding.watched, ...binding.inputs.map((input) => input.cell)];
+    case 'totals':
+      return [binding.total, ...binding.rows, ...binding.inputs.map((input) => input.cell)];
+  }
+}
+
+// A binding the validator could have resolved: no cell plays two parts (Requirements 4.10 and
+// 4.11), compared by sheet key and address, and each sheet is spelled one way, as in a workbook
+// (PR #44 review round 1, blocking 3). The filter also holds while fast-check shrinks.
+function namesEachCellOnce(binding: ResolvedBinding): boolean {
+  const seen = new Set<string>();
+  const spelling = new Map<string, string>();
+  for (const cell of cellsOf(binding)) {
+    const key = sheetKey(cell.sheet);
+    const name = spelling.get(key);
+    if (name !== undefined && name !== cell.sheet) return false;
+    spelling.set(key, cell.sheet);
+    const id = `${key}!${cell.address}`;
+    if (seen.has(id)) return false;
+    seen.add(id);
+  }
+  return true;
+}
+
 // A ResolvedBinding of every kind, with random labels and numbers.
-export const arbBinding: fc.Arbitrary<ResolvedBinding> = fc.oneof(
-  arbResort,
-  arbOffsetting,
-  arbDirection,
-  arbBounds,
-  arbTotals,
-);
+export const arbBinding: fc.Arbitrary<ResolvedBinding> = fc
+  .oneof(arbResort, arbOffsetting, arbDirection, arbBounds, arbTotals)
+  .filter(namesEachCellOnce);
