@@ -253,7 +253,7 @@ Conventions that apply to every task:
     - Unit tests: each criterion decides in turn; ties in earlier fields fall through; text and boolean distance 0 and 1; `Best` keeps the smaller of two offers and the earlier tried on a full tie.
     - _Requirements: 11.2, 11.3, 11.4, 11.5_
 
-  - [ ] 14.2 Write property test for the Smallness_Order
+  - [x] 14.2 Write property test for the Smallness_Order
     - **Property 19: Smallness_Order is a strict total order**
     - **Validates: Requirements 11.2, 11.3, 11.4, 11.5**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: random sizes with ties in each field. Oracle: antisymmetry, transitivity, and 0 only for the same `tryOrder`, by sort-and-check against a lexicographic key. Shrinks to a three-element counterexample.
