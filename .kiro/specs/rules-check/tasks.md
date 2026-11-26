@@ -471,7 +471,7 @@ Conventions that apply to every task:
 
 - [ ] 23. The Rules_Panel (`src/app`)
   - [ ] 23.1 Implement the rules hook (`src/app/useRules.ts`)
-    - Bind the `rulesState` reducer to React. Feed it `workbookChanged` from the loaded workbook's `model` identity and `sampleId`, read `phase` and `findings` from the workbook state, build a `CellIndex` from the model, create the `CheckDeps` (the `enginePort` of task 16.1, the clock of task 13.4, `isCurrent` from the store, `untilNotLoading` from `phase`), start `runCheck` only from the `checkStarted` call that the button makes, and expose add, change, remove and start functions. No Check starts on load, on add or on change.
+    - Bind the `rulesState` reducer to React. Feed it `workbookChanged` from the loaded workbook's `model` identity and `sampleId`, read `phase` and `findings` from the workbook state, build a `CellIndex` from the model, create the `CheckDeps` (the `enginePort` of task 16.1, the clock of task 13.4, `isCurrent` from the store, `untilNotLoading` from `phase`, `isLoading` from `phase`, `isCheckCurrent` from the store (false once the workbook is replaced or the Check ended)), start `runCheck` only from the `checkStarted` call that the button makes, and expose add, change, remove and start functions. No Check starts on load, on add or on change.
     - Component tests with fake workers: loading a sample adds its Bundled_Rules and starts no Check; a user file adds none; a rejected open keeps rules; pressing start runs one Check; add, change and remove never start one.
     - _Requirements: 3.4, 3.5, 3.7, 5.2, 6.8, 15.1_
 

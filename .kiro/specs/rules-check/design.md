@@ -134,9 +134,9 @@ How the new code stays inside spec 1's rules [D]:
 **Chosen: A** [D]. It needs no protocol, worker, lockdown or CSP change. The 10 000 ms timer of spec 1 applies to each run, which is the right scale for one scenario. Stale results are dropped on the page (Requirement 15), and an Engine_Worker failure arrives as the same `EngineFailureError` that spec 1 already raises.
 
 - **Never two runs in flight.** `EngineClient` is a one-at-a-time queue [S1]. The controller also awaits each run before building the next, and the store refuses a second Check while one runs (Requirement 6, criterion 7). A guard throws an internal error if a second `send` starts before the first settles.
-- **Yielding.** Each `await` of a worker answer is a message event, so the page already gets control between runs. After each run the controller checks a clock, and if 50 ms have passed since the last yield it awaits a `setTimeout(0)` before going on. The 50 ms is a design choice meant to leave room under the 100 ms bound. Whether the bound holds is a Browser_Rule_Test, not a claim here.
+- **Yielding.** Each `await` of a worker answer is a message event, so the page already gets control between runs. After each run the controller checks a clock, and if 50 ms have passed since the last yield it awaits a `setTimeout(0)` before going on. `runCheck` applies the same 50 ms test between rules, because a rule that sends nothing (a failed binding) never reaches the yield in `send`. The 50 ms is a design choice meant to leave room under the 100 ms bound. Whether the bound holds is a Browser_Rule_Test, not a claim here.
 - **Progress.** The panel shows "{finished} of {total} rules" from the store (`check.finished`, `check.ruleIds.length`), and the name of the rule now running.
-- **Pause while a file opens.** The `EngineClient` queue is first in, first out. If the user opens a file, the service queues a `load`, and a run queued after it would execute against the new workbook. The controller therefore sends nothing while `phase` is `loading`, and waits. A rejected or partial open returns `phase` to `ready` with the same workbook, and the Check goes on (Requirement 15, criterion 6). A successful open replaces the workbook and ends the Check (Requirement 15, criterion 1). A run already in flight when the open starts finishes on the old workbook, and its result is kept or dropped by the same rule.
+- **Pause while a file opens.** The `EngineClient` queue is first in, first out. If the user opens a file, the service queues a `load`, and a run queued after it would execute against the new workbook. The controller therefore sends nothing while `phase` is `loading`, and waits. After each wait `send` reads `isLoading` again and posts only when it is false, because a second open can start before the Check goes on. A rejected or partial open returns `phase` to `ready` with the same workbook, and the Check goes on (Requirement 15, criterion 6). A successful open replaces the workbook and ends the Check (Requirement 15, criterion 1). A run already in flight when the open starts finishes on the old workbook, and its result is kept or dropped by the same rule.
 - **Unmeasured.** Spec 1 Decision 12 measured only the engine side in Node (about 0.35 ms per set, read and restore cycle, indicative) [S1]. The message round trip and the page-side planning are not measured. No total time for a Check is claimed. A Check sends up to 1 baseline run plus 2,000 probe runs plus 2,000 narrowing runs per rule, so the upper bound is about 4,001 runs per rule (arithmetic).
 - **What a measurement would change.** A Browser_Rule_Test would record runs per second on a sample. If it is too slow, the options are a batch call (deferred change CR-D2, below), or a lower Probe_Budget. The Probe_Budget of 2,000 is fixed by the requirements, so a lower value needs the owner to change them.
 
@@ -242,7 +242,7 @@ A pure reducer `rulesState` holds the rules, their results and the running Check
 - **Workbook key.** The identity of `LoadedWorkbook.model`. A rejected or partial open keeps the same `LoadedWorkbook` object [S1, `workbookState` "current unchanged"], so rules and results are kept (Requirement 3, criterion 6). A new `loaded`, or `engineFailed`, gives a different key or none, so every rule and result is discarded (Requirement 3, criteria 4 and 7, Requirement 15, criterion 4).
 - **Check id.** Each Check has a number. Events carrying another number are ignored.
 - **Rule revision.** Each rule has a revision that rises on change or removal, and the result is cleared (Requirement 3, criterion 9). The controller reads the current revision after every `await`. If it changed, the controller drops its work for that rule, the rule shows as not checked yet, and the Check goes on (Requirement 15, criterion 2). A rule added during a Check is not part of it.
-- **Replaced workbook mid-check.** The key changes, the reducer clears everything, and `isCurrent` turns false, so the controller sends nothing more and a result in flight is dropped (Requirement 15, criteria 1 and 3).
+- **Replaced workbook mid-check.** The key changes, the reducer clears everything, and `isCheckCurrent` turns false, so the controller ends the Check, sends nothing more and a result in flight is dropped (Requirement 15, criteria 1 and 3).
 - **Engine failure mid-check.** `EngineClient` rejects the pending run. The adapter returns `engineFailed`, the controller ends the Check without reporting anything, and spec 1 discards the workbook, which clears the rules. No partial result, and never a Holds (Requirement 15, criteria 4 and 5).
 - **Scenario_Rejection mid-check.** That rule gets Not_Run with the reasons in plain words. The Check goes on to the next rule (Requirement 4, criterion 18, Requirement 6, criterion 9).
 - **No cancel** (Requirement 6, criterion 10).
@@ -450,14 +450,23 @@ export interface CheckDeps {
   readonly config: CheckConfig;
   readonly clock: () => number;
   readonly yieldToPage: () => Promise<void>;
+  readonly checkId: number;                                       // carried by every CheckEvent
+  readonly isLoading: () => boolean;                              // true while a file opens (phase is loading)
   readonly untilNotLoading: () => Promise<void>;
+  readonly isCheckCurrent: () => boolean;                         // true while this Check is the store's running Check on the same workbook
   readonly isCurrent: (ruleId: RuleId, revision: number) => boolean;
   readonly report: (event: CheckEvent) => void;
 }
 export type CheckEnd = 'finished' | 'stale' | 'engineFailed';
 export function runCheck(deps: CheckDeps, rules: readonly Rule[]): Promise<CheckEnd>;
-export function checkRule(deps: CheckDeps, rule: Rule): Promise<RuleResult | 'stale' | 'engineFailed'>;
+export function checkRule(
+  deps: CheckDeps,
+  rule: Rule,
+  observe?: (counts: Readonly<RunCounts>) => void,   // gets the rule's run counts when its CheckContext is made
+): Promise<RuleResult | 'stale' | 'engineFailed'>;
 ```
+
+`isLoading` is read by `send` right before it posts a run. `isCheckCurrent` turns false when the workbook is replaced or the Check has ended. `send` and `runCheck` read it together with `isCurrent`, so a replaced workbook is told apart from a rule that was only edited. `runCheck` passes `observe` to `checkRule`, so a rule ended by an exception still reports the `Scenarios_Tried` of the runs it sent (Decision R7, "Counting"), not 0.
 
 `wiring/enginePort.ts` (NEW) implements `ScenarioPort` over spec 1's `EngineClient`, turning `ScenarioRejectedError` into `rejected` and `EngineFailureError` into `engineFailed`. The controller gets no Findings, so a status cannot depend on them.
 
