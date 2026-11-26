@@ -1,9 +1,11 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import type { ReactElement } from 'react';
 import type { WorkbookModel } from '../model/workbook';
 import { validateBinding } from '../rules/binding/validate';
 import { buildCellIndex } from '../rules/cellIndex';
 import { noNumberFormats } from '../rules/number/source';
+import { initialRulesState } from '../rules/state/rulesState';
+import type { RulesState } from '../rules/state/rulesState';
 import type { Rule } from '../rules/types';
 import { buildRuleView } from '../rules/view/ruleView';
 import { RuleEditor } from './RuleEditor';
@@ -34,8 +36,18 @@ function runningName(rule: Rule | undefined, sentence: string | null | undefined
   return sentence ?? `Rule ${rule.id}`;
 }
 
+// The rules of the workbook the panel shows. Until the workbookChanged effect runs, the store can
+// still hold the rules and results of the workbook before, so they are not shown beside the new
+// model (PR #53 review round 1, blocking 2).
+const NO_RULES: RulesState = initialRulesState;
+
 export function RulesPanel({ rules, model }: RulesPanelProps): ReactElement {
-  const { rules: state, findings } = rules;
+  const { findings } = rules;
+  const state = rules.rules.workbookKey === model ? rules.rules : NO_RULES;
+  // A new-rule draft belongs to its workbook: another model starts an empty form, and a rejected
+  // open, which keeps the model, keeps the draft (PR #53 review round 1, should fix 4).
+  const generation = useRef<{ model: WorkbookModel | null; count: number }>({ model, count: 0 });
+  if (generation.current.model !== model) generation.current = { model, count: generation.current.count + 1 };
   const index = useMemo(() => buildCellIndex(model ?? EMPTY_MODEL), [model]);
   const hasWorkbook = model !== null;
   const check = state.check;
@@ -79,7 +91,13 @@ export function RulesPanel({ rules, model }: RulesPanelProps): ReactElement {
           </li>
         ))}
       </ol>
-      <RuleEditor hasWorkbook={hasWorkbook} onAdd={rules.add} onChange={rules.change} onRemove={rules.remove} />
+      <RuleEditor
+        key={`new-${generation.current.count}`}
+        hasWorkbook={hasWorkbook}
+        onAdd={rules.add}
+        onChange={rules.change}
+        onRemove={rules.remove}
+      />
     </section>
   );
 }

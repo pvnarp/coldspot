@@ -5,6 +5,10 @@ import type { RuleView } from '../rules/view/ruleView';
 // returns and adds no wording of its own, so nothing here can read as a pass. The Not_Narrowed_Note
 // sits in the same block as the Breaking_Input, and each Lookup_Warning note sits beside the status.
 
+// Values and input lines keep their spaces, so a break between "A B" and "A  B" can be seen
+// (PR #53 review round 1, should fix 5).
+const KEEP_SPACES = { whiteSpace: 'pre-wrap' } as const;
+
 export function RuleResultView({ view }: { view: RuleView }): ReactElement {
   const { broken } = view;
   return (
@@ -25,15 +29,21 @@ export function RuleResultView({ view }: { view: RuleView }): ReactElement {
           <div className="rule-breaking-input">
             <ul>
               {broken.inputs.map((line, index) => (
-                <li key={index}>{line}</li>
+                <li key={index} style={KEEP_SPACES}>
+                  {line}
+                </li>
               ))}
             </ul>
             {broken.narrowingNote === null ? null : (
               <p className="rule-narrowing-note">{broken.narrowingNote}</p>
             )}
           </div>
-          <p className="rule-expected">{broken.expected}</p>
-          <p className="rule-actual">{broken.actual}</p>
+          <p className="rule-expected" style={KEEP_SPACES}>
+            {broken.expected}
+          </p>
+          <p className="rule-actual" style={KEEP_SPACES}>
+            {broken.actual}
+          </p>
           <p className="rule-not-proof">{broken.notAProof}</p>
         </div>
       )}

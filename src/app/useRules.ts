@@ -15,8 +15,16 @@ import { createEnginePort } from '../rules/wiring/enginePort';
 
 /** What the hook reads from the workbook service binding: its state and its one scenario call. */
 export interface RulesSource {
+  /** The last rendered state, for the panel. */
   state: WorkbookState;
   runScenario: (request: ScenarioRequest) => Promise<ScenarioOutcome>;
+  /**
+   * The service's state now. A running Check reads this, not `state`, because a notification can
+   * come before React renders it (PR #53 review round 1, blocking 1 and 2).
+   */
+  readState: () => WorkbookState;
+  /** Calls the listener on every service notification, before React renders it. */
+  watchState: (listener: (state: WorkbookState) => void) => () => void;
 }
 
 export interface RulesBinding {
@@ -53,7 +61,9 @@ export function useRules(source: RulesSource): RulesBinding {
   const model = current === null ? null : current.model;
   const sampleId = current === null ? undefined : current.sampleId;
   const phase = source.state.phase;
+  const watchState = source.watchState;
   latest.current = source;
+  const live = useCallback((): WorkbookState => latest.current.readState(), []);
 
   // The workbook key is the identity of the loaded model. A rejected or partial open keeps it.
   useEffect(() => {
@@ -65,6 +75,17 @@ export function useRules(source: RulesSource): RulesBinding {
     for (const resolve of waiters.current.splice(0)) resolve();
   }, [phase]);
 
+  // A waiting Check resumes on the service notification itself, so a load that starts and ends
+  // between two renders still releases it.
+  useEffect(
+    () =>
+      watchState((next) => {
+        if (next.phase === 'loading') return;
+        for (const resolve of waiters.current.splice(0)) resolve();
+      }),
+    [watchState],
+  );
+
   useEffect(() => {
     alive.current = true;
     return (): void => {
@@ -74,7 +95,7 @@ export function useRules(source: RulesSource): RulesBinding {
   }, []);
 
   const start = useCallback((): void => {
-    const workbook = latest.current.state.current;
+    const workbook = live().current;
     if (workbook === null || store.current.check !== null) return;
     dispatch({ type: 'checkStarted' });
     const started: RulesState = store.current;
@@ -88,16 +109,19 @@ export function useRules(source: RulesSource): RulesBinding {
       clock,
       yieldToPage,
       untilNotLoading: () =>
-        latest.current.state.phase !== 'loading' || !alive.current
+        live().phase !== 'loading' || !alive.current
           ? Promise.resolve()
           : new Promise<void>((resolve) => {
               waiters.current.push(resolve);
             }),
-      isLoading: () => latest.current.state.phase === 'loading',
+      isLoading: () => live().phase === 'loading',
       isCurrent: (ruleId, revision) =>
         store.current.rules.some((e) => e.rule.id === ruleId && e.rule.revision === revision),
+      // The live model too: until React runs the workbookChanged effect, the store still holds the
+      // old key (PR #53 review round 1, blocking 2).
       isCheckCurrent: () =>
         alive.current &&
+        live().current?.model === workbook.model &&
         store.current.workbookKey === workbook.model &&
         store.current.check !== null &&
         store.current.check.id === checkId,
@@ -108,7 +132,7 @@ export function useRules(source: RulesSource): RulesBinding {
       logFault({ category: 'rules', code: 'rules_exception' });
       dispatch({ type: 'checkEnded', checkId });
     });
-  }, [dispatch]);
+  }, [dispatch, live]);
 
   const add = useCallback((spec: RuleSpec): void => dispatch({ type: 'ruleAdded', spec }), [dispatch]);
   const change = useCallback(

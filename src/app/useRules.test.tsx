@@ -85,7 +85,12 @@ function Harness(props: { service: WorkbookService; out: { current: RulesBinding
   const { service, out } = props;
   const [state, setState] = useState<WorkbookState>(service.state);
   useEffect(() => service.subscribe(setState), [service]);
-  out.current = useRules({ state, runScenario: (request) => service.runScenario(request) });
+  out.current = useRules({
+    state,
+    runScenario: (request) => service.runScenario(request),
+    readState: () => service.state,
+    watchState: (listener) => service.subscribe(listener),
+  });
   return null;
 }
 

@@ -16,8 +16,8 @@ export interface AppProps {
 // Lays out the parts and passes the service state to them. No spreadsheet logic lives here: the
 // parsing and the evaluation run in the workers, so the page stays responsive during a load.
 export function App({ createService = createDefaultService }: AppProps): React.JSX.Element {
-  const { state, loading, openFiles, openSample, runScenario } = useWorkbookService(createService);
-  const rules = useRules({ state, runScenario });
+  const { state, loading, openFiles, openSample, runScenario, readState, watchState } = useWorkbookService(createService);
+  const rules = useRules({ state, runScenario, readState, watchState });
   return (
     <main>
       <h1>Coldspot</h1>
