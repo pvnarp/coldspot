@@ -5,7 +5,10 @@
 // their own cell and only for display (Requirement 2, criteria 13 and 15 to 17).
 
 import type { CellRef, Finding } from '../../model/findings';
+import { formatCellAddress, parseCellAddress } from '../../model/address';
 import { describeRejection } from '../../model/rejections';
+import { expandRange } from '../address/expand';
+import { sheetKey } from '../cellIndex';
 import { describeBindingIssue } from '../binding/reasons';
 import { displayNumber, displayValue } from '../number/format';
 import type { NumberFormatSource } from '../number/source';
@@ -14,11 +17,13 @@ import { ruleSentence } from '../sentence/ruleSentence';
 import {
   NOT_NARROWED_TEXT,
   type BrokenDetail,
+  type CellInput,
   type ExpectedValue,
   type ResolvedBinding,
   type ResolvedCell,
   type Rule,
   type RuleResult,
+  type RuleSpec,
   type RuleStatus,
   type Slot,
 } from '../types';
@@ -176,13 +181,45 @@ function watchedCells(binding: ResolvedBinding): ResolvedCell[] {
   }
 }
 
-function lookupNotes(binding: ResolvedBinding | undefined, findings: readonly Finding[]): string[] {
-  if (binding === undefined) return [];
-  const watched = watchedCells(binding);
+/** A cell of the rule's own text, as the sheet key and the canonical address, or null if unreadable. */
+function specCell(input: CellInput): { key: string; address: string } | null {
+  const parsed = parseCellAddress(input.address);
+  return parsed.ok ? { key: sheetKey(input.sheet), address: formatCellAddress(parsed.column, parsed.row) } : null;
+}
+
+/**
+ * The watched cells named by the rule's text, for a rule whose binding did not resolve. A failed
+ * binding of one parameter must not hide the note of a valid watched cell (Requirement 16.3; PR #50
+ * review round 1, blocking 1). Cells that cannot be read are left out.
+ */
+function specWatchedCells(spec: RuleSpec): { key: string; address: string }[] {
+  const cells: ({ key: string; address: string } | null)[] = [];
+  if (spec.kind === 'totals') {
+    cells.push(specCell(spec.total));
+    for (const row of spec.rows) {
+      const expanded = expandRange(sheetKey(row.sheet), row.range);
+      if (expanded.ok) cells.push(...expanded.cells.map((address) => ({ key: sheetKey(row.sheet), address })));
+    }
+  } else {
+    cells.push(specCell(spec.watched));
+  }
+  return cells.filter((c): c is { key: string; address: string } => c !== null);
+}
+
+function lookupNotes(
+  spec: RuleSpec,
+  binding: ResolvedBinding | undefined,
+  findings: readonly Finding[],
+): string[] {
+  const watched =
+    binding === undefined
+      ? specWatchedCells(spec)
+      : watchedCells(binding).map((cell) => ({ key: sheetKey(cell.sheet), address: cell.address }));
   const notes: string[] = [];
   for (const finding of findings) {
     if (finding.kind !== 'lookupWarning') continue;
-    if (watched.some((cell) => sameCell(finding.cell, cell))) {
+    const key = sheetKey(finding.cell.sheet);
+    if (watched.some((cell) => cell.key === key && cell.address === finding.cell.address)) {
       notes.push(`${cellLabel(finding.cell)}: ${finding.message}`);
     }
   }
@@ -199,8 +236,8 @@ function notRunReasons(result: RuleResult): string[] {
 
 /**
  * Build the panel view of one rule. `binding` is `undefined` when validation failed. `findings` is
- * read only, for the words of a cannot-test reason and for Lookup_Warning notes. A result that is
- * missing its detail, or that belongs to another rule or revision, is not shown as a status.
+ * read only, for the words of a cannot-test reason and for Lookup_Warning notes. A result that
+ * belongs to another rule or revision is not shown. A result missing its detail keeps its status.
  */
 export function buildRuleView(
   rule: Rule,
@@ -223,7 +260,7 @@ export function buildRuleView(
   if (result === null || result.ruleId !== rule.id || result.revision !== rule.revision) {
     return base;
   }
-  const notes = lookupNotes(binding, findings);
+  const notes = lookupNotes(rule.spec, binding, findings);
   switch (result.status) {
     case 'holds':
       return {
@@ -268,12 +305,13 @@ export function buildRuleView(
         notes,
       };
   }
-  // A broken or cannot-test result with no detail cannot be shown as such. It never reads as holding.
+  // A broken or cannot-test result with no detail keeps the status the Check gave, with no detail.
+  // The view never decides a status (PR #50 review round 1, should fix 3), and it never reads as
+  // holding.
   return {
     ...base,
-    status: 'notRun',
-    statusLabel: 'Not run',
-    notRun: [NOT_RUN_FALLBACK_TEXT],
+    status: result.status,
+    statusLabel: result.status === 'broken' ? 'Broken' : CANT_TEST_LABEL,
     notes,
   };
 }

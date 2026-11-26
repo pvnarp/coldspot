@@ -304,7 +304,8 @@ describe('buildRuleView: Not_Run', () => {
 
   it('never shows a broken result with no detail as holding', () => {
     const view = build(result({ status: 'broken' }));
-    expect(view.status).toBe('notRun');
+    // The view keeps the status the Check gave (PR #50 review round 1, should fix 3).
+    expect(view.status).toBe('broken');
     expect(view.summary).toBeNull();
   });
 });

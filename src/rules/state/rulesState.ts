@@ -65,6 +65,14 @@ function withRule(
   return { ...state, rules: state.rules.map((e) => (e.rule.id === id ? change(e) : e)) };
 }
 
+/**
+ * The Check with no running rule when `id` was running. The panel cannot show a rule that was
+ * removed, or the old revision of a changed one, as running (PR #50 review round 1, should fix 1).
+ */
+function notRunning(check: CheckProgress | null, id: RuleId): CheckProgress | null {
+  return check !== null && check.running === id ? { ...check, running: null } : check;
+}
+
 export function rulesReducer(state: RulesState, event: RulesEvent): RulesState {
   switch (event.type) {
     case 'workbookChanged': {
@@ -89,15 +97,18 @@ export function rulesReducer(state: RulesState, event: RulesEvent): RulesState {
       };
       return { ...state, rules: [...state.rules, entry], nextRuleId: state.nextRuleId + 1 };
     }
-    case 'ruleChanged':
-      return withRule(state, event.id, (e) => ({
+    case 'ruleChanged': {
+      const next = withRule(state, event.id, (e) => ({
         rule: { id: e.rule.id, revision: e.rule.revision + 1, spec: event.spec },
         result: null,
       }));
+      return next === state ? state : { ...next, check: notRunning(next.check, event.id) };
+    }
     case 'ruleRemoved':
       return {
         ...state,
         rules: state.rules.filter((e) => e.rule.id !== event.id),
+        check: notRunning(state.check, event.id),
       };
     case 'checkStarted': {
       if (state.workbookKey === null || state.check !== null || state.rules.length === 0) {
@@ -127,6 +138,10 @@ export function rulesReducer(state: RulesState, event: RulesEvent): RulesState {
       if (check === null || check.id !== event.checkId) return state;
       const entry = state.rules.find((e) => e.rule.id === event.id);
       if (entry === undefined || entry.rule.revision !== event.revision) return state;
+      // Only a rule of this Check, once, and only a result that is its own (PR #50 review round 1,
+      // should fix 2). `checkStarted` cleared every result, so a result already there was counted.
+      if (!check.ruleIds.includes(event.id) || entry.result !== null) return state;
+      if (event.result.ruleId !== event.id || event.result.revision !== event.revision) return state;
       return {
         ...state,
         rules: state.rules.map((e) =>

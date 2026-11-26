@@ -12,13 +12,11 @@ function isPending(cell: CellInput): boolean {
   return cell.sheet === PENDING.sheet && cell.address === PENDING.address;
 }
 
-function anyCellPending(): boolean {
-  const cells: CellInput[] = [
-    ...Object.values(AI_BUILT_CELLS),
-    ...Object.values(CORRECT_CELLS),
-    ...Object.values(PLANTED_CELLS),
-  ];
-  return cells.some(isPending);
+/** True when any cell of the given groups is still PENDING. The default is the real three groups. */
+function anyCellPending(
+  groups: readonly object[] = [AI_BUILT_CELLS, CORRECT_CELLS, PLANTED_CELLS],
+): boolean {
+  return groups.flatMap((group) => Object.values(group) as CellInput[]).some(isPending);
 }
 
 /** Files in a directory listing that belong to one of the four new sample ids. */
@@ -34,6 +32,9 @@ function guardViolations(listing: readonly string[], placeholderRemains: boolean
 describe('placeholder guard', () => {
   it('finds no file for a new sample id while a cell is still PENDING (18.1)', () => {
     const listing: string[] = readdirSync(samplesDir);
+    // The scan reads the real samples folder: a spec 1 sample is there (PR #50 review round 1,
+    // should fix 4).
+    expect(listing).toContain('commission-basic.xlsx');
     expect(guardViolations(listing, anyCellPending())).toEqual([]);
   });
 
@@ -59,6 +60,13 @@ describe('placeholder guard', () => {
     it('does not match an id that is only a prefix of another name', () => {
       expect(newSampleFiles(['planted-clean-extra.xlsx'])).toEqual([]);
     });
+  });
+
+  it('finds a PENDING cell among filled ones through the same check the real test uses', () => {
+    const filled: CellInput = { sheet: 'Sheet1', address: 'A1' };
+    expect(anyCellPending([{ a: filled }, { b: filled, c: PENDING }])).toBe(true);
+    expect(anyCellPending([{ a: filled }, { b: filled }])).toBe(false);
+    expect(guardViolations(['planted-clean.xlsx'], anyCellPending([{ c: PENDING }]))).toEqual(['planted-clean.xlsx']);
   });
 
   it('detects a PENDING cell and a filled cell', () => {
