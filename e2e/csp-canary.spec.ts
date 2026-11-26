@@ -25,6 +25,38 @@ async function openHarness(page: Page): Promise<void> {
   await page.waitForSelector('html[data-harness="ready"]');
 }
 
+// The page's own fetch of the URL through the harness, then a wait for the page's violation event
+// that names the URL, bounded by `waitMs`. PR #61 review round 1, should fix 3: the harness reads
+// its list after one zero-delay timer, so the test reads the harness's full violation list itself
+// once the event has arrived, instead of the list pageFetch returned.
+async function pageFetchAndWait(page: Page, url: string): Promise<{ ok: boolean; violations: { violatedDirective: string; blockedURI: string }[] }> {
+  return page.evaluate(
+    async ({ target, waitMs }) => {
+      const harness = window.coldspotHarness as ColdspotHarness;
+      const before = harness.violations.length;
+      const result = await harness.pageFetch(target);
+      const seen = (): boolean => harness.violations.slice(before).some((entry) => entry.blockedURI === target);
+      if (!seen()) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(done, waitMs);
+          function done(): void {
+            clearTimeout(timer);
+            document.removeEventListener('securitypolicyviolation', onViolation);
+            resolve();
+          }
+          // The harness's own listener was added first, so its list already holds this event here.
+          function onViolation(): void {
+            if (seen()) done();
+          }
+          document.addEventListener('securitypolicyviolation', onViolation);
+        });
+      }
+      return { ok: result.ok, violations: harness.violations.slice(before) };
+    },
+    { target: url, waitMs: 5000 },
+  );
+}
+
 async function externalHits(request: APIRequestContext): Promise<{ url: string }[]> {
   return (await (await request.get(`${EXTERNAL_ORIGIN}/__hits`)).json()) as { url: string }[];
 }
@@ -36,7 +68,7 @@ test.describe('CSP canary', () => {
 
   test('the page cannot fetch an external URL, and the policy reports it', async ({ page, request }) => {
     await openHarness(page);
-    const result = await page.evaluate((url) => (window.coldspotHarness as ColdspotHarness).pageFetch(url), externalUrl('page'));
+    const result = await pageFetchAndWait(page, externalUrl('page'));
     expect(result.ok).toBe(false);
     expect(result.violations.length).toBeGreaterThan(0);
     expect(result.violations.some((entry) => entry.violatedDirective.startsWith('connect-src'))).toBe(true);

@@ -9,22 +9,36 @@ import { worksheetXml, xlsxParts } from '../src/testing/xlsxParts';
 // Sample request and responsiveness tests (task 25.5, requirements 2.3, 2.5, 3.15, 3.17, 5.2, 16.3).
 //
 // The tests drive the real app of the production build, served by e2e/server.ts.
-//  1. Opening a sample sends exactly one request under /samples/, to the fixed manifest path, with
-//     no cookie (credentials omitted) and no Referer header (no referrer). A control request made
-//     with the browser's default fetch does carry both, so the empty headers can fail.
+//  1. Opening a sample sends exactly one request for the sample, to the full fixed URL (app origin,
+//     manifest path, no query), with no cookie (credentials omitted) and no Referer header (no
+//     referrer). Every other request made during the selection must be one of the two worker
+//     scripts. A control request made with the browser's default fetch does carry the cookie and
+//     the referrer, so the empty headers can fail.
 //  2. A 404 for the manifest path shows the "fetching the sample" message, and a second selection
 //     makes a new request from the beginning and loads the sample.
-//  3. While a large workbook loads, real key presses reach an input on the page and are handled
-//     before the load ends.
+//  3. While the Engine_Worker loads a large workbook (Requirement 5.2), real key presses reach an
+//     input on the page and are handled. The engine load phase is read from the messages the page
+//     exchanges with the Engine_Worker: it starts when the page posts the `load` request and ends
+//     when the page receives the answer with the same id.
 //
 // Limits (Chromium only):
 //  - The 404 is made by Playwright's route handler, not by the server, so it shows how the app
 //    reacts to a 404 response, not how the test server or Netlify serves a missing file.
 //  - The fetch-abort path (the 15 second stop) is not run here. It needs a 15 second wait and is
 //    covered by the Node tests only.
-//  - The responsiveness test shows that input events are handled while the load runs. It states no
-//    time threshold, because none was measured. The load must still be running when the first key
-//    press is handled, and the test fails if the load ended first.
+//  - The responsiveness test shows that input events are handled while the engine load runs. It
+//    states no time threshold, because none was measured. At least two key presses, sent one after
+//    another, must each be handled after the `load` request was posted and before its answer was
+//    received, and the test fails if the engine load ended first. Requiring two presses rests on
+//    reasoning, not on a run: a main thread blocked for the whole engine load should handle at most
+//    the one queued press inside that window. A block of the main thread for only part of the
+//    window is not caught, because the test has no time threshold. The watch
+//    wraps the page's Worker constructor with an init script, so it sees the messages but is not
+//    the app's own code, and it reads the evaluation phase of Requirement 5.2 (running a rule) not
+//    at all.
+//  - Requests made by the workers reach Playwright's page request event in Chromium (checked on
+//    2026-11-26 with the probe worker), so a fetch from the Import_Worker or the Engine_Worker
+//    during a selection is counted.
 //  - The large workbook is built at test time and is invented test material.
 
 const SAMPLE_PATH = '/samples/commission-basic.xlsx';
@@ -33,24 +47,49 @@ const SAMPLE_FILE_NAME = 'commission-basic.xlsx';
 const FETCH_FAILED_TEXT = 'Stopped fetching the sample: the request failed. You can select the sample again.';
 const COOKIE_NAME = 'coldspot_probe';
 
+const SAMPLE_URL = `${APP_ORIGIN}${SAMPLE_PATH}`;
+// The two worker scripts the app loads when it first opens a workbook. Vite names them with a
+// content hash, so the hash part is matched, not fixed.
+const WORKER_SCRIPT = new RegExp(`^${APP_ORIGIN.replace(/[.]/g, '\\.')}/assets/(import|engine)\\.worker-[A-Za-z0-9_-]+\\.js$`);
+
 interface SampleRequestRecord {
   readonly method: string;
   readonly path: string;
+  readonly url: string;
   readonly headers: Record<string, string>;
 }
 
-// Records every request under /samples/ with its full headers (allHeaders includes cookie and
-// referer, which Request.headers() leaves out).
-function watchSampleRequests(page: Page): { done: () => Promise<SampleRequestRecord[]> } {
+interface RequestWatch {
+  // Requests for anything under /samples/, with their full headers.
+  readonly done: () => Promise<SampleRequestRecord[]>;
+  // Every request the page or its workers made while watched, as `METHOD URL`.
+  readonly all: () => readonly string[];
+}
+
+// Records every request the page and its workers make from now on. Requests under /samples/ keep
+// their full URL and full headers (allHeaders includes cookie and referer, which Request.headers()
+// leaves out). PR #61 review round 1, should fix 1: the full URL is kept, so a request to another
+// origin or with a query string no longer matches on its path alone, and the other requests are
+// kept too, so a second application fetch during the selection is seen.
+function watchSampleRequests(page: Page): RequestWatch {
   const pending: Promise<SampleRequestRecord>[] = [];
+  const all: string[] = [];
   page.on('request', (request: Request) => {
-    const path = new URL(request.url()).pathname;
+    const url = request.url();
+    all.push(`${request.method()} ${url}`);
+    const path = new URL(url).pathname;
     if (!path.startsWith('/samples/')) return;
     pending.push(
-      request.allHeaders().then((headers) => ({ method: request.method(), path, headers })),
+      request.allHeaders().then((headers) => ({ method: request.method(), path, url, headers })),
     );
   });
-  return { done: (): Promise<SampleRequestRecord[]> => Promise.all(pending) };
+  return { done: (): Promise<SampleRequestRecord[]> => Promise.all(pending), all: (): readonly string[] => [...all] };
+}
+
+// Every request during a selection must be a sample request to the full fixed URL or a GET of one of
+// the two worker scripts. PR #61 review round 1, should fix 1.
+function otherRequests(all: readonly string[]): string[] {
+  return all.filter((entry) => entry !== `GET ${SAMPLE_URL}` && !(entry.startsWith('GET ') && WORKER_SCRIPT.test(entry.slice(4))));
 }
 
 function openSampleButton(page: Page): ReturnType<Page['getByRole']> {
@@ -64,8 +103,9 @@ function summaryRegion(page: Page): ReturnType<Page['getByRole']> {
 test.describe('sample request', () => {
   test('opening a sample sends one same-origin request to the fixed path with no cookie and no referrer', async ({ page, context }) => {
     await context.addCookies([{ name: COOKIE_NAME, value: 'present', url: APP_ORIGIN }]);
-    const watcher = watchSampleRequests(page);
     await page.goto('/');
+    await expect(openSampleButton(page)).toBeEnabled();
+    const watcher = watchSampleRequests(page);
 
     await openSampleButton(page).click();
     await expect(summaryRegion(page)).toBeVisible();
@@ -73,6 +113,10 @@ test.describe('sample request', () => {
 
     const requests = await watcher.done();
     expect(requests.map((entry) => `${entry.method} ${entry.path}`)).toEqual([`GET ${SAMPLE_PATH}`]);
+    // PR #61 review round 1, should fix 1: the full URL, origin and query included, and no other
+    // application request during the selection.
+    expect(requests.map((entry) => `${entry.method} ${entry.url}`)).toEqual([`GET ${SAMPLE_URL}`]);
+    expect(otherRequests(watcher.all())).toEqual([]);
     const [only] = requests;
     expect(only?.headers['cookie']).toBeUndefined();
     expect(only?.headers['referer']).toBeUndefined();
@@ -102,8 +146,9 @@ test.describe('sample request', () => {
         await route.continue();
       }
     });
-    const watcher = watchSampleRequests(page);
     await page.goto('/');
+    await expect(openSampleButton(page)).toBeEnabled();
+    const watcher = watchSampleRequests(page);
 
     await openSampleButton(page).click();
     const banner = page.getByTestId('message-banner');
@@ -121,6 +166,10 @@ test.describe('sample request', () => {
 
     const requests = await watcher.done();
     expect(requests.map((entry) => `${entry.method} ${entry.path}`)).toEqual([`GET ${SAMPLE_PATH}`, `GET ${SAMPLE_PATH}`]);
+    // PR #61 review round 1, should fix 1: both requests go to the full fixed URL, and nothing else
+    // but the worker scripts is requested across the two selections.
+    expect(requests.map((entry) => `${entry.method} ${entry.url}`)).toEqual([`GET ${SAMPLE_URL}`, `GET ${SAMPLE_URL}`]);
+    expect(otherRequests(watcher.all())).toEqual([]);
   });
 });
 
@@ -144,12 +193,56 @@ function largeWorkbook(): Uint8Array {
 interface InputRecord {
   readonly loading: boolean;
   readonly at: number;
+  // True when the page had posted the Engine_Worker's `load` request and had not yet received its
+  // answer when this event was handled.
+  readonly engineLoading: boolean;
+}
+
+// The engine load phase as the page saw it: when the page posted the `load` request to the
+// Engine_Worker, and when the answer with the same id reached the page. Times are performance.now().
+interface EngineLoadWatch {
+  sentAt?: number;
+  answeredAt?: number;
+  loadId?: number;
 }
 
 declare global {
   interface Window {
     probeInputLog?: InputRecord[];
+    probeEngineLoad?: EngineLoadWatch;
   }
+}
+
+// Runs in the page before the app's script. Wraps the Worker constructor so that the `load` request
+// to the Engine_Worker and its answer are timed. It only observes: every message is passed on
+// unchanged. PR #61 review round 1, should fix 2.
+function watchEngineLoad(): void {
+  const watch: EngineLoadWatch = {};
+  window.probeEngineLoad = watch;
+  const Base = window.Worker;
+  class WatchedWorker extends Base {
+    constructor(url: string | URL, options?: WorkerOptions) {
+      super(url, options);
+      if (!String(url).includes('engine.worker')) return;
+      this.addEventListener('message', (event: MessageEvent<unknown>) => {
+        const data = event.data as { id?: unknown } | null;
+        if (watch.sentAt !== undefined && watch.answeredAt === undefined && data !== null && typeof data === 'object' && data.id === watch.loadId) {
+          watch.answeredAt = performance.now();
+        }
+      });
+      const send = this.postMessage.bind(this) as (message: unknown, transfer?: Transferable[]) => void;
+      this.postMessage = (message: unknown, transfer?: Transferable[] | StructuredSerializeOptions): void => {
+        const data = message as { id?: unknown; type?: unknown } | null;
+        if (watch.sentAt === undefined && data !== null && typeof data === 'object' && data.type === 'load' && typeof data.id === 'number') {
+          watch.loadId = data.id;
+          watch.sentAt = performance.now();
+        }
+        if (transfer === undefined) send(message);
+        else send(message, transfer as Transferable[]);
+      };
+    }
+  }
+  window.Worker = WatchedWorker;
 }
 
 test.describe('responsiveness', () => {
@@ -157,6 +250,7 @@ test.describe('responsiveness', () => {
     test.setTimeout(180_000);
     const bytes = largeWorkbook();
     expect(bytes.byteLength).toBeLessThan(MAX_FILE_BYTES);
+    await page.addInitScript(watchEngineLoad);
     await page.goto('/');
 
     // A text input outside the app's own tree. Its listener records whether the load was still
@@ -171,7 +265,12 @@ test.describe('responsiveness', () => {
       probe.addEventListener('input', () => {
         const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]');
         const summary = document.querySelector('section[aria-label="Workbook summary"]');
-        log.push({ loading: fileInput !== null && fileInput.disabled && summary === null, at: performance.now() });
+        const engine = window.probeEngineLoad;
+        log.push({
+          loading: fileInput !== null && fileInput.disabled && summary === null,
+          at: performance.now(),
+          engineLoading: engine?.sentAt !== undefined && engine.answeredAt === undefined,
+        });
       });
       document.body.appendChild(probe);
       probe.focus();
@@ -183,21 +282,33 @@ test.describe('responsiveness', () => {
       buffer: Buffer.from(bytes),
     });
 
-    // Real key presses, sent until the summary appears. Each one must be handled by the page.
+    // Real key presses, sent one after another until the engine load is answered and the summary
+    // appears. Each one must be handled by the page. PR #61 review round 1, should fix 2: the presses
+    // run across the engine load phase, read from the page's own messages, not only until the
+    // summary appears, so presses that land only in the import phase cannot satisfy the test.
     const summary = summaryRegion(page);
+    const engineAnswered = (): Promise<boolean> => page.evaluate(() => window.probeEngineLoad?.answeredAt !== undefined);
     let presses = 0;
     do {
       await page.keyboard.press('a');
       presses += 1;
-    } while (!(await summary.isVisible()) && presses < 5000);
+    } while (!((await engineAnswered()) && (await summary.isVisible())) && presses < 5000);
     await expect(summary).toBeVisible({ timeout: 120_000 });
 
     const log = await page.evaluate(() => window.probeInputLog ?? []);
+    const engine = await page.evaluate(() => window.probeEngineLoad ?? {});
     const duringLoad = log.filter((entry) => entry.loading);
+    const duringEngineLoad = log.filter(
+      (entry) => entry.engineLoading && engine.sentAt !== undefined && engine.answeredAt !== undefined && entry.at > engine.sentAt && entry.at < engine.answeredAt,
+    );
+    const engineMs = engine.sentAt !== undefined && engine.answeredAt !== undefined ? (engine.answeredAt - engine.sentAt).toFixed(0) : 'unknown';
     test.info().annotations.push({
       type: 'measured',
-      description: `${String(log.length)} input events handled, ${String(duringLoad.length)} while the load ran, file ${String(bytes.byteLength)} bytes`,
+      description: `${String(log.length)} input events handled, ${String(duringLoad.length)} while the load ran, ${String(duringEngineLoad.length)} during the engine load of ${engineMs} ms, file ${String(bytes.byteLength)} bytes`,
     });
     expect(duringLoad.length).toBeGreaterThanOrEqual(1);
+    expect(engine.sentAt, 'the page never posted a load request to the Engine_Worker').toBeDefined();
+    expect(engine.answeredAt, 'the Engine_Worker load was never answered').toBeDefined();
+    expect(duringEngineLoad.length, 'fewer than two key presses were handled during the engine load').toBeGreaterThanOrEqual(2);
   });
 });
