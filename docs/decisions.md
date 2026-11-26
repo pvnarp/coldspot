@@ -3,6 +3,16 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: PR #50 review calls
+
+Decided by Claude under the owner's standing go-ahead, Nov 25.
+
+- **A failed binding keeps the Lookup_Warning notes of its watched cells (round 1, blocking 1).** With no resolved binding, the view takes the watched cells from the rule's own text: the Watched_Cell, or the Total_Cell and the Row_Cell ranges. It compares sheets by the engine's sheet key and addresses in canonical form, so Requirement 16.3 holds for a Not_Run rule too.
+- **The view keeps the status the Check gave (round 1, should fix 3).** A Broken or Can't test result with no detail shows its own status with no detail, not Not_Run. The design says the view never decides a status. Kiro's test "never shows a broken result with no detail as holding" now expects `broken` instead of `notRun`. Its point, never holding, stands. Codex also suggested typing `RuleResult` so the detail is required per status. That changes the design's type, so it is listed as a follow-up.
+- **The reducer counts each rule of a Check once (round 1, should fix 1 and 2).** `ruleChecked` is taken only for a rule in the Check's `ruleIds` that has no result yet, and only when the result names the same rule and revision. Removing or changing the running rule clears `running`. No field was added to the state.
+- **Kiro's placeholder guard test gains two checks (round 1, should fix 4).** The real listing must contain `commission-basic.xlsx`, and the pending-cell check takes the cell groups as an argument, so a self-test runs mixed filled and pending cells through it.
+- **Round 2 fixes, with my own review in place of a third Codex round.** For a rule whose binding failed, each Lookup_Warning is matched against the cell or range as written, never expanded, so a Row_Cell range over the 1,000 cell limit still gives its notes. A range is read only where the rule allows one, so a range written as the Watched_Cell or Total_Cell counts as no cell (from my own review). A Can't test result with no detail still states that the rule was not checked (Requirement 12.9). The guard test pins that the pending check reads all three real cell groups.
+
 ## 2026-11-26: PR #49 review calls
 
 Decided by Claude under the owner's standing go-ahead, Nov 25.
