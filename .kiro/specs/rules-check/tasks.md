@@ -408,7 +408,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 18.17, 18.18, 18.20**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: none, since this checks data. Oracle: structural equality and `buildGrid`. Checks that the two planted entries hold the same `RuleSpec`, the AI-built and correct entries hold the same two probe ranges, the planted grid has 100,000 and 100,001 as adjacent members with neither the max nor the load value 97,500 between them, the refund min is 5,000,000 and the base range holds 10,000,000. This needs no sample sheet.
 
-  - [ ] 19.3 Write the placeholder guard test
+  - [x] 19.3 Write the placeholder guard test
     - Create `src/rules/bundled/placeholderGuard.test.ts`: fail when any file for the four new ids exists under `public/samples/` while any cell of `AI_BUILT_CELLS`, `CORRECT_CELLS` or `PLANTED_CELLS` is still `PENDING`. Include a self-test with a planted violation (a fake directory listing).
     - _Requirements: 18.1_
 
