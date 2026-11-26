@@ -191,7 +191,7 @@ Conventions that apply to every task:
     - Unit tests: a space smaller than the budget is listed once each with no repeat; a space above `ENUM_LIMIT` hits the draw cap and stops; the same seed gives the same order; the multinomial for rows with duplicates; the pair space never holds R equal to 0.
     - _Requirements: 7.1, 7.2, 7.3, 7.4_
 
-  - [ ] 11.2 Implement the required Probes (`src/rules/probe/required.ts`)
+  - [x] 11.2 Implement the required Probes (`src/rules/probe/required.ts`)
     - Create the required Probes of each kind in the exact orders of Requirement 7, criteria 6 to 9. Direction: min, max, and zero when in range (the load is the Baseline_Run). Bounds and Totals: for each Input_Cell in Rule_Cell_Order its min, max and zero when in range with all others at load, then every cell at min, then every cell at max. Resort: reversed rows, ascending by first column, descending by first column (a stable sort with spec 1's `compareValues`, numbers before text before booleans, text without letter case, ties keep load order), skipping any arrangement equal to the load one or one already used. Offsetting: X from the load value, min, max, zero when in range (skipping repeats), and for each X, R from `loadDerived` when it exists, the refund min when above 0, and its max.
     - Unit tests: the exact order for each kind on a small example; zero not repeated when it equals min; a skipped arrangement; `loadDerived` first; a refund min of 0 not used as R; duplicates removed.
     - _Requirements: 7.5, 7.6, 7.7, 7.8, 7.9_
