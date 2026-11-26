@@ -340,7 +340,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 8.1, 8.2, 8.3**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: rules and workbooks. Oracle: request log checks. Checks that the first run of a rule has an empty assignment list and the watched cells as outputs, every later run has at most one assignment per cell with finite numbers, outputs are the watched cells, and the controller uses `ScenarioPort.run` only. Shrinks to the first bad request.
 
-  - [ ] 17.5 Write property test for a Direction result
+  - [x] 17.5 Write property test for a Direction result
     - **Property 16: A Direction result is an adjacent grid pair that breaks again**
     - **Validates: Requirements 10.1, 10.4, 10.7, 10.8, 10.10, 19.3**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: grids and piecewise tables as sheet functions (data, so they shrink). Oracle: re-run through the fake port. Checks that the rule is Broken, the reported `raised` and `from` are adjacent grid members unless a note applies, the pair comes from narrowing the lowest-higher-value pair, and re-running both values gives the output at `raised` below the output at `from` by more than the tolerance. Shrinks to the smallest table and grid.
