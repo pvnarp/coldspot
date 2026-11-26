@@ -91,7 +91,10 @@ export function markerWorkbook(tag: string): MarkerWorkbook {
 export interface RecordedRequest {
   readonly url: string;
   readonly method: string;
+  /** Every header, from `allHeaders()` once it settled (so Cookie is included), else the provisional set. */
   readonly headers: Record<string, string>;
+  /** True when `headers` came from `allHeaders()`. A test that searches headers should require it. */
+  readonly headersComplete: boolean;
   readonly postData: string | null;
   readonly resourceType: string;
   /** Which listeners reported it: the page, the browser context, or both. */
@@ -105,8 +108,16 @@ export interface RequestRecorder {
   all: () => RecordedRequest[];
   /** The requests whose URL, header values or body contain the text. */
   withText: (text: string) => RecordedRequest[];
+  /**
+   * Waits until every request seen so far has its full headers. Call it before `withText` or
+   * before reading `headers`, because `request.headers()` alone leaves out Cookie.
+   */
+  settle: () => Promise<void>;
   clear: () => void;
 }
+
+// How long `settle` waits for one request's full headers before it leaves `headersComplete` false.
+const FULL_HEADERS_TIMEOUT_MS = 5000;
 
 // Records every request made by the page and by the workers it starts. It listens on the page and
 // on the browser context and reports each request once, with the listeners that saw it, because
@@ -114,12 +125,35 @@ export interface RequestRecorder {
 export function recordRequests(page: Page, context: BrowserContext = page.context()): RequestRecorder {
   const seen = new Map<Request, Set<'page' | 'context'>>();
   const order: Request[] = [];
+  const fullHeaders = new Map<Request, Record<string, string>>();
+  const pending = new Set<Promise<void>>();
+  const capture = (request: Request): void => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<undefined>((done) => {
+      timer = setTimeout(() => {
+        done(undefined);
+      }, FULL_HEADERS_TIMEOUT_MS);
+    });
+    const job: Promise<void> = Promise.race([request.allHeaders(), timeout])
+      .then(
+        (headers) => {
+          if (headers !== undefined && seen.has(request)) fullHeaders.set(request, headers);
+        },
+        () => undefined,
+      )
+      .finally(() => {
+        clearTimeout(timer);
+        pending.delete(job);
+      });
+    pending.add(job);
+  };
   const note = (request: Request, source: 'page' | 'context'): void => {
     let sources = seen.get(request);
     if (sources === undefined) {
       sources = new Set();
       seen.set(request, sources);
       order.push(request);
+      capture(request);
     }
     sources.add(source);
   };
@@ -129,15 +163,19 @@ export function recordRequests(page: Page, context: BrowserContext = page.contex
   context.on('request', (request) => {
     note(request, 'context');
   });
-  const describe = (request: Request): RecordedRequest => ({
-    url: request.url(),
-    method: request.method(),
-    headers: request.headers(),
-    postData: request.postData(),
-    resourceType: request.resourceType(),
-    seenOn: [...(seen.get(request) ?? [])],
-    fromServiceWorker: request.serviceWorker() !== null,
-  });
+  const describe = (request: Request): RecordedRequest => {
+    const full = fullHeaders.get(request);
+    return {
+      url: request.url(),
+      method: request.method(),
+      headers: full ?? request.headers(),
+      headersComplete: full !== undefined,
+      postData: request.postData(),
+      resourceType: request.resourceType(),
+      seenOn: [...(seen.get(request) ?? [])],
+      fromServiceWorker: request.serviceWorker() !== null,
+    };
+  };
   return {
     all: (): RecordedRequest[] => order.map(describe),
     withText: (text: string): RecordedRequest[] =>
@@ -149,9 +187,14 @@ export function recordRequests(page: Page, context: BrowserContext = page.contex
             (entry.postData ?? '').includes(text) ||
             Object.values(entry.headers).some((value) => value.includes(text)),
         ),
+    settle: async (): Promise<void> => {
+      // A request seen while waiting adds its own job, so loop until none is left.
+      while (pending.size > 0) await Promise.all([...pending]);
+    },
     clear: (): void => {
       order.length = 0;
       seen.clear();
+      fullHeaders.clear();
     },
   };
 }

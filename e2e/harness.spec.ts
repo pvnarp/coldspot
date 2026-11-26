@@ -121,6 +121,7 @@ test.describe('external origin and recorder', () => {
     await request.get(`${EXTERNAL_ORIGIN}/__reset`);
     expect(await (await request.get(`${EXTERNAL_ORIGIN}/__hits`)).json()).toEqual([]);
     // The page's own load was recorded, each request once.
+    await recorder.settle();
     const urls = recorder.all().map((entry) => entry.url);
     expect(urls).toContain(`${APP_ORIGIN}${HARNESS_PAGE_PATH}`);
     expect(new Set(urls).size).toBe(urls.length);
@@ -135,6 +136,7 @@ test.describe('external origin and recorder', () => {
       ({ model, request }) => (window.coldspotHarness as ColdspotHarness).loadModelAndRun(model, request),
       { model: workbook.model, request: workbook.scenario(1) },
     );
+    await recorder.settle();
     const urls = recorder.all().map((entry) => entry.url);
     // The engine worker script was requested by the page, and no request left the app origin.
     expect(urls.some((url) => /\/assets\/engine\.worker-[^/]+\.js$/.test(url))).toBe(true);
@@ -142,8 +144,32 @@ test.describe('external origin and recorder', () => {
     expect(recorder.withText(workbook.marker)).toEqual([]);
     // A recorded request that does carry the text is found, so the empty result above means something.
     await page.evaluate((target) => (window.coldspotHarness as ColdspotHarness).pageFetch(target), `${APP_ORIGIN}/?q=${workbook.marker}`);
+    await recorder.settle();
     expect(recorder.withText(workbook.marker).length).toBe(1);
     recorder.clear();
     expect(recorder.all()).toEqual([]);
+  });
+
+  test('after settle the recorder holds full headers, Cookie included, for page and worker requests', async ({ page }) => {
+    const recorder = recordRequests(page);
+    await page.goto(HARNESS_PAGE_PATH);
+    await page.waitForSelector('html[data-harness="ready"]');
+    await page.context().addCookies([{ name: 'coldspot_rec', value: 'cookie-text-rec002', url: APP_ORIGIN }]);
+    await page.evaluate((target) => (window.coldspotHarness as ColdspotHarness).pageFetch(target), `${APP_ORIGIN}${HARNESS_PAGE_PATH}?from=page`);
+    const probe = await page.evaluate(
+      ({ worker, target }) => (window.coldspotHarness as ColdspotHarness).probeFetch(worker, target),
+      { worker: PROBE_WORKER_PATH, target: `${APP_ORIGIN}${HARNESS_PAGE_PATH}?from=worker` },
+    );
+    expect(probe.ok).toBe(true);
+    await recorder.settle();
+    const entries = recorder.all();
+    expect(entries.every((entry) => entry.headersComplete)).toBe(true);
+    // Every request made after the cookie was set carries it: the page's fetch, the probe worker's
+    // script and the worker's own fetch. Only the full headers show it.
+    expect(recorder.withText('cookie-text-rec002').map((entry) => entry.url).sort()).toEqual([
+      `${APP_ORIGIN}${HARNESS_PAGE_PATH}?from=page`,
+      `${APP_ORIGIN}${HARNESS_PAGE_PATH}?from=worker`,
+      `${APP_ORIGIN}${PROBE_WORKER_PATH}`,
+    ]);
   });
 });
