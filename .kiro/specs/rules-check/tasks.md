@@ -196,7 +196,7 @@ Conventions that apply to every task:
     - Unit tests: the exact order for each kind on a small example; zero not repeated when it equals min; a skipped arrangement; `loadDerived` first; a refund min of 0 not used as R; duplicates removed.
     - _Requirements: 7.5, 7.6, 7.7, 7.8, 7.9_
 
-  - [ ] 11.3 Implement the probe stream and request builder (`src/rules/probe/plan.ts`)
+  - [x] 11.3 Implement the probe stream and request builder (`src/rules/probe/plan.ts`)
     - Create `ProbeStream` (required Probes first, then drawn Probes from the space, each scenario once, the load scenario skipped) and `toRequest(binding, scenario, outputs): ScenarioRequest`. Only changed slots become Input_Assignments, at most one per cell. The offsetting scenarios assign all three cells (X, -R, +R), and the Reference scenario assigns X, 0 and 0. A Resort scenario assigns the load value of the cell at the same position in the permuted arrangement to each Sort_Block cell and never assigns a formula cell. The design names no file for `toRequest`; this task places it in `plan.ts`. Report that.
     - Unit tests: no assignment for an unchanged slot; one assignment per cell; the offsetting changed run and Reference run assignments; a Resort request moves constants only inside the block; the stream is deterministic for one binding; the stream ends when the space is used up.
     - _Requirements: 7.4, 7.5, 8.2, 8.5, 8.6_
