@@ -3,6 +3,22 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: PR #58 review calls
+
+Decided by Claude under the owner's standing go-ahead, Nov 25.
+
+- **A generator bug: every draw takes its words (round 1, should fix 1).** `nextBelow(1n)` returned 0 without taking any word from the generator. Decision R7 builds every draw from `bitLength(n) + 64` bits. So the stream after a draw of 1 moved differently from the design. For example, an axis of one value in a draw moved the stream by nothing. `src/rules/probe/prng.ts` now takes the words for every `n`. The value for `n` of 1 is still 0, and the same rule still gives the same probes. The probes drawn after a draw of 1 now differ from before. The new fixed-vector test in `prng.test.ts` failed before the fix. No other test pinned the old order.
+- **Property 10 (round 1, blocking 1 and 2).** Kiro's test changed any number, so it could make a rule the validator never gives, such as a block of 2.5 rows. It also never moved a sheet, swapped two inputs or moved a block. It now makes every change of one parameter that keeps a valid rule:
+  - a cell moved to another sheet key or row;
+  - a probe range or a limit changed;
+  - two inputs or two rows swapped;
+  - a Sort_Block moved whole.
+
+  The seed must change for each one. A new property checks that changing only workbook values, or the letter case of sheet names, keeps the seed. Replays are compared with an independent `sfc32`.
+- **Property 9 (round 1, blocking 3, should fix 2 and 3).** Degenerate grids now check the double at every position. Every grid also checks a value between each pair of members, and 0.1 + 0.2 against 0.3. Two new properties cover a refund range with no series point above 0, and 2^53 + 1 positions.
+- **Property 13 (round 1, blocking 4, should fix 4 and 5).** The test now counts the arrangements tried against an independent multinomial: every changed arrangement once, up to the budget. Blocks of seven or eight distinct rows pass `ENUM_LIMIT`, so the draw path runs. A mutant draw that never shuffled passed until those blocks were added. Values include 10, -1, 2.5 and letters with accents. Blocks sit on another sheet at an offset. Each request must assign exactly the changed cells, compared by full cell identity.
+- **The checks were run.** Fifteen mutants of the code under test were each run against its test, and each failed it. They include the cases Codex named.
+
 ## 2026-11-26: PR #57 review calls
 
 Decided by Claude under the owner's standing go-ahead, Nov 25. The held property tests run headless through kiro-cli, as spec 1's did, and go in one pull request per checkpoint section.
