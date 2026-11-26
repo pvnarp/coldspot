@@ -3,6 +3,12 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: PR #51 review calls
+
+Decided by Claude under the owner's standing go-ahead, Nov 25.
+
+- **Kiro's task 22.1 tests are replaced by one placement test, and the long-description test is scoped to its entry (round 1, blocking 1 and should fix 1 and 2).** All four of Kiro's tests passed with the description rendered inline in a `span` beside the mark, so none checked "under its label". Two of them repeated spec 1's test "lists every manifest entry in order, each with the label Invented test material", which task 22.1 says not to do. The new test checks, for every entry, that the description is its own paragraph in the same list item, right after the mark, which follows the button. Both the inline-span mutant and a mark moved after the description fail it. Kiro's original tests passed on the inline-span mutant. `SampleList.tsx` is unchanged.
+
 ## 2026-11-26: PR #50 review calls
 
 Decided by Claude under the owner's standing go-ahead, Nov 25.
