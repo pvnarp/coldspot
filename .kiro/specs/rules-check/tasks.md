@@ -320,7 +320,7 @@ Conventions that apply to every task:
     - _Requirements: 7.9, 8.2, 8.5, 9.8, 11.5, 14.2_
 
 - [ ] 17. Properties of the check of one rule
-  - [ ] 17.1 Write property test for a rejected binding
+  - [x] 17.1 Write property test for a rejected binding
     - **Property 8: A rejected binding sends nothing**
     - **Validates: Requirements 4.17, 4.18, 4.19, 12.12, 12.14**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: rules with faults, and a port that rejects at a random run. Oracle: the port's call counter (no run for a failed binding, validation before the Baseline_Run, a rejection at any run gives Not_Run with no break and no Holds). Shrinks to the earliest rejecting run.
