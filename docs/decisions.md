@@ -3,6 +3,14 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: PR #48 review calls
+
+Decided by Claude under the owner's standing go-ahead, Nov 25.
+
+- **Bounds and Direction compare the difference as written (round 1, blocking 1).** Decision R8 gave Bounds as `out < lower - tolerance` or `out > upper + tolerance`. For upper 10000000000 and output 10000000000.000002 the output is above the upper value by 0.0000019, more than the tolerance, yet `upper + tolerance` rounds to the output, so the shifted form says it holds and Requirement 9, criterion 6 says it breaks. Kiro changed the Bounds bullet to `lower - out > tolerance` or `out - upper > tolerance` (`design.md` only, requirements.md unchanged). The Direction judge used a shifted form too, against its own design bullet, and now uses the difference.
+- **Nine of Kiro's group 13 tests corrected or strengthened.** Three `toEqual` count checks gain the new `baseline` counter. Three cannot-test checks now expect the cells and reasons narrowing must return. Kiro's Direction tolerance case `1` against `1 - 0.000001` expected no break, but that difference is just above 0.000001 in floating point, and Decision R8 does not compensate, so it now uses an exact difference. The case that expected a pair with a text lower output to hold now expects the judge to refuse it, because that output breaks its own scenario. Kiro's "costs nothing for a middle value that was probed" relied on a cap of 0 moving the pair, which Requirement 11, criterion 10 forbids, so it now uses a used cap of 1. Three weak tests (a Bounds fixture that never broke, the offsetting cap test and the R 0 test) now check the exact result. No assertion was weakened. The owner may want to look at these.
+- **A cap of 0 returns a Direction Breaking_Pair unchanged.** Before, `narrowPair` moved the pair with outputs it already knew when the cap was 0. Requirement 11, criterion 10 says to report the first breaking scenario found, unchanged, with "No narrowing was performed."
+
 ## 2026-11-26: PR #46 review calls
 
 Decided by Claude under the owner's standing go-ahead, Nov 25.
