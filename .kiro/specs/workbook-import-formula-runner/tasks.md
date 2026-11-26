@@ -626,12 +626,12 @@ Conventions that apply to every task:
   - Rebuild the image if needed, then run `docker compose run --rm dev npm run build` and `docker compose run --rm dev npm run test:e2e`. Report which browser specs ran and which did not.
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 27. Documentation updates
-  - [ ] 27.1 Update the README
+- [x] 27. Documentation updates
+  - [x] 27.1 Update the README
     - Add to `README.md`: the sample workbooks are invented test material and not real users' sheets (and do not use the SEC filing case); how to regenerate them (`docker compose run --rm dev node scripts/make-samples.ts`); how to run the checks and the browser tests in the container; that SheetJS comes from the CDN tarball with its integrity hash in `package-lock.json`, so installs need `cdn.sheetjs.com` reachable; that cell values stay in the browser. Keep the existing SEC disclaimer text. No em or en dashes.
     - _Requirements: 2.2, 15.1_
 
-  - [ ] 27.2 Update the steering files for the new app code
+  - [x] 27.2 Update the steering files for the new app code
     - Update `.kiro/steering/tech.md` (current state: app code now exists, the gate runs the app checks, Playwright is in the dev image) and `.kiro/steering/structure.md` (the `src/` layout, `e2e/`, `scripts/`, `public/samples/`). Do not add `.kiro` to `.gitignore`.
     - _Requirements: 15.4_
 

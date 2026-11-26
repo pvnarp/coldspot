@@ -3,7 +3,7 @@
 ## Current state
 The repo holds a Vite, React and TypeScript app (`package.json`, `src/`, `e2e/`, `public/samples/`, `vite.config.ts`, `vitest.config.ts`, `playwright.config.ts`, `eslint.config.js`, `tsconfig.json`), docs, the Kiro agents and hooks, a git hook, the gate and its tests. The gate runs the app checks (npm ci, typecheck, lint, test, the Playwright tests in `e2e/`, build) in the container. It needs bash, git, grep, tar, jq and Docker.
 
-## Stack (from `docs/decisions.md`; confirm against `package.json`). Spec 1 groups 1 to 26 and most of spec 2 are built (see `product.md`).
+## Stack (from `docs/decisions.md`; confirm against `package.json`). Spec 1 groups 1 to 27 and most of spec 2 are built (see `product.md`).
 - TypeScript 7.0.2 (the `typescript7` package, run by `npm run typecheck`), React 19.3.1, Vite 8.3.8, Vitest 5.1.1, fast-check 4.11.0
 - HyperFormula 3.5.0 as the formula engine (`GPL-3.0-only`, `licenseKey: 'gpl-v3'` in `src/engine/config.ts`)
 - SheetJS 0.20.3 from the SheetJS CDN tarball, pinned with its integrity hash in `package-lock.json`, for .xlsx import (not the npm 0.18.5 copy)

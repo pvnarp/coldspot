@@ -2,13 +2,14 @@
 
 AI writes the sheet, Coldspot proves it. Drop in a spreadsheet, and Coldspot runs thousands of
 generated inputs through its real formulas, checks them against rules written in plain English,
-and shows each broken rule as a ghost on the cell, with the smallest input that breaks it.
+and shows the smallest breaking input it found within the scenarios it tried. Showing each broken rule
+as a ghost on the cell is planned and not built yet.
 
 Solo entry by Pavan Aripakula for Kiroween 2026, Frankenstein category.
 
 | | |
 | --- | --- |
-| Status | Group 1 of workbook import and formula runner is built (the Vite, React and TypeScript scaffold and the gate's app check). No engine or import code yet. |
+| Status | The workbook import and formula runner (groups 1 to 27 of its spec; only its final checkpoint, 28, is open) and most of the rules check are built. The ghost on the cell is not built yet. |
 | Build window | 2026-11-19 to 2026-11-28 |
 | Hard cutoff | 2026-12-04, 2:00 PM PT |
 | Built with | Kiro IDE and Kiro CLI |
@@ -29,7 +30,39 @@ Node runs only inside an OrbStack Docker container (`compose.yaml`, service `dev
     docker compose run --rm dev <command>
 For example `docker compose run --rm dev node -v`. To serve the app, publish the port with `--service-ports` (bound to 127.0.0.1:5173):
     docker compose run --rm --service-ports dev npm run dev -- --host
+SheetJS, the .xlsx reader, is installed from the SheetJS CDN tarball
+(`https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`), not from npm. Its integrity hash is pinned in
+`package-lock.json`, which npm checks on every install. Installs and gate runs therefore need
+`cdn.sheetjs.com` reachable.
+
+When you load and evaluate a workbook, cell values stay in the browser. The formulas run in a Web
+Worker on your machine, and that path sends no cell value to a server, a log or an analytics call.
+The source scan also covers the rules panel, and a unit test checks that a marker in an exception
+thrown during a rule check stays out of the log and events. The rules check privacy review, its
+property test and its browser request test are not built yet.
+
+## Sample workbooks
+
+The six workbooks in `public/samples/` are invented test material. They are not real users' sheets,
+and `commission-basic.xlsx` and `findings-tour.xlsx` do not use the SEC filing case described
+below. `commission-ai-built.xlsx` and `commission-correct.xlsx` are built on the public plan named
+in that disclaimer. To regenerate them from
+`scripts/make-samples.ts`:
+
+    docker compose run --rm dev node scripts/make-samples.ts
+
 ## Check
+
+Run each check inside the container:
+
+    docker compose run --rm dev npm run typecheck
+    docker compose run --rm dev npm run lint
+    docker compose run --rm dev npm test
+    docker compose run --rm dev npm run build
+
+The browser tests (Playwright, Chromium only) build the production bundle and serve it from `dist/`:
+
+    docker compose run --rm dev npm run test:e2e
 
 Run the project gate on a clean, committed tree:
 
