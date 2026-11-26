@@ -475,7 +475,7 @@ Conventions that apply to every task:
     - Component tests with fake workers: loading a sample adds its Bundled_Rules and starts no Check; a user file adds none; a rejected open keeps rules; pressing start runs one Check; add, change and remove never start one.
     - _Requirements: 3.4, 3.5, 3.7, 5.2, 6.8, 15.1_
 
-  - [ ] 23.2 Implement the rule editor (`src/app/RuleEditor.tsx`)
+  - [x] 23.2 Implement the rule editor (`src/app/RuleEditor.tsx`)
     - A form to add and change a rule: a kind choice (Unchanged with its two patterns, Direction, Bounds, Totals) and the parameter fields of that kind, with cell and range text fields, a Probe_Range (min, max, resolution) field for each cell that needs one with no default value, and a remove button. It offers no add while no workbook is loaded. It sends the entered text to the hook unchanged; validation is the job of `validateBinding`, so a bad entry shows as Not_Run after a Check and never as a status while editing.
     - Component tests: every kind and pattern shows its fields; no Probe_Range field has a default value; add is disabled with no workbook; a changed rule calls change once; remove calls remove once; a Bundled_Rule can be changed and removed.
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 3.1, 3.2, 3.8_
