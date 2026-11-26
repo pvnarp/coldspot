@@ -96,7 +96,10 @@ export function useRules(source: RulesSource): RulesBinding {
 
   const start = useCallback((): void => {
     const workbook = live().current;
-    if (workbook === null || store.current.check !== null) return;
+    // The store must hold this workbook's rules before anything changes: a press while another
+    // workbook is live, and the store has not caught up, clears nothing (PR #53 review round 2,
+    // should fix 1).
+    if (workbook === null || store.current.check !== null || store.current.workbookKey !== workbook.model) return;
     dispatch({ type: 'checkStarted' });
     const started: RulesState = store.current;
     if (started.check === null || started.workbookKey !== workbook.model) return;

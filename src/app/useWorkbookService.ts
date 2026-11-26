@@ -34,21 +34,30 @@ export function useWorkbookService(createService: () => WorkbookService = create
   const [loading, setLoading] = useState(false);
   const serviceRef = useRef<WorkbookService | null>(null);
   const watchers = useRef(new Set<(state: WorkbookState) => void>());
+  const notifyWatchers = (next: WorkbookState): void => {
+    for (const listener of [...watchers.current]) listener(next);
+  };
 
   useEffect(() => {
     const service = createService();
     serviceRef.current = service;
     setState(service.state);
     setLoading(service.loading);
+    // A Check waiting on the old service's load is woken to recheck its workbook against the new
+    // one, which may already be ready (PR #53 review round 2, blocking 1).
+    notifyWatchers(service.state);
     const unsubscribe = service.subscribe((next) => {
       setState(next);
       setLoading(service.loading);
-      for (const listener of [...watchers.current]) listener(next);
+      notifyWatchers(next);
     });
     return (): void => {
       unsubscribe();
       service.dispose();
-      if (serviceRef.current === service) serviceRef.current = null;
+      if (serviceRef.current === service) {
+        serviceRef.current = null;
+        notifyWatchers(initialWorkbookState);
+      }
     };
   }, [createService]);
 

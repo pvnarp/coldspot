@@ -43,7 +43,10 @@ const NO_RULES: RulesState = initialRulesState;
 
 export function RulesPanel({ rules, model }: RulesPanelProps): ReactElement {
   const { findings } = rules;
-  const state = rules.rules.workbookKey === model ? rules.rules : NO_RULES;
+  // While the store catches up there is no empty message and no add, since an add would go to the
+  // workbook before (PR #53 review round 2, should fix 2).
+  const syncing = rules.rules.workbookKey !== model;
+  const state = syncing ? NO_RULES : rules.rules;
   // A new-rule draft belongs to its workbook: another model starts an empty form, and a rejected
   // open, which keeps the model, keeps the draft (PR #53 review round 1, should fix 4).
   const generation = useRef<{ model: WorkbookModel | null; count: number }>({ model, count: 0 });
@@ -63,7 +66,7 @@ export function RulesPanel({ rules, model }: RulesPanelProps): ReactElement {
   return (
     <section aria-label="Rules">
       <h2>Rules</h2>
-      {state.rules.length === 0 ? <p>There are no rules to check.</p> : null}
+      {!syncing && state.rules.length === 0 ? <p>There are no rules to check.</p> : null}
       {hasWorkbook && state.rules.length > 0 && check === null ? (
         <button type="button" onClick={rules.start}>
           Check rules
@@ -93,7 +96,7 @@ export function RulesPanel({ rules, model }: RulesPanelProps): ReactElement {
       </ol>
       <RuleEditor
         key={`new-${generation.current.count}`}
-        hasWorkbook={hasWorkbook}
+        hasWorkbook={hasWorkbook && !syncing}
         onAdd={rules.add}
         onChange={rules.change}
         onRemove={rules.remove}

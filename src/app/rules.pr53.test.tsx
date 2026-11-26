@@ -328,3 +328,68 @@ describe('PR #53 review round 1, should fix 5: a Broken value keeps its spaces',
     }
   });
 });
+
+describe('PR #53 review round 2, should fix 3: a waiting Check pauses, then ends or resumes', () => {
+  it('pauses during the open and ends, while still frozen, once another workbook is loaded', async () => {
+    const r = rig();
+    const out = mount(r);
+    const worker = await heldCheck(r, out);
+    out.frozen = true;
+    r.importControl.hold = true;
+    const opening = r.service.open({ kind: 'sample', id: 'planted-clean' });
+    await waitFor(() => expect(r.service.state.phase).toBe('loading'));
+    act(() => worker.release());
+    await waitFor(() => expect(binding(out).rules.check?.paused).toBe(true));
+    r.importControl.hold = false;
+    act(() => ImportWorker.last?.release());
+    await act(async () => {
+      await opening;
+    });
+    await waitFor(() => expect(binding(out).rules.check).toBeNull());
+    expect(binding(out).rules.rules[0]?.result).toBeNull();
+  });
+
+  it('resumes on the same workbook after a rejected open and reaches its result', async () => {
+    const r = rig();
+    const out = mount(r);
+    const worker = await heldCheck(r, out);
+    out.frozen = true;
+    r.failNextRead.value = true;
+    const opening = r.service.open({ kind: 'sample', id: 'planted-clean' });
+    await waitFor(() => expect(r.service.state.phase).toBe('loading'));
+    act(() => worker.release());
+    await act(async () => {
+      await opening;
+    });
+    await waitFor(() => expect(binding(out).rules.check).toBeNull());
+    expect(binding(out).rules.rules[0]?.result?.status).toBe('holds');
+  });
+});
+
+describe('PR #53 review round 2, should fix 1: a press with another workbook live changes nothing', () => {
+  it('keeps the old results and starts no Check when the live model is not the store key', async () => {
+    const r = rig();
+    const out = mount(r);
+    await act(async () => {
+      await r.service.open({ kind: 'sample', id: 'commission-basic' });
+    });
+    await waitFor(() => expect(binding(out).phase).toBe('ready'));
+    act(() => binding(out).add(direction('B1', 3)));
+    act(() => binding(out).start());
+    await waitFor(() => expect(binding(out).rules.check).toBeNull());
+    const before = binding(out).rules;
+    out.frozen = true;
+    await r.service.open({ kind: 'sample', id: 'planted-clean' });
+    act(() => binding(out).start());
+    expect(binding(out).rules).toBe(before);
+  });
+});
+
+describe('PR #53 review round 2, should fix 2: the panel takes no add while the store catches up', () => {
+  it('shows no empty message and disables add when the store key is another model', () => {
+    const other = structuredClone(MODEL);
+    render(<RulesPanel rules={panelBinding({ ...initialRulesState, workbookKey: MODEL })} model={other} />);
+    expect(screen.queryByText('There are no rules to check.')).toBeNull();
+    expect((within(screen.getByRole('form', { name: 'New rule' })).getByText('Add rule') as HTMLButtonElement).disabled).toBe(true);
+  });
+});
