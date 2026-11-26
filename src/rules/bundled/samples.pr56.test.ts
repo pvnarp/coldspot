@@ -95,10 +95,17 @@ describe('PR #56 review round 1, blocking 2 and 3, should fix 4: the planted fac
 
 describe('PR #56 review round 1, should fix 3 and 4: the three-tier table and the public plan', () => {
   for (const id of ['planted-more-sales-less-pay', 'planted-clean'] as const) {
-    it(`${id}: the Plan sheet has a header row and exactly three tier rows`, () => {
-      const plan = modelOf(id).sheets.find((s) => s.name === 'Plan');
-      const rows = new Set((plan?.cells ?? []).map((c) => Number(/\d+$/.exec(c.address)?.[0])));
-      expect([...rows].sort((a, b) => a - b)).toEqual([1, 2, 3, 4]);
+    // The tier column, wherever a tier sits, so a fourth tier after a blank row fails and a note in
+    // another column does not (PR #56 review round 2, should fix 1).
+    it(`${id}: the Plan sheet heads its tier column "Tier" and lists exactly tiers 1, 2 and 3`, () => {
+      const cells = modelOf(id).sheets.find((s) => s.name === 'Plan')?.cells ?? [];
+      expect(cells.find((c) => c.address === 'A1')).toEqual({ address: 'A1', kind: 'constant', value: { type: 'text', value: 'Tier' } });
+      const tierColumn = cells.filter((c) => /^A\d+$/.test(c.address) && c.address !== 'A1');
+      expect(tierColumn.map((c) => [c.address, c.kind === 'constant' ? c.value : null])).toEqual([
+        ['A2', { type: 'number', value: 1 }],
+        ['A3', { type: 'number', value: 2 }],
+        ['A4', { type: 'number', value: 3 }],
+      ]);
     });
   }
 
