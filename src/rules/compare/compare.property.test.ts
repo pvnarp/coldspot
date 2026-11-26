@@ -9,8 +9,10 @@
  * Bounds and Totals, an Unchanged Reference error with the same code does not break, an empty
  * Row_Cell counts 0, and the first non-number Row_Cell is named.
  *
- * Limits: numbers are small and finite, so the overflow retry of the Totals sum is not reached
- * here (it has its own unit tests). That a rule with a cannot-test result becomes Can't test is
+ * Number pairs are often drawn one tolerance step apart, around zero, at large magnitudes and
+ * at -0, and Totals rows include sums that overflow (PR #59 review round 1, blocking 1 and 2).
+ * Limit: the overflow oracle uses integer rows only, so its exact sum is a bigint rounded once by
+ * Number(). That a rule with a cannot-test result becomes Can't test is
  * checked in Property 23, not here; this file checks only that a cannot-test result never becomes
  * a value that a comparison could use.
  */
@@ -26,7 +28,10 @@ import { toObserved, valuesEqual } from './observed';
 const TOL = 0.000001;
 const RUNS = 200;
 
-const ERROR_CODES: ErrorCode[] = ['#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#NUM!', '#N/A'];
+// Every supported code (PR #59 review round 1, should fix 4).
+const ERROR_CODES: ErrorCode[] = [
+  '#NULL!', '#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#NUM!', '#N/A', '#SPILL!', '#ERROR!', '#CYCLE!',
+];
 
 const arbCode: fc.Arbitrary<ErrorCode> = fc.constantFrom(...ERROR_CODES);
 
@@ -41,6 +46,43 @@ const arbStep: fc.Arbitrary<number> = fc.constantFrom(
 const arbNear: fc.Arbitrary<number> = fc.tuple(arbBase, arbStep).map(([b, s]) => b + s);
 
 const arbNumber: fc.Arbitrary<Observed> = arbNear.map((value) => ({ kind: 'number', value }));
+
+// Two numbers one small step apart, so both sides of the tolerance are drawn: steps at, just
+// below and just above it, at zero, near 1e16 where the double spacing is 2, and -0 against +0
+// (PR #59 review round 1, blocking 1).
+const arbPairBase: fc.Arbitrary<number> = fc.oneof(
+  fc.constant(0),
+  fc.constant(-0),
+  arbBase,
+  fc.constantFrom(1e16, -1e16, 1e10, 123456.789),
+);
+const arbPairStep: fc.Arbitrary<number> = fc.constantFrom(
+  0, -0, TOL, -TOL, 9.999999999999997e-7, -9.999999999999997e-7, 1.0000000000000002e-6, -1.0000000000000002e-6, 2, -2,
+);
+const arbNumberPair: fc.Arbitrary<[Observed, Observed]> = fc
+  .tuple(arbPairBase, arbPairStep, fc.boolean())
+  .map(([base, step, flip]): [Observed, Observed] => {
+    const a: Observed = { kind: 'number', value: base };
+    const b: Observed = { kind: 'number', value: base + step };
+    return flip ? [b, a] : [a, b];
+  });
+
+// Unlike values that look alike, paired on purpose (should fix 4).
+const LOOKALIKES: readonly [Observed, Observed][] = [
+  [{ kind: 'empty' }, { kind: 'text', value: '' }],
+  [{ kind: 'text', value: 'a' }, { kind: 'text', value: 'A' }],
+  [{ kind: 'empty' }, { kind: 'number', value: 0 }],
+  [{ kind: 'number', value: 0 }, { kind: 'boolean', value: false }],
+  [{ kind: 'number', value: 1 }, { kind: 'boolean', value: true }],
+  [{ kind: 'text', value: '0' }, { kind: 'number', value: 0 }],
+  [{ kind: 'error', code: '#N/A' }, { kind: 'text', value: '#N/A' }],
+  [{ kind: 'error', code: '#SPILL!' }, { kind: 'error', code: '#ERROR!' }],
+  [{ kind: 'error', code: '#NULL!' }, { kind: 'error', code: '#CYCLE!' }],
+];
+const arbLookalike: fc.Arbitrary<[Observed, Observed]> = fc
+  .tuple(fc.constantFrom(...LOOKALIKES), fc.boolean())
+  .map(([[a, b], flip]): [Observed, Observed] => (flip ? [b, a] : [a, b]));
+
 const arbObserved: fc.Arbitrary<Observed> = fc.oneof(
   { weight: 4, arbitrary: arbNumber },
   fc.constantFrom('', 'a', 'A', 'abc').map((value): Observed => ({ kind: 'text', value })),
@@ -49,7 +91,18 @@ const arbObserved: fc.Arbitrary<Observed> = fc.oneof(
   arbCode.map((code): Observed => ({ kind: 'error', code })),
 );
 
-const cellAt = (i: number): ResolvedCell => ({ sheet: 'Sheet1', address: `B${i + 1}` });
+const arbPair: fc.Arbitrary<[Observed, Observed]> = fc.oneof(
+  arbNumberPair,
+  arbLookalike,
+  fc.tuple(arbObserved, arbObserved),
+);
+
+// Row cells whose addresses are not in rule order, so a judge that sorts by address shows (PR #59
+// review round 1, should fix 3).
+const arbRowCells = (n: number): fc.Arbitrary<ResolvedCell[]> =>
+  fc
+    .shuffledSubarray(['B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'A9', 'C2'], { minLength: n, maxLength: n })
+    .map((addresses) => addresses.map((address) => ({ sheet: 'Sheet1', address })));
 
 function same(a: Judgement, b: Judgement): void {
   expect(a).toEqual(b);
@@ -69,13 +122,32 @@ function refEqual(a: Observed, b: Observed): boolean {
 describe('Feature: rules-check, Property 15: Comparison follows the rules', () => {
   it('valuesEqual agrees with the reference equality (9.1 to 9.4)', () => {
     fc.assert(
-      fc.property(arbObserved, arbObserved, (a, b) => {
+      fc.property(arbPair, ([a, b]) => {
         expect(valuesEqual(a, b)).toBe(refEqual(a, b));
         expect(valuesEqual(b, a)).toBe(valuesEqual(a, b));
         expect(valuesEqual(a, a)).toBe(true);
       }),
       { numRuns: RUNS },
     );
+  });
+
+  it('gives the known verdicts at the tolerance edge, at -0 and at 1e16 (9.1)', () => {
+    // Verdicts worked by hand from the rule "equal when the difference as written is at most
+    // 0.000001" (Decision R8), not from the code (PR #59 review round 1, blocking 1).
+    const n = (value: number): Observed => ({ kind: 'number', value });
+    const table: [number, number, boolean][] = [
+      [0, 9.999999999999997e-7, true],
+      [0, 0.000001, true],
+      [0, 1.0000000000000002e-6, false],
+      [-0, 0, true],
+      [1e16, 1e16 + 2, false],
+      [1e16, 1e16, true],
+    ];
+    for (const [a, b, equal] of table) {
+      expect(valuesEqual(n(a), n(b))).toBe(equal);
+      expect(valuesEqual(n(b), n(a))).toBe(equal);
+      expect(judgeUnchanged(n(a), n(b)).broken).toBe(!equal);
+    }
   });
 
   it('a cannot-test result never becomes an Observed value, and values map as stated (9.4)', () => {
@@ -110,7 +182,9 @@ describe('Feature: rules-check, Property 15: Comparison follows the rules', () =
 
   it('Direction: a pair breaks only above the tolerance, a non-number output always breaks (9.5, 9.9, 9.10)', () => {
     fc.assert(
-      fc.property(arbNear, arbObserved, (lowerValue, atHigher) => {
+      fc.property(fc.oneof(arbNumberPair, fc.tuple(arbNumber, arbObserved)), ([lower, atHigher]) => {
+        if (lower.kind !== 'number') return;
+        const lowerValue = lower.value;
         const atLower: Observed = { kind: 'number', value: lowerValue };
         const got = judgeDirectionPair(atLower, atHigher);
         if (atHigher.kind !== 'number') {
@@ -149,11 +223,11 @@ describe('Feature: rules-check, Property 15: Comparison follows the rules', () =
   it('Totals: sums in rule order with empty as 0, names the first non-number row, breaks on a non-number total (9.7, 9.9)', () => {
     fc.assert(
       fc.property(
-        fc.array(arbObserved, { minLength: 1, maxLength: 6 }),
+        fc.array(arbObserved, { minLength: 1, maxLength: 6 }).chain((values) => fc.tuple(fc.constant(values), arbRowCells(values.length))),
         arbObserved,
         arbStep,
-        (rowValues, total, step) => {
-          const rows = rowValues.map((value, i) => ({ cell: cellAt(i), value }));
+        ([rowValues, cells], total, step) => {
+          const rows = rowValues.map((value, i) => ({ cell: cells[i] as ResolvedCell, value }));
           const firstBad = rows.findIndex((r) => r.value.kind !== 'number' && r.value.kind !== 'empty');
           let sum = 0;
           for (const r of rows) if (r.value.kind === 'number') sum += r.value.value;
@@ -181,7 +255,7 @@ describe('Feature: rules-check, Property 15: Comparison follows the rules', () =
 
   it('Unchanged: breaks exactly when the values are unequal, and two errors with one code hold (9.8)', () => {
     fc.assert(
-      fc.property(arbObserved, arbObserved, (changed, reference) => {
+      fc.property(arbPair, ([changed, reference]) => {
         const got = judgeUnchanged(changed, reference);
         if (refEqual(changed, reference)) same(got, { broken: false });
         else same(got, { broken: true, expected: { kind: 'observed', value: reference }, actual: changed });
@@ -194,5 +268,32 @@ describe('Feature: rules-check, Property 15: Comparison follows the rules', () =
       }),
       { numRuns: RUNS },
     );
+  });
+
+  it('Totals: a sum that overflows in rule order is the exact sum rounded once; one that cancels stays in order (9.7)', () => {
+    // Integer rows near the largest double. The in-order sum is the expected total when it is
+    // finite; when it overflows with every row finite, the exact bigint sum rounded once is (PR #48
+    // round 2, blocking 1; PR #59 review round 1, blocking 2).
+    const M = Number.MAX_VALUE;
+    const arbBig = fc.constantFrom(M, -M, 2 ** 1023, -(2 ** 1023), 1e308, -1e308, 1e16, -1e16, 1, -1, 0);
+    fc.assert(
+      fc.property(fc.array(arbBig, { minLength: 1, maxLength: 6 }), fc.constantFrom(0, TOL, 2 * TOL, -2 * TOL), (values, step) => {
+        let inOrder = 0;
+        for (const v of values) inOrder += v;
+        const expectedSum = Number.isFinite(inOrder) ? inOrder : Number(values.reduce((s, v) => s + BigInt(v), 0n));
+        // An exact sum past the largest double stays Infinity, a spec gap recorded in PR #48, so it
+        // is left out here.
+        fc.pre(Number.isFinite(expectedSum));
+        const rows = values.map((value, i) => ({ cell: { sheet: 'Sheet1', address: `B${String(i + 1)}` }, value: { kind: 'number', value } as Observed }));
+        const total: Observed = { kind: 'number', value: expectedSum + step };
+        const got = judgeTotals(rows, total);
+        if (Number.isFinite(expectedSum) && Math.abs(total.value - expectedSum) <= TOL) same(got, { broken: false });
+        else same(got, { broken: true, expected: { kind: 'sum', value: expectedSum }, actual: total });
+      }),
+      { numRuns: RUNS },
+    );
+    // The two named cases.
+    expect(judgeTotals([M, M, 1, -M, -M].map((value, i) => ({ cell: { sheet: 'S', address: `A${String(i + 1)}` }, value: { kind: 'number', value } as Observed })), { kind: 'number', value: 1 }).broken).toBe(false);
+    expect(judgeTotals([1e16, 1, -1e16].map((value, i) => ({ cell: { sheet: 'S', address: `A${String(i + 1)}` }, value: { kind: 'number', value } as Observed })), { kind: 'number', value: 0 }).broken).toBe(false);
   });
 });
