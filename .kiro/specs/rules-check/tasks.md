@@ -560,7 +560,7 @@ Conventions that apply to every task:
     - Create `e2e-rules/rules-responsiveness.spec.ts`: during a long Check (a rule with a large space and the real workers), dispatch input events and assert that each is handled within 100 ms of dispatch, recording the measured values. State no threshold that the run did not measure. Do not report this as passing until it has run. It is not part of the Gate.
     - _Requirements: 6.6, 20.4_
 
-  - [ ] 28.3 Write the throughput measurement
+  - [x] 28.3 Write the throughput measurement
     - Runs only once the sample files of task 22.2 exist. Create `e2e-rules/rules-throughput.spec.ts`: run the Check on a sample with a rule that uses the full Probe_Budget and print scenarios per second and the total time. This is a measurement, not a pass or fail test; it exists to decide whether the batch call CR-D2 is ever needed. Do not report a number that the run did not print. It is not part of the Gate.
     - _Requirements: 6.6, 20.4_
 
