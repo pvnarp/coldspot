@@ -607,7 +607,7 @@ Conventions that apply to every task:
     - Do not report this as passing until it has run in the image of task 2.
     - _Requirements: 16.1, 16.2, 16.7, 16.11, 5.3_
 
-  - [ ] 25.4 Write the worker lockdown test in a real browser
+  - [x] 25.4 Write the worker lockdown test in a real browser
     - Create `e2e/lockdown.spec.ts`: the same set as the Node lockdown tests, run against the real Engine_Worker and Import_Worker of the build. Each of the five Disabled_Network_APIs throws in the worker's global scope, the messages hold no marker string, an uncaught error leads to exactly one console record made only of the category and `network_disabled`, the UI shows only the generic failure message, and no request is recorded.
     - Do not report this as passing until it has run in the image of task 2.
     - _Requirements: 5.6, 16.5, 16.8_
