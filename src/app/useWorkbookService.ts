@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { WorkbookService } from '../client/WorkbookService';
 import { initialWorkbookState } from '../client/workbookState';
 import type { WorkbookState } from '../client/workbookState';
+import { ScenarioRejectedError } from '../engine/validateRequest';
+import type { ScenarioOutcome, ScenarioRequest } from '../model/results';
 import type { SampleId } from '../samples/manifest';
 
 export interface WorkbookServiceBinding {
@@ -10,6 +12,8 @@ export interface WorkbookServiceBinding {
   loading: boolean;
   openFiles: (files: File[]) => void;
   openSample: (id: SampleId) => void;
+  /** Runs one scenario on the loaded workbook, through the service's one engine client. */
+  runScenario: (request: ScenarioRequest) => Promise<ScenarioOutcome>;
 }
 
 export function createDefaultService(): WorkbookService {
@@ -49,5 +53,14 @@ export function useWorkbookService(createService: () => WorkbookService = create
     void serviceRef.current?.open({ kind: 'sample', id });
   }, []);
 
-  return { state, loading, openFiles, openSample };
+  // The rules check reaches the one engine client through the service (CR-3). With no service
+  // (before the mount effect, or after its cleanup) there is no workbook to run on.
+  const runScenario = useCallback((request: ScenarioRequest): Promise<ScenarioOutcome> => {
+    const service = serviceRef.current;
+    return service === null
+      ? Promise.reject(new ScenarioRejectedError({ code: 'no_workbook' }))
+      : service.runScenario(request);
+  }, []);
+
+  return { state, loading, openFiles, openSample, runScenario };
 }

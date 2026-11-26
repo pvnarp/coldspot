@@ -469,7 +469,7 @@ Conventions that apply to every task:
     - Unit tests: spec 1's manifest test still passes with the new entries; every file exists; each new entry is labelled invented test material; the two commission descriptions hold the document description and the date read; no `PENDING` cell remains; `NEW_SAMPLE_IDS` and `WidenedSampleId` no longer exist; the two commission entries bind the same cells (the rules built from `AI_BUILT_CELLS` and `CORRECT_CELLS` are equal values, as Requirement 18, criterion 1 says, since the correct sheet has the same sheet name and cell addresses as the AI-built sheet) and use the same two probe ranges.
     - _Requirements: 18.1, 18.2, 18.21_
 
-- [ ] 23. The Rules_Panel (`src/app`)
+- [x] 23. The Rules_Panel (`src/app`)
   - [x] 23.1 Implement the rules hook (`src/app/useRules.ts`)
     - Bind the `rulesState` reducer to React. Feed it `workbookChanged` from the loaded workbook's `model` identity and `sampleId`, read `phase` and `findings` from the workbook state, build a `CellIndex` from the model, create the `CheckDeps` (the `enginePort` of task 16.1, the clock of task 13.4, `isCurrent` from the store, `untilNotLoading` from `phase`, `isLoading` from `phase`, `isCheckCurrent` from the store (false once the workbook is replaced or the Check ended)), start `runCheck` only from the `checkStarted` call that the button makes, and expose add, change, remove and start functions. No Check starts on load, on add or on change.
     - Component tests with fake workers: loading a sample adds its Bundled_Rules and starts no Check; a user file adds none; a rejected open keeps rules; pressing start runs one Check; add, change and remove never start one.
@@ -485,7 +485,7 @@ Conventions that apply to every task:
     - Component tests: each status renders its exact text; no element says "passed" or "verified"; the Not_Narrowed_Note sits beside the Breaking_Input; a Lookup_Warning note renders beside the status.
     - _Requirements: 12.7, 12.8, 12.9, 12.10, 13.1, 13.10, 13.12, 14.1, 16.3_
 
-  - [ ] 23.4 Implement the Rules_Panel and mount it (`src/app/RulesPanel.tsx`, `src/app/App.tsx`)
+  - [x] 23.4 Implement the Rules_Panel and mount it (`src/app/RulesPanel.tsx`, `src/app/App.tsx`)
     - Create `RulesPanel.tsx`: the list in order added with Bundled_Rules first, one `RuleResultView` per rule, the editor, the "Check rules" button (shown only while a workbook is loaded, at least one rule exists and no Check is running), the text that there are no rules to check when there are none, and while a Check runs the text "{finished} of {total} rules" with the name of the running rule and no second start and no cancel. Keep it separate from the `FindingsPanel`: it shows no Rule_Result in the Findings panel, and it does not change a Finding. When every rule of a Check Holds, show no flag. In `src/app/App.tsx`, mount `<RulesPanel/>` with `useRules` (CR-3, second part).
     - Component tests: no rules shows the message and no button; the button appears with a rule and disappears while a Check runs; progress text; a second press is not possible; no cancel control exists; results appear only in this panel; a clean Check shows no Broken, Can't test or Not_Run result; rules are listed in the right order.
     - _Requirements: 3.10, 3.11, 6.1, 6.2, 6.5, 6.7, 6.8, 6.10, 14.3, 14.4, 16.1_
