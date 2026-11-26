@@ -226,7 +226,7 @@ Conventions that apply to every task:
     - Unit tests: all 16 combinations against a precedence table written in the test.
     - _Requirements: 12.1, 12.6, 12.12, 12.13, 12.14_
 
-  - [ ] 13.4 Implement the run context and the clock (`src/rules/check/context.ts`, `src/rules/wiring/clock.ts`)
+  - [x] 13.4 Implement the run context and the clock (`src/rules/check/context.ts`, `src/rules/wiring/clock.ts`)
     - In `context.ts`, create `PortResult`, `ScenarioPort`, `CheckEvent` (the `ruleStarted`, `ruleChecked`, `checkPaused` and `checkEnded` members of `RulesEvent`), `CheckDeps` (as in the design, plus a `checkId: number`), `CheckEnd`, `RunCache` (keyed by the request's sorted assignments and outputs), and a `CheckContext` whose `send(request)` returns the cached result without a run, checks `isCurrent` and waits on `untilNotLoading` before posting, awaits each run before the next (throwing an internal error if a second send starts first), yields to the page through `yieldToPage` when 50 ms have passed since the last yield, and counts probe runs, Reference runs and narrowing runs separately. In `wiring/clock.ts`, create the injected `clock` and `yieldToPage` (the only place that may use `performance.now` or `setTimeout`).
     - Report: the design signature `runCheck(deps, rules)` has no check id, and events need one; this task puts `checkId` in `CheckDeps`.
     - Unit tests with a fake clock and fake port: a cached request is not sent twice; a stale check sends nothing; a run while `phase` is loading waits; a second concurrent send throws; a yield happens at 50 ms and not before; counters stay separate.
