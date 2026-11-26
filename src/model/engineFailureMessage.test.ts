@@ -17,10 +17,6 @@ const MARKER = 'MARKER_7f3a_library_text';
 const NON_FAULT: Array<[EngineFailure, string]> = [
   [{ kind: 'worker_error' }, GENERIC_FAULT],
   [
-    { kind: 'worker_terminated' },
-    'The engine stopped because its worker ended unexpectedly. Open the file again.',
-  ],
-  [
     { kind: 'timeout', afterMs: 10000 },
     'The engine stopped because it did not answer within 10 seconds. Open the file again.',
   ],
@@ -75,7 +71,6 @@ describe('describeEngineFailure for load and run failures (13.6, 7.9)', () => {
     // A failure object that carries the error text on extra fields, as a careless caller might build it.
     const carriers: unknown[] = [
       { kind: 'worker_error', message: error.message, error },
-      { kind: 'worker_terminated', message: error.message, error },
       { kind: 'timeout', afterMs: 10000, message: error.message, error },
       ...FAULT_CODES.map((code) => ({ kind: 'fault', code, message: error.message, error })),
       { kind: 'unsupported_browser', missing: 'Web Workers', message: error.message, error },

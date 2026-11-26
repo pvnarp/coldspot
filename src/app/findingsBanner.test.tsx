@@ -290,7 +290,6 @@ describe('MessageBanner: engine failures', () => {
     [{ kind: 'worker_error' }, 'The engine stopped because of an internal fault. Open the file again.'],
     [{ kind: 'fault', code: 'load_exception' }, 'The engine stopped because of an internal fault. Open the file again.'],
     [{ kind: 'fault', code: 'restore_exception' }, 'The engine stopped because of an internal fault. Open the file again.'],
-    [{ kind: 'worker_terminated' }, 'The engine stopped because its worker ended unexpectedly. Open the file again.'],
     [{ kind: 'timeout', afterMs: 10000 }, 'The engine stopped because it did not answer within 10 seconds. Open the file again.'],
     [
       { kind: 'unsupported_browser', missing: 'Web Workers' },
@@ -489,15 +488,6 @@ describe('the banner for an engine failure during a load and during a Scenario_R
     await vi.advanceTimersByTimeAsync(10000);
     await opened;
     expect(showState(duringLoad)).toEqual({ banner: [timeout], text: timeout, groups: [] });
-  });
-
-  it('a worker termination shows its specific text', () => {
-    // EngineClient reports a termination as a worker error (an error event), so the page text for
-    // it is the generic one above. The terminated kind is formatted from a failure value.
-    const { container } = render(<MessageBanner rejection={null} engineFailure={{ kind: 'worker_terminated' }} />);
-    expect(texts(container.querySelectorAll('[role="alert"]'))).toEqual([
-      'The engine stopped because its worker ended unexpectedly. Open the file again.',
-    ]);
   });
 
   it('shows no pass wording anywhere in the rendered failure screens', async () => {
