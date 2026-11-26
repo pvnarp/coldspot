@@ -74,6 +74,27 @@ function notRunning(check: CheckProgress | null, id: RuleId): CheckProgress | nu
   return check !== null && check.running === id ? { ...check, running: null } : check;
 }
 
+/**
+ * The Check without rule `id`, for a rule changed or removed while the Check runs. Its results are
+ * dropped from the Check (Requirement 15, criterion 2), so it leaves `ruleIds` and a result already
+ * counted leaves `finished`. A report for its new revision then names a rule outside the Check and
+ * is ignored, so progress never passes the number of rules (PR #64 review round 1, blocking 2).
+ * During a Check a result is always one counted by it, because `checkStarted` cleared every result.
+ */
+function withoutRule(check: CheckProgress | null, id: RuleId, counted: boolean): CheckProgress | null {
+  const next = notRunning(check, id);
+  if (next === null || !next.ruleIds.includes(id)) return next;
+  return {
+    ...next,
+    ruleIds: next.ruleIds.filter((r) => r !== id),
+    finished: counted ? next.finished - 1 : next.finished,
+  };
+}
+
+function hasResult(state: RulesState, id: RuleId): boolean {
+  return state.rules.some((e) => e.rule.id === id && e.result !== null);
+}
+
 export function rulesReducer(state: RulesState, event: RulesEvent): RulesState {
   switch (event.type) {
     case 'workbookChanged': {
@@ -103,13 +124,15 @@ export function rulesReducer(state: RulesState, event: RulesEvent): RulesState {
         rule: { id: e.rule.id, revision: e.rule.revision + 1, spec: event.spec },
         result: null,
       }));
-      return next === state ? state : { ...next, check: notRunning(next.check, event.id) };
+      return next === state
+        ? state
+        : { ...next, check: withoutRule(next.check, event.id, hasResult(state, event.id)) };
     }
     case 'ruleRemoved':
       return {
         ...state,
         rules: state.rules.filter((e) => e.rule.id !== event.id),
-        check: notRunning(state.check, event.id),
+        check: withoutRule(state.check, event.id, hasResult(state, event.id)),
       };
     case 'checkStarted': {
       if (state.workbookKey === null || state.check !== null || state.rules.length === 0) {

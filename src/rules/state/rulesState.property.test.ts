@@ -17,6 +17,12 @@
  * Check as stale with no run sent after the late one and no result kept, and no run is sent while
  * `phase` is loading.
  *
+ * PR #64 review round 1 (blocking 2 and 3) adds: the model drops a changed or removed rule from the
+ * running Check, as the fixed reducer does; a pinned event list for that bug and a generator whose
+ * reports match the current state; and, for the controller, the surviving rules and their results
+ * after a stale answer, a pause that starts mid-Check, a replacement Check beside the old pending
+ * reply, and an engine failure after earlier results.
+ *
  * Limits: the reference model copies two behaviors that the design text leaves open: `checkStarted`
  * is ignored when there are no rules, and a `ruleChecked` repeated for a rule that has a result is
  * ignored (PR #50 review round 1). Part 2 uses the fake port and a fixed sheet function, not the real
@@ -30,9 +36,10 @@ import type { CellModel, WorkbookModel } from '../../model/workbook';
 import { SAMPLE_WORKBOOKS } from '../../samples/manifest';
 import type { SampleId } from '../../samples/manifest';
 import { FakeScenarioPort } from '../../testing/fakeScenarioPort';
+import type { FakeScenarioPortOptions } from '../../testing/fakeScenarioPort';
 import { BUNDLED_RULES } from '../bundled/bundledRules';
 import { buildCellIndex } from '../cellIndex';
-import type { CheckDeps } from '../check/context';
+import type { CheckDeps, CheckEnd } from '../check/context';
 import { runCheck } from '../check/runCheck';
 import { defaultCheckConfig } from '../types';
 import type { Rule, RuleResult, RuleSpec } from '../types';
@@ -112,6 +119,53 @@ const arbEvent: fc.Arbitrary<RulesEvent> = fc.oneof(
 
 const arbEvents: fc.Arbitrary<RulesEvent[]> = fc.array(arbEvent, { minLength: 1, maxLength: 40 });
 
+// PR #64 review round 1, blocking 2. The exact list that made `finished` pass the number of rules:
+// a counted result, an edit, then a report for the new revision under the same Check.
+const PINNED_REPORT_AFTER_EDIT: RulesEvent[] = [
+  { type: 'workbookChanged', key: KEYS[0] ?? {} },
+  { type: 'ruleAdded', spec: SPECS[0] ?? specOf('B1') },
+  { type: 'checkStarted' },
+  { type: 'ruleChecked', checkId: 1, id: 1, revision: 0, result: resultOf(1, 0, 3) },
+  { type: 'ruleChanged', id: 1, spec: SPECS[1] ?? specOf('C1') },
+  { type: 'ruleChecked', checkId: 1, id: 1, revision: 1, result: resultOf(1, 1, 3) },
+];
+
+// Events read against the current state, so that reports for the running Check and the rule's
+// current revision are common rather than a lucky guess (PR #64 review round 1, blocking 2).
+type Intent =
+  | { kind: 'raw'; event: RulesEvent }
+  | { kind: 'reportOwn'; pick: number; tried: number }
+  | { kind: 'startOwn'; pick: number }
+  | { kind: 'changeOwn'; pick: number; spec: RuleSpec }
+  | { kind: 'removeOwn'; pick: number };
+
+const arbPick = fc.nat({ max: 7 });
+const arbIntent: fc.Arbitrary<Intent> = fc.oneof(
+  { weight: 3, arbitrary: arbEvent.map((event): Intent => ({ kind: 'raw', event })) },
+  { weight: 4, arbitrary: fc.tuple(arbPick, fc.nat({ max: 5 })).map(([pick, tried]): Intent => ({ kind: 'reportOwn', pick, tried })) },
+  { weight: 1, arbitrary: arbPick.map((pick): Intent => ({ kind: 'startOwn', pick })) },
+  { weight: 2, arbitrary: fc.tuple(arbPick, arbSpec).map(([pick, spec]): Intent => ({ kind: 'changeOwn', pick, spec })) },
+  { weight: 1, arbitrary: arbPick.map((pick): Intent => ({ kind: 'removeOwn', pick })) },
+);
+
+function resolveIntent(intent: Intent, state: RulesState): RulesEvent {
+  if (intent.kind === 'raw') return intent.event;
+  const entry = state.rules.length === 0 ? undefined : state.rules[intent.pick % state.rules.length];
+  if (entry === undefined) return { type: 'checkStarted' };
+  const { id, revision } = entry.rule;
+  const checkId = state.check?.id ?? state.nextCheckId - 1;
+  switch (intent.kind) {
+    case 'reportOwn':
+      return { type: 'ruleChecked', checkId, id, revision, result: resultOf(id, revision, intent.tried) };
+    case 'startOwn':
+      return { type: 'ruleStarted', checkId, id };
+    case 'changeOwn':
+      return { type: 'ruleChanged', id, spec: intent.spec };
+    case 'removeOwn':
+      return { type: 'ruleRemoved', id };
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Oracle: a mutable reference model, written from the design's "Rules state" text.
 
@@ -146,6 +200,14 @@ class Model {
     if (this.chk !== null && this.chk.running === id) this.chk.running = null;
   }
 
+  // Requirement 15, criterion 2: a rule changed or removed during a Check leaves it, with its
+  // counted result (PR #64 review round 1, blocking 2).
+  private leaveCheck(id: number, counted: boolean): void {
+    if (this.chk === null || !this.chk.ids.includes(id)) return;
+    this.chk.ids = this.chk.ids.filter((i) => i !== id);
+    if (counted) this.chk.finished -= 1;
+  }
+
   apply(e: RulesEvent): void {
     switch (e.type) {
       case 'workbookChanged': {
@@ -170,16 +232,21 @@ class Model {
       case 'ruleChanged': {
         const item = this.list.find((i) => i.id === e.id);
         if (item === undefined) return;
+        const counted = item.res !== null;
         item.rev += 1;
         item.spec = e.spec;
         item.res = null;
         this.stopRunning(e.id);
+        this.leaveCheck(e.id, counted);
         return;
       }
-      case 'ruleRemoved':
+      case 'ruleRemoved': {
+        const counted = this.list.some((i) => i.id === e.id && i.res !== null);
         this.list = this.list.filter((i) => i.id !== e.id);
         this.stopRunning(e.id);
+        this.leaveCheck(e.id, counted);
         return;
+      }
       case 'checkStarted':
         if (this.key === null || this.chk !== null || this.list.length === 0) return;
         for (const i of this.list) i.res = null;
@@ -282,7 +349,24 @@ describe('Property 29: Stale results are never shown (reducer against a referenc
           expectInvariants(state);
         }
       }),
-      { numRuns: RUNS },
+      { numRuns: RUNS, examples: [[PINNED_REPORT_AFTER_EDIT]] },
+    );
+  });
+
+  it('equals the model when reports name the current Check, rule and revision', () => {
+    fc.assert(
+      fc.property(fc.array(arbIntent, { minLength: 1, maxLength: 40 }), (intents) => {
+        const model = new Model();
+        let state = initialRulesState;
+        for (const intent of intents) {
+          const event = resolveIntent(intent, state);
+          state = rulesReducer(state, event);
+          model.apply(event);
+          expect(shapeOf(state)).toEqual(model.shape());
+          expectInvariants(state);
+        }
+      }),
+      { numRuns: RUNS, examples: [[PINNED_REPORT_AFTER_EDIT.map((event): Intent => ({ kind: 'raw', event }))]] },
     );
   });
 
@@ -407,7 +491,7 @@ describe('Property 29: Stale results are never shown (controller with a late por
         const checkId = state.check?.id ?? -1;
 
         const port = new FakeScenarioPort({ fn, lateAt: 1 });
-        const deps: CheckDeps = {
+        let deps: CheckDeps = {
           port,
           index,
           config: defaultCheckConfig,
@@ -420,6 +504,12 @@ describe('Property 29: Stale results are never shown (controller with a late por
           report: dispatch,
           checkId,
         };
+        // The Check as it stood right before it ended (PR #64 review round 1, blocking 3).
+        let lastCheck = null as RulesState['check'];
+        deps = { ...deps, report: (e) => {
+          if (e.type === 'checkEnded' && state.check?.id === checkId) lastCheck = state.check;
+          dispatch(e);
+        } };
         const pending = runCheck(deps, rules);
         await vi.waitFor(() => expect(port.log).toHaveLength(1));
 
@@ -428,6 +518,20 @@ describe('Property 29: Stale results are never shown (controller with a late por
         const end = await pending;
 
         expectInvariants(state);
+        // PR #64 review round 1, blocking 3. Without a replace, the Check goes on with every rule
+        // that was not changed or removed, and each of them shows its own result; a stale answer for
+        // an edited rule never ends the Check.
+        const anyReplace = edits.some((e) => e.kind === 'replace');
+        if (!anyReplace) {
+          const survivors = state.rules.filter((e) => e.rule.id <= 3 && e.rule.revision === 0).map((e) => e.rule.id);
+          expect(end).toBe('finished');
+          expect(lastCheck).toMatchObject({ ruleIds: survivors, finished: survivors.length });
+          for (const id of survivors) {
+            const result = state.rules.find((e) => e.rule.id === id)?.result;
+            expect(result).not.toBeNull();
+            expect(result?.ruleId).toBe(id);
+          }
+        }
         const replaced = state.workbookKey !== original;
         if (replaced) {
           expect(end).toBe('stale');
@@ -496,6 +600,217 @@ describe('Property 29: Stale results are never shown (controller with a late por
           expect(end).toBe('finished');
           expect(state.rules.every((e) => e.result !== null)).toBe(true);
         }
+      }),
+      { numRuns: RUNS_CONTROLLER },
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Part 3 (PR #64 review round 1, blocking 3): a pause that starts mid-Check, a replacement Check
+// beside the old pending reply, and an engine failure after earlier results.
+
+/** One store that every Check of a case reports into, as the app has one. */
+interface Store {
+  state: RulesState;
+}
+
+interface Live {
+  loading: boolean;
+  gate: Promise<void>;
+}
+
+interface Harness {
+  port: FakeScenarioPort;
+  pending: Promise<CheckEnd>;
+  /** Runs posted to the port while `loading` was true. */
+  postedWhileLoading: () => number;
+  /** The Check as it stood right before its `checkEnded`, or null when it never ended. */
+  lastCheck: () => RulesState['check'];
+  /** The port's run count when each rule's result was reported. */
+  reportedAt: ReadonlyMap<number, number>;
+}
+
+const dispatchTo = (store: Store, e: RulesEvent): void => {
+  store.state = rulesReducer(store.state, e);
+};
+
+/** Adds the three SPECS to the store's workbook, starts a Check and runs it into the store. */
+function startHarness(store: Store, key: object, options: FakeScenarioPortOptions, live: Live): Harness {
+  for (const spec of SPECS) dispatchTo(store, { type: 'ruleAdded', spec });
+  dispatchTo(store, { type: 'checkStarted' });
+  const rules: Rule[] = store.state.rules.filter((e) => store.state.check?.ruleIds.includes(e.rule.id)).map((e) => e.rule);
+  const checkId = store.state.check?.id ?? -1;
+  const port = new FakeScenarioPort(options);
+  let whileLoading = 0;
+  let lastCheck = null as RulesState['check'];
+  const reportedAt = new Map<number, number>();
+  const deps: CheckDeps = {
+    port: {
+      run: (request) => {
+        if (live.loading) whileLoading += 1;
+        return port.run(request);
+      },
+    },
+    index,
+    config: defaultCheckConfig,
+    clock: () => 0,
+    yieldToPage: () => Promise.resolve(),
+    untilNotLoading: () => live.gate,
+    isLoading: () => live.loading,
+    isCurrent: (id, revision) => store.state.rules.some((e) => e.rule.id === id && e.rule.revision === revision),
+    isCheckCurrent: () => store.state.check?.id === checkId && store.state.workbookKey === key,
+    report: (e) => {
+      if (e.type === 'checkEnded' && store.state.check?.id === checkId) lastCheck = store.state.check;
+      if (e.type === 'ruleChecked') reportedAt.set(e.id, port.log.length);
+      dispatchTo(store, e);
+    },
+    checkId,
+  };
+  const pending = runCheck(deps, rules);
+  return { port, pending, postedWhileLoading: () => whileLoading, lastCheck: () => lastCheck, reportedAt };
+}
+
+/** Polls often: each case waits on a few microtasks only. */
+const FAST = { interval: 1, timeout: 2000 };
+
+const ready = (): Live => ({ loading: false, gate: Promise.resolve() });
+
+function freshStore(key: object): Store {
+  const store: Store = { state: initialRulesState };
+  dispatchTo(store, { type: 'workbookChanged', key });
+  return store;
+}
+
+/** A Check with no fault: the run count at each rule's report, each rule's result, and the total. */
+async function dryRun(): Promise<{ boundaries: number[]; results: (RuleResult | null)[]; total: number }> {
+  const key = {};
+  const store = freshStore(key);
+  const h = startHarness(store, key, { fn }, ready());
+  await h.pending;
+  return {
+    boundaries: store.state.rules.map((e) => h.reportedAt.get(e.rule.id) ?? Infinity),
+    results: store.state.rules.map((e) => e.result),
+    total: h.port.log.length,
+  };
+}
+
+const cannotTest: CellResult = { kind: 'cannotTest', reasons: [{ type: 'unparsable' }] };
+
+describe('Property 29: Stale results are never shown (PR #64 review round 1, blocking 3)', () => {
+  it('a pause that starts mid-Check sends nothing while the file opens', async () => {
+    const { total } = await dryRun();
+    expect(total).toBeGreaterThan(1);
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 1, max: total - 1 }), fc.boolean(), async (holdAt, replacedByOpen) => {
+        let openGate: () => void = () => undefined;
+        const live: Live = {
+          loading: false,
+          gate: new Promise<void>((resolve) => {
+            openGate = resolve;
+          }),
+        };
+        const key = {};
+        const store = freshStore(key);
+        const h = startHarness(store, key, { fn, lateAt: holdAt }, live);
+        await vi.waitFor(() => expect(h.port.log).toHaveLength(holdAt), FAST);
+        expect(store.state.check?.paused).toBe(false);
+
+        // The open starts while a run is in flight; that run finishes on the old workbook.
+        live.loading = true;
+        h.port.release();
+        await vi.waitFor(() => expect(store.state.check?.paused).toBe(true), FAST);
+        expect(h.port.log).toHaveLength(holdAt);
+
+        if (replacedByOpen) dispatchTo(store, { type: 'workbookChanged', key: {} });
+        live.loading = false;
+        openGate();
+        const end = await h.pending;
+
+        expectInvariants(store.state);
+        expect(h.postedWhileLoading()).toBe(0);
+        if (replacedByOpen) {
+          expect(end).toBe('stale');
+          expect(h.port.log).toHaveLength(holdAt);
+          expect(store.state.rules).toEqual([]);
+        } else {
+          // A rejected or partial open keeps the workbook, and the Check goes on unchanged.
+          expect(end).toBe('finished');
+          expect(h.port.log).toHaveLength(total);
+          expect(h.lastCheck()).toMatchObject({ ruleIds: [1, 2, 3], finished: 3, paused: false });
+          expect(store.state.rules.every((e) => e.result !== null)).toBe(true);
+        }
+      }),
+      { numRuns: RUNS_CONTROLLER },
+    );
+  });
+
+  it('a replacement Check is not touched by the old Check, whose reply arrives before, during or after it', async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.constantFrom('before', 'during', 'after'), async (when) => {
+        const original = {};
+        const store = freshStore(original);
+        // The old Check's port answers every output with a cannot-test result, so an old answer
+        // that reached the new Check would show as Can't test.
+        const old = startHarness(store, original, { fn: { rows: [], otherwise: [cannotTest] }, lateAt: 1 }, ready());
+        await vi.waitFor(() => expect(old.port.log).toHaveLength(1), FAST);
+        const other = {};
+        dispatchTo(store, { type: 'workbookChanged', key: other });
+
+        if (when === 'before') old.port.release();
+        const next = startHarness(store, other, when === 'during' ? { fn, lateAt: 1 } : { fn }, ready());
+        if (when === 'during') {
+          await vi.waitFor(() => expect(next.port.log).toHaveLength(1), FAST);
+          old.port.release();
+          await old.pending;
+          next.port.release();
+        }
+        const endNew = await next.pending;
+        if (when === 'after') old.port.release();
+        const endOld = await old.pending;
+
+        expect(endOld).toBe('stale');
+        expect(old.port.log).toHaveLength(1);
+        expect(endNew).toBe('finished');
+        expectInvariants(store.state);
+        expect(store.state.rules.map((e) => e.rule.id)).toEqual([4, 5, 6]);
+        expect(next.lastCheck()).toMatchObject({ ruleIds: [4, 5, 6], finished: 3 });
+        for (const e of store.state.rules) {
+          expect(e.result?.ruleId).toBe(e.rule.id);
+          expect(e.result?.status).not.toBe('cantTest');
+        }
+      }),
+      { numRuns: RUNS_CONTROLLER },
+    );
+  });
+
+  it('an engine failure after earlier results ends the Check at once, and the app then clears every rule', async () => {
+    const { boundaries, results, total } = await dryRun();
+    const first = boundaries[0] ?? total;
+    expect(first).toBeLessThan(total);
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: first + 1, max: total }), async (failAt) => {
+        const key = {};
+        const store = freshStore(key);
+        const h = startHarness(store, key, { fn, engineFailAt: failAt }, ready());
+        const end = await h.pending;
+
+        expect(end).toBe('engineFailed');
+        expect(h.port.log).toHaveLength(failAt);
+        expect(store.state.check).toBeNull();
+        expectInvariants(store.state);
+        store.state.rules.forEach((e, i) => {
+          // A rule that finished before the failing run keeps the result it had without the fault;
+          // the failing rule and the rules after it report nothing.
+          const done = (boundaries[i] ?? Infinity) < failAt;
+          expect(e.result).toEqual(done ? results[i] : null);
+        });
+        expect(store.state.rules[0]?.result?.status).toBe('holds');
+        // The app answers an engine failure by dropping the workbook (Requirement 15, criteria 4
+        // and 5): no rule and no partial result remain.
+        dispatchTo(store, { type: 'workbookChanged', key: null });
+        expect(store.state.rules).toEqual([]);
+        expect(store.state.check).toBeNull();
       }),
       { numRuns: RUNS_CONTROLLER },
     );
