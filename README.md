@@ -8,7 +8,7 @@ Solo entry by Pavan Aripakula for Kiroween 2026, Frankenstein category.
 
 | | |
 | --- | --- |
-| Status | Group 1 of workbook import and formula runner is built (the Vite, React and TypeScript scaffold and the gate's app check). No engine or import code yet. |
+| Status | The workbook import and formula runner (groups 1 to 26 of its spec) and most of the rules check are built. The ghost on the cell is not built yet. |
 | Build window | 2026-11-19 to 2026-11-28 |
 | Hard cutoff | 2026-12-04, 2:00 PM PT |
 | Built with | Kiro IDE and Kiro CLI |
@@ -29,7 +29,34 @@ Node runs only inside an OrbStack Docker container (`compose.yaml`, service `dev
     docker compose run --rm dev <command>
 For example `docker compose run --rm dev node -v`. To serve the app, publish the port with `--service-ports` (bound to 127.0.0.1:5173):
     docker compose run --rm --service-ports dev npm run dev -- --host
+SheetJS, the .xlsx reader, is installed from the SheetJS CDN tarball
+(`https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`), not from npm. Its integrity hash is pinned in
+`package-lock.json`, which npm checks on every install. Installs and gate runs therefore need
+`cdn.sheetjs.com` reachable.
+
+Cell values stay in the browser. The formulas run in a Web Worker on your machine, and the app
+sends no cell value to a server, a log or an analytics call.
+
+## Sample workbooks
+
+The six workbooks in `public/samples/` are invented test material. They are not real users' sheets,
+and none of them uses the SEC filing case described below. To regenerate them from
+`scripts/make-samples.ts`:
+
+    docker compose run --rm dev node scripts/make-samples.ts
+
 ## Check
+
+Run each check inside the container:
+
+    docker compose run --rm dev npm run typecheck
+    docker compose run --rm dev npm run lint
+    docker compose run --rm dev npm test
+    docker compose run --rm dev npm run build
+
+The browser tests (Playwright, Chromium only) build the production bundle and serve it from `dist/`:
+
+    docker compose run --rm dev npm run test:e2e
 
 Run the project gate on a clean, committed tree:
 

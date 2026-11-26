@@ -627,7 +627,7 @@ Conventions that apply to every task:
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 27. Documentation updates
-  - [ ] 27.1 Update the README
+  - [x] 27.1 Update the README
     - Add to `README.md`: the sample workbooks are invented test material and not real users' sheets (and do not use the SEC filing case); how to regenerate them (`docker compose run --rm dev node scripts/make-samples.ts`); how to run the checks and the browser tests in the container; that SheetJS comes from the CDN tarball with its integrity hash in `package-lock.json`, so installs need `cdn.sheetjs.com` reachable; that cell values stay in the browser. Keep the existing SEC disclaimer text. No em or en dashes.
     - _Requirements: 2.2, 15.1_
 
