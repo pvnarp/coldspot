@@ -448,7 +448,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 2.13**
     - Property-based test: Kiro runs property-based tests only in the IDE. Create `src/rules/view/displayNeutral.test.ts`. Generator: rules plus a random `NumberFormatSource`. Oracle: metamorphic. Run `checkRule` once per rule through the in-process engine port of task 16.2, then build `ruleSentence` and `buildRuleView` with `noNumberFormats` and with the random source. Assert that the `RuleResult` is deeply equal before and after both views are built; that the two views give the same statuses, `scenariosTried`, Breaking_Input values and Observed values and differ only in text; and that no field of `CheckDeps` or of `checkRule`'s arguments is a `NumberFormatSource`. Shrinks to the smallest rule and source.
 
-- [ ] 21. Checkpoint - Check, state and views
+- [x] 21. Checkpoint - Check, state and views
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 
