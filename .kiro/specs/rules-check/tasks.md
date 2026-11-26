@@ -433,7 +433,7 @@ Conventions that apply to every task:
     - Unit tests: one exact text per case above, including N of 1 and 2,001, each of the three note sentences, each expected-value form, a format source that gives the Input_Cell and the Watched_Cell different formats, a Can't test rule with two cells and two reasons on one of them, a Not_Run with two issues, a Lookup_Warning note beside Holds with the status unchanged, and the load-values case.
     - _Requirements: 2.15, 2.16, 2.17, 11.7, 12.7, 12.8, 12.9, 12.10, 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 13.7, 13.8, 13.9, 13.10, 13.11, 13.12, 14.1, 14.2, 16.3, 16.4, 19.7_
 
-  - [ ] 20.5 Write property test for the result views
+  - [x] 20.5 Write property test for the result views
     - **Property 28: Result views are exact**
     - **Validates: Requirements 11.7, 12.10, 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 13.7, 13.9, 13.10, 13.11, 14.1, 14.2, 19.7, 2.15, 2.16**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: results of every kind and format source. Oracle: a separate text builder written in the test. Checks the Holds sentence with N grouped (singular for 1), the Broken lines in the forms of Requirement 13 with Display_Numbers in the right cell's format, the sentence of Requirement 13 criterion 10, the load values when the break is in the Baseline_Run, the cannot-test cells with reasons, the Not_Run reasons in plain words, the three note texts exactly, that a Broken result says the Breaking_Input is the smallest the search found within the scenarios and range tried and not a proof, and that a Not_Run rule never shows as holding. A result states only what was tried. Shrinks to the smallest result.
