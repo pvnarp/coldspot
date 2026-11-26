@@ -591,7 +591,7 @@ Conventions that apply to every task:
     - Run `docker compose run --rm dev npm run build` to confirm the production bundle builds with both workers.
     - _Requirements: 1.1, 1.2, 1.4, 1.5, 5.2, 13.4_
 
-- [ ] 25. Browser tests (Playwright with Chromium, depends on task 2)
+- [x] 25. Browser tests (Playwright with Chromium, depends on task 2)
   - [x] 25.1 Build the browser test harness
     - Create `e2e/harness.html` (not part of the production build; exposes the real `EngineClient` so scenario runs can execute), `e2e/probe.worker.ts` (a test-only worker without the lockdown module), `e2e/server.ts` (a test-only static server for `dist/` that reads the built `dist/_headers` and applies its `/*` rule to every response, including worker scripts, and a second local origin to act as the external target), and `e2e/fixtures.ts` (a marker workbook builder that puts unique marker strings in the file name, sheet names, defined names, values and formulas). Update `playwright.config.ts` to build first and serve the production build. Record requests from the page and from each worker, listening on both the page and the browser context, because which one reports dedicated-worker requests was not confirmed.
     - Note: the server applies one `/*` rule only. It cannot reproduce Netlify's own rule matching.
@@ -617,7 +617,7 @@ Conventions that apply to every task:
     - Do not report this as passing until it has run in the image of task 2. The 404 and fetch-abort behavior were not run in any browser when the design was written.
     - _Requirements: 2.3, 2.5, 3.15, 3.17, 5.2, 16.3_
 
-  - [ ] 25.6 Check SheetJS inside the Vite worker bundle and on a large file
+  - [x] 25.6 Check SheetJS inside the Vite worker bundle and on a large file
     - Create `e2e/import-bundle.spec.ts`: import `findings-tour.xlsx` through the built Import_Worker and assert the model matches the Node result of task 13.10; then import a generated workbook near 10 MiB (built at test time, never stored in the repo) and assert it imports within the 30 second limit. The timing covers the two inflate passes (`CFB.read` of the entries, then the SheetJS parse) and the restore passes that read the worksheet entries. Print the measured time and memory. Do not state any threshold the run did not measure. Also time the engine build of a dense sheet near the 2 000 000 slot limit under the threshold address mapping policy (design step 4), because dense-sheet speed under that policy was not measured.
     - Do not report this as passing until it has run in the image of task 2. The ESM build of SheetJS in a Vite worker bundle and the 10 MiB cost were not checked when the design was written.
     - _Requirements: 3.3, 3.5, 3.10, 5.2_
