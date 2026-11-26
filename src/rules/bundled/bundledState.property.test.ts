@@ -20,19 +20,27 @@
  *   passes `validateBinding` and its Check sends requests. Every `expectedStatus` getter read is
  *   counted, so a read whose exception is caught still fails the property.
  *
+ * - coverage (PR #64 review round 2, should fix 6): each binding-valid property carries one fixed
+ *   example per bundled sample id, so all four are run on every seed, not only by chance.
+ * - a pay drop (round 2, closed blocking 1 limit): the generated sheet functions name only Sheet1
+ *   and Sheet2, so they never answer on Deals!B13. A port double in this file answers Statement!C8
+ *   with a pay that falls as Deals!B13 rises, so both planted rules reach Broken, bundled and
+ *   ordinary alike and with the poisoned table.
+ *
  * Limits: the generated-index cases still mostly end Not_Run; the binding-valid cases use one
- * hand-built workbook and a function double, not the real sample sheets. Running
+ * hand-built workbook and function or port doubles, not the real sample sheets. Running
  * `validateBinding` against the real sample sheets is task 27.3 and is not covered here.
  */
 import fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CellResult, ScenarioRequest } from '../../model/results';
 import type { CellModel, WorkbookModel } from '../../model/workbook';
 import { SAMPLE_WORKBOOKS, type SampleId } from '../../samples/manifest';
 import { arbRule, arbSheetFunction } from '../../testing/arbRules';
 import { FakeScenarioPort, type SheetFunction } from '../../testing/fakeScenarioPort';
 import { validateBinding } from '../binding/validate';
 import { buildCellIndex, type CellIndex } from '../cellIndex';
-import type { CheckDeps, CheckEvent } from '../check/context';
+import type { CheckDeps, CheckEvent, PortResult, ScenarioPort } from '../check/context';
 import { runCheck } from '../check/runCheck';
 import {
   initialRulesState,
@@ -80,6 +88,36 @@ const VALID_MODEL: WorkbookModel = {
 };
 const VALID_INDEX: CellIndex = buildCellIndex(VALID_MODEL);
 const BUNDLED_SAMPLE_IDS: SampleId[] = BUNDLED_RULES.map((b) => b.sampleId);
+const PLANTED_SAMPLE_IDS: SampleId[] = ['planted-more-sales-less-pay', 'planted-clean'];
+
+// One fixed example per bundled sample id, so every id runs on every seed (PR #64 review round 2,
+// should fix 6).
+const CONSTANT_FN: SheetFunction = { rows: [], otherwise: [{ kind: 'value', value: 1 }] };
+const SPREAD_RUNS = {
+  ...RUNS,
+  examples: BUNDLED_SAMPLE_IDS.map((id): [SheetFunction, SampleId] => [CONSTANT_FN, id]),
+};
+
+/**
+ * A port double whose pay at Statement!C8 falls as Deals!B13 rises; every other output is 0. The
+ * generated sheet functions cannot answer on Deals!B13 (PR #64 review round 2, closed blocking 1).
+ */
+class PayDropPort implements ScenarioPort {
+  readonly log: ScenarioRequest[] = [];
+
+  run(request: ScenarioRequest): Promise<PortResult> {
+    this.log.push(structuredClone(request));
+    const assigned = request.inputs.find((a) => a.sheet === 'Deals' && a.address === 'B13')?.value;
+    const deal = typeof assigned === 'number' ? assigned : 1000;
+    const results = request.outputs.map(
+      (o): CellResult => ({
+        kind: 'value',
+        value: o.sheet === 'Statement' && o.address === 'C8' ? 1_000_000 - deal : 0,
+      }),
+    );
+    return Promise.resolve({ kind: 'outcome', outcome: { results, runDurationMs: 0 } });
+  }
+}
 
 const arbWorkbookEvent: fc.Arbitrary<RulesEvent> = fc.oneof(
   fc.record({
@@ -188,9 +226,27 @@ describe('Property 32: bundled rules validate and carry their status', () => {
         if (checked?.type !== 'ruleChecked') throw new Error('no ruleChecked event');
         expect(checked.result.notRun?.issues).toBeUndefined();
       }),
-      RUNS,
+      SPREAD_RUNS,
     );
     expect([...seen].sort()).toEqual([...BUNDLED_SAMPLE_IDS].sort());
+
+    // A pay that falls as the deal rises: each planted rule is Broken, bundled and ordinary alike.
+    for (const sampleId of PLANTED_SAMPLE_IDS) {
+      const bundled = rulesReducer(initialRulesState, { type: 'workbookChanged', key: {}, sampleId });
+      const entry = bundled.rules[0];
+      if (entry === undefined) throw new Error('no bundled rule');
+      let ordinary = rulesReducer(initialRulesState, { type: 'workbookChanged', key: {} });
+      ordinary = rulesReducer(ordinary, { type: 'ruleAdded', spec: structuredClone(entry.rule.spec) });
+      const ordinaryRule = ordinary.rules[0]?.rule;
+      if (ordinaryRule === undefined) throw new Error('no ordinary rule');
+      const a = await checkRun(VALID_INDEX, CONSTANT_FN, [entry.rule], new PayDropPort());
+      const b = await checkRun(VALID_INDEX, CONSTANT_FN, [ordinaryRule], new PayDropPort());
+      expect(b.requests).toEqual(a.requests);
+      expect(b.events).toEqual(a.events);
+      const checked = a.events.find((e) => e.type === 'ruleChecked');
+      if (checked?.type !== 'ruleChecked') throw new Error('no ruleChecked event');
+      expect(checked.result.status).toBe('broken');
+    }
   });
 
   it('a bundled rule is checked like an ordinary rule with the same spec', async () => {
@@ -307,10 +363,26 @@ describe('Property 32: nothing on the check path reads expectedStatus', () => {
           expect((result as { notRun?: { issues?: unknown } }).notRun?.issues).toBeUndefined();
         }
       }),
-      RUNS,
+      SPREAD_RUNS,
     );
     expect(reads).toBe(0);
     expect([...seen].sort()).toEqual([...BUNDLED_SAMPLE_IDS].sort());
+
+    // A pay that falls as the deal rises: each planted rule is Broken with both tables.
+    for (const sampleId of PLANTED_SAMPLE_IDS) {
+      const real = await wholeFlow(rulesReducer, runCheck, VALID_INDEX, CONSTANT_FN, sampleId, new PayDropPort());
+      const frozen = await wholeFlow(
+        poisonedState.rulesReducer,
+        poisonedCheck.runCheck,
+        VALID_INDEX,
+        CONSTANT_FN,
+        sampleId,
+        new PayDropPort(),
+      );
+      expect(frozen).toEqual(real);
+      expect((frozen.results[0] as { status?: string } | undefined)?.status).toBe('broken');
+    }
+    expect(reads).toBe(0);
   });
 });
 
@@ -326,9 +398,10 @@ function depsFor(
   fn: SheetFunction,
   report: (event: CheckEvent) => void,
   checkId: number,
+  port: ScenarioPort = new FakeScenarioPort({ fn }),
 ): CheckDeps {
   return {
-    port: new FakeScenarioPort({ fn }),
+    port,
     index,
     config: { ...defaultCheckConfig, probeBudget: 20, narrowingCap: 20 },
     clock: () => 0,
@@ -355,11 +428,12 @@ async function checkRun(
   index: CellIndex,
   fn: SheetFunction,
   rules: readonly Rule[],
+  port: ScenarioPort & { readonly log: unknown[] } = new FakeScenarioPort({ fn }),
 ): Promise<{ events: CheckEvent[]; requests: unknown[] }> {
   const events: CheckEvent[] = [];
-  const deps = depsFor(index, fn, (e) => events.push(e), 1);
+  const deps = depsFor(index, fn, (e) => events.push(e), 1, port);
   await runCheck(deps, rules);
-  return { events, requests: (deps.port as FakeScenarioPort).log };
+  return { events, requests: port.log };
 }
 
 interface Flow {
@@ -377,6 +451,7 @@ async function wholeFlow(
   index: CellIndex,
   fn: SheetFunction,
   sampleId: SampleId,
+  port: ScenarioPort & { readonly log: unknown[] } = new FakeScenarioPort({ fn }),
 ): Promise<Flow> {
   let state = reducer(initialRulesState, { type: 'workbookChanged', key: {}, sampleId });
   state = reducer(state, { type: 'checkStarted' });
@@ -391,12 +466,13 @@ async function wholeFlow(
       state = reducer(state, e);
     },
     checkId,
+    port,
   );
   await check(deps, rules);
   return {
     specs: specsOf(state),
     results: state.rules.map((e) => e.result),
     events,
-    requests: (deps.port as FakeScenarioPort).log.length,
+    requests: port.log.length,
   };
 }

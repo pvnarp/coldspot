@@ -15,7 +15,15 @@
  * from a separate copy before the Check and compared with the view built after it and after the
  * rule views; the notes of each rule are its Lookup_Warnings on every watched cell, Totals rows
  * included, and each view keeps the status the Check gave.
- * Limits: the answers come from a fake port, not the real engine. The Findings_Panel component is
+ * The Findings view is also pinned to an independent builder in this file (PR #64 review round 2,
+ * should fix 2): the exact empty text of spec 1 (14.4) and, for a non-empty list, the exact rows
+ * in the fixed group order, so a view that is wrong in the same way before and after still fails.
+ * The marker scan includes the bare status words. Two fixed examples, a sheet that answers 0
+ * (Holds) and one that answers 1 (the Totals rule is Broken), give two statuses on every seed
+ * (should fix 6).
+ * Limits: the answers come from a fake port, not the real engine. The independent builder keeps
+ * cannot-test rows of one cell in input order, which matches 9.2 only because every generated
+ * cannot-test reason is the same type. The Findings_Panel component is
  * not rendered here. Shrinks to the smallest Findings list.
  */
 import fc from 'fast-check';
@@ -161,7 +169,78 @@ const RESULT_TEXT_MARKERS: readonly string[] = [
   'This rule was not checked.',
   'This rule could not be checked.',
   "Can't test",
+  // Bare status words (PR #64 review round 2, should fix 2).
+  'Broken',
+  'Holds',
+  'broken',
+  'holds',
+  'cantTest',
+  'notRun',
 ];
+
+// ---- An independent Findings view (PR #64 review round 2, should fix 2) ----
+
+// Spec 1, Requirement 14.4 and the design's FindingsPanel text, written out here.
+const NO_FINDINGS_TEXT = 'No Findings were found. This does not mean any rule has been tested.';
+
+function expectedFindingsView(findings: readonly Finding[]): unknown {
+  const cellRow = (f: { cell: CellRef; formula: string; message: string }): unknown => ({
+    sheet: f.cell.sheet,
+    address: f.cell.address,
+    formula: f.formula,
+    message: f.message,
+  });
+  // Cannot-test rows: cells in order of first appearance, rows of one cell together.
+  const cells: string[] = [];
+  for (const f of findings) {
+    if (f.kind !== 'cannotTest') continue;
+    const key = `${f.cell.sheet}!${f.cell.address}`;
+    if (!cells.includes(key)) cells.push(key);
+  }
+  const cannotTest = cells.flatMap((key) =>
+    findings.flatMap((f) =>
+      f.kind === 'cannotTest' && `${f.cell.sheet}!${f.cell.address}` === key
+        ? [{ ...(cellRow(f) as object), reason: f.reason }]
+        : [],
+    ),
+  );
+  const groups: Array<{ kind: string; rows: unknown[] }> = [
+    { kind: 'cannotTest', rows: cannotTest },
+    { kind: 'lookupWarning', rows: findings.flatMap((f) => (f.kind === 'lookupWarning' ? [cellRow(f)] : [])) },
+    { kind: 'errorValue', rows: findings.flatMap((f) => (f.kind === 'errorValue' ? [cellRow(f)] : [])) },
+    {
+      kind: 'circularReference',
+      rows: findings.flatMap((f) =>
+        f.kind === 'circularReference'
+          ? [
+              {
+                cells: f.cells.map((c) => ({ sheet: c.cell.sheet, address: c.cell.address, formula: c.formula })),
+                message: f.message,
+              },
+            ]
+          : [],
+      ),
+    },
+    {
+      kind: 'nameConflict',
+      rows: findings.flatMap((f) =>
+        f.kind === 'nameConflict' ? [{ name: f.name, scope: f.scope, message: f.message }] : [],
+      ),
+    },
+    {
+      kind: 'outOfScope',
+      rows: findings.flatMap((f) =>
+        f.kind === 'outOfScope'
+          ? [f.sheet === undefined ? { feature: f.feature, message: f.message } : { feature: f.feature, sheet: f.sheet, message: f.message }]
+          : [],
+      ),
+    },
+  ];
+  return {
+    entries: groups.filter((g) => g.rows.length > 0),
+    emptyMessage: findings.length === 0 ? NO_FINDINGS_TEXT : null,
+  };
+}
 
 describe('Feature: rules-check, Property 30: Findings are untouched and the note keeps the status', () => {
   it('leaves the Findings list equal before and after a view build and a Findings view build', () => {
@@ -212,6 +291,7 @@ describe('Feature: rules-check, Property 30: Findings are untouched and the note
           expect(text).not.toContain(marker);
         }
         expect(text).toBe(JSON.stringify(buildFindingsView(findings, null)));
+        expect(buildFindingsView(frozen, null)).toEqual(expectedFindingsView(frozen));
       }),
       { numRuns: 200 },
     );
@@ -258,8 +338,21 @@ describe('Feature: rules-check, Property 30: Findings are untouched and the note
         expect(loaded.findings).toBe(findings);
         expect(JSON.stringify(loaded.findings)).toBe(before);
         expect(buildFindingsView(loaded.findings, null)).toEqual(viewBefore);
+        expect(viewBefore).toEqual(expectedFindingsView(findings));
+        const text = JSON.stringify(buildFindingsView(loaded.findings, null));
+        for (const marker of RESULT_TEXT_MARKERS) {
+          expect(text).not.toContain(marker);
+        }
       }),
-      { numRuns: 200 },
+      {
+        numRuns: 200,
+        // Two statuses on every seed: a sheet answering 0 holds, one answering 1 breaks the Totals
+        // rule (PR #64 review round 2, should fix 6).
+        examples: [
+          [[], { rows: [], otherwise: [{ kind: 'value', value: 0 }] }],
+          [[], { rows: [], otherwise: [{ kind: 'value', value: 1 }] }],
+        ],
+      },
     );
     // The Check gave more than one status over the runs, so the notes were checked beside each.
     expect(statuses.size).toBeGreaterThan(1);
