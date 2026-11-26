@@ -283,13 +283,13 @@ Conventions that apply to every task:
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 16. The check of one rule (`src/rules/check`, `src/rules/wiring`)
+- [x] 16. The check of one rule (`src/rules/check`, `src/rules/wiring`)
   - [x] 16.1 Implement the engine port adapter (`src/rules/wiring/enginePort.ts`)
     - Create the adapter from spec 1's `EngineClient` (through the service's `runScenario` of task 3.1) to `ScenarioPort`. `ScenarioRejectedError` becomes `{ kind: 'rejected', rejection }`, `EngineFailureError` becomes `{ kind: 'engineFailed' }`, and an outcome becomes `{ kind: 'outcome', outcome }`. This is the only file under `src/rules` that imports spec 1's client error classes.
     - Unit tests with spec 1's fake worker: each of the three results; a late answer from a terminated worker is dropped by spec 1 and never reaches the port.
     - _Requirements: 8.3, 15.3, 15.4_
 
-  - [ ] 16.2 Add the in-process engine port
+  - [x] 16.2 Add the in-process engine port
     - Create `src/testing/inProcessEnginePort.ts`: a `ScenarioPort` over spec 1's real `FormulaEngine` behind its fake worker host, for the tests that need real evaluation (Properties 5, 25, 27 and the sample tests).
     - Unit tests: a small workbook loads and a run returns the expected values; a rejected request returns `rejected`; a run leaves the workbook unchanged.
     - _Requirements: 8.4_

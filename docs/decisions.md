@@ -3,6 +3,19 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: PR #55 review calls
+
+Decided by Claude under the owner's standing go-ahead, Nov 25.
+
+- **The in-process port returns its load findings (round 1, blocking).** Task 27.4 checks that no Finding names the planted mistake, and Kiro's helper dropped the findings of its load. `createInProcessEnginePort` now takes `notices` and returns `findings`, as `WorkbookService` passes them. The test compares them with an independent `EngineClient` load and failed on Kiro's code.
+- **The port can be closed, and reloads on a new worker (round 1, should fix 3).** A failed load now closes the client. `close()` is on the result, and the client's worker factory makes a new worker each time, so a load after `close` does not reuse a terminated worker. Both tests failed on Kiro's code.
+- **Stronger tests beside Kiro's (round 1, should fix 1 and 2).** New tests read each run's answer, then the original values; check that a run is posted to the worker; and check that a worker error gives `engineFailed`. On Kiro's code they failed only because `close()` did not exist (and, for one, a message shape I first wrote wrong), so they add coverage and do not show a bug. Kiro's tests are unchanged. Its second argument, the fake worker options, still works.
+- **Round 2 fixes, with my own review in place of a third Codex round.**
+  - **Should fix 1:** an injected `engine` was shared by every worker, so after `close` a partial reload still answered from the closed workbook. The injected engine now serves the first worker only. The test failed before the fix.
+  - **Should fix 2:** `close()` does nothing while an `onFailure` listener is registered. That is spec 1's design (PR #37), so the helper now documents it. A test shows a held run ends as `engineFailed` on close.
+  - **Should fix 3:** the port keeps only the current worker.
+  - The should fix 2 and 3 tests passed before their change, so they add coverage.
+
 ## 2026-11-26: Requirement 18 pay figures to the cent
 
 Owner's call, answering PR #52 round 1 blocking 2: "to the cent". Owner's words: "Have Kiro reword Requirement 18 in requirements.md so the AI-built sheet's pay figures (6,701.93 and 10,052.89) match to the cent, not as exact numeric values, plus any design.md or tasks.md text that repeats the claim. This requirements.md change is approved. Do it after group 23 merges and before task 27.4, log it in decisions.md, and keep the test asserting to the cent."
