@@ -3,6 +3,26 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: PR #60 round 2 calls
+
+Decided by Claude under the owner's standing go-ahead, Nov 25. Round 2 found no production fault; the `shrink.ts` change was judged correct on the `checkRule` path.
+
+- **Offsetting counts (blocking 1).** Properties 11 and 22 now walk the required pairs as Decision R7 "Counting" does and require the exact count whenever the draw order cannot change it. A new case over several base and refund ranges cuts the full-budget order where the walk stops; it assumes a smaller budget's stream is a prefix of the full one, which every case shows.
+- **Cap boundary (blocking 2).** Property 18 compares every Direction result with its own bisection of the logged probe pair, counts probe runs from the grid and budget instead of `scenariosTried`, and pins grid 0 to 16, load 8, budget 2, cap 2 at (14,16) with `capRanOut`.
+- **Should fix 1 to 6.** Offsetting cells are read by sheet and address. The exact-count cutoff follows Decision R7 (what remains after the required Probes). Property 24 counts Direction probe runs from the grid, and its matching-error check counts only real comparisons. Every changed run in Property 12 needs an earlier Reference at its X. Seed-dependent coverage counters became fixed cases. Property 23 generates reasons in spec 1's order (Requirement 9, criterion 2).
+- **Correction to the round 1 entry.** It said Property 24 covers the Unchanged patterns' caps. It does not check their cap note or narrowing count; that stays an open gap, listed under Follow-ups.
+- **Correction to the round 1 count.** 20 round 1 mutants failed a test, not 21: 17 at first, then S4 and the two moved Direction mutants.
+- **Mutants.** Seven round 2 mutants each failed a test; the old tests also caught one (should fix 4). One (a new X that does not fit is skipped instead of stopping) first survived, because the round 2 fixed case used its whole draw allowance on required pairs; the several-range case now catches it.
+
+## 2026-11-26: PR #60 review calls
+
+Decided by Claude under the owner's standing go-ahead, Nov 25.
+
+- **A lone narrowing Reference (round 1, blocking 1).** Offsetting narrowing could spend its last run on a Reference with no changed run after it, against Requirement 7, criterion 9. `shrinkOffsetting` now stops with the cap note when a new Reference and its changed run do not both fit. `check.pr60.test.ts` failed first with the extra request `5,0,0`, and Property 12 now checks the pairing over the whole log, narrowing included. This is the one production change.
+- **Kiro tests strengthened, none weakened (blocking 2 to 5, should fix 1 to 8).** Each change adds checks or cases; no Kiro assertion was removed. Properties 11, 12 and 22 list grid members from the range instead of reading `buildGrid`, and 22 adds answers that depend on the inputs. Property 14 keeps Resort constants to the block's own rows and treats A1 and $A$1 as one cell. Property 16 gets its first pair and bisection from the logged probes, and Property 18 pins the cap boundary cases. Property 20 replays the reported cells and checks `actual` on every branch, with one known improvement per narrowing path. Properties 8, 23 and 24 add a rejection and a cannot-test result inside narrowing, an exact per-cell reason order, exact tolerance oracles and matching error values.
+- **Mutants.** 21 mutants of production code each failed a test. One more, H1, edited `judgeDirectionPair`, which has no production caller; `checkRule` judges Direction pairs in `narrow/direction.ts`, so H1 was moved there (H1b, H1c). S4 (a Resort swap never kept) first survived because the three-row example reaches its best in one swap; a four-row example that needs two swaps in turn now catches it.
+- **Not done.** The Unchanged patterns are not in Property 18's cap generator (Property 24 covers their caps); listed under Follow-ups with the nits.
+
 ## 2026-11-26: PR #59 review calls
 
 Decided by Claude under the owner's standing go-ahead, Nov 25.
