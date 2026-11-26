@@ -453,7 +453,7 @@ Conventions that apply to every task:
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 22. Sample workbooks and their manifest entries (CR-4)
-  - [ ] 22.1 Verify that each sample's description shows under its label (CR-4, part one)
+  - [x] 22.1 Verify that each sample's description shows under its label (CR-4, part one)
     - On main, `src/app/SampleList.tsx` already renders each manifest entry's `description` in a paragraph under the button, next to the label "Invented test material". Read it to confirm, and change it only if a check below fails. No manifest entry is added here.
     - Component tests (Testing Library, jsdom), added only where spec 1's tests do not already cover the point (name the spec 1 test that does): every sample shows its label and its description; the label text is unchanged; a long description does not remove the label.
     - _Requirements: 18.2_
