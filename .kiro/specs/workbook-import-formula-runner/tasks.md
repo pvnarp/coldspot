@@ -635,7 +635,7 @@ Conventions that apply to every task:
     - Update `.kiro/steering/tech.md` (current state: app code now exists, the gate runs the app checks, Playwright is in the dev image) and `.kiro/steering/structure.md` (the `src/` layout, `e2e/`, `scripts/`, `public/samples/`). Do not add `.kiro` to `.gitignore`.
     - _Requirements: 15.4_
 
-- [ ] 28. Final checkpoint - Whole feature
+- [x] 28. Final checkpoint - Whole feature
   - Run `typecheck`, `lint`, `test`, `build` and `test:e2e` in the container, and `bash local-ci/gate.test.sh` on the Mac. Property tests also run in the Kiro IDE. Report what ran, what did not, and the limits listed in the design's Verification log. The gate itself (`bash local-ci/gate.sh quick`) is run by the owner on the clean committed head.
   - Ensure all tests pass, ask the user if questions arise.
 
