@@ -258,7 +258,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 11.2, 11.3, 11.4, 11.5**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: random sizes with ties in each field. Oracle: antisymmetry, transitivity, and 0 only for the same `tryOrder`, by sort-and-check against a lexicographic key. Shrinks to a three-element counterexample.
 
-  - [ ] 14.3 Implement Direction narrowing (`src/rules/narrow/direction.ts`)
+  - [x] 14.3 Implement Direction narrowing (`src/rules/narrow/direction.ts`)
     - Create `findBreakingPair(points)` (the scan of N1 step 1: the first adjacent probed pair in ascending order whose output at the higher value is below the lower's by more than the tolerance, which has the lowest higher value) and `narrowPair(ctx: CheckContext, grid: ResolutionGrid, a: bigint, b: bigint): Promise<NarrowedPair>` by N1: take the member nearest the middle by index, keep `(a, middle)` when it breaks even if `(middle, b)` also breaks, otherwise `(middle, b)`, and repeat until the two are adjacent. If neither half breaks, or the middle output is not a number, stop with the note `pairNotNarrowed` and the narrowest pair known. Stop at the Narrowing_Cap with `capRanOut`. Narrowing runs count against the cap only when actually sent.
     - Unit tests with the fake port and table functions: a clean bisection to adjacent members; both halves breaking keeps the lower; one half breaking; neither breaking gives the note; the cap running out gives the narrowest known pair and the note; a cache hit costs nothing; the number of runs is at most `ceil(log2 gap)`.
     - The design names `findBreakingPair` only in prose (N1 step 1). Report that this task exports it.
