@@ -63,3 +63,62 @@ describe('PR #57 review round 1, blocking 1: every shared part of an entry is na
     ]);
   });
 });
+
+describe('PR #57 review round 2: shared parts are disjoint, and a covered entry is named whole', () => {
+  it('blocking 1: names no repeated cell twice when two shared parts cross', () => {
+    expect(shown(validateBinding(bounds([gone('B1:B3'), gone('A2:C2'), gone('A1:C3')]), index))).toEqual([
+      ['inputs', 'Gone!B1:B3', ['unknown_sheet']],
+      ['inputs', 'Gone!A2:C2', ['unknown_sheet']],
+      ['inputs', 'Gone!B2', ['duplicate_cell']],
+      ['inputs', 'Gone!A1:C3', ['unknown_sheet']],
+      ['inputs', 'Gone!B1', ['duplicate_cell']],
+      ['inputs', 'Gone!A2:C2', ['duplicate_cell']],
+      ['inputs', 'Gone!B3', ['duplicate_cell']],
+    ]);
+  });
+
+  it('should fix 1: names the entry itself when earlier items cover it together', () => {
+    expect(shown(validateBinding(bounds([gone('A1'), gone('A2'), gone('A1:A2')]), index))).toEqual([
+      ['inputs', 'Gone!A1', ['unknown_sheet']],
+      ['inputs', 'Gone!A2', ['unknown_sheet']],
+      ['inputs', 'Gone!A1:A2', ['unknown_sheet', 'duplicate_cell']],
+    ]);
+  });
+
+  it('should fix 1: lists the parts of one entry by reason, in the reason order, then by row and column', () => {
+    const spec: RuleSpec = {
+      kind: 'totals',
+      total: { sheet: 'Sheet1', address: 'G3' },
+      rows: [{ sheet: 'Gone', range: 'C3' }, { sheet: 'Gone', range: 'A1:C3' }],
+      inputs: [gone('A1')],
+    };
+    expect(shown(validateBinding(spec, index))).toEqual([
+      ['rows', 'Gone!C3', ['unknown_sheet']],
+      ['rows', 'Gone!A1:C3', ['unknown_sheet']],
+      ['rows', 'Gone!C3', ['duplicate_cell']],
+      ['rows', 'Gone!A1', ['cell_used_twice']],
+      ['inputs', 'Gone!A1', ['unknown_sheet']],
+    ]);
+  });
+
+  it('blocking 2: checks 20,000 copies of one two-cell entry quickly', () => {
+    const many = Array.from({ length: 20000 }, () => gone('A1:A2')) as [InputListEntry, ...InputListEntry[]];
+    const started = performance.now();
+    const result = validateBinding(bounds(many), index);
+    const took = performance.now() - started;
+    expect(result.ok).toBe(false);
+    expect(took).toBeLessThan(1000);
+  });
+
+  it('blocking 2: checks one large entry against 20,000 earlier single cells quickly', () => {
+    const singles = Array.from({ length: 19999 }, (_, i) => gone(`A${String(i + 2)}`));
+    const all: [InputListEntry, ...InputListEntry[]] = [gone('A1'), ...singles, gone('A1:B30000')];
+    const started = performance.now();
+    const result = validateBinding(bounds(all), index);
+    const took = performance.now() - started;
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues.filter((i) => i.reasons.includes('duplicate_cell')).map((i) => i.subject)).toEqual(['Gone!A1:A20000']);
+    expect(took).toBeLessThan(1000);
+  });
+});
+

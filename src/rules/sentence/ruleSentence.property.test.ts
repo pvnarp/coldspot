@@ -49,6 +49,22 @@ function shownLimit(value: number, code: string | undefined): string {
   return (code === undefined ? undefined : SHOWN[code]?.[limit]) ?? PLAIN[limit];
 }
 
+// An independent Plain_Number (Requirement 2, criteria 9 to 11): the shortest decimal digits of the
+// double, scaled to six decimals as a bigint and rounded half away from zero on the magnitude.
+function plainReference(n: number): string {
+  const [mantissa = '0', exponentText = '0'] = Math.abs(n).toExponential().split('e');
+  const digits = mantissa.replace('.', '');
+  const shift = Number(exponentText) - (digits.length - 1) + 6;
+  const value = BigInt(digits);
+  const scaled = shift >= 0 ? value * 10n ** BigInt(shift) : (value * 2n + 10n ** BigInt(-shift)) / (2n * 10n ** BigInt(-shift));
+  const wholeDigits = (scaled / 1_000_000n).toString();
+  let whole = '';
+  for (let i = 0; i < wholeDigits.length; i += 1) whole += (i > 0 && (wholeDigits.length - i) % 3 === 0 ? ',' : '') + (wholeDigits[i] ?? '');
+  let fraction = (scaled % 1_000_000n).toString().padStart(6, '0');
+  while (fraction.length > 2 && fraction.endsWith('0')) fraction = fraction.slice(0, -1);
+  return `${n < 0 && scaled !== 0n ? '-' : ''}${whole}.${fraction}`;
+}
+
 function expected(b: ResolvedBinding, code: string | undefined): string {
   switch (b.kind) {
     case 'resort':
@@ -77,13 +93,30 @@ const arbCode: fc.Arbitrary<string | undefined> = fc.constantFrom(
 describe('Property 1: Rule_Sentence is the template, and deterministic', () => {
   it('equals the separately built template for every kind, with and without a number format', () => {
     fc.assert(
-      fc.property(arbBinding, arbCode, fc.constantFrom(...LIMITS), fc.constantFrom(...LIMITS), (drawn, code, lower, upper) => {
-        const binding: ResolvedBinding = drawn.kind === 'bounds' ? { ...drawn, lower, upper } : drawn;
+      fc.property(arbBinding, arbCode, fc.constantFrom(...LIMITS), fc.constantFrom(...LIMITS), (drawn, code, a, b) => {
+        // Ordered limits, so the binding stays valid (PR #57 review round 2, should fix 4).
+        const binding: ResolvedBinding = drawn.kind === 'bounds' ? { ...drawn, lower: Math.min(a, b), upper: Math.max(a, b) } : drawn;
         const watched = binding.kind === 'totals' ? binding.total : binding.watched;
         const fmt: NumberFormatSource = {
           formatOf: (sheet, address) => (sheet === watched.sheet && address === watched.address ? code : DECOY),
         };
         expect(ruleSentence(binding, fmt)).toBe(expected(binding, code));
+      }),
+      { numRuns: RUNS },
+    );
+  });
+
+  it('writes the generated Bounds limits as Plain_Numbers when the Watched_Cell has no code', () => {
+    // Kiro's exact comparison over generated limits, kept with an independent reference (PR #57
+    // review round 2, should fix 4).
+    fc.assert(
+      fc.property(arbBinding, (binding) => {
+        const text = ruleSentence(binding, { formatOf: () => undefined });
+        if (binding.kind !== 'bounds') return;
+        const cells = binding.inputs.map((i) => label(i.cell));
+        expect(text).toBe(
+          `${label(binding.watched)} should stay between ${plainReference(binding.lower)} and ${plainReference(binding.upper)}, inclusive, when ${join(cells)} change.`,
+        );
       }),
       { numRuns: RUNS },
     );

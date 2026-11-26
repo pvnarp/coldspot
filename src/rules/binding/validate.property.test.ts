@@ -67,6 +67,8 @@ interface Item {
   rect?: Rect;
   codes: Code[];
   detail?: string;
+  /** The issue of a list over the limit, which is no cell (PR #57 review round 2, should fix 3). */
+  listLevel?: true;
 }
 
 interface Group {
@@ -121,6 +123,8 @@ function readRect(text: string): Rect | undefined {
 
 // An array formula's range: corners in either order.
 function readArea(text: string): Rect | undefined {
+  // A third corner makes no range (PR #57 review round 2, should fix 3).
+  if (text.split(':').length > 2) return undefined;
   const [p, q] = text.split(':').map(parseAddr);
   if (p === undefined) return undefined;
   const o = q ?? p;
@@ -220,7 +224,7 @@ function listItems(model: WorkbookModel, parameterEntries: readonly RangeInput[]
   if (over) {
     const only = parameterEntries.length === 1 ? parameterEntries[0] : undefined;
     const subject = only === undefined ? 'the list' : label(only.sheet, only.range);
-    lists.push([{ subject, order: only === undefined ? LIST_LEVEL : 0, key: '', sheet: '', codes: ['too_many_cells'], detail: String(total) }]);
+    lists.push([{ subject, order: only === undefined ? LIST_LEVEL : 0, key: '', sheet: '', codes: ['too_many_cells'], detail: String(total), listLevel: true }]);
   }
   return lists;
 }
@@ -237,28 +241,52 @@ const meet = (p: Rect, q: Rect): Rect | undefined => {
   const r = { c1: Math.max(p.c1, q.c1), r1: Math.max(p.r1, q.r1), c2: Math.min(p.c2, q.c2), r2: Math.min(p.r2, q.r2) };
   return r.c1 <= r.c2 && r.r1 <= r.r2 ? r : undefined;
 };
-const same = (p: Rect, q: Rect): boolean => p.c1 === q.c1 && p.r1 === q.r1 && p.c2 === q.c2 && p.r2 === q.r2;
-const inside = (inner: Rect, outer: Rect): boolean => outer.c1 <= inner.c1 && outer.r1 <= inner.r1 && outer.c2 >= inner.c2 && outer.r2 >= inner.r2;
 
-// Gives `item` the code when it shares all of itself, else a new item for each shared part, named
-// right after it. Returns the new items.
+// Gives `item` the code when the cells it shares with `others` are all of it, else a new item for
+// each shared part, named right after it. The parts come from the shared cells one by one: each
+// row's runs of shared cells, a run joined to the same run in the row above, in row then column
+// order (PR #57 review round 2, blocking 1 and should fix 1). Returns the new items.
 function markShared(item: Item, others: readonly Item[], code: Code): Item[] {
   const { rect } = item;
   if (rect === undefined) return [];
-  const parts: Rect[] = [];
+  const shared = new Set<string>();
   for (const other of others) {
     if (other.rect === undefined || other.key !== item.key) continue;
     const common = meet(rect, other.rect);
-    if (common !== undefined && !parts.some((p) => same(p, common))) parts.push(common);
+    if (common === undefined) continue;
+    for (let row = common.r1; row <= common.r2; row += 1) for (let col = common.c1; col <= common.c2; col += 1) shared.add(`${String(col)},${String(row)}`);
   }
-  if (parts.length === 0) return [];
-  if (parts.some((p) => same(p, rect))) {
+  if (shared.size === 0) return [];
+  if (shared.size === sizeOf(rect)) {
     item.codes.push(code);
     return [];
   }
+  const parts: Rect[] = [];
+  let open: Rect[] = [];
+  for (let row = rect.r1; row <= rect.r2; row += 1) {
+    const runs: Array<[number, number]> = [];
+    for (let col = rect.c1; col <= rect.c2; col += 1) {
+      if (!shared.has(`${String(col)},${String(row)}`)) continue;
+      const last = runs[runs.length - 1];
+      if (last !== undefined && last[1] === col - 1) last[1] = col;
+      else runs.push([col, col]);
+    }
+    const still: Rect[] = [];
+    for (const [c1, c2] of runs) {
+      const above = open.find((o) => o.c1 === c1 && o.c2 === c2);
+      if (above !== undefined) {
+        above.r2 = row;
+        still.push(above);
+      } else {
+        const part = { c1, r1: row, c2, r2: row };
+        parts.push(part);
+        still.push(part);
+      }
+    }
+    open = still;
+  }
   return parts
-    .filter((p) => !parts.some((o) => o !== p && inside(p, o)))
-    .sort((a, b) => a.r1 - b.r1 || a.c1 - b.c1 || a.r2 - b.r2 || a.c2 - b.c2)
+    .sort((a, b) => a.r1 - b.r1 || a.c1 - b.c1)
     .map((p) => ({ subject: label(item.sheet, rectText(p)), order: item.order + 1, key: item.key, sheet: item.sheet, codes: [code] }));
 }
 
@@ -358,7 +386,7 @@ function groupsOf(spec: RuleSpec, model: WorkbookModel): Group[] {
       const upper = numberItem(String(spec.upper), []);
       if (!Number.isFinite(spec.upper)) upper.codes.push('non_finite_number');
       const inputs = inputList(model, spec.inputs).flat();
-      const cells = inputs.filter((i) => i.key !== '');
+      const cells = inputs.filter((i) => i.listLevel !== true);
       const extra = [...markDuplicates(cells), ...markUsedTwice([watched], cells)];
       return [
         { rank: 0, parameter: 'watched', items: [watched] },
@@ -371,8 +399,8 @@ function groupsOf(spec: RuleSpec, model: WorkbookModel): Group[] {
       const total = single(model, spec.total.sheet, spec.total.address, false);
       const rows = listItems(model, spec.rows, false).flat();
       const inputs = inputList(model, spec.inputs).flat();
-      const rowCells = rows.filter((i) => i.key !== '');
-      const inputCells = inputs.filter((i) => i.key !== '');
+      const rowCells = rows.filter((i) => i.listLevel !== true);
+      const inputCells = inputs.filter((i) => i.listLevel !== true);
       const rowExtra = markDuplicates(rowCells);
       const inputExtra = markDuplicates(inputCells);
       markUsedTwice([total], rowCells);
@@ -545,6 +573,10 @@ const arbEdgeRule: fc.Arbitrary<EdgeCase> = arbRule.chain(({ model, spec }) => {
       const s = structuredClone(spec);
       if (s.kind === 'totals') s.total.address = respell(s.total.address, how);
       else s.watched.address = respell(s.watched.address, how);
+      // G2 is inside the flipped range G3:G1, so it must read as a formula cell (PR #57 review
+      // round 2, should fix 2).
+      if (s.kind === 'bounds' || s.kind === 'totals') s.inputs = [...s.inputs, { target: { sheet: first, range: 'G2' }, probe }];
+      if (s.kind === 'direction') s.input.cell = { sheet: first, address: 'G2' };
       return withModel(flipped, s, 'spelling and a flipped array range');
     }),
   ];
@@ -559,6 +591,11 @@ const arbEdgeRule: fc.Arbitrary<EdgeCase> = arbRule.chain(({ model, spec }) => {
         const s = structuredClone(spec);
         if (s.kind === 'bounds' || s.kind === 'totals') s.inputs = [...s.inputs, { target: { sheet: first, range: `H1:H${String(n)}` }, probe }];
         return withModel(model, s, 'an input list near the limit');
+      }),
+      over.map((n) => {
+        const s = structuredClone(spec);
+        if (s.kind === 'bounds' || s.kind === 'totals') s.inputs = [{ target: { sheet: first, range: `H1:H${String(n)}` }, probe }];
+        return withModel(model, s, 'one input entry near the limit');
       }),
     );
   }

@@ -51,7 +51,9 @@ describe('arbRules generators', () => {
     const names = fc.sample(arbResolvedCell, { numRuns: 500, seed: 7 }).map((c) => c.sheet);
     expect(names.some((n) => n.includes(' '))).toBe(true);
     expect(names.some((n) => n.includes("'"))).toBe(true);
-    expect(names.some((n) => [...n].some((ch) => ch.charCodeAt(0) > 127))).toBe(true);
+    // A non-ASCII letter, so `Q\u00b2` alone does not satisfy it (PR #57 review round 2, should fix 5).
+    expect(names.some((n) => [...n].some((ch) => ch.charCodeAt(0) > 127 && /\p{L}/u.test(ch)))).toBe(true);
+    expect(names.some((n) => n.includes('\u00b2'))).toBe(true);
   });
 
   it('generated bindings satisfy the type invariants', () => {
