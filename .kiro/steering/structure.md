@@ -15,7 +15,7 @@
 | `.kiro/hooks/` | The four hook definitions made in the Hook editor: `guard-host-shell.json`, `engine-tests-after-edits.json`, `app-checks-after-task.json`, `no-tasks-on-main.json`. Their bash scripts are in `.kiro/hooks/scripts/`. |
 | `scripts/` | `test-hooks.sh` and the guard cases it runs, `guard-ai-eval.sh`, `check-lockfile-integrity.sh`, and `make-samples.ts` with its `samples/` folder. |
 | `public/samples/` | The six invented sample workbooks (.xlsx) the app offers. |
-| `e2e/` | Playwright tests. Only the Chromium smoke test exists. |
+| `e2e/` | Playwright tests (Chromium only) for spec 1 group 25, with the test server and harness. Spec 2 browser tests are not built. |
 | `src/` | The app. See the next table. |
 | `.kiroignore` | Keeps `local/`, env files, keys and build output away from Kiro. |
 | `local/` | Git-ignored private notes and scratch. Do not commit or cite as public. |
