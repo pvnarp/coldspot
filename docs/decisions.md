@@ -7,9 +7,10 @@ Research and the reasoning behind each live in the project's Notion page and Lin
 
 The owner asked for this after the `.kiro` inventory: "fix the stale steering files you found in the .kiro inventory." `product.md`, `tech.md` and `engine.md` were to drop "scaffold only, no engine or import code yet" and describe what is built on main. `structure.md` was to match the Nov 25 split and keep the repo map current. "Kiro CLI makes the edits through the coldspot agent, since steering is Kiro's to write." "Keep wording succinct and factual; nothing that claims hooks or agents ran unless the logs show it." Tracked in IAC-625.
 
-- Kiro CLI changed `product.md`, `structure.md`, `tech.md` and `engine.md`. It found nothing stale in `testing.md`, `typescript.md` or `submission.md`.
+- Kiro CLI changed `product.md`, `structure.md`, `tech.md` and `engine.md`. Its first pass found nothing stale in the other three files; the review showed `testing.md` and `typescript.md` were stale too, and Kiro fixed them in the second pass.
 - Built work is read from the `tasks.md` ticks of both specs on `cf2da66`. The e2e lines describe main before spec 1 group 25 (PR #61) merges, so they change when it does.
-- Each engine fact now names the test that pins it. The OFFSET parsing error fact stays planned, because no test pins that exact case.
+- Each engine fact now says what its named test checks. The OFFSET parsing error fact stays planned, because no test pins the mark for that exact shape.
+- **Round 1 review calls, decided by Claude under the owner's standing go-ahead, Nov 25.** Codex found four blocking items, each confirmed against the source: the OFFSET fact named every argument instead of the size and offset arguments; the lookup fact left out that the one-cell reason covers only VLOOKUP and HLOOKUP; "Kiro runs property tests only in the IDE" was stale (they run under Vitest in the container, and the property tasks are built headless); and the roles line dropped carried items and the spec 2 standing go-ahead. Kiro CLI fixed those and the five should-fix items in the steering files.
 
 ## 2026-11-26: PR #60 round 2 calls
 
