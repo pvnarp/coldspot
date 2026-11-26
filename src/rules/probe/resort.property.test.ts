@@ -169,12 +169,12 @@ describe('Property 13: Resort arrangements are permutations of rows', () => {
         const blockAddresses = new Set(binding.block.cells.map(cellKey));
         const seen = new Set<string>([flatKey(block.loads)]);
         const probes = Array.from(probeStream(binding, budget));
-        // Every changed arrangement is tried once while the budget lasts: exactly so for a listed
-        // space, and in practice so for a drawn one far larger than the draw cap needs (PR #58
-        // review round 1, blocking 4).
+        // A listed space tries every changed arrangement once while the budget lasts (PR #58 review
+        // round 1, blocking 4). A drawn space may stop at its draw cap (Decision R7), so it is held
+        // only to the budget here; the fixed blocks below pin that it draws (round 2, blocking 1).
         const changed = arrangements(rowsOf(block.loads, block.cols)) - 1n;
         const want = changed < BigInt(budget) ? changed : BigInt(budget);
-        if (changed + 1n <= ENUM_LIMIT || changed >= 4n * BigInt(budget)) expect(BigInt(probes.length)).toBe(want);
+        if (changed + 1n <= ENUM_LIMIT) expect(BigInt(probes.length)).toBe(want);
         else expect(probes.length).toBeLessThanOrEqual(budget);
         for (const probe of probes) {
           const scenario = probe as Scenario;
@@ -201,7 +201,9 @@ describe('Property 13: Resort arrangements are permutations of rows', () => {
           const wanted = binding.block.cells
             .map((c, i) => ({ key: cellKey(c), value: flat[i] }))
             .filter((_c, i) => flat[i] !== block.loads[i]);
-          expect(request.inputs.map((a) => ({ key: cellKey(a), value: a.value }))).toEqual(wanted);
+          // In any order (PR #58 review round 2, should fix 2).
+          const byKey = (p: { key: string }, q: { key: string }): number => (p.key < q.key ? -1 : p.key > q.key ? 1 : 0);
+          expect(request.inputs.map((a) => ({ key: cellKey(a), value: a.value })).sort(byKey)).toEqual(wanted.sort(byKey));
           // The watched formula cell, on Sheet1, is never assigned.
           expect(keys).not.toContain(cellKey(binding.watched));
         }
@@ -228,5 +230,24 @@ describe('Property 13: Resort arrangements are permutations of rows', () => {
       }),
       { numRuns: 200 },
     );
+  });
+
+  it('draws changed arrangements from a space past ENUM_LIMIT', () => {
+    // Fixed blocks of seven and eight distinct rows (5,040 and 40,320 arrangements). Decision R7
+    // allows fewer Probes than the budget only when 20 x budget draws find no new arrangement,
+    // which a shuffling draw does not hit here; a draw that never shuffles finds none (PR #58
+    // review round 2, blocking 1). Limit: these are three fixed blocks, not a property.
+    const blocks: Block[] = [
+      { rows: 7, cols: 1, loads: [1, 2, 3, 4, 5, 6, 7], sheet: 'Data', left: 0, top: 0 },
+      { rows: 8, cols: 1, loads: [8, 'b', 3, true, -1, 'a', 2.5, 0], sheet: 'Sheet1', left: 2, top: 3 },
+      { rows: 7, cols: 1, loads: [7, 6, 5, 4, 3, 2, 1], sheet: 'Data', left: 1, top: 1 },
+    ];
+    for (const block of blocks) {
+      const binding = typedBinding(block);
+      const keys = Array.from(probeStream(binding, 200)).map((p) => flatKey((p as Scenario).slots));
+      expect(keys).toHaveLength(200);
+      expect(new Set(keys).size).toBe(200);
+      expect(keys).not.toContain(flatKey(block.loads));
+    }
   });
 });

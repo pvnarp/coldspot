@@ -68,6 +68,34 @@ function probesOf(b: ResolvedBinding): Probe[] {
 
 const cellId = (c: Cell): string => `${c.sheet.toLowerCase()}!${c.address}`;
 
+// A sheet name whose key no cell of the rule uses, so one sheet keeps one spelling (PR #58 review
+// round 2, should fix 1).
+function freshSheet(b: ResolvedBinding): string {
+  const keys = new Set(allCells(b).map((c) => c.sheet.toLowerCase()));
+  if (b.kind === 'resort') keys.add(b.block.sheet.toLowerCase());
+  let n = 1;
+  while (keys.has(`moved${String(n)}`)) n += 1;
+  return `Moved${String(n)}`;
+}
+
+function columnOf(address: string): number {
+  const letters = /^([A-Z]+)/.exec(address)?.[1] ?? 'A';
+  return [...letters].reduce((sum, ch) => sum * 26 + ch.charCodeAt(0) - 64, 0);
+}
+
+function rightOne(address: string): string {
+  const m = /^([A-Z]+)(\d+)$/.exec(address);
+  if (m === null) throw new Error(`not an address: ${address}`);
+  let n = columnOf(address) + 1;
+  let letters = '';
+  while (n > 0) {
+    const r = (n - 1) % 26;
+    letters = String.fromCharCode(65 + r) + letters;
+    n = Math.floor((n - 1) / 26);
+  }
+  return `${letters}${m[2] ?? ''}`;
+}
+
 function downOne(address: string): string {
   const m = /^([A-Z]+)(\d+)$/.exec(address);
   if (m === null) throw new Error(`not an address: ${address}`);
@@ -88,7 +116,7 @@ function ruleChanges(b: ResolvedBinding): { what: string; changed: ResolvedBindi
   looseCells(b).forEach((_c, i) => {
     add(`cell ${String(i)} to another sheet`, (copy) => {
       const cell = looseCells(copy)[i]!;
-      cell.sheet = `${cell.sheet}Q`;
+      cell.sheet = freshSheet(b);
       return !taken(copy, cell);
     });
     add(`cell ${String(i)} down a row`, (copy) => {
@@ -162,9 +190,29 @@ function ruleChanges(b: ResolvedBinding): { what: string; changed: ResolvedBindi
   if (b.kind === 'resort') {
     add('block to another sheet', (copy) => {
       if (copy.kind !== 'resort') return false;
-      copy.block.sheet = `${copy.block.sheet}Q`;
+      copy.block.sheet = freshSheet(b);
       for (const c of copy.block.cells) c.sheet = copy.block.sheet;
       return !copy.block.cells.some((c) => cellId(c) === cellId(copy.watched));
+    });
+    // The same origin, one column wider: corner, size, cells and loads change together (PR #58
+    // review round 2, blocking 3).
+    add('block one column wider', (copy) => {
+      if (copy.kind !== 'resort') return false;
+      const { block } = copy;
+      const cells: Cell[] = [];
+      const loads: typeof block.loads = [];
+      for (let r = 0; r < block.rows; r += 1) {
+        const row = block.cells.slice(r * block.cols, (r + 1) * block.cols);
+        const last = row[row.length - 1];
+        if (last === undefined) return false;
+        cells.push(...row, { sheet: block.sheet, address: rightOne(last.address) });
+        loads.push(...block.loads.slice(r * block.cols, (r + 1) * block.cols), { type: 'number', value: 0 });
+      }
+      block.cols += 1;
+      block.cells = cells;
+      block.loads = loads;
+      block.bottomRight = rightOne(block.bottomRight);
+      return !cells.some((c) => cellId(c) === cellId(copy.watched));
     });
     add('block down a row', (copy) => {
       if (copy.kind !== 'resort') return false;
@@ -197,14 +245,19 @@ function valueChanges(b: ResolvedBinding): { what: string; changed: ResolvedBind
     });
   }
   if (b.kind === 'offsetting') {
-    add('refund load', (copy) => { if (copy.kind === 'offsetting') copy.refundLoad += 3; });
-    add('rebooking load', (copy) => { if (copy.kind === 'offsetting') copy.rebookingLoad -= 3; });
-    add('loadDerived gained, lost or changed', (copy) => {
+    // Only pairs the validator gives: loadDerived is the rebooking load exactly when the refund
+    // load is its negative and it is above 0 (PR #58 review round 2, blocking 2).
+    const loads = (copy: ResolvedBinding, refund: number, rebooking: number): void => {
       if (copy.kind !== 'offsetting') return;
-      if (copy.loadDerived === undefined) copy.loadDerived = 7;
-      else if (copy.loadDerived > 1) delete copy.loadDerived;
-      else copy.loadDerived += 5;
-    });
+      copy.refundLoad = refund;
+      copy.rebookingLoad = rebooking;
+      if (rebooking > 0 && refund === -rebooking) copy.loadDerived = rebooking;
+      else delete copy.loadDerived;
+    };
+    add('offsetting loads with a derived amount', (copy) => loads(copy, -7, 7));
+    add('offsetting loads with another derived amount', (copy) => loads(copy, -2.5, 2.5));
+    add('offsetting loads with no derived amount', (copy) => loads(copy, -2, 5));
+    add('offsetting loads of zero', (copy) => loads(copy, 0, 0));
   }
   const swapCase = (name: string): string => [...name].map((ch) => (ch === ch.toLowerCase() ? ch.toUpperCase() : ch.toLowerCase())).join('');
   const sameKey = allCells(b).every((c) => swapCase(c.sheet).toLowerCase() === c.sheet.toLowerCase()) &&
