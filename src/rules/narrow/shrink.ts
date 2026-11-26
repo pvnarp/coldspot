@@ -10,12 +10,21 @@
 import type { ScenarioRejection } from '../../model/rejections';
 import type { CellResult, OutputCell } from '../../model/results';
 import type { CheckContext, SendResult } from '../check/context';
+import { judgeUnchanged } from '../compare/judge';
 import type { Judgement } from '../compare/judge';
-import { buildGrid } from '../probe/grid';
+import { toObserved } from '../compare/observed';
+import { buildGrid, buildRefundGrid } from '../probe/grid';
 import { toRequest } from '../probe/plan';
-import type { NotNarrowedNote, ResolvedBinding, ResolvedInput, Scenario, Slot } from '../types';
-import { Best, compareSmallness } from './smallness';
-import type { ScenarioSize } from './smallness';
+import type {
+  NotNarrowedNote,
+  Observed,
+  ResolvedBinding,
+  ResolvedInput,
+  Scenario,
+  Slot,
+} from '../types';
+import { Best, compareOffsetSmallness, compareSmallness } from './smallness';
+import type { OffsetSize, ScenarioSize } from './smallness';
 
 /** A rule kind that this module shrinks. The Offsetting_Pair_Pattern has its own search (N3). */
 export type ShrinkBinding = Exclude<ResolvedBinding, { kind: 'offsetting' }>;
@@ -271,4 +280,190 @@ async function distancePass(
     }
   }
   return cur;
+}
+
+// ---- Offsetting_Pair_Pattern (design N3) ----
+
+export type OffsettingBinding = Extract<ResolvedBinding, { kind: 'offsetting' }>;
+
+/** The breaking pair narrowing starts from: base value X, refund amount R (never 0), its judgement. */
+export interface OffsetPair {
+  readonly x: number;
+  readonly r: number;
+  readonly judgement: BrokenJudgement;
+}
+
+export type ShrunkOffset =
+  | {
+      kind: 'shrunk';
+      x: number;
+      r: number;
+      /** Base_Cell = X. */
+      base: number;
+      /** Refund_Cell = -R. */
+      refund: number;
+      /** Rebooking_Cell = +R. */
+      rebooking: number;
+      judgement: BrokenJudgement;
+      note?: NotNarrowedNote;
+    }
+  | { kind: 'rejected'; rejection: ScenarioRejection }
+  | { kind: 'cannotTest' }
+  | { kind: 'engineFailed' }
+  | { kind: 'stale' };
+
+type OffsetHalt = Exclude<ShrunkOffset, { kind: 'shrunk' }> | { kind: 'cap' };
+
+class OffsetStop extends Error {
+  constructor(readonly halt: OffsetHalt) {
+    super('offset shrink stopped');
+  }
+}
+
+function shrunkOffset(
+  x: number,
+  r: number,
+  judgement: BrokenJudgement,
+  note?: NotNarrowedNote,
+): ShrunkOffset {
+  return {
+    kind: 'shrunk',
+    x,
+    r,
+    base: x,
+    // `0 - r` keeps the value at +0 when r is 0, as `toRequest` does.
+    refund: 0 - r,
+    rebooking: r,
+    judgement,
+    ...(note === undefined ? {} : { note }),
+  };
+}
+
+/**
+ * Shrinks a breaking (X, R) pair by N3. Step 2 reduces R at the fixed X by bisecting the refund
+ * grid index, with a virtual index -1 for R equal to 0 that is never run. Step 3 reduces X toward
+ * the Base_Cell load value by bisecting in the Base_Cell grid index space with truncating
+ * division, sending the Reference for a new X first when it is not already known (that run counts
+ * as a narrowing run). Every breaking pair seen is offered to a `Best` holder ordered by
+ * `compareOffsetSmallness`, and the holder's pair is reported. A run counts against the
+ * Narrowing_Cap when sent: the search stops with `capRanOut` when it needs a run after the cap is
+ * used, and sends nothing with `noNarrowing` when the cap is 0. A rejection, a cannot-test result,
+ * an engine failure or a stale check ends the search with that outcome.
+ */
+export async function shrinkOffsetting(
+  ctx: CheckContext,
+  binding: OffsettingBinding,
+  pair: OffsetPair,
+): Promise<ShrunkOffset> {
+  const cap = ctx.deps.config.narrowingCap;
+  if (cap === 0) return shrunkOffset(pair.x, pair.r, pair.judgement, 'noNarrowing');
+
+  const outputs: OutputCell[] = [{ sheet: binding.watched.sheet, address: binding.watched.address }];
+  const loadBase = binding.base.load;
+  const best = new Best<{ x: number; r: number; judgement: BrokenJudgement }, OffsetSize>(
+    compareOffsetSmallness,
+  );
+  const seen = new Map<string, boolean>();
+  const references = new Map<number, Observed>();
+  let nextOrder = 1;
+  seen.set(JSON.stringify([pair.x, pair.r]), true);
+  best.offer(pair, { r: pair.r, xDistance: Math.abs(pair.x - loadBase), tryOrder: 0 });
+
+  /** Sends one request. Throws `OffsetStop` when the search must end. */
+  const sendOne = async (request: ReturnType<typeof toRequest>): Promise<Observed> => {
+    if (ctx.counts.narrowing >= cap) throw new OffsetStop({ kind: 'cap' });
+    const sent: SendResult = await ctx.send(request, 'narrowing');
+    switch (sent.kind) {
+      case 'stale':
+        throw new OffsetStop({ kind: 'stale' });
+      case 'engineFailed':
+        throw new OffsetStop({ kind: 'engineFailed' });
+      case 'rejected':
+        throw new OffsetStop({ kind: 'rejected', rejection: sent.rejection });
+      case 'outcome':
+        break;
+    }
+    const first = sent.outcome.results[0];
+    if (first === undefined) throw new RangeError('The answer has no result for the watched cell');
+    const observed = toObserved(first);
+    if (observed === 'cannotTest') throw new OffsetStop({ kind: 'cannotTest' });
+    return observed;
+  };
+
+  const referenceOf = async (x: number): Promise<Observed> => {
+    const known = references.get(x);
+    if (known !== undefined) return known;
+    const observed = await sendOne(toRequest(binding, { x, r: 0 }, outputs));
+    references.set(x, observed);
+    return observed;
+  };
+
+  /** Runs the changed pair (X, R) against the Reference of X. Returns true when it breaks. */
+  const breaks = async (x: number, r: number): Promise<boolean> => {
+    const key = JSON.stringify([x, r]);
+    const known = seen.get(key);
+    if (known !== undefined) return known;
+    const reference = await referenceOf(x);
+    const changed = await sendOne(toRequest(binding, { x, r }, outputs));
+    const verdict = judgeUnchanged(changed, reference);
+    const order = nextOrder;
+    nextOrder += 1;
+    if (!verdict.broken) {
+      seen.set(key, false);
+      return false;
+    }
+    seen.set(key, true);
+    best.offer(
+      { x, r, judgement: verdict },
+      { r, xDistance: Math.abs(x - loadBase), tryOrder: order },
+    );
+    return true;
+  };
+
+  let note: NotNarrowedNote | undefined;
+  try {
+    // Step 2: reduce R at the fixed X. Index -1 stands for R equal to 0 and is never run.
+    const refundGrid = buildRefundGrid(binding.refundAmount, binding.loadDerived);
+    const rIndex = refundGrid.indexOf(pair.r);
+    let curR = pair.r;
+    if (rIndex !== undefined) {
+      let lo = -1n;
+      let hi: bigint = rIndex;
+      while (hi - lo > 1n) {
+        const mid: bigint = lo + (hi - lo) / 2n;
+        const candidate = refundGrid.at(mid);
+        if (await breaks(pair.x, candidate)) {
+          hi = mid;
+          curR = candidate;
+        } else {
+          lo = mid;
+        }
+      }
+    }
+
+    // Step 3: reduce X toward the Base_Cell load value at the reduced R.
+    const baseGrid = buildGrid(binding.base.probe, loadBase);
+    const loIndex = baseGrid.indexOf(loadBase);
+    const hiIndex = baseGrid.indexOf(pair.x);
+    if (loIndex !== undefined && hiIndex !== undefined && loIndex !== hiIndex) {
+      let lo: bigint = loIndex;
+      let hi: bigint = hiIndex;
+      while ((hi > lo ? hi - lo : lo - hi) > 1n) {
+        const mid: bigint = lo + (hi - lo) / 2n;
+        if (await breaks(baseGrid.at(mid), curR)) {
+          hi = mid;
+        } else {
+          lo = mid;
+        }
+      }
+    }
+  } catch (error) {
+    if (!(error instanceof OffsetStop)) throw error;
+    if (error.halt.kind !== 'cap') return error.halt;
+    note = 'capRanOut';
+  }
+
+  const held = best.get();
+  if (held === undefined) throw new RangeError('The best pair is missing');
+  return shrunkOffset(held.item.x, held.item.r, held.item.judgement, note);
 }

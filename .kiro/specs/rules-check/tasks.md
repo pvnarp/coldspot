@@ -274,7 +274,7 @@ Conventions that apply to every task:
     - Unit tests with the fake port: a break that needs two of three changed cells; a break that stays after every reset; a Resort break reduced by swaps; a distance bisection that does not assume one crossing; the cap; a cap of 0; text and boolean slots take only the reset pass.
     - _Requirements: 10.6, 11.1, 11.2, 11.6, 11.10, 11.11_
 
-  - [ ] 14.6 Implement shrinking for the Offsetting_Pair_Pattern
+  - [x] 14.6 Implement shrinking for the Offsetting_Pair_Pattern
     - In `shrink.ts`, add `shrinkOffsetting(ctx, binding, pair)` by N3: reduce R at fixed X by bisecting the refund grid index with a virtual index -1 for R equal to 0 that is never run; then reduce X toward the Base_Cell load value by bisecting in the Base_Cell grid index space with truncating division, sending the Reference for a new X first when it is not cached (it counts as a narrowing run); keep the smallest breaking pair under `compareOffsetSmallness` in the `Best` holder; report Base = X, Refund = -R, Rebooking = +R.
     - Unit tests with the fake port: R reduced to the grid minimum; X reduced toward the load value from above and below; a Reference for a new X sent once; the cap running out; a pair that cannot be reduced.
     - _Requirements: 8.5, 11.1, 11.5, 11.6, 11.11_
