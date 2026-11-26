@@ -100,6 +100,23 @@ describe('nextBelow', () => {
     expect(makeRng(seed).nextBelow(2n)).toBe(expected);
   });
 
+  it('draws bitLength(n) + 64 bits for every n, n of 1 included (PR #58 review round 1, should fix 1)', () => {
+    // Decision R7 builds every draw from bitLength(n) + 64 bits of words, with no shortcut, so a
+    // draw of 1 takes three words and moves the stream like any other draw.
+    const seed: [number, number, number, number] = [1, 2, 3, 4];
+    const bounds = [1n, 2n ** 64n - 1n, 2n ** 64n, 2n ** 64n + 1n, 3n, 2n ** 200n - 1n];
+    const words = referenceOutputs(seed, 12, 40);
+    let at = 0;
+    const rng = makeRng(seed);
+    for (const n of bounds) {
+      const bits = n.toString(2).length + 64;
+      let acc = 0n;
+      for (let i = 0; i < Math.ceil(bits / 32); i += 1) acc = (acc << 32n) | BigInt(words[at++]!);
+      expect(rng.nextBelow(n)).toBe((acc & ((1n << BigInt(bits)) - 1n)) % n);
+    }
+    expect(rng.nextU32()).toBe(words[at]);
+  });
+
   it('rejects n below 1', () => {
     const rng = makeRng([1, 1, 1, 1]);
     expect(() => rng.nextBelow(0n)).toThrow(RangeError);

@@ -164,13 +164,13 @@ Conventions that apply to every task:
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 10. Seeded generator and Resolution_Grid (`src/rules/probe`)
+- [x] 10. Seeded generator and Resolution_Grid (`src/rules/probe`)
   - [x] 10.1 Implement the seeded generator (`src/rules/probe/prng.ts`)
     - Create `seedFromRule(binding: ResolvedBinding): [number, number, number, number]` (a `cyrb128` hash of a canonical string of the kind, pattern and resolved parameters: canonical addresses, sheet keys, probe ranges, bounds, in rule order, keys sorted, numbers written with `String(n)`, no workbook value, no rule id, no time), `makeRng(seed): Rng` (`sfc32` after 12 discarded outputs) and `nextBelow(n: bigint): bigint` (a `bigint` of `bitLength(n) + 64` bits taken modulo `n`). Both algorithms are written in the repo, with no dependency. No `Math.random` and no `Date.now`.
     - Unit tests: fixed seeds give fixed first outputs; the same binding gives the same seed; changing any one parameter changes the seed; `nextBelow(1n)` is 0; `nextBelow` stays in range for `n` of 2, 3, 2^64 and 2^200.
     - _Requirements: 7.4_
 
-  - [ ] 10.2 Write property test for the seeded generator
+  - [x] 10.2 Write property test for the seeded generator
     - **Property 10: The seeded generator is deterministic and in range**
     - **Validates: Requirements 7.4**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: rules and `bigint` bounds up to 2^200. Oracle: replay equality of the same seed, a different seed for any changed parameter (collisions aside), and the range check `[0, n)`. Shrinks to the smallest `n`.
@@ -180,12 +180,12 @@ Conventions that apply to every task:
     - Unit tests: the planted range min 0, max 200,000, resolution 1 has 200,001 members with 100,000 and 100,001 adjacent; a 0.1 resolution has no float drift (`0.30000000000000004` is not a member); a negative min; a load outside the range joins; zero joins only when in range; a refund grid with and without `loadDerived`; two series points that are the same double leave a repeated member without throwing, and `size` still counts both positions (for example min 2^53, max 2^53 + 2, resolution 1 gives a `size` of 3 with two neighbouring positions holding one value).
     - _Requirements: 7.6, 7.7, 7.9_
 
-  - [ ] 10.4 Write property test for the Resolution_Grid
+  - [x] 10.4 Write property test for the Resolution_Grid
     - **Property 9: Resolution_Grid contents**
     - **Validates: Requirements 7.6, 7.7, 7.9**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: decimal ranges (0.1 steps, negative min, huge counts, load outside the range), plus degenerate ranges where two series points are the same double. Oracle: a list built with exact `bigint` decimals for small sizes; checks `size` (positions, not distinct values) and that a non-member gives `undefined`. For ranges whose series points are distinct doubles it also checks that `at` is strictly ascending and `indexOf(at(i))` equals `i`. For a degenerate range it checks only that `at` is non-decreasing, that no call throws, and that `indexOf` of a member returns an index whose `at` equals it (the design's limit stays, and no rejection is added). Shrinks to the smallest range.
 
-- [ ] 11. Probe generation (`src/rules/probe`)
+- [x] 11. Probe generation (`src/rules/probe`)
   - [x] 11.1 Implement scenario spaces (`src/rules/probe/space.ts`)
     - Create the scenario space of each kind with its size, a way to list every distinct scenario, and a way to draw one: grid products for Direction, Bounds and Totals; row arrangements for the Resort_Pattern, counted as the `bigint` multinomial over classes of equal rows; (X, R) pairs for the Offsetting_Pair_Pattern, with R never 0. Add `ENUM_LIMIT = 4000`: at or below it, list all distinct scenarios, shuffle with a Fisher-Yates driven by the seeded generator, and take them until the budget ends; above it, draw and skip repeats with at most `20 x Probe_Budget` draws.
     - Unit tests: a space smaller than the budget is listed once each with no repeat; a space above `ENUM_LIMIT` hits the draw cap and stops; the same seed gives the same order; the multinomial for rows with duplicates; the pair space never holds R equal to 0.
@@ -201,7 +201,7 @@ Conventions that apply to every task:
     - Unit tests: no assignment for an unchanged slot; one assignment per cell; the offsetting changed run and Reference run assignments; a Resort request moves constants only inside the block; the stream is deterministic for one binding; the stream ends when the space is used up.
     - _Requirements: 7.4, 7.5, 8.2, 8.5, 8.6_
 
-  - [ ] 11.4 Write property test for Resort arrangements
+  - [x] 11.4 Write property test for Resort arrangements
     - **Property 13: Resort arrangements are permutations of rows**
     - **Validates: Requirements 7.8, 8.6**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: Sort_Blocks of 2 to 8 rows with many duplicate rows. Oracle: row multiset comparison, and a separately written stable sort for the ascending and descending arrangements. Checks that every changed run assigns constants only inside the block, that no arrangement repeats or equals the load one, and that no formula cell is assigned. Shrinks to the fewest rows.
