@@ -525,13 +525,13 @@ Conventions that apply to every task:
   - Run `typecheck`, `lint`, `test` and `build` in the container. Property tests also run in the Kiro IDE. State which tests in groups 27 and 28 have not run and why. For each browser run (spec 1 task 25.3, which covers workbook loads and raw scenarios, and task 28.1, which covers the rule markers), state whether it ran, its outcome and its scope, and keep a failed 25.3 or a missing rules-specific run visible as open evidence for Requirement 17, criterion 7 (task 24.4).
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 27. Tests that need the four sample workbooks
+- [x] 27. Tests that need the four sample workbooks
   - [x] 27.1 Check the AI-built formulas against the committed fixture
     - Runs only once the sample files of task 22.2 exist. It cannot be run before the sheets are built, and must not be reported as passing until it ran.
     - Create `src/rules/bundled/aiBuiltFormulas.test.ts`: read `public/samples/commission-ai-built.xlsx` through spec 1's importer, and assert that every formula cell's text equals that of `scripts/samples/ai-built-commission.xlsx`, and that the only differences from it are the input cells `Tracker!B19:B30` and the file title.
     - _Requirements: 18.21_
 
-  - [ ] 27.2 Run the planted sweep
+  - [x] 27.2 Run the planted sweep
     - Runs only once the sample files of task 22.2 exist. It cannot be run before the sheets are built, and must not be reported as passing until it ran.
     - Create `src/rules/bundled/plantedSweep.test.ts`: outside any Check, run every member of the planted Direction rule's deal grid (min 0, max 200,000, resolution 1) through the Formula_Engine with the in-process port, for both planted copies. Assert exactly one adjacent Breaking_Pair, 100,000 and 100,001, in the planted copy, and none in the clean copy, with the same rule and Probe_Range for both. This is a slow test. Report its run time. The sweep stays in `npm test`: Requirements 20.1 and 20.2 need it there. If it takes more than 60 seconds in the container, stop and ask the owner. Do not exclude it from the Vitest config, add a `test:sweep` script, or change the Probe_Range or the assertions.
     - _Requirements: 18.16, 18.17, 18.18_
