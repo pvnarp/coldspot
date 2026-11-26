@@ -6,7 +6,9 @@ import { parseHeadersFile } from './server';
 
 // The test server's app origin applies the `/*` rule of the built `dist/_headers` to every answer,
 // the 404 for a missing file and the 405 for a method other than GET or HEAD included (PR #61
-// review round 1, should fix 4). The policy is compared with the built file, header by header.
+// review round 1, should fix 4). The policy is compared with the built file, header by header. The
+// one deliberate exception, a successful `/__e2e/` response asked for with `?nocsp=1`, is checked in
+// harness.spec.ts.
 
 const policy = parseHeadersFile(readFileSync(resolve(process.cwd(), 'dist', '_headers'), 'utf8'));
 

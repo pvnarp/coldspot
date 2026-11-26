@@ -2,8 +2,10 @@
 //
 // It serves two origins on 127.0.0.1:
 //   app origin       the production build in `dist/`, with the `/*` rule of the built
-//                    `dist/_headers` file applied to every response of this origin: files, worker
-//                    scripts, and the 404 and 405 answers. The test-only harness page and probe
+//                    `dist/_headers` file applied to every response of this origin (files, worker
+//                    scripts, and the 404 and 405 answers), with one deliberate exception: a
+//                    successful `/__e2e/` response asked for with `?nocsp=1` has no policy headers,
+//                    for the second CSP canary. The test-only harness page and probe
 //                    worker are built into a cache folder and served under `/__e2e/`, never from
 //                    `dist/`. The harness page is served with a meta tag naming the two worker
 //                    scripts that the built app entry in `dist/` starts, so the harness runs the

@@ -53,22 +53,53 @@ export interface ImportHold {
   readonly terminate?: boolean;
 }
 
-export interface ImportTiming {
-  /** performance.now() when the ImportClient posted the bytes to the Import_Worker. */
+export type WorkerKind = 'engine' | 'import';
+
+/** One request a client posted to a shipped worker, and the worker's answer with the same id. */
+export interface WorkerRequest {
+  readonly worker: WorkerKind;
+  readonly id: number | null;
+  readonly type: string | null;
+  /** performance.now() just before the post. */
   readonly postedAt: number;
-  /** performance.now() when the worker's first answer reached the page, or null before it. */
+  /** How long the post call took on the page: the structured clone of the request. */
+  readonly postMs: number;
+  /** performance.now() when the answer with this request's id reached the page, or null. */
   answeredAt: number | null;
+  /** The `type` of that answer, for example `imported`, `loaded`, `ran` or `fault`. */
+  answerType: string | null;
+}
+
+/** A message a shipped worker sent to the page, as the client received it. */
+export interface WorkerReply {
+  readonly worker: WorkerKind;
+  readonly data: unknown;
+}
+
+/** Times of `loadModelAndRunTimed`, measured on the page. */
+export interface TimedRun {
+  readonly outcome: ScenarioOutcome | null;
+  /** The failure kind and code when the load or the run failed, or null. */
+  readonly failure: unknown;
+  /** The page side of posting the load: the structured clone of the model. */
+  readonly loadPostMs: number | null;
+  /** From the post of the load to its answer: the worker's copy of the model and the engine build. */
+  readonly loadMs: number | null;
+  /** From the post of the run to its answer. */
+  readonly scenarioMs: number | null;
 }
 
 export interface ColdspotHarness {
   /** Absolute URLs of the shipped worker scripts that the clients start. */
   shippedWorkers: ShippedWorkerUrls;
   /**
-   * One entry per Import_Worker request, in order: from the post of the bytes to the worker's
-   * answer, the span the ImportClient's 30 000 ms limit covers. It holds neither reading the file
-   * on the page nor the engine load.
+   * Every request posted to a shipped worker, in order, with the time of the answer that carries
+   * its id. For an import, post to `imported` is the span the ImportClient's 30 000 ms limit
+   * covers: it holds neither reading the file on the page nor the engine load.
    */
-  importTimings: ImportTiming[];
+  workerRequests: WorkerRequest[];
+  /** Every message the shipped workers sent to the page, in order. */
+  workerReplies: WorkerReply[];
   /** Holds the next Import_Worker that the service makes, as the options say. */
   holdNextImport: (hold: ImportHold) => void;
   /** Lets every held request and termination go. */
@@ -81,6 +112,8 @@ export interface ColdspotHarness {
   runScenario: (request: ScenarioRequest) => Promise<ScenarioOutcome>;
   /** Loads a model straight into a fresh EngineClient and runs one scenario on it. */
   loadModelAndRun: (model: WorkbookModel, request: ScenarioRequest) => Promise<ScenarioOutcome>;
+  /** The same, never throwing: the outcome or the failure, with the load and run times. */
+  loadModelAndRunTimed: (model: WorkbookModel, request: ScenarioRequest) => Promise<TimedRun>;
   /** The page's own fetch of a URL, with the securitypolicyviolation events it raised. */
   pageFetch: (url: string) => Promise<PageFetchResult>;
   /** Starts the probe worker at the given script URL, sends it one URL to fetch, and returns its answer. */
@@ -173,17 +206,36 @@ function heldWorker(inner: WorkerLike, hold: ImportHold): WorkerLike {
   };
 }
 
-const importTimings: ImportTiming[] = [];
+const workerRequests: WorkerRequest[] = [];
+const workerReplies: WorkerReply[] = [];
 
-// Notes when the bytes are handed to the real worker and when its first answer arrives. It passes
-// every call and event through unchanged.
-function timedWorker(inner: WorkerLike): WorkerLike {
-  let timing: ImportTiming | null = null;
+function numberField(data: unknown, key: string): number | null {
+  const value = typeof data === 'object' && data !== null ? (data as Record<string, unknown>)[key] : undefined;
+  return typeof value === 'number' ? value : null;
+}
+
+function textField(data: unknown, key: string): string | null {
+  const value = typeof data === 'object' && data !== null ? (data as Record<string, unknown>)[key] : undefined;
+  return typeof value === 'string' ? value : null;
+}
+
+// Notes each request and the answer that carries its id (PR #61 review round 2, blocking 4: an
+// earlier message with another id or none does not stop the clock), and keeps every reply. It
+// passes every call and event through unchanged.
+function timedWorker(kind: WorkerKind, inner: WorkerLike): WorkerLike {
+  const mine: WorkerRequest[] = [];
   return {
     connect(handlers: WorkerHandlers): void {
       inner.connect({
         message(data: unknown): void {
-          if (timing !== null && timing.answeredAt === null) timing.answeredAt = performance.now();
+          const at = performance.now();
+          workerReplies.push({ worker: kind, data });
+          const id = numberField(data, 'id');
+          const request = mine.find((entry) => entry.answeredAt === null && entry.id !== null && entry.id === id);
+          if (request !== undefined) {
+            request.answeredAt = at;
+            request.answerType = textField(data, 'type');
+          }
           handlers.message(data);
         },
         error(): void {
@@ -195,9 +247,19 @@ function timedWorker(inner: WorkerLike): WorkerLike {
       });
     },
     postMessage(message: unknown, transfer?: Transferable[]): void {
-      timing = { postedAt: performance.now(), answeredAt: null };
-      importTimings.push(timing);
+      const postedAt = performance.now();
       inner.postMessage(message, transfer);
+      const entry: WorkerRequest = {
+        worker: kind,
+        id: numberField(message, 'id'),
+        type: textField(message, 'type'),
+        postedAt,
+        postMs: performance.now() - postedAt,
+        answeredAt: null,
+        answerType: null,
+      };
+      mine.push(entry);
+      workerRequests.push(entry);
     },
     terminate(): void {
       inner.terminate();
@@ -205,15 +267,19 @@ function timedWorker(inner: WorkerLike): WorkerLike {
   };
 }
 
+function createEngineWorker(): WorkerLike {
+  return timedWorker('engine', shippedWorker(shippedWorkers.engine));
+}
+
 function createImportWorker(): WorkerLike {
-  const worker = timedWorker(shippedWorker(shippedWorkers.import));
+  const worker = timedWorker('import', shippedWorker(shippedWorkers.import));
   const hold = nextHold;
   nextHold = null;
   return hold === null ? worker : heldWorker(worker, hold);
 }
 
 const service = new WorkbookService({
-  engine: new EngineClient({ createWorker: () => shippedWorker(shippedWorkers.engine) }),
+  engine: new EngineClient({ createWorker: createEngineWorker }),
   importer: new ImportClient({ createWorker: createImportWorker }),
   ownsEngine: true,
 });
@@ -235,13 +301,38 @@ async function openBytes(fileName: string, bytes: number[]): Promise<WorkbookSta
 }
 
 async function loadModelAndRun(model: WorkbookModel, request: ScenarioRequest): Promise<ScenarioOutcome> {
-  const client = new EngineClient({ createWorker: () => shippedWorker(shippedWorkers.engine) });
+  const client = new EngineClient({ createWorker: createEngineWorker });
   try {
     await client.load(model, []);
     return await client.runScenario(request);
   } finally {
     client.close();
   }
+}
+
+function spanOf(entry: WorkerRequest | undefined): number | null {
+  return entry === undefined || entry.answeredAt === null ? null : entry.answeredAt - entry.postedAt;
+}
+
+// A failure is reported by kind and code only, never by text.
+function failureOf(error: unknown): unknown {
+  const failure = (error as { failure?: unknown } | null)?.failure;
+  return failure === undefined ? { kind: 'not_a_failure' } : failure;
+}
+
+async function loadModelAndRunTimed(model: WorkbookModel, request: ScenarioRequest): Promise<TimedRun> {
+  const first = workerRequests.length;
+  let outcome: ScenarioOutcome | null = null;
+  let failure: unknown = null;
+  try {
+    outcome = await loadModelAndRun(model, request);
+  } catch (error) {
+    failure = failureOf(error);
+  }
+  const mine = workerRequests.slice(first).filter((entry) => entry.worker === 'engine');
+  const load = mine.find((entry) => entry.type === 'load');
+  const run = mine.find((entry) => entry.type === 'run');
+  return { outcome, failure, loadPostMs: load?.postMs ?? null, loadMs: spanOf(load), scenarioMs: spanOf(run) };
 }
 
 async function pageFetch(url: string): Promise<PageFetchResult> {
@@ -280,7 +371,8 @@ function probeFetch(workerUrl: string, target: string): Promise<ProbeResult> {
 
 window.coldspotHarness = {
   shippedWorkers,
-  importTimings,
+  workerRequests,
+  workerReplies,
   holdNextImport: (hold) => {
     nextHold = hold;
   },
@@ -291,6 +383,7 @@ window.coldspotHarness = {
   openBytes,
   runScenario: (request) => service.runScenario(request),
   loadModelAndRun,
+  loadModelAndRunTimed,
   pageFetch,
   probeFetch,
   violations,

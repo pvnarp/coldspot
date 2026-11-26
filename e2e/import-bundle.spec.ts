@@ -20,8 +20,8 @@ import { expectNoHarnessWorkerCopy, expectShipped, harnessWorkers } from './ship
 // with every entry deflated, so the two inflate passes (CFB.read of the entries, then the SheetJS
 // parse) and the restore passes that read the worksheet entries do real work (PR #61 review round
 // 1, blocking 5). It opens the file through the shipped workers and asserts, on its own, that the
-// time from the post of the bytes to the Import_Worker's answer is under the 30 second limit of
-// requirement 3.10. That span is the one the ImportClient's limit covers: it leaves out preparing
+// time from the post of the bytes to the Import_Worker's `imported` answer with the same request id
+// is at most the 30 second limit of requirement 3.10. That span is the one the ImportClient's limit covers: it leaves out preparing
 // the file on the page and the engine load, and it includes passing the bytes to the worker and
 // the model back. The model must hold every cell, checked by count and by the last cell of `Big`
 // and the last numeric cell. The bytes-to-model time, the whole open and the page's heap are printed.
@@ -29,13 +29,18 @@ import { expectNoHarnessWorkerCopy, expectShipped, harnessWorkers } from './ship
 // Part 3 times the engine build of one dense sheet of 1 991 000 array slots (1000 rows, each
 // reaching column 1990, so 1000 + 1000 * 1990 slots, under MAX_ALLOCATION of 2 000 000) in a fresh
 // EngineClient on the shipped Engine_Worker, through the threshold address mapping policy, and runs
-// one scenario on it.
+// one scenario on it. The engine keeps its 10 second deadline per request (a product requirement),
+// so on a busy machine a correct engine can fail this test by answering late. The test prints the
+// page's post of the model, the load and the scenario times before it asserts, so such a failure
+// shows which step took the time.
 //
 // Limits: Chromium only, one run each, so the times are single samples on this machine. The text of
 // the large workbook is pseudo-random letters and digits, which deflate shrinks to about three
 // quarters; a real workbook compresses further, so it holds more uncompressed data for the same
 // file size. The heap figure is the page's, from the non-standard performance.memory, and leaves
-// out both workers. The dense sheet holds numbers and one formula per row.
+// out both workers. The dense sheet holds numbers and one formula per row. One run within the limit
+// does not show the app's watchdog is 30 seconds (that is the ImportClient tests' job), and the model
+// check reads the count and two cells, so a wrong cell in the middle would not be seen.
 
 const MIB = 1048576;
 const MAX_FILE_BYTES = 10 * MIB;
@@ -135,19 +140,20 @@ test.describe('SheetJS in the built worker bundle', () => {
         // eslint-disable-next-line no-restricted-globals -- test-only page code reads the generated file from a routed same-origin path.
         const response = await fetch(path);
         const data = Array.from(new Uint8Array(await response.arrayBuffer()));
-        const timingIndex = harness.importTimings.length;
+        const firstRequest = harness.workerRequests.length;
         const before = heap();
         const started = performance.now();
         const state = await harness.openBytes('generated-big.xlsx', data);
         const openMs = performance.now() - started;
-        const timing = harness.importTimings[timingIndex];
+        const imports = harness.workerRequests.slice(firstRequest).filter((entry) => entry.worker === 'import');
+        const timing = imports[0];
         const big = state.current?.model.sheets.find((sheet) => sheet.name === 'Big');
         return {
           phase: state.phase,
           rejection: state.rejection?.code ?? null,
           failure: state.engineFailure === null ? null : 'engine failure',
           sheets: state.current?.summary.sheets.map((sheet) => sheet.name) ?? [],
-          timings: harness.importTimings.length - timingIndex,
+          imports: imports.map((entry) => ({ type: entry.type, answerType: entry.answerType })),
           bytesToModelMs: timing === undefined || timing.answeredAt === null ? null : timing.answeredAt - timing.postedAt,
           openMs,
           cellCount: big?.cells.length ?? 0,
@@ -160,7 +166,7 @@ test.describe('SheetJS in the built worker bundle', () => {
       { path: BIG_PATH, lastAddress: book.lastCell.address, numberAddress: book.lastNumber.address },
     );
 
-    report('bytes to model', run.bytesToModelMs === null ? 'no answer was timed' : `${(run.bytesToModelMs / 1000).toFixed(2)} s from the post of the bytes to the Import_Worker's answer`);
+    report('bytes to model', run.bytesToModelMs === null ? 'no answer was timed' : `${(run.bytesToModelMs / 1000).toFixed(2)} s from the post of the bytes to the Import_Worker's imported answer`);
     report('open time', `${(run.openMs / 1000).toFixed(2)} s for the whole open (reading the file, import and engine load)`);
     report(
       'page heap',
@@ -172,10 +178,12 @@ test.describe('SheetJS in the built worker bundle', () => {
     expect(run.failure).toBeNull();
     expect(run.phase).toBe('ready');
     expect(run.sheets).toEqual(['Big']);
-    // One import, timed on its own, inside the limit.
-    expect(run.timings).toBe(1);
+    // One import request, timed on its own from its post to the `imported` answer with its id,
+    // within the limit. Requirement 3.10 cancels an import that takes longer than 30 seconds, so
+    // exactly 30 000 ms is still inside (PR #61 review round 2, blocking 4).
+    expect(run.imports).toEqual([{ type: 'import', answerType: 'imported' }]);
     expect(run.bytesToModelMs).not.toBeNull();
-    expect(run.bytesToModelMs ?? Infinity).toBeLessThan(IMPORT_LIMIT_MS);
+    expect(run.bytesToModelMs ?? Infinity).toBeLessThanOrEqual(IMPORT_LIMIT_MS);
     // Every cell arrived, the last text cell of the sheet with all its characters.
     expect(run.cellCount).toBe(book.cellCount);
     expect(run.lastNumber as CellModel | null).toEqual(book.lastNumber);
@@ -234,9 +242,9 @@ test.describe('SheetJS in the built worker bundle', () => {
         };
         const before = heap();
         const started = performance.now();
-        const outcome = await (window.coldspotHarness as ColdspotHarness).loadModelAndRun(model, request);
+        const timed = await (window.coldspotHarness as ColdspotHarness).loadModelAndRunTimed(model, request);
         const elapsedMs = performance.now() - started;
-        return { cellCount: cells.length, outcome, elapsedMs, before, after: heap() };
+        return { cellCount: cells.length, timed, elapsedMs, before, after: heap() };
       },
       { rows: DENSE_ROWS, columns: DENSE_COLUMNS },
     );
@@ -245,14 +253,21 @@ test.describe('SheetJS in the built worker bundle', () => {
     await recorder.settle();
     expectNoHarnessWorkerCopy(recorder);
     report('dense cells', `${String(run.cellCount)} cells, ${String(DENSE_ROWS + DENSE_ROWS * DENSE_COLUMNS)} array slots`);
-    report('dense load and one scenario', `${(run.elapsedMs / 1000).toFixed(2)} s (includes sending the model to the worker)`);
+    // The times are printed before any assertion, so a run that hits the product's 10 second engine
+    // deadline still shows where the time went (PR #61 review round 2, should fix 5).
+    const seconds = (ms: number | null): string => (ms === null ? 'not answered' : `${(ms / 1000).toFixed(2)} s`);
+    report('dense model post', `${seconds(run.timed.loadPostMs)} on the page to send the model to the worker`);
+    report('dense load', `${seconds(run.timed.loadMs)} from the start of the post of the load to its answer (the post above, the worker's copy of the model and the engine build)`);
+    report('dense scenario', `${seconds(run.timed.scenarioMs)} from the post of the run to its answer`);
+    report('dense load and one scenario', `${(run.elapsedMs / 1000).toFixed(2)} s in all, including the new worker's start`);
     report(
       'page heap',
       run.before === null || run.after === null
         ? 'performance.memory not available'
         : `${(run.before / MIB).toFixed(1)} MiB before, ${(run.after / MIB).toFixed(1)} MiB after (page only, workers excluded)`,
     );
+    expect(run.timed.failure, 'the dense load or run failed; the times above show which step was slow').toBeNull();
     // B1 is 7, C1 is (1 * 3) % 97 = 3 and D1 is (1 * 4) % 97 = 4, so A1 is 14.
-    expect(run.outcome.results).toEqual([{ kind: 'value', value: 14 }]);
+    expect(run.timed.outcome?.results).toEqual([{ kind: 'value', value: 14 }]);
   });
 });

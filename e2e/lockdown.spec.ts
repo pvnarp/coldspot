@@ -25,13 +25,15 @@ import { DISABLED_NETWORK_APIS } from '../src/worker/lockdown';
 //      text is every argument;
 //  (c) a caught call writes nothing to the console. An uncaught call inside a request gives exactly
 //      one console record, `{ category, code: 'network_disabled' }` with the worker's category, and
-//      over the whole test the console holds only that record;
+//      over the whole test the console holds only that record. The worker's own fault answer to
+//      that request carries the same category, since the client reads only its code;
 //  (d) the real App, mounted on the harness page and bound to the same service, shows only the
-//      generic message, read from the rendered banner. A call at the worker's top level, outside
+//      generic message, read from the rendered banner, which must be visible and appear once. A call at the worker's top level, outside
 //      any request, is handled as any other worker error: one record with code worker_error and the
 //      same message;
-//  (e) no request is recorded for the call. The call is a POST with a body to the app's own origin,
-//      a request the policy would allow, so only the lockdown stops it. A control at the end shows
+//  (e) no request is recorded for the call, and no request of any kind from just before the fault
+//      is induced to the control. The call is a POST with a body to the app's own origin, a
+//      request the policy would allow, so only the lockdown stops it. A control at the end shows
 //      that the same request from the page is recorded.
 //
 // The console is read from the page listener, registered before the page loads. Console messages
@@ -221,6 +223,52 @@ async function expectNoRequestForTheCall(page: Page, recorder: RequestRecorder, 
   expect(await externalHits(page)).toEqual([]);
 }
 
+interface Mark {
+  readonly requests: number;
+  readonly workerRequests: number;
+  readonly workerReplies: number;
+}
+
+// Where the recorder and the harness's worker logs stand just before a fault is induced (PR #61
+// review round 2, blocking 3): every request after it must be explained, and there are none.
+async function mark(page: Page, recorder: RequestRecorder): Promise<Mark> {
+  await recorder.settle();
+  const logs = await page.evaluate(() => {
+    const harness = window.coldspotHarness as ColdspotHarness;
+    return { workerRequests: harness.workerRequests.length, workerReplies: harness.workerReplies.length };
+  });
+  return { requests: recorder.all().length, ...logs };
+}
+
+// No request of any kind was made since the mark: not the call, and not another same-origin
+// request made while the fault was handled.
+async function expectNoRequestSince(recorder: RequestRecorder, since: Mark): Promise<void> {
+  await recorder.settle();
+  expect(recorder.all().slice(since.requests).map((entry) => `${entry.method} ${entry.url}`)).toEqual([]);
+}
+
+// The fault answers the worker itself sent since the mark, with the request each one answers
+// (PR #61 review round 2, blocking 2: the client reads only the code, so the category is checked
+// on the worker's own answer).
+async function faultAnswersSince(page: Page, worker: 'engine' | 'import', since: Mark): Promise<{ requests: { id: number | null; type: string | null }[]; faults: unknown[] }> {
+  return page.evaluate(
+    ({ kind, from }) => {
+      const harness = window.coldspotHarness as ColdspotHarness;
+      return {
+        requests: harness.workerRequests
+          .slice(from.workerRequests)
+          .filter((entry) => entry.worker === kind)
+          .map((entry) => ({ id: entry.id, type: entry.type })),
+        faults: harness.workerReplies
+          .slice(from.workerReplies)
+          .filter((reply) => reply.worker === kind && (reply.data as { type?: unknown } | null)?.type === 'fault')
+          .map((reply) => reply.data),
+      };
+    },
+    { kind: worker, from: since },
+  );
+}
+
 // The same POST made by the page is recorded, so the empty result for the worker's call means
 // something. Run last: the page logs the 404 to the console.
 async function expectPageControlRecorded(page: Page, recorder: RequestRecorder, probeUrl: string): Promise<void> {
@@ -256,7 +304,11 @@ async function expectOnlyBanner(page: Page, baseline: string[], kind: 'engineFai
   await expect(banner).toHaveCount(1);
   await expect(banner).toHaveAttribute('data-kind', kind);
   await expect(banner).toHaveText(text);
+  // Shown, not only present: a hidden banner keeps its text in the tree but not on the screen
+  // (PR #61 review round 2, blocking 1). The visible text holds the message exactly once.
+  await expect(banner).toBeVisible();
   const lines = await appLines(page);
+  expect(lines.filter((line) => line === text)).toHaveLength(1);
   expect(lines.filter((line) => line !== text)).toEqual(baseline);
   const all = lines.join('\n');
   for (const word of [MARKER, ...workbook.markers, ...DISABLED_NETWORK_APIS, 'network_disabled', 'worker_error', 'NetworkDisabledError']) {
@@ -303,6 +355,7 @@ test.describe('worker lockdown in a real browser', () => {
     expect((await openWorkbook(page, workbook)).phase).toBe('ready');
     // The instance that loaded the marker workbook.
     const worker = await lockedDown(await created);
+    const before = await mark(page, recorder);
     await expectAllApisThrow(worker, probeUrl);
     await expectDescriptorsLocked(worker);
 
@@ -313,7 +366,8 @@ test.describe('worker lockdown in a real browser', () => {
     expect(await log.records()).toEqual([]);
 
     await expectNoRequestForTheCall(page, recorder, workbook);
-    // expectNoRequestForTheCall settled the recorder.
+    await expectNoRequestSince(recorder, before);
+    // The recorder is settled.
     expectNoHarnessWorkerCopy(recorder);
     // The worker still answers after the attempts: a scenario runs and gives the right values.
     const outcome = await page.evaluate((request) => (window.coldspotHarness as ColdspotHarness).runScenario(request), workbook.scenario(7));
@@ -335,6 +389,7 @@ test.describe('worker lockdown in a real browser', () => {
     const created = nextWorker(page, urls.import);
     expect((await openWorkbook(page, workbook)).phase).toBe('ready');
     const worker = await lockedDown(await created);
+    const before = await mark(page, recorder);
     await expectAllApisThrow(worker, probeUrl);
     await expectDescriptorsLocked(worker);
 
@@ -347,7 +402,8 @@ test.describe('worker lockdown in a real browser', () => {
     await closed;
 
     await expectNoRequestForTheCall(page, recorder, workbook);
-    // expectNoRequestForTheCall settled the recorder.
+    await expectNoRequestSince(recorder, before);
+    // The recorder is settled.
     expectNoHarnessWorkerCopy(recorder);
     await expectPageControlRecorded(page, recorder, probeUrl);
   });
@@ -367,6 +423,7 @@ test.describe('worker lockdown in a real browser', () => {
 
     // The first clock read of a run is inside the host's try block. Making it send a POST with
     // marker text is an uncaught Disabled_Network_API call in the middle of a real run.
+    const before = await mark(page, recorder);
     await worker.evaluate(
       ({ marker, target }) => {
         Reflect.set(performance, 'now', function now(): number {
@@ -392,7 +449,13 @@ test.describe('worker lockdown in a real browser', () => {
     await expectOneRecord(log, { category: 'engine', code: 'network_disabled' }, workbook);
 
     await expectNoRequestForTheCall(page, recorder, workbook);
-    // expectNoRequestForTheCall settled the recorder.
+    await expectNoRequestSince(recorder, before);
+    // The Engine_Worker itself answered the run with an engine fault.
+    const answers = await faultAnswersSince(page, 'engine', before);
+    const runRequest = answers.requests.find((entry) => entry.type === 'run');
+    expect(runRequest?.id).toEqual(expect.any(Number));
+    expect(answers.faults).toEqual([{ id: runRequest?.id, type: 'fault', fault: { category: 'engine', code: 'network_disabled' } }]);
+    // The recorder is settled.
     expectNoHarnessWorkerCopy(recorder);
     await expectPageControlRecorded(page, recorder, probeUrl);
   });
@@ -410,6 +473,7 @@ test.describe('worker lockdown in a real browser', () => {
     expect((await openWorkbook(page, workbook)).phase).toBe('ready');
     const worker = await lockedDown(await created);
     const closed = worker.waitForEvent('close');
+    const before = await mark(page, recorder);
     await worker.evaluate(
       ({ marker, target }) => {
         setTimeout(() => {
@@ -426,7 +490,10 @@ test.describe('worker lockdown in a real browser', () => {
     await expectOneRecord(log, { category: 'engine', code: 'worker_error' }, workbook);
 
     await expectNoRequestForTheCall(page, recorder, workbook);
-    // expectNoRequestForTheCall settled the recorder.
+    await expectNoRequestSince(recorder, before);
+    // A top-level error is not an answer: the worker sent no fault.
+    expect((await faultAnswersSince(page, 'engine', before)).faults).toEqual([]);
+    // The recorder is settled.
     expectNoHarnessWorkerCopy(recorder);
     await expectPageControlRecorded(page, recorder, probeUrl);
   });
@@ -446,6 +513,7 @@ test.describe('worker lockdown in a real browser', () => {
     const created = nextWorker(page, urls.import);
     const opened = openWorkbook(page, workbook);
     const worker = await lockedDown(await created);
+    const before = await mark(page, recorder);
     await worker.evaluate(
       ({ marker, target }) => {
         const Original = globalThis.TextDecoder;
@@ -465,7 +533,13 @@ test.describe('worker lockdown in a real browser', () => {
     await expectOneRecord(log, { category: 'import', code: 'network_disabled' }, workbook);
 
     await expectNoRequestForTheCall(page, recorder, workbook);
-    // expectNoRequestForTheCall settled the recorder.
+    await expectNoRequestSince(recorder, before);
+    // The Import_Worker itself answered the import with an import fault.
+    const answers = await faultAnswersSince(page, 'import', before);
+    const importRequest = answers.requests.find((entry) => entry.type === 'import');
+    expect(importRequest?.id).toEqual(expect.any(Number));
+    expect(answers.faults).toEqual([{ id: importRequest?.id, type: 'fault', fault: { category: 'import', code: 'network_disabled' } }]);
+    // The recorder is settled.
     expectNoHarnessWorkerCopy(recorder);
     await expectPageControlRecorded(page, recorder, probeUrl);
   });
@@ -484,6 +558,7 @@ test.describe('worker lockdown in a real browser', () => {
     const created = nextWorker(page, urls.import);
     const opened = openWorkbook(page, workbook);
     const worker = await lockedDown(await created);
+    const before = await mark(page, recorder);
     await worker.evaluate(
       ({ marker, target }) => {
         setTimeout(() => {
@@ -502,7 +577,10 @@ test.describe('worker lockdown in a real browser', () => {
     await expectOneRecord(log, { category: 'import', code: 'worker_error' }, workbook);
 
     await expectNoRequestForTheCall(page, recorder, workbook);
-    // expectNoRequestForTheCall settled the recorder.
+    await expectNoRequestSince(recorder, before);
+    // A top-level error is not an answer: the worker sent no fault.
+    expect((await faultAnswersSince(page, 'import', before)).faults).toEqual([]);
+    // The recorder is settled.
     expectNoHarnessWorkerCopy(recorder);
     await expectPageControlRecorded(page, recorder, probeUrl);
   });
