@@ -3,6 +3,21 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: PR #56 review calls
+
+Decided by Claude under the owner's standing go-ahead, Nov 25.
+
+- **The sweep breaks where the Direction comparison does (round 1, blocking 1).** The sweep counted a fall as `after < before - tolerance`, and the design's comparison is `before - after > tolerance`. For 1 then 0.999999 the design breaks and the sweep did not. The check moved to `findBreakingPairs` in `src/testing/plantedSweep.ts` and now uses the design's form. Its test failed before the fix.
+- **The planted figures are checked as exact numbers (round 1, blocking 2 and 3, should fix 4).** Kiro's planted assertions used `toBeCloseTo(x, 6)`, which accepts 0.1200004 for 0.12. A probe showed every planted figure is exact in the engine, so 11 assertions in `sampleFacts.test.ts` now use `toBe`. That makes them stricter, and it does not make a failing test pass. New tests check that R07 loads at sales 97,500 and pay 8,750.00 with no assignment, and they read sales and pay on both copies at each deal of the facts. These passed on the current samples, so they narrow what passes.
+- **The sweep uses the shipped rule's own Probe_Range (round 1, should fix 1).** It read `DEAL_PROBE` before. A new test pins the rule's range literally.
+- **Tiers and the public plan (round 1, should fix 3 and 4).** New tests check that each Plan sheet has a header row and exactly three tier rows, and that both commission entries say they are built on a public commission plan.
+- **Task 27.1's package claim (round 1, should fix 2).** The part-by-part package checks already exist in `scripts/samples/aiBuiltSource.test.ts` and `scripts/samples/samples.test.ts`. A comment in `aiBuiltFormulas.test.ts` now points to them, with no duplicate test.
+- **Round 2, with my own review in place of a third Codex round.** My round 1 tier test counted every filled row as a tier, so a note in another column would have failed a valid sheet. It now reads the tier column wherever a tier sits, and checks the `Tier` header directly (should fix 1).
+
+## 2026-11-26: The planted sweep runs as two files
+
+Owner's call, words "Split into two files". Task 27.2's sweep passed but took about 104 s in the container: two sweeps of 200,001 engine runs, about 52 s each, against the task's 60-second limit. A probe found that the in-process port adds nothing (about 5.2 s for 20,000 runs, directly on the engine and through the port alike), so the time is the engine's. Kiro splits the sweep into one test file per planted copy, which Vitest runs in parallel. The Probe_Range, the assertions and the port stay as the task gives them, and both files stay in `npm test`. The cost: each gate run is about 52 s slower.
+
 ## 2026-11-26: PR #55 review calls
 
 Decided by Claude under the owner's standing go-ahead, Nov 25.
