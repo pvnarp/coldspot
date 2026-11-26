@@ -592,7 +592,7 @@ Conventions that apply to every task:
     - _Requirements: 1.1, 1.2, 1.4, 1.5, 5.2, 13.4_
 
 - [ ] 25. Browser tests (Playwright with Chromium, depends on task 2)
-  - [ ] 25.1 Build the browser test harness
+  - [x] 25.1 Build the browser test harness
     - Create `e2e/harness.html` (not part of the production build; exposes the real `EngineClient` so scenario runs can execute), `e2e/probe.worker.ts` (a test-only worker without the lockdown module), `e2e/server.ts` (a test-only static server for `dist/` that reads the built `dist/_headers` and applies its `/*` rule to every response, including worker scripts, and a second local origin to act as the external target), and `e2e/fixtures.ts` (a marker workbook builder that puts unique marker strings in the file name, sheet names, defined names, values and formulas). Update `playwright.config.ts` to build first and serve the production build. Record requests from the page and from each worker, listening on both the page and the browser context, because which one reports dedicated-worker requests was not confirmed.
     - Note: the server applies one `/*` rule only. It cannot reproduce Netlify's own rule matching.
     - _Requirements: 16.9, 16.10, 16.11_
