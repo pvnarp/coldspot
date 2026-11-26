@@ -165,7 +165,7 @@ Conventions that apply to every task:
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 10. Seeded generator and Resolution_Grid (`src/rules/probe`)
-  - [ ] 10.1 Implement the seeded generator (`src/rules/probe/prng.ts`)
+  - [x] 10.1 Implement the seeded generator (`src/rules/probe/prng.ts`)
     - Create `seedFromRule(binding: ResolvedBinding): [number, number, number, number]` (a `cyrb128` hash of a canonical string of the kind, pattern and resolved parameters: canonical addresses, sheet keys, probe ranges, bounds, in rule order, keys sorted, numbers written with `String(n)`, no workbook value, no rule id, no time), `makeRng(seed): Rng` (`sfc32` after 12 discarded outputs) and `nextBelow(n: bigint): bigint` (a `bigint` of `bitLength(n) + 64` bits taken modulo `n`). Both algorithms are written in the repo, with no dependency. No `Math.random` and no `Date.now`.
     - Unit tests: fixed seeds give fixed first outputs; the same binding gives the same seed; changing any one parameter changes the seed; `nextBelow(1n)` is 0; `nextBelow` stays in range for `n` of 2, 3, 2^64 and 2^200.
     - _Requirements: 7.4_
