@@ -132,7 +132,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.8**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: resolved bindings of every kind with random labels and numbers. Oracle: a template builder written separately in the test. Shrinks to the smallest rule that differs.
 
-- [ ] 8. Binding validation (`src/rules/binding`)
+- [x] 8. Binding validation (`src/rules/binding`)
   - [x] 8.1 Add generators for cell indexes and rules
     - Extend `src/testing/arbRules.ts` with `arbCellIndex` (constants, formulas, empties, array ranges, several sheets), `arbRule` (a valid `RuleSpec` of every kind and pattern against a generated index) and `arbFaultyRule` (a valid rule with injected faults at random positions, several per item).
     - Unit tests: every sheet and cell that `arbRule` names exists in the generated index, `arbRule` output is plain data, and `arbFaultyRule` output differs from its valid source in at least one injected fault. The check that a valid rule validates and a faulty one does not is Property 7 (task 8.5).
@@ -155,7 +155,7 @@ Conventions that apply to every task:
     - Unit tests: one case per reason; several faults at once on one cell; a Bounds rule with lower equal to upper accepted; a refund-amount min of 0 accepted and -1 rejected; every kind without its Probe_Range rejected with the cell named; a fully valid rule of each kind resolves.
     - _Requirements: 1.8, 4.9, 4.10, 4.11, 4.12, 4.13, 4.14, 4.15, 4.16_
 
-  - [ ] 8.5 Write property test for binding validation
+  - [x] 8.5 Write property test for binding validation
     - **Property 7: Binding validation lists every reason once, in order**
     - **Validates: Requirements 1.8, 4.1, 4.2, 4.6, 4.7, 4.8, 4.9, 4.10, 4.11, 4.12, 4.13, 4.14, 4.15, 4.16**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: models with constants, formulas, empties and array ranges, then rules with injected faults at random positions (several per item), and valid rules. Oracle: a reference validator written separately in the test, which follows the model-only reading of design Decision R2 (a cell that a dynamic array formula spills into, with no cell of its own and outside every array range, is empty for the oracle too, as an unannotated spill cell); a missing Probe_Range where one is needed is rejected, and a valid rule resolves. Shrinks to the fewest faults.
