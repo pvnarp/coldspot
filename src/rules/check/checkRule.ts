@@ -3,10 +3,8 @@
 //
 // This task covers the binding check, the Baseline_Run, a rejection, an engine failure, a cannot-test
 // result in the baseline, a break in the baseline (Direction, Bounds and Totals) and a stale rule.
-// The probe loop of task 16.7 (Offsetting) is not here yet: until it is added, an Offsetting rule
-// whose Baseline_Run is clean ends as Holds with `scenariosTried` 1, which is not a
-// claim that any probe ran. The Direction path (task 16.4), the Bounds and Totals paths (task
-// 16.5) and the Resort path (task 16.6) are built. An exception is not caught here (task 18.2).
+// The Direction path (task 16.4), the Bounds and Totals paths (task 16.5), the Resort path (task
+// 16.6) and the Offsetting path (task 16.7) are built. An exception is not caught here (task 18.2).
 
 import type { ScenarioRejection } from '../../model/rejections';
 import type { CellResult, OutputCell, ScenarioRequest } from '../../model/results';
@@ -17,7 +15,7 @@ import { judgeBounds, judgeDirectionOutput, judgeTotals, judgeUnchanged } from '
 import type { Judgement } from '../compare/judge';
 import { findBreakingPair, narrowPair } from '../narrow/direction';
 import type { ProbePoint } from '../narrow/direction';
-import { shrinkScenario } from '../narrow/shrink';
+import { shrinkOffsetting, shrinkScenario } from '../narrow/shrink';
 import type { BrokenJudgement, ScenarioJudge } from '../narrow/shrink';
 import { buildGrid } from '../probe/grid';
 import { probeStream, toRequest } from '../probe/plan';
@@ -165,11 +163,7 @@ export async function checkRule(
     return resortPath({ ctx, base, tried }, binding, observedAt(results, 0));
   }
 
-  return {
-    ...base,
-    status: resolveStatus({ bindingFailed: false, rejected: false, cantTest: false, broken: false }),
-    scenariosTried: tried(),
-  };
+  return offsettingPath({ ctx, base, tried }, binding);
 }
 
 type Early = RuleResult | 'stale' | 'engineFailed';
@@ -250,6 +244,70 @@ async function runProbes(
     if (onProbe(probe, sent.outcome.results) === 'stop') return undefined;
   }
   return undefined;
+}
+
+/**
+ * Unchanged, Offsetting_Pair_Pattern (task 16.7; design Decision R7 "Counting", step 4 and N3).
+ * For each X the Reference run (X, 0, 0) is sent once, immediately before the first changed run at
+ * that X, and only when two runs of budget remain (the Reference and one changed run). It counts as
+ * a 'reference' run and is cached, so narrowing reuses it. A changed run (X, -R, +R) is judged with
+ * `judgeUnchanged` against the Reference of its X. The first break is shrunk by `shrinkOffsetting`.
+ * The stream is lazy, and the budget is checked before each send: the probe and Reference runs
+ * together never exceed the Probe_Budget.
+ */
+async function offsettingPath(
+  env: PathEnv,
+  binding: Extract<ResolvedBinding, { kind: 'offsetting' }>,
+): Promise<Early> {
+  const { ctx } = env;
+  const budget = ctx.deps.config.probeBudget;
+  const outputs: OutputCell[] = [{ sheet: binding.watched.sheet, address: binding.watched.address }];
+  const references = new Map<number, Observed>();
+  const used = (): number => ctx.counts.probe + ctx.counts.reference;
+  let found: { x: number; r: number; judgement: BrokenJudgement } | undefined;
+
+  for (const probe of probeStream(binding, budget)) {
+    if ('slots' in probe) throw new Error('internal: an offsetting rule got a scenario of slots');
+    let reference = references.get(probe.x);
+    if (reference === undefined) {
+      // A new X needs the Reference and one changed run.
+      if (budget - used() < 2) break;
+      const sentRef = await ctx.send(toRequest(binding, { x: probe.x, r: 0 }, outputs), 'reference');
+      if (sentRef.kind !== 'outcome') return haltResult(env, sentRef);
+      if (cannotTestCells(outputs, sentRef.outcome.results).length > 0) {
+        return haltResult(env, { kind: 'cannotTest', cells: cannotTestCells(outputs, sentRef.outcome.results) });
+      }
+      reference = observedAt(sentRef.outcome.results, 0);
+      references.set(probe.x, reference);
+    } else if (budget - used() < 1) {
+      break;
+    }
+
+    const sent = await ctx.send(toRequest(binding, probe, outputs), 'probe');
+    if (sent.kind !== 'outcome') return haltResult(env, sent);
+    const cells = cannotTestCells(outputs, sent.outcome.results);
+    if (cells.length > 0) return haltResult(env, { kind: 'cannotTest', cells });
+    const judgement = judgeUnchanged(observedAt(sent.outcome.results, 0), reference);
+    if (judgement.broken) {
+      found = { x: probe.x, r: probe.r, judgement };
+      break;
+    }
+  }
+  if (found === undefined) return holdsResult(env);
+
+  const shrunk = await shrinkOffsetting(ctx, binding, found);
+  if (shrunk.kind !== 'shrunk') return haltResult(env, shrunk);
+  return brokenResult(env, {
+    cell: binding.watched,
+    inputs: [
+      { cell: binding.base.cell, value: shrunk.base },
+      { cell: binding.refund, value: shrunk.refund },
+      { cell: binding.rebooking, value: shrunk.rebooking },
+    ],
+    expected: shrunk.judgement.expected,
+    actual: shrunk.judgement.actual,
+    ...(shrunk.note === undefined ? {} : { note: shrunk.note }),
+  });
 }
 
 /**

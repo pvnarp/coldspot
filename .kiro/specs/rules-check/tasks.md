@@ -314,7 +314,7 @@ Conventions that apply to every task:
     - Unit tests with the fake port: a break on one arrangement; a block with all rows equal (one arrangement, no probe); a space smaller than the budget tried once each; a break reduced by swaps.
     - _Requirements: 7.8, 8.6, 9.8, 11.1, 13.4_
 
-  - [ ] 16.7 Implement the Unchanged path for the Offsetting_Pair_Pattern
+  - [x] 16.7 Implement the Unchanged path for the Offsetting_Pair_Pattern
     - In `checkRule.ts`, add the offsetting probes. Send the Reference run (X, 0, 0) once per X immediately before the first changed run at that X, only when two runs of budget remain, cache it, reuse it for every R at that X (narrowing included), and count it once. Send the changed run (X, -R, +R). Compare with `judgeUnchanged` against the cached Reference. On a break call `shrinkOffsetting`. Report the Base_Cell, Refund_Cell and Rebooking_Cell values as the Breaking_Input.
     - Unit tests with the fake port: the exact run order for a small range including `loadDerived`; a Reference never sent twice; R never 0; a break at the first changed run needs no narrowing; the budget stopping before a Reference; a Holds run counts Reference runs once in `scenariosTried`.
     - _Requirements: 7.9, 8.2, 8.5, 9.8, 11.5, 14.2_
