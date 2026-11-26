@@ -210,7 +210,7 @@ Conventions that apply to every task:
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 13. Comparison, status and the run context (`src/rules/compare`, `src/rules/check`, `src/rules/wiring`)
+- [x] 13. Comparison, status and the run context (`src/rules/compare`, `src/rules/check`, `src/rules/wiring`)
   - [x] 13.1 Implement observed values and equality (`src/rules/compare/observed.ts`)
     - Create `toObserved(result: CellResult): Observed | 'cannotTest'` and `valuesEqual(a: Observed, b: Observed): boolean`. Numbers are equal when `Math.abs(a - b) <= EQUALITY_TOLERANCE`. Text and booleans compare exactly with letter case counted. Errors are equal when codes are equal. Different kinds are unequal, an empty value equals only an empty value, and zero-length text is text, not empty. A cannot-test result never becomes an `Observed`. Re-export `Observed` from `types.ts`.
     - Unit tests: a difference of exactly 0.000001 is equal and 0.0000011 is not; `"a"` against `"A"`; `true` against `1`; empty against `""`; two `#N/A` errors; `#N/A` against `#DIV/0!`; a cannot-test result maps to `'cannotTest'`.
@@ -237,23 +237,23 @@ Conventions that apply to every task:
     - Unit tests: the same request gives the same answer; the log keeps order; each injected failure fires at the chosen run only; a table function shrinks to fewer rows in a hand-made counterexample.
     - _Requirements: 8.3_
 
-  - [ ] 13.6 Write property test for comparison
+  - [x] 13.6 Write property test for comparison
     - **Property 15: Comparison follows the rules**
     - **Validates: Requirements 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8, 9.9, 9.10, 13.8**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: values near the tolerance, every kind, rows with empties and errors. Oracle: a reference judge written separately in the test (tolerance 0.000001 inclusive, exact text and booleans, equal error codes equal, different kinds unequal, error or non-number outputs break Direction, Bounds and Totals, an Unchanged Reference error with the same code does not break, an empty Row_Cell counts 0, the first non-number Row_Cell is named). Checks that a cannot-test value is never used in a comparison; that the rule then becomes Can't test is also checked in Property 23. Shrinks to the smallest values.
 
-  - [ ] 13.7 Write property test for status precedence
+  - [x] 13.7 Write property test for status precedence
     - **Property 21: Status precedence**
     - **Validates: Requirements 12.1, 12.6, 12.12, 12.13, 12.14**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: all 16 combinations, and random traces: generated sequences of the facts a check can meet (a failed binding, a rejection, a cannot-test result, a break), folded into the four flags of `resolveStatus` by a fold written in the test. This task does not run `checkRule`; it uses only `resolveStatus` and the folded flags. (In the owner's order the held property tests run after group 27, so `checkRule` of group 16 exists by then.) Oracle: a precedence table (Not_Run, Can't test, Broken, Holds); a Not_Run from a rejection outranks anything found before it; each rule has exactly one status. Shrinks to the smallest trace.
 
-- [ ] 14. Narrowing (`src/rules/narrow`)
+- [x] 14. Narrowing (`src/rules/narrow`)
   - [x] 14.1 Implement the Smallness_Order and the best-scenario holder (`src/rules/narrow/smallness.ts`)
     - Create `ScenarioSize`, `OffsetSize`, `compareSmallness(a, b): -1 | 0 | 1` (changed count, then total distance, then the changed indexes compared lexicographically so the earlier cell wins, then `tryOrder`), `compareOffsetSmallness` (R, then distance of X from the load value, then `tryOrder`) and a `Best` holder that keeps the smallest breaking scenario offered to it. Number distance is `abs(value - load)` summed in Rule_Cell_Order. Text and boolean distance is 0 when equal to the load value and 1 otherwise. For the offsetting pair the load values are those of the Reference scenario of X.
     - Unit tests: each criterion decides in turn; ties in earlier fields fall through; text and boolean distance 0 and 1; `Best` keeps the smaller of two offers and the earlier tried on a full tie.
     - _Requirements: 11.2, 11.3, 11.4, 11.5_
 
-  - [ ] 14.2 Write property test for the Smallness_Order
+  - [x] 14.2 Write property test for the Smallness_Order
     - **Property 19: Smallness_Order is a strict total order**
     - **Validates: Requirements 11.2, 11.3, 11.4, 11.5**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: random sizes with ties in each field. Oracle: antisymmetry, transitivity, and 0 only for the same `tryOrder`, by sort-and-check against a lexicographic key. Shrinks to a three-element counterexample.
@@ -264,7 +264,7 @@ Conventions that apply to every task:
     - The design names `findBreakingPair` only in prose (N1 step 1). Report that this task exports it.
     - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.5, 10.9, 10.10, 10.11_
 
-  - [ ] 14.4 Write property test for Direction bisection
+  - [x] 14.4 Write property test for Direction bisection
     - **Property 17: Bisection keeps the lower half and terminates**
     - **Validates: Requirements 10.2, 10.3, 10.9**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: tables where both halves break, one half breaks, or neither (tolerance effects). Oracle: a separate bisection written over a list. Checks that each step tests `(a, m)` first, the gap at least halves, the loop ends in at most `ceil(log2 g)` steps, and no pair is reported unless it is a Breaking_Pair of values that were run. Shrinks to the smallest gap.

@@ -3,6 +3,23 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: PR #59 review calls
+
+Decided by Claude under the owner's standing go-ahead, Nov 25.
+
+- **Property 15 (round 1, blocking 1 and 2, should fix 3 and 4).** Kiro's test never put two numbers one tolerance step apart around zero or at large magnitudes, and never summed rows that overflow. It now draws pairs one step apart at 0, -0, 1e16 and other bases, and checks a hand-worked table: 0 against 9.999999999999997e-7 and 0.000001 is equal, against 1.0000000000000002e-6 unequal, -0 equals 0, 1e16 against 1e16 + 2 unequal. A Totals property sums integer rows near the largest double, and expects the in-order sum when it is finite and the exact sum rounded once when it overflows. Rows M, M, 1, -M, -M against 1 hold, and 1e16, 1, -1e16 against 0 hold. Row addresses are shuffled, so the named row is the first in rule order, not by address. All ten error codes are drawn, and unlike values that look alike (empty and "", "a" and "A", 0 and false) are paired on purpose. Round 2 corrected this: an exact sum that rounds past the largest double is expected as Infinity, and a finite total then breaks.
+- **Property 19 (round 1, blocking 3).** Distances now include exact keys whose plain distances round to one double (1e16) or are Infinity, and Infinity with no key. The oracle uses the exact key when given. Try orders are shuffled. A fixed case checks load 1e16 with values 0 and 1.
+- **Property 17 (round 1, blocking 4, should fix 1 and 2).** The grid is either 0 to 100 by 1 or 10 to 210 by 2, so an input value differs from its index. The test checks the exact note, the grid indexes, the halving bound after each completed step, and that each run sets only the Input_Cell and asks only for the Watched_Cell. Two fixed cases: outputs 0.000002, 0.000001, 0 stop with `pairNotNarrowed`, and the grid [2^53, 2^53, 2^53 + 2] narrows to positions 1 and 2 with no run.
+- **The cannot-test status stays with Property 23 (round 1, should fix 5).** That a rule with a cannot-test result becomes Can't test is the subject of Property 23 (task 17.9), still open. Property 15 keeps checking that a cannot-test result never becomes a compared value.
+- **The checks were run.** Twelve mutants of the code under test were each run against its test, and each failed it. They include the cases Codex named: a tolerance widened by epsilon, the overflow retry removed, exact keys ignored, the index used as the value, `>` made `>=`, and the watched address replaced.
+- **Round 2: the tests reach what round 1 promised (round 2, blocking 1 and 2, should fix 1 to 3).**
+  - **Totals totals.** The total is now aimed at the sum, one double below it, or drawn on its own, so a judge that accepts any total after the overflow retry fails. Rows M, M, -M against 0 break with expected M. A sum past the largest double is expected as Infinity, and a finite total breaks.
+  - **Distances built as production builds them.** A scenario's distance is a running double sum of per-cell parts with an exact sum beside it, and an offset's is one subtraction of two doubles, so every keyed distance is one production can make. A fixed case orders parts 1e16, 1.5, 0.25 before 1e16, 1, 1, whose plain sums order the other way. Offset try orders are now shuffled too.
+  - **The pair after each step.** Each case reruns with a cap of 1, 2 and so on, and the pair returned with `capRanOut` must be the one the oracle kept after that many steps.
+  - **Expected values written from the range.** Request values are expected as min + i x resolution, not read from the grid.
+
+  Four more mutants each failed their test. The mutant that compares plain distances first is caught by the fixed case only, because the property rarely draws a reversed pair. My own review replaced a third Codex round.
+
 ## 2026-11-26: PR #58 review calls
 
 Decided by Claude under the owner's standing go-ahead, Nov 25.
