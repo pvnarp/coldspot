@@ -72,3 +72,27 @@ describe('PR #64 review round 1, blocking 2: a changed or removed rule leaves th
     expect(removed.check).toEqual({ id: 1, ruleIds: [1], finished: 1, running: null, paused: false });
   });
 });
+
+describe('PR #64 review round 2, blocking 1: a rule outside the Check is never shown as running', () => {
+  it('ignores a late ruleStarted for a rule changed after the Check started', () => {
+    const state = run([
+      { type: 'workbookChanged', key },
+      { type: 'ruleAdded', spec: spec('C2') },
+      { type: 'checkStarted' },
+      { type: 'ruleChanged', id: 1, spec: spec('D2') },
+      { type: 'ruleStarted', checkId: 1, id: 1 },
+    ]);
+    expect(state.check).toEqual({ id: 1, ruleIds: [], finished: 0, running: null, paused: false });
+  });
+
+  it('ignores a ruleStarted for a rule added after the Check started', () => {
+    const state = run([
+      { type: 'workbookChanged', key },
+      { type: 'ruleAdded', spec: spec('C2') },
+      { type: 'checkStarted' },
+      { type: 'ruleAdded', spec: spec('E2') },
+      { type: 'ruleStarted', checkId: 1, id: 2 },
+    ]);
+    expect(state.check).toEqual({ id: 1, ruleIds: [1], finished: 0, running: null, paused: false });
+  });
+});

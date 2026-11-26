@@ -146,7 +146,17 @@ const arbIntent: fc.Arbitrary<Intent> = fc.oneof(
   { weight: 1, arbitrary: arbPick.map((pick): Intent => ({ kind: 'startOwn', pick })) },
   { weight: 2, arbitrary: fc.tuple(arbPick, arbSpec).map(([pick, spec]): Intent => ({ kind: 'changeOwn', pick, spec })) },
   { weight: 1, arbitrary: arbPick.map((pick): Intent => ({ kind: 'removeOwn', pick })) },
+  { weight: 1, arbitrary: fc.constant<Intent>({ kind: 'raw', event: { type: 'checkStarted' } }) },
 );
+
+/** A workbook open, then one to three rules added, and most often a Check started. */
+const arbOpened: fc.Arbitrary<RulesEvent[]> = fc
+  .tuple(fc.constantFrom(...KEYS), fc.array(arbSpec, { minLength: 1, maxLength: 3 }), fc.nat({ max: 4 }))
+  .map(([key, specs, start]): RulesEvent[] => [
+    { type: 'workbookChanged', key },
+    ...specs.map((spec): RulesEvent => ({ type: 'ruleAdded', spec })),
+    ...(start > 0 ? [{ type: 'checkStarted' } satisfies RulesEvent] : []),
+  ]);
 
 function resolveIntent(intent: Intent, state: RulesState): RulesEvent {
   if (intent.kind === 'raw') return intent.event;
@@ -177,8 +187,13 @@ interface Item {
 }
 interface Running {
   id: number;
-  ids: number[];
-  finished: number;
+  /**
+   * Each rule of the Check with its revision when the Check started. Progress is derived from it
+   * and from the results present, not kept by the same filter and decrement as the reducer (PR #64
+   * review round 2, blocking 1): a rule is in the Check while it is present at its start revision,
+   * and finished when it also has a result.
+   */
+  start: Map<number, number>;
   running: number | null;
   paused: boolean;
 }
@@ -201,11 +216,11 @@ class Model {
   }
 
   // Requirement 15, criterion 2: a rule changed or removed during a Check leaves it, with its
-  // counted result (PR #64 review round 1, blocking 2).
-  private leaveCheck(id: number, counted: boolean): void {
-    if (this.chk === null || !this.chk.ids.includes(id)) return;
-    this.chk.ids = this.chk.ids.filter((i) => i !== id);
-    if (counted) this.chk.finished -= 1;
+  // counted result (PR #64 review round 1, blocking 2). Derived, see `Running.start`.
+  private members(): Item[] {
+    const chk = this.chk;
+    if (chk === null) return [];
+    return [...chk.start].flatMap(([id, rev]) => this.list.filter((i) => i.id === id && i.rev === rev));
   }
 
   apply(e: RulesEvent): void {
@@ -232,40 +247,34 @@ class Model {
       case 'ruleChanged': {
         const item = this.list.find((i) => i.id === e.id);
         if (item === undefined) return;
-        const counted = item.res !== null;
         item.rev += 1;
         item.spec = e.spec;
         item.res = null;
         this.stopRunning(e.id);
-        this.leaveCheck(e.id, counted);
         return;
       }
-      case 'ruleRemoved': {
-        const counted = this.list.some((i) => i.id === e.id && i.res !== null);
+      case 'ruleRemoved':
         this.list = this.list.filter((i) => i.id !== e.id);
         this.stopRunning(e.id);
-        this.leaveCheck(e.id, counted);
         return;
-      }
       case 'checkStarted':
         if (this.key === null || this.chk !== null || this.list.length === 0) return;
         for (const i of this.list) i.res = null;
-        this.chk = { id: this.nextCheck, ids: this.list.map((i) => i.id), finished: 0, running: null, paused: false };
+        this.chk = { id: this.nextCheck, start: new Map(this.list.map((i) => [i.id, i.rev])), running: null, paused: false };
         this.nextCheck += 1;
         return;
       case 'ruleStarted':
         if (this.chk === null || this.chk.id !== e.checkId) return;
-        if (!this.list.some((i) => i.id === e.id)) return;
+        if (!this.members().some((i) => i.id === e.id)) return;
         this.chk.running = e.id;
         return;
       case 'ruleChecked': {
         if (this.chk === null || this.chk.id !== e.checkId) return;
         const item = this.list.find((i) => i.id === e.id);
         if (item === undefined || item.rev !== e.revision) return;
-        if (!this.chk.ids.includes(e.id) || item.res !== null) return;
+        if (!this.members().includes(item) || item.res !== null) return;
         if (e.result.ruleId !== e.id || e.result.revision !== e.revision) return;
         item.res = e.result;
-        this.chk.finished += 1;
         this.chk.running = null;
         return;
       }
@@ -284,7 +293,13 @@ class Model {
       check:
         this.chk === null
           ? null
-          : { id: this.chk.id, ruleIds: [...this.chk.ids], finished: this.chk.finished, running: this.chk.running, paused: this.chk.paused },
+          : {
+              id: this.chk.id,
+              ruleIds: this.members().map((i) => i.id),
+              finished: this.members().filter((i) => i.res !== null).length,
+              running: this.chk.running,
+              paused: this.chk.paused,
+            },
       nextRuleId: this.nextRule,
       nextCheckId: this.nextCheck,
     };
@@ -330,8 +345,16 @@ function expectInvariants(state: RulesState): void {
   if (state.check !== null) {
     expect(state.check.finished).toBeGreaterThanOrEqual(0);
     expect(state.check.finished).toBeLessThanOrEqual(state.check.ruleIds.length);
-    // A running rule is one the panel can show.
-    if (state.check.running !== null) expect(ids).toContain(state.check.running);
+    // A running rule is one the panel can show, and one of the Check (PR #64 review round 2,
+    // blocking 1).
+    if (state.check.running !== null) {
+      expect(ids).toContain(state.check.running);
+      expect(state.check.ruleIds).toContain(state.check.running);
+    }
+    // Every rule of the Check is present, and finished counts exactly its rules with a result.
+    for (const id of state.check.ruleIds) expect(ids).toContain(id);
+    const members = state.rules.filter((e) => state.check?.ruleIds.includes(e.rule.id) === true);
+    expect(state.check.finished).toBe(members.filter((e) => e.result !== null).length);
   }
 }
 
@@ -355,9 +378,15 @@ describe('Property 29: Stale results are never shown (reducer against a referenc
 
   it('equals the model when reports name the current Check, rule and revision', () => {
     fc.assert(
-      fc.property(fc.array(arbIntent, { minLength: 1, maxLength: 40 }), (intents) => {
+      fc.property(arbOpened, fc.array(arbIntent, { minLength: 1, maxLength: 40 }), (opening, intents) => {
         const model = new Model();
         let state = initialRulesState;
+        // Opens a workbook with rules first, so that most intents are events the reducer accepts
+        // (PR #64 review round 2, should fix 6).
+        for (const event of opening) {
+          state = rulesReducer(state, event);
+          model.apply(event);
+        }
         for (const intent of intents) {
           const event = resolveIntent(intent, state);
           state = rulesReducer(state, event);
@@ -366,7 +395,7 @@ describe('Property 29: Stale results are never shown (reducer against a referenc
           expectInvariants(state);
         }
       }),
-      { numRuns: RUNS, examples: [[PINNED_REPORT_AFTER_EDIT.map((event): Intent => ({ kind: 'raw', event }))]] },
+      { numRuns: RUNS, examples: [[[], PINNED_REPORT_AFTER_EDIT.map((event): Intent => ({ kind: 'raw', event }))]] },
     );
   });
 
@@ -530,6 +559,9 @@ describe('Property 29: Stale results are never shown (controller with a late por
             const result = state.rules.find((e) => e.rule.id === id)?.result;
             expect(result).not.toBeNull();
             expect(result?.ruleId).toBe(id);
+            // The port answers every output with one number, so every survivor Holds (PR #64
+            // review round 2, should fix 1).
+            expect(result?.status).toBe('holds');
           }
         }
         const replaced = state.workbookKey !== original;
@@ -672,7 +704,9 @@ function startHarness(store: Store, key: object, options: FakeScenarioPortOption
 }
 
 /** Polls often: each case waits on a few microtasks only. */
-const FAST = { interval: 1, timeout: 2000 };
+// The deadline only matters on failure: each wait settles after microtasks, with no timer, but a
+// loaded container can delay the polling timer itself, so it is wide (PR #64 review round 2).
+const FAST = { interval: 1, timeout: 15_000 };
 
 const ready = (): Live => ({ loading: false, gate: Promise.resolve() });
 
@@ -757,7 +791,12 @@ describe('Property 29: Stale results are never shown (PR #64 review round 1, blo
         const other = {};
         dispatchTo(store, { type: 'workbookChanged', key: other });
 
-        if (when === 'before') old.port.release();
+        if (when === 'before') {
+          // The old Check runs to its end before the replacement starts (PR #64 review round 2,
+          // should fix 1).
+          old.port.release();
+          await old.pending;
+        }
         const next = startHarness(store, other, when === 'during' ? { fn, lateAt: 1 } : { fn }, ready());
         if (when === 'during') {
           await vi.waitFor(() => expect(next.port.log).toHaveLength(1), FAST);
@@ -778,6 +817,7 @@ describe('Property 29: Stale results are never shown (PR #64 review round 1, blo
         for (const e of store.state.rules) {
           expect(e.result?.ruleId).toBe(e.rule.id);
           expect(e.result?.status).not.toBe('cantTest');
+          expect(e.result?.status).toBe('holds');
         }
       }),
       { numRuns: RUNS_CONTROLLER },

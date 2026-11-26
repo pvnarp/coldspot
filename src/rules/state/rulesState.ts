@@ -155,6 +155,9 @@ export function rulesReducer(state: RulesState, event: RulesEvent): RulesState {
       const check = state.check;
       if (check === null || check.id !== event.checkId) return state;
       if (!state.rules.some((e) => e.rule.id === event.id)) return state;
+      // A rule changed, removed or added since the Check started is not part of it, so the panel
+      // never names it as running (PR #64 review round 2, blocking 1).
+      if (!check.ruleIds.includes(event.id)) return state;
       return { ...state, check: { ...check, running: event.id } };
     }
     case 'ruleChecked': {
