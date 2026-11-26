@@ -526,7 +526,7 @@ Conventions that apply to every task:
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 27. Tests that need the four sample workbooks
-  - [ ] 27.1 Check the AI-built formulas against the committed fixture
+  - [x] 27.1 Check the AI-built formulas against the committed fixture
     - Runs only once the sample files of task 22.2 exist. It cannot be run before the sheets are built, and must not be reported as passing until it ran.
     - Create `src/rules/bundled/aiBuiltFormulas.test.ts`: read `public/samples/commission-ai-built.xlsx` through spec 1's importer, and assert that every formula cell's text equals that of `scripts/samples/ai-built-commission.xlsx`, and that the only differences from it are the input cells `Tracker!B19:B30` and the file title.
     - _Requirements: 18.21_
