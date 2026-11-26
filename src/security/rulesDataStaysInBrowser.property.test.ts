@@ -1,13 +1,14 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import fc from 'fast-check';
-import ts from 'typescript';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 import type { Finding } from '../model/findings';
 import type { ScenarioRequest } from '../model/results';
 import type { CellModel, WorkbookModel } from '../model/workbook';
 import { validateBinding } from '../rules/binding/validate';
+import { BUNDLED_RULES } from '../rules/bundled/bundledRules';
+import { AI_BUILT_CELLS } from '../rules/bundled/sampleAddresses';
 import { buildCellIndex } from '../rules/cellIndex';
 import type { CheckDeps, PortResult, ScenarioPort } from '../rules/check/context';
 import { runCheck } from '../rules/check/runCheck';
@@ -19,8 +20,10 @@ import type { RuleSpec } from '../rules/types';
 import { CONSOLE_WRITERS } from '../testing/consoleWriters';
 import { FLOOR_SEED } from '../testing/fixedSample';
 import { createInProcessEnginePort } from '../testing/inProcessEnginePort';
-import { isScannedPath, scanSource } from '../testing/sourceScan';
-import { parseSource } from '../testing/sourceSyntax';
+import { isScannedPath } from '../testing/sourceScan';
+// Task 24.3 uses the scan of task 24.1 (PR #66 review round 1, should fix 2). Importing a test file
+// also registers its tests in this file, so the 24.1 scan tests run twice in the suite.
+import { scanRulesFile } from '../testing/rulesScan';
 
 // Task 24.3. Property 31: No Workbook_Data leaves the page.
 //
@@ -31,14 +34,20 @@ import { parseSource } from '../testing/sourceSyntax';
 // sample, rules added, the Check started and its events folded), the real binding validation, the
 // real rule views and sentences, and the real engine (HyperFormula) through the in-process engine
 // port. Every case builds a workbook whose sheet name, text cells and text formula hold a unique
-// marker, and a number format source that gives every cell a format code holding a marker. Faults
-// are injected at the port: it throws an Error whose text holds a library marker, rejects a run, or
-// reports an engine failure.
+// marker, and a number format source that gives every cell a format code holding a marker. The
+// workbook also has a `Tracker` sheet at the cells of the AI-built sample's Bundled_Rule, so that
+// rule binds and runs, and the generated rules can include a valid Totals rule and a valid
+// offsetting-pair rule on the marker sheet (PR #66 review round 1, blocking 3). Faults are injected
+// at the port: it throws an Error whose text holds a library marker, rejects a run, or reports an
+// engine failure. The production Rules_Panel is driven in jsdom by
+// `rulesDataStaysInBrowser.panel.property.test.tsx` (blocking 1); this file shows the rules through
+// the view builder the panel uses.
 //
 // Oracle: Vitest stubs of `fetch`, `XMLHttpRequest`, `WebSocket`, `navigator.sendBeacon`, every
 // console writer and the storage APIs (`localStorage`, `sessionStorage`, `indexedDB`, `caches`,
-// `document.cookie`), written to and read from after each case, plus a source scan of `src/rules`
-// and the Rules_Panel files.
+// `document.cookie`), reset at the start of every generated case and read after it, plus the task
+// 24.1 source scan of `src/rules` and the Rules_Panel files. On an injected exception the port
+// counts its throws, and the console must hold exactly one record per throw.
 //
 // Limits: this is a Node test. The stubs see calls made through the page's globals only. No real
 // Worker, network or browser is involved, so it does not prove that no Workbook_Data left the
@@ -64,6 +73,8 @@ interface Case {
   readonly withBounds: boolean;
   readonly withResort: boolean;
   readonly withBadSheet: boolean;
+  readonly withTotals: boolean;
+  readonly withOffsetting: boolean;
   readonly withBundled: boolean;
 }
 
@@ -78,6 +89,8 @@ const arbCase: fc.Arbitrary<Case> = fc.record({
   withBounds: fc.boolean(),
   withResort: fc.boolean(),
   withBadSheet: fc.boolean(),
+  withTotals: fc.boolean(),
+  withOffsetting: fc.boolean(),
   withBundled: fc.boolean(),
 });
 
@@ -105,6 +118,31 @@ function modelOf(input: Case): WorkbookModel {
           text('E1', `${field(input.tag, 'T')}_b`),
           text('E2', `${field(input.tag, 'T')}_a`),
           text('E3', `${field(input.tag, 'T')}_c`),
+          // Totals: C3 is the total of the rows C1:C2.
+          { address: 'C1', kind: 'formula', formula: 'A1+1' },
+          { address: 'C2', kind: 'formula', formula: 'A1*3' },
+          { address: 'C3', kind: 'formula', formula: 'C1+C2' },
+          // Offsetting pair: D4 is the base D1 plus a refund D2 and a rebooking D3 that cancel.
+          num('D1', 100),
+          num('D2', -7),
+          num('D3', 7),
+          { address: 'D4', kind: 'formula', formula: 'D1+D2+D3' },
+        ],
+      },
+      {
+        // The cells the AI-built sample's Bundled_Rule names, so that rule binds and runs.
+        name: AI_BUILT_CELLS.pay.sheet,
+        visibility: 'visible',
+        cells: [
+          text('A1', field(input.tag, 'T')),
+          num(AI_BUILT_CELLS.month1.address, 10_000_000),
+          num(AI_BUILT_CELLS.month2.address, -5_000_000),
+          num(AI_BUILT_CELLS.month3.address, 5_000_000),
+          {
+            address: AI_BUILT_CELLS.pay.address,
+            kind: 'formula',
+            formula: `${AI_BUILT_CELLS.month1.address}+${AI_BUILT_CELLS.month2.address}+${AI_BUILT_CELLS.month3.address}`,
+          },
         ],
       },
     ],
@@ -129,6 +167,25 @@ function specsOf(input: Case): RuleSpec[] {
     });
   }
   if (input.withResort) specs.push({ kind: 'unchanged', pattern: 'resort', watched: cell('B1'), sortBlock: { sheet, range: 'E1:E3' } });
+  if (input.withTotals) {
+    specs.push({
+      kind: 'totals',
+      total: cell('C3'),
+      rows: [{ sheet, range: 'C1:C2' }],
+      inputs: [{ target: { sheet, range: 'A1' }, probe }],
+    });
+  }
+  if (input.withOffsetting) {
+    specs.push({
+      kind: 'unchanged',
+      pattern: 'offsettingPair',
+      watched: cell('D4'),
+      base: { cell: cell('D1'), probe },
+      refund: cell('D2'),
+      rebooking: cell('D3'),
+      refundAmount: { min: 0, max: input.probeMax, resolution: 1 },
+    });
+  }
   if (input.withBadSheet) {
     specs.push({ kind: 'direction', input: { cell: { sheet: field(input.tag, 'S') + '_missing', address: 'A1' }, probe }, watched: cell('B1') });
   }
@@ -147,8 +204,19 @@ interface Sinks {
   storageTouches: string[];
 }
 
-let sinks: Sinks;
+const sinks: Sinks = { fetchCalls: [], xhrCalls: [], webSocketCalls: [], beaconCalls: [], storageTouches: [] };
 let consoleSpies: Map<string, MockInstance>;
+
+// Every generated case starts with empty sinks, so a shrink is judged on its own calls only (PR #66
+// review round 1, should fix 1).
+function resetSinks(): void {
+  sinks.fetchCalls.length = 0;
+  sinks.xhrCalls.length = 0;
+  sinks.webSocketCalls.length = 0;
+  sinks.beaconCalls.length = 0;
+  sinks.storageTouches.length = 0;
+  for (const spy of consoleSpies.values()) spy.mockClear();
+}
 
 // An object that records every property read or write and every call, as a storage API would be
 // used. It never holds a value.
@@ -171,7 +239,6 @@ function storageStub(name: string): unknown {
 }
 
 beforeEach(() => {
-  sinks = { fetchCalls: [], xhrCalls: [], webSocketCalls: [], beaconCalls: [], storageTouches: [] };
   consoleSpies = new Map(CONSOLE_WRITERS.map((name) => [name, vi.spyOn(console, name).mockImplementation(() => undefined)]));
   vi.stubGlobal('fetch', (...args: unknown[]): Promise<unknown> => {
     sinks.fetchCalls.push(args);
@@ -199,6 +266,7 @@ beforeEach(() => {
       sinks.storageTouches.push('document.cookie=');
     },
   });
+  resetSinks();
 });
 afterEach(() => {
   for (const spy of consoleSpies.values()) spy.mockRestore();
@@ -220,15 +288,19 @@ interface Observed {
   readonly end: string;
   readonly pageText: string;
   readonly portCalls: number;
+  readonly portThrows: number;
+  readonly bundledAtLoad: readonly RuleSpec[];
+  readonly bound: readonly boolean[];
   readonly sentences: string[];
 }
 
-function faultyPort(inner: ScenarioPort, input: Case, counter: { calls: number }): ScenarioPort {
+function faultyPort(inner: ScenarioPort, input: Case, counter: { calls: number; throws: number }): ScenarioPort {
   return {
     run: (request: ScenarioRequest): Promise<PortResult> => {
       counter.calls += 1;
       switch (input.fault) {
         case 'portThrows':
+          counter.throws += 1;
           return Promise.reject(new Error(libraryTextOf(input.tag)));
         case 'portRejects':
           return Promise.resolve({ kind: 'rejected', rejection: { code: 'no_workbook' } });
@@ -242,18 +314,20 @@ function faultyPort(inner: ScenarioPort, input: Case, counter: { calls: number }
 }
 
 async function runCase(input: Case): Promise<Observed> {
-  for (const spy of consoleSpies.values()) spy.mockClear();
+  resetSinks();
   const model = modelOf(input);
   const index = buildCellIndex(model);
   const engine = await createInProcessEnginePort(model);
   try {
     const fmt: NumberFormatSource = { formatOf: (): string => `"${field(input.tag, 'F')} "0.00` };
-    const counter = { calls: 0 };
+    const counter = { calls: 0, throws: 0 };
     let state = rulesReducer(initialRulesState, {
       type: 'workbookChanged',
       key: model,
       ...(input.withBundled ? { sampleId: 'commission-ai-built' as const } : {}),
     });
+    // The Bundled_Rules as loaded, before any rule is added (PR #66 review round 1, blocking 3).
+    const bundledAtLoad = state.rules.map((entry) => entry.rule.spec);
     for (const spec of specsOf(input)) state = rulesReducer(state, { type: 'ruleAdded', spec });
     state = rulesReducer(state, { type: 'checkStarted' });
     const checkId = state.check?.id ?? 0;
@@ -276,15 +350,19 @@ async function runCase(input: Case): Promise<Observed> {
     const end = await runCheck(deps, state.rules.map((entry) => entry.rule));
     // Show the rules, as the Rules_Panel does.
     const findings: readonly Finding[] = engine.findings;
-    const views = state.rules.map((entry) => {
-      const bound = validateBinding(entry.rule.spec, index);
-      return buildRuleView(entry.rule, entry.result, bound.ok ? bound.binding : undefined, findings, fmt);
+    const bindings = state.rules.map((entry) => validateBinding(entry.rule.spec, index));
+    const views = state.rules.map((entry, at) => {
+      const bound = bindings[at];
+      return buildRuleView(entry.rule, entry.result, bound?.ok === true ? bound.binding : undefined, findings, fmt);
     });
     return {
       state,
       end,
       pageText: textOf(views),
       portCalls: counter.calls,
+      portThrows: counter.throws,
+      bundledAtLoad,
+      bound: bindings.map((bound) => bound.ok),
       sentences: views.flatMap((view) => (view.sentence === null ? [] : [view.sentence])),
     };
   } finally {
@@ -304,26 +382,23 @@ function expectNoLeak(input: Case, observed: Observed): void {
   // No storage API is touched.
   expect(sinks.storageTouches).toEqual([]);
 
-  // Console: only console.error, and only one record of an error category and code per rule that
-  // hit an exception. The other faults write nothing.
+  // The Bundled_Rule of the sample is loaded before any rule is added, and only then.
+  const bundled = BUNDLED_RULES.filter((entry) => entry.sampleId === 'commission-ai-built').map((entry) => entry.spec);
+  expect(observed.bundledAtLoad).toEqual(input.withBundled ? bundled : []);
+
+  // Console: only console.error, and exactly one record of an error category and code per exception
+  // the port threw, as the port counted them (PR #66 review round 1, should fix 2). The other faults
+  // write nothing.
   for (const [name, spy] of consoleSpies) {
     if (name !== 'error') expect(spy.mock.calls).toEqual([]);
   }
   const records = consoleSpies.get('error')?.mock.calls ?? [];
-  if (input.fault === 'portThrows') {
-    expect(records.length).toBeGreaterThan(0);
-    for (const call of records) expect(call).toEqual([{ category: 'rules', code: 'rules_exception' }]);
-  } else {
-    expect(records).toEqual([]);
-  }
+  if (input.fault === 'portThrows') expect(observed.portThrows).toBeGreaterThan(0);
+  else expect(observed.portThrows).toBe(0);
+  expect(records).toEqual(Array.from({ length: observed.portThrows }, () => [{ category: 'rules', code: 'rules_exception' }]));
   const written = textOf([...consoleSpies.values()].map((spy) => spy.mock.calls));
   expect(written).not.toContain(marker);
   expect(written).not.toContain('LIBTEXT');
-
-  // Everything a request, header or body could carry is empty, so no marker can be in it.
-  expect(textOf([sinks.fetchCalls, sinks.xhrCalls, sinks.webSocketCalls, sinks.beaconCalls, sinks.storageTouches])).not.toContain(
-    marker,
-  );
 
   // Library text never reaches a result or the page, and an exception gives Not_Run.
   expect(textOf(observed.state)).not.toContain(libraryText);
@@ -352,6 +427,8 @@ const exampleOf = (fault: PortFault): [Case] => [
     withBounds: true,
     withResort: true,
     withBadSheet: true,
+    withTotals: true,
+    withOffsetting: true,
     withBundled: true,
   },
 ];
@@ -373,9 +450,22 @@ describe(TITLE, () => {
     // Not vacuous: the sheet marker and the format code marker reach the page text the panel shows.
     expect(observed.pageText).toContain(field(input.tag, 'S'));
     expect(observed.sentences.some((sentence) => sentence.includes(field(input.tag, 'F')))).toBe(true);
-    expect(observed.state.rules.length).toBeGreaterThan(4);
-    expect(observed.state.rules.every((entry) => entry.result !== null)).toBe(true);
+    // The Bundled_Rule, then the seven generated rules. Every rule but the missing-sheet one binds,
+    // so the bundled offsetting rule, the Totals rule and the offsetting rule really ran.
+    const kinds = observed.state.rules.map((entry) => entry.rule.spec.kind);
+    expect(kinds).toEqual(['unchanged', 'direction', 'bounds', 'unchanged', 'totals', 'unchanged', 'direction', 'direction']);
+    expect(observed.bound).toEqual([true, true, true, true, true, true, false, true]);
+    const statuses = observed.state.rules.map((entry) => entry.result?.status);
+    expect(statuses.filter((_, at) => observed.bound[at] === true).every((status) => status === 'holds' || status === 'broken')).toBe(true);
     expectNoLeak(input, observed);
+  });
+
+  it('each case starts with empty sinks, so an earlier case cannot fail a later one', async () => {
+    // A touch left by an earlier case, as a failing case would leave it before a shrink.
+    sinks.storageTouches.push('localStorage.setItem');
+    sinks.fetchCalls.push(['left over']);
+    const [input] = exampleOf('none');
+    expectNoLeak(input, await runCase(input));
   });
 
   it('the fixed-seed sample reaches every fault, whatever the random seed', async () => {
@@ -398,39 +488,10 @@ const PANEL_FILES: readonly string[] = [
   'src/app/RuleResultView.tsx',
   'src/app/useRules.ts',
 ];
-const FORBIDDEN_NAMES: ReadonlySet<string> = new Set([
-  'localStorage',
-  'sessionStorage',
-  'indexedDB',
-  'caches',
-  'showSaveFilePicker',
-  'createObjectURL',
-  'sendBeacon',
-  'XMLHttpRequest',
-  'WebSocket',
-  'EventSource',
-  'importScripts',
-]);
-
 function listFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
     entry.isDirectory() ? listFiles(join(dir, entry.name)) : [join(dir, entry.name)],
   );
-}
-
-// Names a source file uses as code: identifiers and string literals that equal a forbidden name,
-// and `document.cookie`. Comments are not read.
-export function forbiddenNamesIn(file: string, source: string): string[] {
-  const found: string[] = [];
-  const visit = (node: ts.Node): void => {
-    if ((ts.isIdentifier(node) || ts.isStringLiteralLike(node)) && FORBIDDEN_NAMES.has(node.text)) found.push(node.text);
-    if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'document' && node.name.text === 'cookie') {
-      found.push('document.cookie');
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(parseSource(file, source));
-  return found;
 }
 
 describe(TITLE + ': source scan', () => {
@@ -442,23 +503,20 @@ describe(TITLE + ': source scan', () => {
       .sort();
     expect(files.length).toBeGreaterThan(30);
     expect(files).toEqual(expect.arrayContaining([...PANEL_FILES, 'src/rules/check/runCheck.ts']));
-    const found = files.flatMap((file) => {
-      const source = readFileSync(join(root, file), 'utf8');
-      return [
-        ...forbiddenNamesIn(file, source).map((name) => `${file}: ${name}`),
-        ...scanSource(file, source).map((v) => `${file}:${v.line}: ${v.rule}`),
-      ];
-    });
+    const found = files.flatMap((file) =>
+      scanRulesFile(file, readFileSync(join(root, file), 'utf8')).map((v) => `${file}:${v.line}: ${v.rule}`),
+    );
     expect(found).toEqual([]);
   });
 
-  it('catches a planted violation of each kind', () => {
-    expect(forbiddenNamesIn('x.ts', 'localStorage.setItem(a, b);')).toEqual(['localStorage']);
-    expect(forbiddenNamesIn('x.ts', "const c = document.cookie; indexedDB.open('a');")).toEqual(['document.cookie', 'indexedDB']);
-    expect(forbiddenNamesIn('x.ts', 'navigator.sendBeacon(u, d);')).toEqual(['sendBeacon']);
-    expect(forbiddenNamesIn('x.ts', '// localStorage and caches in a comment')).toEqual([]);
-    expect(scanSource('src/rules/x.ts', 'fetch(u);').map((v) => v.rule)).toEqual(['fetch(']);
-    expect(scanSource('src/rules/x.ts', 'console.log(1);').map((v) => v.rule)).toEqual(['console.']);
-    expect(scanSource('src/rules/x.ts', 'await import(name);').map((v) => v.rule)).toEqual(['dynamic import(']);
+  it('catches a planted violation of each kind with the 24.1 scan', () => {
+    const rulesOf = (source: string): string[] => scanRulesFile('src/rules/state/x.ts', source).map((v) => v.rule);
+    expect(rulesOf('localStorage.setItem(a, b);')).toEqual(['storage or download API']);
+    expect(rulesOf("const c = document['cookie'];")).toEqual(['storage or download API']);
+    expect(rulesOf('navigator.sendBeacon(u, d);')).toEqual(['sendBeacon']);
+    expect(rulesOf('// localStorage and caches in a comment')).toEqual([]);
+    expect(rulesOf('fetch(u);')).toEqual(['fetch(']);
+    expect(rulesOf('console.log(1);')).toEqual(['console.']);
+    expect(rulesOf('await import(name);')).toEqual(['forbidden import', 'dynamic import(']);
   });
 });
