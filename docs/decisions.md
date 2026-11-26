@@ -3,6 +3,11 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: Owner calls on the PR #43 requirements change and worker_terminated
+
+- **Requirement 4, criteria 6 and 8 (PR #43): approved.** In the owner's words: "The requirements.md change in PR #43 (Requirement 4, criteria 6 and 8, spill cells count as empty and are rejected with the real reason) is approved as is." The change was made under the standing go-ahead (entry "PR #43 review calls" below) and is now the owner's.
+- **The unused `worker_terminated` code variant: remove it.** In the owner's words: "Remove the unused worker_terminated code variant (its banner was dropped in IAC-622). If any spec text in .kiro/specs names it, Kiro CLI removes that text; you remove the code and its tests, failing test or type check first where it applies. Do it in its own small PR after group 10 merges." No text under `.kiro/specs` names it on main `d0c3c7c`, so that PR changes code and tests only. The PR uses Linear IAC-624: IAC-622 is done and covered the spec text only.
+
 ## 2026-11-26: Three task 8.3 test fixtures changed in task 8.4 (PR #45)
 
 Decided by Claude under the owner's standing go-ahead, Nov 25. AGENTS.md rule 7 says never to edit a test to make it pass, so this is recorded for the owner to review.
