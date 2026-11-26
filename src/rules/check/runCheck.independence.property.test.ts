@@ -17,17 +17,26 @@
  * Every reported Rule_Result carries its own rule's id and revision, in both runs, so a result
  * copied from another rule with the same spec fails (should fix 1).
  *
+ * A second case (PR #64 review round 2, should fix 3): two to four distinct rules that all bind to
+ * one workbook, a probe budget of 1 to 30 and number default answers. A pilot of the full list
+ * finds each rule's first request with inputs; a row keyed on it answers with a value of its own,
+ * so each such rule gets answers that depend on its inputs, in any order. A rule that ends at its
+ * Baseline_Run sends no request with inputs and gets only the default answers. The same oracle
+ * applies.
+ *
  * Limits: answers come from a function in a double port, not the real engine, and the port has no
  * injected rejection or cannot-test run, since a run counter that spans the Check would depend on
  * the order by design. The clock is fixed.
  */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import type { CellResult, ScenarioRequest } from '../../model/results';
 import { arbRule, arbSheetFunction } from '../../testing/arbRules';
-import type { SheetFunction } from '../../testing/fakeScenarioPort';
-import { FakeScenarioPort } from '../../testing/fakeScenarioPort';
+import type { SheetFunction, SheetFunctionRow } from '../../testing/fakeScenarioPort';
+import { evalSheetFunction, FakeScenarioPort } from '../../testing/fakeScenarioPort';
+import { validateBinding } from '../binding/validate';
 import type { CellIndex } from '../cellIndex';
-import type { Rule, RuleResult } from '../types';
+import type { Rule, RuleResult, RuleSpec } from '../types';
 import { defaultCheckConfig } from '../types';
 import type { CheckDeps, CheckEnd, CheckEvent } from './context';
 import { runCheck } from './runCheck';
@@ -74,6 +83,87 @@ async function check(
     }
   }
   return { end, results, started, checked };
+}
+
+
+// Moves a rule built for another generated workbook onto the given sheet names. Every generated
+// sheet has the same layout, so the moved rule often binds (PR #64 review round 2, should fix 3).
+function moveSpec(spec: RuleSpec, from: readonly string[], to: readonly string[]): RuleSpec {
+  const rename = (name: string): string => {
+    const i = Math.max(0, from.indexOf(name));
+    return to[i % to.length] ?? name;
+  };
+  const walk = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(walk);
+    if (value !== null && typeof value === 'object') {
+      const out: Record<string, unknown> = {};
+      for (const [key, inner] of Object.entries(value)) {
+        out[key] = key === 'sheet' && typeof inner === 'string' ? rename(inner) : walk(inner);
+      }
+      return out;
+    }
+    return value;
+  };
+  return walk(spec) as RuleSpec;
+}
+
+// Two to four distinct rules that all bind to the first case's workbook.
+const arbBoundRules: fc.Arbitrary<{ index: CellIndex; specs: RuleSpec[] }> = fc
+  .tuple(arbRule, fc.array(arbRule, { minLength: 3, maxLength: 6 }))
+  .map(([main, others]) => {
+    const names = main.model.sheets.map((s) => s.name);
+    const specs: RuleSpec[] = [main.spec];
+    const seen = new Set<string>([JSON.stringify(main.spec)]);
+    for (const o of others) {
+      const moved = moveSpec(o.spec, o.model.sheets.map((s) => s.name), names);
+      const key = JSON.stringify(moved);
+      if (seen.has(key) || !validateBinding(moved, main.index).ok) continue;
+      seen.add(key);
+      specs.push(moved);
+      if (specs.length === 4) break;
+    }
+    return { index: main.index, specs };
+  })
+  .filter((c) => c.specs.length >= 2);
+
+const arbNumberAnswers: fc.Arbitrary<CellResult[]> = fc.array(
+  fc.integer({ min: -50, max: 50 }).map((value): CellResult => ({ kind: 'value', value })),
+  { minLength: 1, maxLength: 3 },
+);
+
+// The first request with inputs that each rule sent in a pilot of the full list, by rule id.
+async function firstInputRequests(
+  rules: readonly Rule[],
+  index: CellIndex,
+  fn: SheetFunction,
+  budget: number,
+  cap: number,
+): Promise<Map<number, ScenarioRequest>> {
+  const port = new FakeScenarioPort({ fn });
+  let running = 0;
+  const first = new Map<number, ScenarioRequest>();
+  const deps: CheckDeps = {
+    port: {
+      run: (request) => {
+        if (request.inputs.length > 0 && !first.has(running)) first.set(running, structuredClone(request));
+        return port.run(request);
+      },
+    },
+    index,
+    config: { ...defaultCheckConfig, probeBudget: budget, narrowingCap: cap },
+    clock: () => 0,
+    yieldToPage: () => Promise.resolve(),
+    untilNotLoading: () => Promise.resolve(),
+    isLoading: () => false,
+    isCurrent: () => true,
+    isCheckCurrent: () => true,
+    report: (e) => {
+      if (e.type === 'ruleStarted') running = e.id;
+    },
+    checkId: 1,
+  };
+  await runCheck(deps, rules);
+  return first;
 }
 
 describe('Property 26: Rule order and other rules do not matter', () => {
@@ -137,5 +227,70 @@ describe('Property 26: Rule order and other rules do not matter', () => {
       ),
       { numRuns: RUNS },
     );
+  });
+  // PR #64 review round 2, should fix 3: distinct bound rules on one workbook, each with answers
+  // keyed on the inputs of a request it really sends.
+  it('each of several distinct bound rules keeps its result in any order, with input-keyed answers', async () => {
+    let keyed = 0;
+    await fc.assert(
+      fc.asyncProperty(
+        arbBoundRules.chain(({ index, specs }) =>
+          fc.tuple(
+            fc.constant(index),
+            fc.constant(specs),
+            fc.shuffledSubarray(
+              specs.map((_, i) => i),
+              { minLength: 1 },
+            ),
+          ),
+        ),
+        arbNumberAnswers,
+        fc.integer({ min: 1, max: 30 }),
+        fc.integer({ min: 0, max: 30 }),
+        async ([index, specs, picks], otherwise, budget, cap) => {
+          const rules: Rule[] = specs.map((spec, i) => ({ id: i + 1, revision: i, spec }));
+          const fallback: SheetFunction = { rows: [], otherwise };
+          const first = await firstInputRequests(rules, index, fallback, budget, cap);
+          // A rule that ends at its Baseline_Run (no inputs) sends no request with inputs.
+          if (first.size > 0) keyed += 1;
+          // A row for each rule, keyed on that request, with answers of its own. Requests before a
+          // rule's first request with inputs have none, so its row always matches in any order.
+          const rows: SheetFunctionRow[] = rules.flatMap((rule): SheetFunctionRow[] => {
+            const request = first.get(rule.id);
+            if (request === undefined) return [];
+            const then = otherwise.map((a): CellResult => ({
+              kind: 'value',
+              value: (a.kind === 'value' && typeof a.value === 'number' ? a.value : 0) + 1000 * rule.id,
+            }));
+            return [{ when: request.inputs, then }];
+          });
+          const fn: SheetFunction = { rows, otherwise };
+          for (const request of first.values()) {
+            expect(JSON.stringify(evalSheetFunction(fn, request))).not.toBe(JSON.stringify(evalSheetFunction(fallback, request)));
+          }
+          const picked = picks.flatMap((i) => (rules[i] === undefined ? [] : [rules[i]]));
+
+          const full = await check(rules, index, fn, budget, cap);
+          const part = await check(picked, index, fn, budget, cap);
+          expect(full.end).toBe('finished');
+          expect(part.end).toBe('finished');
+          expect(full.checked).toEqual(rules.map((r) => r.id));
+          expect(part.checked).toEqual(picked.map((r) => r.id));
+          for (const rule of picked) {
+            expect(part.results.get(rule.id)).toEqual(full.results.get(rule.id));
+          }
+          for (const [run, list] of [[full, rules], [part, picked]] as const) {
+            for (const rule of list) {
+              expect(run.results.get(rule.id)?.ruleId).toBe(rule.id);
+              expect(run.results.get(rule.id)?.revision).toBe(rule.revision);
+            }
+          }
+        },
+      ),
+      { numRuns: RUNS },
+    );
+    // Some case had a rule with input-keyed answers; the measured rate is in the PR #64 round 2
+    // notes.
+    expect(keyed).toBeGreaterThan(0);
   });
 });

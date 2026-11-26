@@ -9,9 +9,12 @@
  * round 1, should fix 2):
  *  - an empty Check and a Check of one rule;
  *  - a Check of two to four distinct rules that all bind to one workbook (rules drawn for other
- *    generated workbooks are moved onto its sheets and kept only when they bind), with a sheet
- *    function whose rows are keyed on the inputs of requests the Check really sends, so the answers
- *    depend on the inputs.
+ *    generated workbooks are moved onto its sheets and kept only when they bind), a probe budget of
+ *    1 to 30, number default answers, and a sheet function whose rows are keyed on the inputs of
+ *    requests the Check really sends. When the pilot sent a request with inputs, the first row
+ *    always matches a sent request and answers it with a value that is not the default, checked in
+ *    each such case. A rule that ends at its Baseline_Run sends no request with inputs, so a case
+ *    whose rules all do so has no input-keyed answer (PR #64 review round 2, should fix 6).
  *
  * Oracle: run the same Check twice on fresh doubles with the same fixed clock. The two runs must
  * give equal events (so equal Rule_Results, with statuses, Scenarios_Tried, Breaking_Inputs,
@@ -146,6 +149,41 @@ const arbAnswers: fc.Arbitrary<CellResult[]> = fc.array(
   { minLength: 1, maxLength: 3 },
 );
 
+// Number answers only, so a Baseline_Run never ends a bound rule before its first probe.
+const arbNumberAnswers: fc.Arbitrary<CellResult[]> = fc.array(
+  fc.integer({ min: -50, max: 50 }).map((value): CellResult => ({ kind: 'value', value })),
+  { minLength: 1, maxLength: 3 },
+);
+
+// The answers of `otherwise`, each moved by 1000, so a row that answers with them differs from the
+// default answer on every output (PR #64 review round 2, should fix 6).
+function shifted(otherwise: readonly CellResult[]): CellResult[] {
+  return otherwise.map((a): CellResult =>
+    a.kind === 'value' && typeof a.value === 'number' ? { kind: 'value', value: a.value + 1000 } : { kind: 'value', value: 1000 },
+  );
+}
+
+/**
+ * A sheet function keyed on the inputs of requests a pilot really sent. Row 0 is keyed on the first
+ * request with inputs and answers with `shifted(otherwise)`. Every request before it has no inputs,
+ * so no row matches them, the Check takes the pilot's path up to that request, sends it, and row 0
+ * answers it with a value that is not the default (PR #64 review round 2, should fix 6).
+ */
+function inputKeyed(
+  sent: readonly ScenarioRequest[],
+  picks: readonly (readonly [number, number, CellResult[]])[],
+  otherwise: CellResult[],
+): SheetFunction {
+  const head = sent[0];
+  if (head === undefined) return { rows: [], otherwise };
+  const rows: SheetFunctionRow[] = [{ when: head.inputs.slice(0, 1), then: shifted(otherwise) }];
+  for (const [k, extra, then] of picks) {
+    const request = sent[k % sent.length];
+    if (request !== undefined) rows.push({ when: request.inputs.slice(0, 1 + extra), then });
+  }
+  return { rows, otherwise };
+}
+
 describe('Property 25: A Check is deterministic', () => {
   it('running the same Check twice gives equal events and the same ordered request log', async () => {
     await fc.assert(
@@ -195,45 +233,39 @@ describe('Property 25: A Check is deterministic', () => {
   });
 
   // PR #64 review round 1, should fix 2: several distinct rules that bind, with answers that
-  // depend on the inputs the Check sends.
+  // depend on the inputs the Check sends. Round 2, should fix 6: every case has a request whose
+  // answer came from an input-keyed row, checked in the case itself rather than by a floor.
   it('a Check of several distinct bound rules with input-dependent answers is deterministic', async () => {
-    let dependent = 0;
+    let keyed = 0;
     await fc.assert(
       fc.asyncProperty(
         arbBoundRules,
-        fc.array(fc.tuple(fc.nat(), fc.nat({ max: 1 }), arbAnswers), { minLength: 1, maxLength: 6 }),
-        arbAnswers,
-        fc.integer({ min: 0, max: 30 }),
+        fc.array(fc.tuple(fc.nat(), fc.nat({ max: 1 }), arbAnswers), { maxLength: 5 }),
+        arbNumberAnswers,
+        fc.integer({ min: 1, max: 30 }),
         fc.integer({ min: 0, max: 30 }),
         fc.integer({ min: 2, max: 50 }),
         async ({ index, specs }, rowPicks, otherwise, budget, cap, otherId) => {
           const rules: Rule[] = specs.map((spec, i) => ({ id: i + 1, revision: 1, spec }));
-          // A pilot with constant answers gives requests the Check really sends. Rows keyed on their
-          // inputs make the answers depend on the inputs; the first request is sent whatever the
-          // answers, so a row keyed on it always matches.
-          const pilot = await runWith(
-            { rules, index, fn: { rows: [], otherwise }, budget, cap, cannotTestAt: undefined },
-            1,
-          );
+          // A pilot with constant answers gives requests the Check really sends.
+          const fallback: SheetFunction = { rows: [], otherwise };
+          const pilot = await runWith({ rules, index, fn: fallback, budget, cap, cannotTestAt: undefined }, 1);
           const sent = pilot.log.filter((r) => r.inputs.length > 0);
-          const rows: SheetFunctionRow[] = [];
-          for (const [k, extra, then] of rowPicks) {
-            const request = rows.length === 0 ? sent[0] : sent[k % Math.max(1, sent.length)];
-            if (request === undefined) break;
-            rows.push({ when: request.inputs.slice(0, 1 + extra), then });
-          }
-          const fn: SheetFunction = { rows, otherwise };
+          const fn = inputKeyed(sent, rowPicks, otherwise);
           const a = await expectDeterministic({ rules, index, fn, budget, cap, cannotTestAt: undefined }, otherId);
-          // A request whose answer is not the default one came from an input-keyed row.
-          const fallback = { rows: [], otherwise };
-          if (a.log.some((r) => JSON.stringify(evalSheetFunction(fn, r)) !== JSON.stringify(evalSheetFunction(fallback, r)))) {
-            dependent += 1;
+          // A rule can end at its Baseline_Run (which has no inputs), so a pilot may send no request
+          // with inputs. When it sent one, this case had a request whose answer is not the default.
+          if (sent.length > 0) {
+            keyed += 1;
+            expect(
+              a.log.some((r) => JSON.stringify(evalSheetFunction(fn, r)) !== JSON.stringify(evalSheetFunction(fallback, r))),
+            ).toBe(true);
           }
         },
       ),
       { numRuns: RUNS },
     );
-    // Most cases had a request whose answer came from an input-keyed row.
-    expect(dependent).toBeGreaterThan(RUNS / 2);
+    // Some case sent a request with inputs; the measured rate is in the PR #64 round 2 notes.
+    expect(keyed).toBeGreaterThan(0);
   });
 });

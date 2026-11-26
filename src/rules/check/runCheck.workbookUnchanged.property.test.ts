@@ -21,6 +21,12 @@
  * The cut-short Check then picks its cut inside that count, so the chosen interruption is reached,
  * and the test asserts that it was (PR #64 review round 1, blocking 4).
  *
+ * Up to two more rules are kept only when they bind, and a rule after the first must send a run
+ * in the pilot. A stale cut is placed after the reads made before the first run, so the cut Check
+ * sends a request first; when the pilot reads nothing after its first run, the cut may come before
+ * any request and that case does not count toward the stale floor (PR #64 review round 2, should
+ * fix 6).
+ *
  * Limits: this rests on spec 1's restore after each run. Every generated workbook must load in full:
  * a setup error fails the property, and the test asserts that every run loaded one (PR #64 review
  * round 1, should fix 5). It does not prove how a browser Worker behaves. An engine fault in the
@@ -38,6 +44,7 @@ import { arbRule } from '../../testing/arbRules';
 import type { RuleCase } from '../../testing/arbRules';
 import { createInProcessEnginePort } from '../../testing/inProcessEnginePort';
 import type { InProcessEnginePort } from '../../testing/inProcessEnginePort';
+import { validateBinding } from '../binding/validate';
 import { defaultCheckConfig } from '../types';
 import type { Rule, RuleSpec } from '../types';
 import type { CheckDeps, PortResult, ScenarioPort } from './context';
@@ -151,6 +158,10 @@ interface CheckCounts {
   wrapperRejections: number;
   engineRejections: number;
   staleReads: number;
+  /** Currency reads made before the first run was sent (PR #64 review round 2, should fix 6). */
+  readsAtFirstRun: number;
+  /** Runs sent while a rule after the first was running (round 2, should fix 6). */
+  laterRuleRuns: number;
 }
 
 describe('Property 27: The workbook is unchanged by a Check', () => {
@@ -162,7 +173,7 @@ describe('Property 27: The workbook is unchanged by a Check', () => {
       await fc.assert(
         fc.asyncProperty(
           arbRule,
-          fc.array(arbRule, { maxLength: 2 }),
+          fc.array(arbRule, { minLength: 1, maxLength: 2 }),
           fc.integer({ min: 0, max: 40 }),
           fc.integer({ min: 0, max: 40 }),
           arbEnding,
@@ -187,15 +198,31 @@ describe('Property 27: The workbook is unchanged by a Check', () => {
               const snapBefore = engineSnapshot(live, model);
 
               const names = sheetNames(main);
+              // Only moved rules that bind are kept, so each extra rule really runs (round 2,
+              // should fix 6).
+              const moved = others
+                .map((o) => moveSpec(o.spec, sheetNames(o), names))
+                .filter((s) => validateBinding(s, index).ok);
               const rules: Rule[] = [
                 { id: 1, revision: 1, spec },
-                ...others.map((o, i): Rule => ({ id: i + 2, revision: 1, spec: moveSpec(o.spec, sheetNames(o), names) })),
+                ...moved.map((s, i): Rule => ({ id: i + 2, revision: 1, spec: s })),
               ];
 
               const runOnce = async (cut: { kind: Ending['kind']; at: number }): Promise<CheckCounts> => {
-                const counts: CheckCounts = { runs: 0, reads: 0, wrapperRejections: 0, engineRejections: 0, staleReads: 0 };
+                const counts: CheckCounts = {
+                  runs: 0,
+                  reads: 0,
+                  wrapperRejections: 0,
+                  engineRejections: 0,
+                  staleReads: 0,
+                  readsAtFirstRun: 0,
+                  laterRuleRuns: 0,
+                };
+                let running = 0;
                 const port: ScenarioPort = {
                   run: async (request): Promise<PortResult> => {
+                    if (counts.runs === 0) counts.readsAtFirstRun = counts.reads;
+                    if (running > 1) counts.laterRuleRuns += 1;
                     counts.runs += 1;
                     if (cut.kind === 'reject' && counts.runs >= cut.at) {
                       counts.wrapperRejections += 1;
@@ -228,7 +255,9 @@ describe('Property 27: The workbook is unchanged by a Check', () => {
                     return current;
                   },
                   isCheckCurrent: () => true,
-                  report: () => undefined,
+                  report: (event) => {
+                    if (event.type === 'ruleStarted') running = event.id;
+                  },
                   checkId: 1,
                 };
                 await runCheck(deps, rules);
@@ -239,17 +268,30 @@ describe('Property 27: The workbook is unchanged by a Check', () => {
               const pilot = await runOnce({ kind: 'full', at: 0 });
               expect(await readAll(enginePort, outputs)).toEqual(before);
               expect(engineSnapshot(live, model)).toEqual(snapBefore);
-              if (rules.length > 1) reached.multiRule += 1;
+              // A rule after the first really sent a run, not only stood in the list (round 2,
+              // should fix 6). Every extra rule binds, so in the pilot it sends its Baseline_Run.
+              if (rules.length > 1) {
+                expect(pilot.laterRuleRuns).toBeGreaterThan(0);
+                reached.multiRule += 1;
+              }
 
               if (ending.kind !== 'full') {
                 // The cut lies inside the pilot's count, so it is reached (blocking 4).
                 const total = ending.kind === 'stale' ? pilot.reads : pilot.runs;
                 expect(total).toBeGreaterThan(0);
-                const at = ending.kind === 'stale' ? ending.pick % total : 1 + (ending.pick % total);
+                // A stale cut at or after the reads made before the first run, so the cut Check
+                // sends a request before it goes stale, when the pilot read again after its first
+                // run (PR #64 review round 2, should fix 6).
+                const from = pilot.readsAtFirstRun;
+                const staleAt = total - 1 >= from && pilot.runs > 0 ? from + (ending.pick % (total - from)) : ending.pick % total;
+                const at = ending.kind === 'stale' ? staleAt : 1 + (ending.pick % total);
                 const cut = await runOnce({ kind: ending.kind, at });
                 if (ending.kind === 'stale') {
                   expect(cut.staleReads).toBeGreaterThan(0);
-                  reached.stale += 1;
+                  if (staleAt >= from && pilot.runs > 0) {
+                    expect(cut.runs).toBeGreaterThan(0);
+                    reached.stale += 1;
+                  }
                 } else if (ending.kind === 'reject') {
                   expect(cut.wrapperRejections).toBeGreaterThan(0);
                   reached.reject += 1;
@@ -272,7 +314,9 @@ describe('Property 27: The workbook is unchanged by a Check', () => {
       expect(loaded).toBeGreaterThan(0);
       // Every run loaded a workbook and was exercised (PR #64 review round 1, should fix 5).
       expect(loaded).toBeGreaterThanOrEqual(RUNS);
-      // Each way of cutting a Check short was reached, and Checks of several rules ran.
+      // Each way of cutting a Check short was reached, and Checks of several rules ran. Each ending
+      // is one of four equal choices, so one is never drawn in 100 runs with chance (3/4)^100,
+      // about 3e-13; the measured miss rates are in the PR #64 round 2 notes (should fix 6).
       expect(reached.stale).toBeGreaterThan(0);
       expect(reached.reject).toBeGreaterThan(0);
       expect(reached.engineReject).toBeGreaterThan(0);
