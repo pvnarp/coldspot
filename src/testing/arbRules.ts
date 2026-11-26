@@ -2,6 +2,9 @@ import fc from 'fast-check';
 import { formatColumn } from '../model/address';
 import { buildCellIndex, sheetKey } from '../rules/cellIndex';
 import type { CellIndex } from '../rules/cellIndex';
+import type { CellResult, InputAssignment } from '../model/results';
+import type { ErrorCode } from '../model/findings';
+import type { SheetFunction, SheetFunctionRow } from './fakeScenarioPort';
 import type { CellModel, ConstantValue, WorkbookModel } from '../model/workbook';
 import type {
   BindingReasonCode,
@@ -658,3 +661,61 @@ export const arbFaultyRule: fc.Arbitrary<FaultyRuleCase> = arbRule.chain(({ mode
       return { model, index, valid: spec, faulty, faults: codes };
     });
 });
+
+// A sheet function (task 13.5): a piecewise table over a few input slots, giving numbers, errors,
+// text or cannot-test. Plain data, so a failing table shrinks to fewer rows and simpler answers.
+const SHEET_FUNCTION_ERRORS: readonly ErrorCode[] = ['#DIV/0!', '#N/A', '#VALUE!', '#REF!', '#NUM!'];
+
+const arbCellResult: fc.Arbitrary<CellResult> = fc.oneof(
+  { arbitrary: arbFinite.map((value): CellResult => ({ kind: 'value', value })), weight: 6 },
+  {
+    arbitrary: fc.constantFrom(...SHEET_FUNCTION_ERRORS).map((code): CellResult => ({ kind: 'error', code })),
+    weight: 1,
+  },
+  {
+    arbitrary: fc.constantFrom('x', 'Y', '').map((value): CellResult => ({ kind: 'value', value })),
+    weight: 1,
+  },
+  {
+    arbitrary: fc.constant<CellResult>({ kind: 'cannotTest', reasons: [{ type: 'unparsable' }] }),
+    weight: 1,
+  },
+);
+
+const arbSlotAssignment: fc.Arbitrary<InputAssignment> = fc.record({
+  sheet: fc.constantFrom('Sheet1', 'Sheet2'),
+  address: fc.constantFrom('A1', 'B1', 'C2'),
+  value: fc.oneof(fc.integer({ min: -3, max: 3 }), fc.constantFrom('x', true, false, null)),
+});
+
+const arbAnswers: fc.Arbitrary<CellResult[]> = fc.array(arbCellResult, { minLength: 1, maxLength: 3 });
+
+function sheetFunctionOf(assignment: fc.Arbitrary<InputAssignment>): fc.Arbitrary<SheetFunction> {
+  return fc.record({
+    rows: fc.array(
+      fc.record({
+        when: fc.array(assignment, { maxLength: 2 }),
+        then: arbAnswers,
+      }) as fc.Arbitrary<SheetFunctionRow>,
+      { maxLength: 6 },
+    ),
+    otherwise: arbAnswers,
+  });
+}
+
+export const arbSheetFunction: fc.Arbitrary<SheetFunction> = sheetFunctionOf(arbSlotAssignment);
+
+/**
+ * A sheet function whose conditions name the given cells with the given values, so a test can
+ * draw functions over a rule's own input slots, such as the cells of a Sort_Block, and the
+ * function can answer two arrangements differently (PR #48 review round 1, should fix 7).
+ */
+export function arbSheetFunctionOver(
+  cells: readonly { readonly sheet: string; readonly address: string }[],
+  values: fc.Arbitrary<InputAssignment['value']>,
+): fc.Arbitrary<SheetFunction> {
+  const assignment = fc
+    .tuple(fc.constantFrom(...cells), values)
+    .map(([c, value]): InputAssignment => ({ sheet: c.sheet, address: c.address, value }));
+  return sheetFunctionOf(assignment);
+}

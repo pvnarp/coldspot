@@ -211,28 +211,28 @@ Conventions that apply to every task:
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 13. Comparison, status and the run context (`src/rules/compare`, `src/rules/check`, `src/rules/wiring`)
-  - [ ] 13.1 Implement observed values and equality (`src/rules/compare/observed.ts`)
+  - [x] 13.1 Implement observed values and equality (`src/rules/compare/observed.ts`)
     - Create `toObserved(result: CellResult): Observed | 'cannotTest'` and `valuesEqual(a: Observed, b: Observed): boolean`. Numbers are equal when `Math.abs(a - b) <= EQUALITY_TOLERANCE`. Text and booleans compare exactly with letter case counted. Errors are equal when codes are equal. Different kinds are unequal, an empty value equals only an empty value, and zero-length text is text, not empty. A cannot-test result never becomes an `Observed`. Re-export `Observed` from `types.ts`.
     - Unit tests: a difference of exactly 0.000001 is equal and 0.0000011 is not; `"a"` against `"A"`; `true` against `1`; empty against `""`; two `#N/A` errors; `#N/A` against `#DIV/0!`; a cannot-test result maps to `'cannotTest'`.
     - _Requirements: 9.1, 9.2, 9.3, 9.4_
 
-  - [ ] 13.2 Implement the judging functions (`src/rules/compare/judge.ts`)
+  - [x] 13.2 Implement the judging functions (`src/rules/compare/judge.ts`)
     - Create `judgeDirectionPair`, `judgeBounds`, `judgeTotals` and `judgeUnchanged` by Requirement 9, criteria 5 to 10. Direction: a pair breaks when the output at the higher value is below the lower's by more than the tolerance, and an error, text, boolean or empty output breaks the scenario with that value as the actual value. Bounds: below lower or above upper by more than the tolerance, and a non-number breaks. Totals: the sum of Row_Cells in rule order with an empty counting 0, a Row_Cell that is an error, text or boolean makes the scenario break with the first such Row_Cell named for "not calculable because", and a Total_Cell that is not a number breaks. Unchanged: a break when `valuesEqual(changed, reference)` is false, except two errors with the same code are equal.
     - Unit tests: each kind with a break, no break and a boundary case; an empty Row_Cell; an error Row_Cell naming the first; an Unchanged Reference error with the same code in the changed run; a Direction output that is text.
     - _Requirements: 9.5, 9.6, 9.7, 9.8, 9.9, 9.10, 13.8_
 
-  - [ ] 13.3 Implement status resolution (`src/rules/check/status.ts`)
+  - [x] 13.3 Implement status resolution (`src/rules/check/status.ts`)
     - Create `resolveStatus(f: { bindingFailed: boolean; rejected: boolean; cantTest: boolean; broken: boolean }): RuleStatus` with the precedence Not_Run, then Can't_Test, then Broken, then Holds. A rejection ranks as a failed binding.
     - Unit tests: all 16 combinations against a precedence table written in the test.
     - _Requirements: 12.1, 12.6, 12.12, 12.13, 12.14_
 
-  - [ ] 13.4 Implement the run context and the clock (`src/rules/check/context.ts`, `src/rules/wiring/clock.ts`)
+  - [x] 13.4 Implement the run context and the clock (`src/rules/check/context.ts`, `src/rules/wiring/clock.ts`)
     - In `context.ts`, create `PortResult`, `ScenarioPort`, `CheckEvent` (the `ruleStarted`, `ruleChecked`, `checkPaused` and `checkEnded` members of `RulesEvent`), `CheckDeps` (as in the design, plus a `checkId: number`), `CheckEnd`, `RunCache` (keyed by the request's sorted assignments and outputs), and a `CheckContext` whose `send(request)` returns the cached result without a run, checks `isCurrent` and waits on `untilNotLoading` before posting, awaits each run before the next (throwing an internal error if a second send starts first), yields to the page through `yieldToPage` when 50 ms have passed since the last yield, and counts probe runs, Reference runs and narrowing runs separately. In `wiring/clock.ts`, create the injected `clock` and `yieldToPage` (the only place that may use `performance.now` or `setTimeout`).
     - Report: the design signature `runCheck(deps, rules)` has no check id, and events need one; this task puts `checkId` in `CheckDeps`.
     - Unit tests with a fake clock and fake port: a cached request is not sent twice; a stale check sends nothing; a run while `phase` is loading waits; a second concurrent send throws; a yield happens at 50 ms and not before; counters stay separate.
     - _Requirements: 6.6, 7.3, 8.3, 8.5, 15.3_
 
-  - [ ] 13.5 Add the fake scenario port and sheet functions
+  - [x] 13.5 Add the fake scenario port and sheet functions
     - Create `src/testing/fakeScenarioPort.ts` (`FakeScenarioPort`: answers from an `arbSheetFunction`, logs every request in order, can reject, fail the engine, return cannot-test at a chosen run, or answer late) and add `arbSheetFunction` (a piecewise table over the input slots giving numbers, errors, text or cannot-test, as plain data so it shrinks) to `src/testing/arbRules.ts`.
     - Unit tests: the same request gives the same answer; the log keeps order; each injected failure fires at the chosen run only; a table function shrinks to fewer rows in a hand-made counterexample.
     - _Requirements: 8.3_
@@ -248,7 +248,7 @@ Conventions that apply to every task:
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: all 16 combinations, and random traces: generated sequences of the facts a check can meet (a failed binding, a rejection, a cannot-test result, a break), folded into the four flags of `resolveStatus` by a fold written in the test. This task does not run `checkRule`; it uses only `resolveStatus` and the folded flags. (In the owner's order the held property tests run after group 27, so `checkRule` of group 16 exists by then.) Oracle: a precedence table (Not_Run, Can't test, Broken, Holds); a Not_Run from a rejection outranks anything found before it; each rule has exactly one status. Shrinks to the smallest trace.
 
 - [ ] 14. Narrowing (`src/rules/narrow`)
-  - [ ] 14.1 Implement the Smallness_Order and the best-scenario holder (`src/rules/narrow/smallness.ts`)
+  - [x] 14.1 Implement the Smallness_Order and the best-scenario holder (`src/rules/narrow/smallness.ts`)
     - Create `ScenarioSize`, `OffsetSize`, `compareSmallness(a, b): -1 | 0 | 1` (changed count, then total distance, then the changed indexes compared lexicographically so the earlier cell wins, then `tryOrder`), `compareOffsetSmallness` (R, then distance of X from the load value, then `tryOrder`) and a `Best` holder that keeps the smallest breaking scenario offered to it. Number distance is `abs(value - load)` summed in Rule_Cell_Order. Text and boolean distance is 0 when equal to the load value and 1 otherwise. For the offsetting pair the load values are those of the Reference scenario of X.
     - Unit tests: each criterion decides in turn; ties in earlier fields fall through; text and boolean distance 0 and 1; `Best` keeps the smaller of two offers and the earlier tried on a full tie.
     - _Requirements: 11.2, 11.3, 11.4, 11.5_
@@ -258,7 +258,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 11.2, 11.3, 11.4, 11.5**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: random sizes with ties in each field. Oracle: antisymmetry, transitivity, and 0 only for the same `tryOrder`, by sort-and-check against a lexicographic key. Shrinks to a three-element counterexample.
 
-  - [ ] 14.3 Implement Direction narrowing (`src/rules/narrow/direction.ts`)
+  - [x] 14.3 Implement Direction narrowing (`src/rules/narrow/direction.ts`)
     - Create `findBreakingPair(points)` (the scan of N1 step 1: the first adjacent probed pair in ascending order whose output at the higher value is below the lower's by more than the tolerance, which has the lowest higher value) and `narrowPair(ctx: CheckContext, grid: ResolutionGrid, a: bigint, b: bigint): Promise<NarrowedPair>` by N1: take the member nearest the middle by index, keep `(a, middle)` when it breaks even if `(middle, b)` also breaks, otherwise `(middle, b)`, and repeat until the two are adjacent. If neither half breaks, or the middle output is not a number, stop with the note `pairNotNarrowed` and the narrowest pair known. Stop at the Narrowing_Cap with `capRanOut`. Narrowing runs count against the cap only when actually sent.
     - Unit tests with the fake port and table functions: a clean bisection to adjacent members; both halves breaking keeps the lower; one half breaking; neither breaking gives the note; the cap running out gives the narrowest known pair and the note; a cache hit costs nothing; the number of runs is at most `ceil(log2 gap)`.
     - The design names `findBreakingPair` only in prose (N1 step 1). Report that this task exports it.
@@ -269,17 +269,17 @@ Conventions that apply to every task:
     - **Validates: Requirements 10.2, 10.3, 10.9**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: tables where both halves break, one half breaks, or neither (tolerance effects). Oracle: a separate bisection written over a list. Checks that each step tests `(a, m)` first, the gap at least halves, the loop ends in at most `ceil(log2 g)` steps, and no pair is reported unless it is a Breaking_Pair of values that were run. Shrinks to the smallest gap.
 
-  - [ ] 14.5 Implement shrinking for Bounds, Totals, Resort and non-number Direction breaks (`src/rules/narrow/shrink.ts`)
+  - [x] 14.5 Implement shrinking for Bounds, Totals, Resort and non-number Direction breaks (`src/rules/narrow/shrink.ts`)
     - Create `shrinkScenario(ctx, binding, scenario, judge)` by N2: a reset pass that sets changed slots back to their load values from the last to the first and repeats until a pass keeps nothing; for the Resort_Pattern a swap pass that puts a load row back by swapping two rows and keeps the swap when the scenario still breaks; then a distance pass that bisects each changed numeric slot toward its load value in grid index space with no assumption of monotonicity. Offer every breaking scenario seen to the `Best` holder of task 14.1 and report the holder's scenario. Stop at the Narrowing_Cap with the note `capRanOut`. With `narrowingCap` 0 send nothing and give the note `noNarrowing`.
     - Unit tests with the fake port: a break that needs two of three changed cells; a break that stays after every reset; a Resort break reduced by swaps; a distance bisection that does not assume one crossing; the cap; a cap of 0; text and boolean slots take only the reset pass.
     - _Requirements: 10.6, 11.1, 11.2, 11.6, 11.10, 11.11_
 
-  - [ ] 14.6 Implement shrinking for the Offsetting_Pair_Pattern
+  - [x] 14.6 Implement shrinking for the Offsetting_Pair_Pattern
     - In `shrink.ts`, add `shrinkOffsetting(ctx, binding, pair)` by N3: reduce R at fixed X by bisecting the refund grid index with a virtual index -1 for R equal to 0 that is never run; then reduce X toward the Base_Cell load value by bisecting in the Base_Cell grid index space with truncating division, sending the Reference for a new X first when it is not cached (it counts as a narrowing run); keep the smallest breaking pair under `compareOffsetSmallness` in the `Best` holder; report Base = X, Refund = -R, Rebooking = +R.
     - Unit tests with the fake port: R reduced to the grid minimum; X reduced toward the load value from above and below; a Reference for a new X sent once; the cap running out; a pair that cannot be reduced.
     - _Requirements: 8.5, 11.1, 11.5, 11.6, 11.11_
 
-- [ ] 15. Checkpoint - Comparison and narrowing
+- [x] 15. Checkpoint - Comparison and narrowing
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 

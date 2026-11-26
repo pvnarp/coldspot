@@ -226,7 +226,7 @@ export type Observed =
 
 - `valuesEqual(a, b)`: numbers within the tolerance; text and boolean exactly (letter case counted); errors equal when codes are equal; different kinds unequal; empty equals empty only. Text of zero length is a text value, not `empty`.
 - **Direction.** A pair (lower, higher) breaks when `out(lower) - out(higher) > tolerance`, both numbers. If a probed output is an error, text, boolean or empty, that scenario breaks the rule (Requirement 9, criteria 9 and 10) and the actual value is that value.
-- **Bounds.** Breaks when `out < lower - tolerance` or `out > upper + tolerance`. An output that is not a number (error, text, boolean, empty) breaks, as above.
+- **Bounds.** Breaks when `lower - out > tolerance` or `out - upper > tolerance`. The difference is compared as written, as for Direction, so the tolerance is never rounded away by adding it to a large bound. An output that is not a number (error, text, boolean, empty) breaks, as above.
 - **Totals.** The sum is over the Row_Cells in rule order, an empty Row_Cell counting 0. If any Row_Cell is an error, text or boolean, the scenario breaks, and the expected value reads "not calculable because {Cell_Label} gives {value}" for the first such Row_Cell. A Total_Cell that is an error, text, boolean or empty breaks. Otherwise it breaks when `abs(total - sum) > tolerance`. The expected value is the sum, the actual value is the Total_Cell value.
 - **Unchanged.** Breaks when `valuesEqual(changed, reference)` is false. If the Reference is an error with code C and the changed output is an error with code C, they are equal, so there is no break (Requirement 9, criterion 9, exception).
 - Display never enters a comparison (Requirement 2, criterion 13).
