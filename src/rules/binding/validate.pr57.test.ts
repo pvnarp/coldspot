@@ -121,4 +121,3 @@ describe('PR #57 review round 2: shared parts are disjoint, and a covered entry 
     expect(took).toBeLessThan(1000);
   });
 });
-
