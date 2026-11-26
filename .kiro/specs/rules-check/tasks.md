@@ -360,7 +360,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 12.2, 12.11, 14.4, 19.4, 19.5**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: rules over sheet functions that never break. Oracle: an independent evaluation of every request sent. Checks that Holds comes only with a passed binding, a Baseline_Run and every budgeted probe run, no cannot-test result, no rejection and no break, and that when every scenario is clean no rule is Broken, Can't test or Not_Run. Shrinks to the smallest rule that gets a wrong status.
 
-  - [ ] 17.9 Write property test for Can't test
+  - [x] 17.9 Write property test for Can't test
     - **Property 23: Can't test sends no probes and lists cells in order**
     - **Validates: Requirements 9.4, 12.4, 12.5, 12.7, 12.8, 12.9**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: ports returning cannot-test at a random run and cell (including any Row_Cell, and a result that appears only in a later run). Oracle: the request log and the `CellResult` order. Checks that the status is Can't test, no probe follows a cannot-test Baseline_Run, no break is shown, and the cells and reasons are listed in the order Total_Cell or Watched_Cell then Row_Cells, with the reasons as the Cell_Results give them. Shrinks to the earliest run.
