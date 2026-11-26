@@ -20,6 +20,12 @@ Decided by Claude under the owner's standing go-ahead, Nov 25. The held property
 - **Property 4 covers `noNumberFormats` and both edges of a quoted literal (round 1, blocking 5, should fix 4).** The edges are an empty literal, and a semicolon or quote inside one.
 - **Sheet names with numbers that are not digits (round 1, should fix 3).** The generators in `cellLabel.property.test.ts` and `src/testing/arbRules.ts` now draw `²`, `½` and `Ⅻ`. The 7.3 oracle reads only decimal digits as plain.
 - **The checks were run.** Nine mutants of the code under test were each run against its test, and each failed it. They include the cases Codex named.
+- **Round 2: shared cells are named once (round 2, blocking 1 and 2, should fix 1).** Two shared parts that crossed, such as `B1:B3` and `A2:C2` inside `A1:C3`, named `B2` twice. The validator now makes the shared cells into disjoint rectangles. It takes each row's runs of shared cells, and a run joins the same run in the row above. When the shared cells cover the whole entry, even together, the entry is named with its other reasons. One earlier area that covers the entry ends the lookup, so 20,000 copies of a two-cell entry stay fast. Parts with different reasons come in the reason order, duplicate cell before cell used twice. The four new example tests failed before the fix.
+- **Round 2: the oracle and the generators (round 2, should fix 2 to 5).** The Property 7 oracle now builds the shared cells one by one, independently of the validator's band method. It also refuses an array range with a third corner, and marks the list issue with a flag rather than an empty sheet key. `arbEdgeRule` now:
+  - puts `G2` inside the flipped `G3:G1`;
+  - draws a single input entry near the limit.
+
+  Property 1 keeps its hand-worked table with ordered limits, and again compares generated limits exactly, against an independent Plain_Number reference. The `arbResolvedCell` check now requires a non-ASCII letter, and also checks that `Q\u00b2` is drawn. Three more mutants each failed their test. My own review replaced a third Codex round.
 
 ## 2026-11-26: PR #56 review calls
 
