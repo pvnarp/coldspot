@@ -541,7 +541,7 @@ Conventions that apply to every task:
     - This is the part of Property 32 that waits for the sample sheets. The property test of task 20.3 covers the rest, and in the owner's order it runs after this group, so this task does not depend on it. Create `src/rules/bundled/bundledSamples.test.ts`: each of the four bundled rules passes `validateBinding` against its own sample; each of the four manifest entries is labelled invented test material; the two commission entries carry the Source_Plan description and the date it was read; the planted pair's table has three tiers.
     - _Requirements: 5.7, 18.1, 18.2_
 
-  - [ ] 27.4 Write the sample fact tests
+  - [x] 27.4 Write the sample fact tests
     - Runs only once the sample files of task 22.2 exist. It cannot be run before the sheets are built, and must not be reported as passing until it ran.
     - **Property 34: Sample facts of Requirement 18 (example tests, conditional)**
     - **Validates: Requirements 18.4, 18.5, 18.6, 18.7, 18.8, 18.9, 18.10, 18.11, 18.12, 18.13, 18.14, 18.15, 18.19, 18.20**
