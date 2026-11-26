@@ -381,7 +381,7 @@ Conventions that apply to every task:
     - Unit tests: a rule edited mid-check drops only its result; a replaced workbook ends the Check with no further run; a file open pauses and then resumes on the same workbook (rejected open) or ends the Check (new workbook); an engine failure ends the Check with no partial result and no Holds; a thrown error gives Not_Run, one log record with only the category and code, and the next rule still runs; a marker string in the thrown message never reaches the log.
     - _Requirements: 6.3, 15.1, 15.2, 15.3, 15.4, 15.5, 15.6, 17.4_
 
-  - [ ] 18.3 Write property test for determinism
+  - [x] 18.3 Write property test for determinism
     - **Property 25: A Check is deterministic**
     - **Validates: Requirements 7.10, 19.1**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: rules and fake or in-process engines. Oracle: equality of two runs (equal Rule_Results, and the same ordered request log). Shrinks to the smallest rule list.
