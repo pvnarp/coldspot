@@ -210,7 +210,7 @@ Conventions that apply to every task:
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 13. Comparison, status and the run context (`src/rules/compare`, `src/rules/check`, `src/rules/wiring`)
+- [x] 13. Comparison, status and the run context (`src/rules/compare`, `src/rules/check`, `src/rules/wiring`)
   - [x] 13.1 Implement observed values and equality (`src/rules/compare/observed.ts`)
     - Create `toObserved(result: CellResult): Observed | 'cannotTest'` and `valuesEqual(a: Observed, b: Observed): boolean`. Numbers are equal when `Math.abs(a - b) <= EQUALITY_TOLERANCE`. Text and booleans compare exactly with letter case counted. Errors are equal when codes are equal. Different kinds are unequal, an empty value equals only an empty value, and zero-length text is text, not empty. A cannot-test result never becomes an `Observed`. Re-export `Observed` from `types.ts`.
     - Unit tests: a difference of exactly 0.000001 is equal and 0.0000011 is not; `"a"` against `"A"`; `true` against `1`; empty against `""`; two `#N/A` errors; `#N/A` against `#DIV/0!`; a cannot-test result maps to `'cannotTest'`.
@@ -242,7 +242,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8, 9.9, 9.10, 13.8**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: values near the tolerance, every kind, rows with empties and errors. Oracle: a reference judge written separately in the test (tolerance 0.000001 inclusive, exact text and booleans, equal error codes equal, different kinds unequal, error or non-number outputs break Direction, Bounds and Totals, an Unchanged Reference error with the same code does not break, an empty Row_Cell counts 0, the first non-number Row_Cell is named). Checks that a cannot-test value is never used in a comparison; that the rule then becomes Can't test is also checked in Property 23. Shrinks to the smallest values.
 
-  - [ ] 13.7 Write property test for status precedence
+  - [x] 13.7 Write property test for status precedence
     - **Property 21: Status precedence**
     - **Validates: Requirements 12.1, 12.6, 12.12, 12.13, 12.14**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: all 16 combinations, and random traces: generated sequences of the facts a check can meet (a failed binding, a rejection, a cannot-test result, a break), folded into the four flags of `resolveStatus` by a fold written in the test. This task does not run `checkRule`; it uses only `resolveStatus` and the folded flags. (In the owner's order the held property tests run after group 27, so `checkRule` of group 16 exists by then.) Oracle: a precedence table (Not_Run, Can't test, Broken, Holds); a Not_Run from a rejection outranks anything found before it; each rule has exactly one status. Shrinks to the smallest trace.
