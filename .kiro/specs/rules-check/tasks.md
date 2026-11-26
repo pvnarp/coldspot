@@ -93,7 +93,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 2.2, 2.7**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: random names and addresses, lists of 1 to 6 labels. Oracle: the round trip `parseCellLabel(cellLabel(c))` equals `c`, and a string reference for joining. Shrinks to the shortest name or list.
 
-- [ ] 6. Number display (`src/rules/number`)
+- [x] 6. Number display (`src/rules/number`)
   - [x] 6.1 Implement Plain_Number (`src/rules/number/plain.ts`)
     - Create `formatPlainNumber(n: number): string` and `roundDecimalString(text: string, decimals: number): string` by the six steps of the design's "Plain_Number": shortest decimal text of the magnitude, exponent forms expanded by string moves, round half away from zero at six decimals, at least two decimals with trailing zeros beyond the second removed, thousands grouping, hyphen-minus only when the rounded text is not all zeros.
     - Unit tests: 10052.89 reads `10,052.89`; 2.5 reads `2.50`; 0.1234567 reads `0.123457`; 1.2300004 reads `1.23`; -5000000 reads `-5,000,000.00`; -0.0000004 reads `0.00`; 1e-7; 1.5e21; a tie at the seventh decimal; 999999.9999995 carries into the integer part; 0 and -0.
@@ -111,7 +111,7 @@ Conventions that apply to every task:
     - Unit tests: each grammar case; `0.00`, `#,##0`, `$#,##0.00`, `0.0%`, `"EUR "0.00`; each rejected form falls back to the Plain_Number; `General`, `general`, `` and `undefined`; negative and rounded-to-zero values; `noNumberFormats.formatOf` for any cell.
     - _Requirements: 2.12, 2.14, 2.18_
 
-  - [ ] 6.4 Write property test for number formats
+  - [x] 6.4 Write property test for number formats
     - **Property 4: Formats apply only when supported**
     - **Validates: Requirements 2.12, 2.14, 2.15, 2.16, 2.17, 2.18**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: format codes from the grammar plus near misses (`;`, `[Red]`, `@`, `0.0000000`), and numbers. Oracle: a reference formatter that uses the Property 3 `bigint` reference. Shrinks to the shortest code. This test covers parsing, applying and the fallback. Which cell's format a displayed value takes (2.15 to 2.17) is also checked in Property 28 (task 20.5).
