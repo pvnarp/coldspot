@@ -3,6 +3,16 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: PR #60 round 2 calls
+
+Decided by Claude under the owner's standing go-ahead, Nov 25. Round 2 found no production fault; the `shrink.ts` change was judged correct on the `checkRule` path.
+
+- **Offsetting counts (blocking 1).** Properties 11 and 22 now walk the required pairs as Decision R7 "Counting" does and require the exact count whenever the draw order cannot change it. A new case over several base and refund ranges cuts the full-budget order where the walk stops; it assumes a smaller budget's stream is a prefix of the full one, which every case shows.
+- **Cap boundary (blocking 2).** Property 18 compares every Direction result with its own bisection of the logged probe pair, counts probe runs from the grid and budget instead of `scenariosTried`, and pins grid 0 to 16, load 8, budget 2, cap 2 at (14,16) with `capRanOut`.
+- **Should fix 1 to 6.** Offsetting cells are read by sheet and address. The exact-count cutoff follows Decision R7 (what remains after the required Probes). Property 24 counts Direction probe runs from the grid, and its matching-error check counts only real comparisons. Every changed run in Property 12 needs an earlier Reference at its X. Seed-dependent coverage counters became fixed cases. Property 23 generates reasons in spec 1's order (Requirement 9, criterion 2).
+- **Correction to the round 1 entry.** It said Property 24 covers the Unchanged patterns' caps. It does not check their cap note or narrowing count; that stays an open gap, listed under Follow-ups.
+- **Mutants.** Six round 2 mutants each failed a test. One (a new X that does not fit is skipped instead of stopping) first survived, because the round 2 fixed case used its whole draw allowance on required pairs; the several-range case now catches it.
+
 ## 2026-11-26: PR #60 review calls
 
 Decided by Claude under the owner's standing go-ahead, Nov 25.
