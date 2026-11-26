@@ -602,7 +602,7 @@ Conventions that apply to every task:
     - Do not report this as passing until it has run in the image of task 2. Only Chromium is covered.
     - _Requirements: 16.9, 16.10_
 
-  - [ ] 25.3 Write the no-network-request test
+  - [x] 25.3 Write the no-network-request test
     - Create `e2e/no-network.spec.ts`: open the marker workbook through the harness, run scenarios, and assert that every request from the page and from both workers is same-origin and on the allowed list (the built files and the fixed sample path), and that no URL, header or body holds a marker.
     - Do not report this as passing until it has run in the image of task 2.
     - _Requirements: 16.1, 16.2, 16.7, 16.11, 5.3_
