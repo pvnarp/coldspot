@@ -3,6 +3,24 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: PR #57 review calls
+
+Decided by Claude under the owner's standing go-ahead, Nov 25. The held property tests run headless through kiro-cli, as spec 1's did, and go in one pull request per checkpoint section.
+
+- **A validator bug: every shared part is named (round 1, blocking 1).** An entry that is not expanded, for example `Gone!A1:A3` after `Gone!A1` and `Gone!A3`, was named for its first shared part only, so `Gone!A3` went unnamed. Requirement 4, criterion 10 names the cell. `src/rules/binding/validate.ts` now names each shared part. A part inside another part is left out, and the parts are in row then column order. This bug was in main before this pull request. Its example test (`validate.pr57.test.ts`) and the new edge property both failed before the fix.
+- **The Property 7 oracle covers what it left out (round 1, blocking 2, should fix 1 and 2).** The oracle in Kiro's `validate.property.test.ts` now covers:
+  - lists over 1,000 cells, and Sort_Blocks of one cell or over 1,000;
+  - shared parts, and addresses in any letter case with `$`;
+  - array ranges written bottom corner first;
+  - the whole resolved binding, compared field by field.
+
+  A new generator in the file draws these shapes. Kiro's four properties are kept, and one assertion is stricter: an issue must have a reason.
+- **Property 1 no longer uses the formatter it checks (round 1, blocking 3).** The Bounds limits come from a table worked by hand from Requirement 2. The format source gives the Watched_Cell its own code and every other cell a decoy.
+- **Property 6 covers where ranges are allowed and the whole-list cap (round 1, blocking 4).** These go through `validateBinding`, since `expandRange` has no parameter context.
+- **Property 4 covers `noNumberFormats` and both edges of a quoted literal (round 1, blocking 5, should fix 4).** The edges are an empty literal, and a semicolon or quote inside one.
+- **Sheet names with numbers that are not digits (round 1, should fix 3).** The generators in `cellLabel.property.test.ts` and `src/testing/arbRules.ts` now draw `²`, `½` and `Ⅻ`. The 7.3 oracle reads only decimal digits as plain.
+- **The checks were run.** Nine mutants of the code under test were each run against its test, and each failed it. They include the cases Codex named.
+
 ## 2026-11-26: PR #56 review calls
 
 Decided by Claude under the owner's standing go-ahead, Nov 25.
