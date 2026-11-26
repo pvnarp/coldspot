@@ -345,7 +345,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 10.1, 10.4, 10.7, 10.8, 10.10, 19.3**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: grids and piecewise tables as sheet functions (data, so they shrink). Oracle: re-run through the fake port. Checks that the rule is Broken, the reported `raised` and `from` are adjacent grid members unless a note applies, the pair comes from narrowing the lowest-higher-value pair, and re-running both values gives the output at `raised` below the output at `from` by more than the tolerance. Shrinks to the smallest table and grid.
 
-  - [ ] 17.6 Write property test for caps and notes
+  - [x] 17.6 Write property test for caps and notes
     - **Property 18: Caps and notes**
     - **Validates: Requirements 10.5, 10.11, 11.6, 11.10, 11.11, 13.12**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: caps 0 to 30, rules that need more or fewer runs. Oracle: a run counter and the exact note strings. Checks that narrowing sends at most `cap` runs, a cap of 0 sends none and gives "No narrowing was performed.", a cap that runs out gives "Narrowing stopped before it finished. The limit on narrowing scenarios was used up." with the narrowest pair or scenario known, and a finished narrowing has no note except the stuck-pair note. Shrinks to the smallest cap that shows the fault.
