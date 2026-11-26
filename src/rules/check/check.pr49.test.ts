@@ -231,7 +231,8 @@ describe('PR #49 review round 1, should fix 5: tests that pin what they name', (
     const asked: [RuleId, number][] = [];
     await runCheck(deps({ isCurrent: (id, rev) => { asked.push([id, rev]); return true; } }), [rule(1, direction, 4), rule(2, direction, 9)]);
     expect(asked.length).toBeGreaterThan(2);
-    expect(asked.every(([id, rev]) => (id === 1 ? rev === 4 : rev === 9))).toBe(true);
+    // Both rules are asked about, each only with its own revision (round 2, should fix 5).
+    expect([...new Set(asked.map(([id, rev]) => `${id}@${rev}`))].sort()).toEqual(['1@4', '2@9']);
   });
 
   it('lists a cannot-test Total_Cell first and keeps each cell\'s reasons in engine order', async () => {
@@ -296,9 +297,15 @@ describe('PR #49 review round 1, should fix 5: tests that pin what they name', (
       const port = new FakeScenarioPort({ fn: breaksFrom3 });
       const result = await checkRule(deps({ port }), rule(1, offsetting));
       expect(result).toMatchObject({ status: 'broken', broken: { inputs: [{ value: 3 }, { value: -1 }, { value: 1 }] } });
-      const zero = asked.filter(([s]) => s.endsWith(',0,0'));
-      expect(new Set(zero.map(([s]) => s)).size).toBe(zero.length);
-      expect(asked.filter(([s, p]) => p === 'probe' && s.endsWith(',0,0'))).toEqual([]);
+      // Each Reference once, with its purpose: a Reference run at a probed X, a narrowing run at a
+      // narrowing X (Decision R7, "Counting"; round 2, should fix 5).
+      expect(asked.filter(([s]) => s.endsWith(',0,0'))).toEqual([
+        ['1,0,0', 'reference'],
+        ['0,0,0', 'reference'],
+        ['4,0,0', 'reference'],
+        ['2,0,0', 'narrowing'],
+        ['3,0,0', 'narrowing'],
+      ]);
     });
 
     it('sends one more changed run at a cached X when exactly one run of budget remains', async () => {
@@ -307,5 +314,118 @@ describe('PR #49 review round 1, should fix 5: tests that pin what they name', (
       expect(port.log.map(shape)).toEqual(['none', '1,0,0', '1,-1,1', '1,-2,2']);
       expect(result).toMatchObject({ status: 'holds', scenariosTried: 4 });
     });
+  });
+});
+
+describe('PR #49 review round 2', () => {
+  it('blocking 1: drops the internal Not_Run of a rule edited before its exception', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let revision = 1;
+    const port: ScenarioPort = {
+      run: () => {
+        revision = 2;
+        return Promise.reject(new Error('boom'));
+      },
+    };
+    const events: CheckEvent[] = [];
+    const end = await runCheck(deps({ port, isCurrent: (_id, rev) => rev === revision, report: (e) => events.push(e) }), [rule(1)]);
+    expect(end).toBe('finished');
+    expect(events.some((e) => e.type === 'ruleChecked')).toBe(false);
+  });
+
+  it('blocking 1: reports nothing but checkEnded when the Check ended before the exception', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let checkCurrent = true;
+    const port: ScenarioPort = {
+      run: () => {
+        checkCurrent = false;
+        return Promise.reject(new Error('boom'));
+      },
+    };
+    const events: CheckEvent[] = [];
+    const end = await runCheck(deps({ port, isCheckCurrent: () => checkCurrent, report: (e) => events.push(e) }), [rule(1), rule(2)]);
+    expect(end).toBe('stale');
+    expect(events.map((e) => e.type)).toEqual(['ruleStarted', 'checkEnded']);
+  });
+
+  it('blocking 2: a throwing isCheckCurrent ends the Check with checkEnded and one fault record', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const port = new FakeScenarioPort({ fn: clean });
+    const events: CheckEvent[] = [];
+    const pending = runCheck(
+      deps({ port, isCheckCurrent: () => { throw new Error('store'); }, report: (e) => events.push(e) }),
+      [rule(1), rule(2)],
+    );
+    await expect(pending).resolves.toBe('stale');
+    expect(port.log).toHaveLength(0);
+    expect(events.map((e) => e.type)).toEqual(['checkEnded']);
+    expect(errors).toHaveBeenCalledTimes(1);
+  });
+
+  it('blocking 3: a run the port took and then rejected counts toward Scenarios_Tried', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const fake = new FakeScenarioPort({ fn: clean });
+    const port: ScenarioPort = {
+      run: (request) => {
+        const sent = fake.run(request);
+        return fake.log.length === 3 ? sent.then(() => Promise.reject(new Error('boom'))) : sent;
+      },
+    };
+    const events: CheckEvent[] = [];
+    await runCheck(deps({ port, report: (e) => events.push(e) }), [rule(1)]);
+    expect(fake.log).toHaveLength(3);
+    expect(resultOf(events, 1)).toMatchObject({ status: 'notRun', notRun: { internal: true }, scenariosTried: 3 });
+  });
+
+  it('should fix 1: yields while it passes over rules that are no longer current', async () => {
+    let now = 0;
+    let yields = 0;
+    await runCheck(
+      deps({ isCurrent: () => false, clock: () => (now += 30), yieldToPage: () => { yields += 1; return Promise.resolve(); } }),
+      Array.from({ length: 10 }, (_, i) => rule(i + 1)),
+    );
+    expect(yields).toBeGreaterThan(0);
+  });
+
+  it('should fix 2: gives the page a turn when untilNotLoading settles but loading goes on, and pauses once', async () => {
+    // The open ends after the third wait. The first two waits settle at once while it goes on.
+    let waits = 0;
+    let yields = 0;
+    const events: CheckEvent[] = [];
+    const port = new FakeScenarioPort({ fn: clean });
+    const end = await runCheck(
+      deps({
+        port,
+        config: { probeBudget: 0, narrowingCap: 0 },
+        isLoading: () => waits < 3,
+        untilNotLoading: () => {
+          waits += 1;
+          return Promise.resolve();
+        },
+        yieldToPage: () => { yields += 1; return Promise.resolve(); },
+        report: (e) => events.push(e),
+      }),
+      [rule(1)],
+    );
+    expect(end).toBe('finished');
+    expect(port.log).toHaveLength(1);
+    expect(yields).toBe(2);
+    expect(events.flatMap((e) => (e.type === 'checkPaused' ? [e.paused] : []))).toEqual([true, false]);
+  });
+
+  it('should fix 3: a reporter that throws on checkEnded cannot turn an engine failure into finished', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const port = new FakeScenarioPort({ fn: clean, engineFailAt: 1 });
+    const end = await runCheck(
+      deps({ port, report: (e) => { if (e.type === 'checkEnded') throw new Error('store'); } }),
+      [rule(1), rule(2)],
+    );
+    expect(end).toBe('engineFailed');
+    expect(port.log).toHaveLength(1);
+  });
+
+  it('should fix 4: checkRule answers stale for a Check that ended, even for a failed binding', async () => {
+    const result = await checkRule(deps({ isCheckCurrent: () => false }), rule(1, missingSheet));
+    expect(result).toBe('stale');
   });
 });

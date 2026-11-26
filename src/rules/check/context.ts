@@ -187,10 +187,19 @@ export class CheckContext {
       while (this.deps.isLoading()) {
         await this.deps.untilNotLoading();
         if (!this.current()) return { kind: 'stale' };
+        // The wait settled but the open goes on: give the page a turn, so a waiter that settles at
+        // once cannot starve the event that ends the open (PR #49 review round 2, should fix 2).
+        if (this.deps.isLoading()) {
+          await this.deps.yieldToPage();
+          if (!this.current()) return { kind: 'stale' };
+        }
       }
 
-      const result = await this.deps.port.run(request);
+      // A run counts once the port has taken it, even when its answer then fails (Requirement 6,
+      // Decision R7 "Counting"; round 2, blocking 3). A port that throws before taking it sent nothing.
+      const sending = this.deps.port.run(request);
       this.counts[purpose] += 1;
+      const result = await sending;
       if (result.kind === 'engineFailed') return { kind: 'engineFailed' };
 
       const now = this.deps.clock();

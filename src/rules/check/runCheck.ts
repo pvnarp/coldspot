@@ -13,14 +13,19 @@
 //   rule of the list is current any more", which also ended a Check whose only rule was edited.
 // - Pause. While a file opens, `send` waits on `untilNotLoading` and reads `isLoading` again after
 //   each wait (blocking 2). This module wraps `untilNotLoading` so the wait is reported as
-//   `checkPaused` true, then false once nothing is loading. `send` calls it only while `isLoading`
-//   is true, so a ready workbook never shows a pause (should fix 3).
+//   `checkPaused` true, then false when the next run is posted. `send` calls it only while `isLoading`
+//   is true, so a ready workbook never shows a pause (should fix 3). A pause is reported once, however
+//   many waits it takes (round 2, should fix 2).
 // - Engine failure. The Check ends with `engineFailed` and the failing rule reports no result.
 // - Exceptions. An unexpected exception anywhere in a rule's turn gives the rule Not_Run with
 //   `{ internal: true }` and the Scenarios_Tried of the runs it sent, one `logFault` record of the
-//   category and code only, and the Check goes on (blocking 1, should fix 4). This is the only
-//   `safeLog` call site in `src/rules`. The error object is never read, so its text cannot reach
-//   the log or a result.
+//   category and code only, and the Check goes on (blocking 1, should fix 4). The result is reported
+//   only when the rule and the Check are still current (round 2, blocking 1). Outside a rule's turn,
+//   an exception from `isCheckCurrent` or `isCurrent` reads as "not current", one from `report` is
+//   dropped, and one from `clock` or `yieldToPage` skips that yield, each with one `logFault`
+//   record, so `checkEnded` is always reported and its end is never changed (round 2, blocking 2
+//   and should fix 3). This is the only `safeLog` call site in `src/rules`. The error object is
+//   never read, so its text cannot reach the log or a result.
 // - Late reports. Nothing is reported after `checkEnded`.
 // - Yielding between rules. A rule that sends nothing never reaches the yield in `send`, so the
 //   Check also yields between rules when YIELD_INTERVAL_MS has passed (should fix 2).
@@ -45,54 +50,110 @@ export async function runCheck(deps: CheckDeps, rules: readonly Rule[]): Promise
   const list = [...rules];
   const { checkId } = deps;
   let ended = false;
+  let paused = false;
+
+  const fault = (): void => {
+    logFault({ category: 'rules', code: 'rules_exception' });
+  };
 
   const report = (event: CheckEvent): void => {
     if (ended) return;
     if (event.type === 'checkEnded') ended = true;
-    deps.report(event);
+    try {
+      deps.report(event);
+    } catch {
+      fault();
+    }
+  };
+
+  // Freshness read outside a rule's turn. An exception reads as "not current".
+  const checkCurrent = (): boolean => {
+    try {
+      return deps.isCheckCurrent();
+    } catch {
+      fault();
+      return false;
+    }
+  };
+  const ruleCurrent = (rule: Rule): boolean => {
+    try {
+      return deps.isCurrent(rule.id, rule.revision);
+    } catch {
+      fault();
+      return false;
+    }
   };
 
   const untilNotLoading = async (): Promise<void> => {
-    report({ type: 'checkPaused', checkId, paused: true });
+    if (!paused) {
+      paused = true;
+      report({ type: 'checkPaused', checkId, paused: true });
+    }
     await deps.untilNotLoading();
-    if (!deps.isLoading() && deps.isCheckCurrent()) report({ type: 'checkPaused', checkId, paused: false });
   };
 
-  const inner: CheckDeps = { ...deps, report, untilNotLoading };
+  // The Check goes on when its next run is posted, so the resume is reported right then. `send`
+  // posts only after it read `isLoading` false and the Check current, and a Check that ends while
+  // paused reports no resume (round 2, should fix 2).
+  const port: CheckDeps['port'] = {
+    run: (request) => {
+      if (paused) {
+        paused = false;
+        report({ type: 'checkPaused', checkId, paused: false });
+      }
+      return deps.port.run(request);
+    },
+  };
+
+  const inner: CheckDeps = { ...deps, port, report, untilNotLoading };
 
   const finish = (end: CheckEnd): CheckEnd => {
     report({ type: 'checkEnded', checkId });
     return end;
   };
 
-  let lastYield = deps.clock();
-
-  for (const rule of list) {
-    if (!deps.isCheckCurrent()) return finish('stale');
-    let counts: Readonly<RunCounts> | undefined;
-    let result: Awaited<ReturnType<typeof checkRule>>;
+  let lastYield = 0;
+  try {
+    lastYield = deps.clock();
+  } catch {
+    fault();
+  }
+  const yieldIfDue = async (): Promise<void> => {
     try {
-      if (!deps.isCurrent(rule.id, rule.revision)) continue;
+      if (deps.clock() - lastYield >= YIELD_INTERVAL_MS) {
+        await deps.yieldToPage();
+        lastYield = deps.clock();
+      }
+    } catch {
+      fault();
+    }
+  };
+
+  // One rule's turn. Every exception in it stays in it.
+  const turn = async (rule: Rule): ReturnType<typeof checkRule> => {
+    let counts: Readonly<RunCounts> | undefined;
+    try {
+      if (!deps.isCurrent(rule.id, rule.revision)) return 'stale';
       report({ type: 'ruleStarted', checkId, id: rule.id });
-      result = await checkRule(inner, rule, (c) => {
+      return await checkRule(inner, rule, (c) => {
         counts = c;
       });
-      if (result === 'engineFailed') return finish('engineFailed');
-      if (!deps.isCheckCurrent()) return finish('stale');
-      if (result !== 'stale' && !deps.isCurrent(rule.id, rule.revision)) result = 'stale';
     } catch {
-      logFault({ category: 'rules', code: 'rules_exception' });
-      result = internalResult(rule, counts);
+      fault();
+      return internalResult(rule, counts);
     }
-    if (result !== 'stale') {
+  };
+
+  for (const rule of list) {
+    if (!checkCurrent()) return finish('stale');
+    const result = await turn(rule);
+    if (result === 'engineFailed') return finish('engineFailed');
+    if (!checkCurrent()) return finish('stale');
+    if (result !== 'stale' && ruleCurrent(rule)) {
       report({ type: 'ruleChecked', checkId, id: rule.id, revision: rule.revision, result });
     }
-
-    if (deps.clock() - lastYield >= YIELD_INTERVAL_MS) {
-      await deps.yieldToPage();
-      lastYield = deps.clock();
-    }
+    await yieldIfDue();
   }
-  if (!deps.isCheckCurrent()) return finish('stale');
+  if (!checkCurrent()) return finish('stale');
   return finish('finished');
 }

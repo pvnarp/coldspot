@@ -93,7 +93,7 @@ export async function checkRule(
   observe?: (counts: Readonly<RunCounts>) => void,
 ): Promise<RuleResult | 'stale' | 'engineFailed'> {
   const result = await checkRuleSteps(deps, rule, observe);
-  if (typeof result === 'object' && !deps.isCurrent(rule.id, rule.revision)) return 'stale';
+  if (typeof result === 'object' && !(deps.isCheckCurrent() && deps.isCurrent(rule.id, rule.revision))) return 'stale';
   return result;
 }
 
@@ -102,7 +102,8 @@ async function checkRuleSteps(
   rule: Rule,
   observe: ((counts: Readonly<RunCounts>) => void) | undefined,
 ): Promise<RuleResult | 'stale' | 'engineFailed'> {
-  if (!deps.isCurrent(rule.id, rule.revision)) return 'stale';
+  // The Check itself first, so a failed binding of an ended Check is stale too (round 2, should fix 4).
+  if (!deps.isCheckCurrent() || !deps.isCurrent(rule.id, rule.revision)) return 'stale';
 
   const base = { ruleId: rule.id, revision: rule.revision };
 
