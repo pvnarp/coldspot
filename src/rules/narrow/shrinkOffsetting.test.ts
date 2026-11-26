@@ -98,10 +98,16 @@ describe('shrinkOffsetting: reducing R', () => {
 
   it('never runs R equal to 0 as a changed run', async () => {
     const { ctx, port } = setup(table(() => 1));
-    await shrinkOffsetting(ctx, binding(100), { x: 100, r: 50, judgement: startJudgement });
+    const result = await shrinkOffsetting(ctx, binding(100), { x: 100, r: 50, judgement: startJudgement });
     const changed = port.log.filter((q) => valueOf(q, 'C1') !== 0);
     expect(changed.length).toBeGreaterThan(0);
     expect(changed.every((q) => (valueOf(q, 'C1') as number) >= 1)).toBe(true);
+    // A changed run with R 0 is the same request as the Reference, so filtering cannot see one. Each
+    // R 0 request must be a Reference sent once for its X, and the smallest R found is the grid
+    // minimum 1 (PR #48 review round 1, should fix 6).
+    const references = port.log.filter((q) => valueOf(q, 'C1') === 0).map((q) => valueOf(q, 'A1'));
+    expect(new Set(references).size).toBe(references.length);
+    expect(result).toMatchObject({ kind: 'shrunk', r: 1 });
   });
 });
 
@@ -134,7 +140,10 @@ describe('shrinkOffsetting: the cap and pairs that cannot be reduced', () => {
     const { ctx, port } = setup(table(() => 1), { ...defaultCheckConfig, narrowingCap: 2 });
     const result = await shrinkOffsetting(ctx, binding(100), { x: 100, r: 50, judgement: startJudgement });
     expect(port.log.length).toBe(2);
-    expect(result).toMatchObject({ kind: 'shrunk', note: 'capRanOut' });
+    // The two runs are the Reference at X 100 and the changed run at R 25, the first midpoint, which
+    // breaks (PR #48 review round 1, should fix 6: the first version did not check the pair).
+    expect(result).toMatchObject({ kind: 'shrunk', x: 100, r: 25, note: 'capRanOut' });
+    expect(port.log.map((q) => valueOf(q, 'C1'))).toEqual([0, 25]);
   });
 
   it('sends nothing and gives noNarrowing when the cap is 0', async () => {
@@ -163,6 +172,6 @@ describe('shrinkOffsetting: the cap and pairs that cannot be reduced', () => {
     const { ctx: base } = setup(table(() => 1));
     const ctx = new CheckContext({ ...base.deps, port }, 1, 1);
     const result = await shrinkOffsetting(ctx, binding(100), { x: 100, r: 50, judgement: startJudgement });
-    expect(result).toEqual({ kind: 'cannotTest' });
+    expect(result).toEqual({ kind: 'cannotTest', cells: [{ cell: { sheet: 'S', address: 'D1' }, reasons: [{ type: 'unparsable' }] }] });
   });
 });

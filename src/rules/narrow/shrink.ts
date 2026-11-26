@@ -12,10 +12,11 @@ import type { CellResult, OutputCell } from '../../model/results';
 import type { CheckContext, SendResult } from '../check/context';
 import { judgeUnchanged } from '../compare/judge';
 import type { Judgement } from '../compare/judge';
-import { toObserved } from '../compare/observed';
+import { cannotTestCells, toObserved } from '../compare/observed';
 import { buildGrid, buildRefundGrid } from '../probe/grid';
 import { toRequest } from '../probe/plan';
 import type {
+  CantTestDetail,
   NotNarrowedNote,
   Observed,
   ResolvedBinding,
@@ -23,7 +24,7 @@ import type {
   Scenario,
   Slot,
 } from '../types';
-import { Best, compareOffsetSmallness, compareSmallness } from './smallness';
+import { Best, compareOffsetSmallness, compareSmallness, scaledDistance } from './smallness';
 import type { OffsetSize, ScenarioSize } from './smallness';
 
 /** A rule kind that this module shrinks. The Offsetting_Pair_Pattern has its own search (N3). */
@@ -44,7 +45,7 @@ export interface ScenarioJudge {
 export type ShrunkScenario =
   | { kind: 'shrunk'; scenario: Scenario; judgement: BrokenJudgement; note?: NotNarrowedNote }
   | { kind: 'rejected'; rejection: ScenarioRejection }
-  | { kind: 'cannotTest' }
+  | { kind: 'cannotTest'; cells: CantTestDetail['cells'] }
   | { kind: 'engineFailed' }
   | { kind: 'stale' };
 
@@ -60,15 +61,23 @@ type Seen = { broken: true; judgement: BrokenJudgement; order: number } | { brok
 
 function sizeOf(slots: readonly Slot[], ref: readonly Slot[], tryOrder: number): ScenarioSize {
   const changedIndexes: number[] = [];
+  const pairs: [number, number][] = [];
   let totalDistance = 0;
   slots.forEach((value, i) => {
     const load = ref[i];
     if (value === load) return;
     changedIndexes.push(i);
-    totalDistance +=
-      typeof value === 'number' && typeof load === 'number' ? Math.abs(value - load) : 1;
+    if (typeof value === 'number' && typeof load === 'number') {
+      totalDistance += Math.abs(value - load);
+      pairs.push([value, load]);
+    } else {
+      // A text or boolean slot adds 1, so its scaled distance is the scaled distance of 1 from 0.
+      totalDistance += 1;
+      pairs.push([1, 0]);
+    }
   });
-  return { changedCount: changedIndexes.length, totalDistance, changedIndexes, tryOrder };
+  const size: ScenarioSize = { changedCount: changedIndexes.length, totalDistance, changedIndexes, tryOrder };
+  return Number.isFinite(totalDistance) ? size : { ...size, totalDistanceScaled: scaledDistance(pairs) };
 }
 
 function inputsOf(binding: ShrinkBinding): readonly ResolvedInput[] {
@@ -124,8 +133,9 @@ export async function shrinkScenario(
     const key = JSON.stringify(slots);
     const known = seen.get(key);
     if (known !== undefined) return known.broken;
-    if (ctx.counts.narrowing >= cap) throw new Stop({ kind: 'cap' });
     const request = toRequest(binding, { slots, ref }, judge.outputs);
+    // A cache hit costs nothing, even when the cap is used (PR #48 review round 1, blocking 5).
+    if (!ctx.isCached(request) && ctx.counts.narrowing >= cap) throw new Stop({ kind: 'cap' });
     const sent: SendResult = await ctx.send(request, 'narrowing');
     switch (sent.kind) {
       case 'stale':
@@ -138,7 +148,9 @@ export async function shrinkScenario(
         break;
     }
     const verdict = judge.judge(sent.outcome.results);
-    if (verdict === 'cannotTest') throw new Stop({ kind: 'cannotTest' });
+    if (verdict === 'cannotTest') {
+      throw new Stop({ kind: 'cannotTest', cells: cannotTestCells(judge.outputs, sent.outcome.results) });
+    }
     const order = nextOrder;
     nextOrder += 1;
     if (!verdict.broken) {
@@ -308,7 +320,7 @@ export type ShrunkOffset =
       note?: NotNarrowedNote;
     }
   | { kind: 'rejected'; rejection: ScenarioRejection }
-  | { kind: 'cannotTest' }
+  | { kind: 'cannotTest'; cells: CantTestDetail['cells'] }
   | { kind: 'engineFailed' }
   | { kind: 'stale' };
 
@@ -367,11 +379,16 @@ export async function shrinkOffsetting(
   const references = new Map<number, Observed>();
   let nextOrder = 1;
   seen.set(JSON.stringify([pair.x, pair.r]), true);
-  best.offer(pair, { r: pair.r, xDistance: Math.abs(pair.x - loadBase), tryOrder: 0 });
+  const offsetSize = (x: number, r: number, tryOrder: number): OffsetSize => {
+    const xDistance = Math.abs(x - loadBase);
+    const size: OffsetSize = { r, xDistance, tryOrder };
+    return Number.isFinite(xDistance) ? size : { ...size, xDistanceScaled: scaledDistance([[x, loadBase]]) };
+  };
+  best.offer(pair, offsetSize(pair.x, pair.r, 0));
 
   /** Sends one request. Throws `OffsetStop` when the search must end. */
   const sendOne = async (request: ReturnType<typeof toRequest>): Promise<Observed> => {
-    if (ctx.counts.narrowing >= cap) throw new OffsetStop({ kind: 'cap' });
+    if (!ctx.isCached(request) && ctx.counts.narrowing >= cap) throw new OffsetStop({ kind: 'cap' });
     const sent: SendResult = await ctx.send(request, 'narrowing');
     switch (sent.kind) {
       case 'stale':
@@ -386,7 +403,9 @@ export async function shrinkOffsetting(
     const first = sent.outcome.results[0];
     if (first === undefined) throw new RangeError('The answer has no result for the watched cell');
     const observed = toObserved(first);
-    if (observed === 'cannotTest') throw new OffsetStop({ kind: 'cannotTest' });
+    if (observed === 'cannotTest') {
+      throw new OffsetStop({ kind: 'cannotTest', cells: cannotTestCells(outputs, sent.outcome.results) });
+    }
     return observed;
   };
 
@@ -415,7 +434,7 @@ export async function shrinkOffsetting(
     seen.set(key, true);
     best.offer(
       { x, r, judgement: verdict },
-      { r, xDistance: Math.abs(x - loadBase), tryOrder: order },
+      offsetSize(x, r, order),
     );
     return true;
   };

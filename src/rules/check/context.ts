@@ -40,10 +40,15 @@ export interface CheckDeps {
 
 export type CheckEnd = 'finished' | 'stale' | 'engineFailed';
 
-/** Why a run is sent: a Probe, a Reference run, or a narrowing step. Each has its own counter. */
-export type RunPurpose = 'probe' | 'reference' | 'narrowing';
+/**
+ * Why a run is sent: the Baseline_Run, a Probe, a Reference run, or a narrowing step. Each has its
+ * own counter, so the controller counts the Baseline_Run once in Scenarios_Tried and in neither
+ * budget (design Decision R7, "Counting"; PR #48 review round 1, blocking 4).
+ */
+export type RunPurpose = 'baseline' | 'probe' | 'reference' | 'narrowing';
 
 export interface RunCounts {
+  baseline: number;
   probe: number;
   reference: number;
   narrowing: number;
@@ -64,9 +69,11 @@ type CachedResult = Extract<PortResult, { kind: 'outcome' | 'rejected' }>;
 /**
  * Remembers each answered request. The key is the assignments sorted by sheet and address, then the
  * outputs in the order asked. Outputs are not sorted, because the answer lists results in that order.
+ * A rejection names positions in the request, so it is replayed only for the same assignments in the
+ * same order; another order is sent again (PR #48 review round 1, should fix 5).
  */
 export class RunCache {
-  private readonly entries = new Map<string, CachedResult>();
+  private readonly entries = new Map<string, { result: CachedResult; exact: string }>();
 
   static keyOf(request: ScenarioRequest): string {
     const inputs = request.inputs
@@ -76,12 +83,19 @@ export class RunCache {
     return JSON.stringify([inputs, outputs]);
   }
 
+  private static exactKeyOf(request: ScenarioRequest): string {
+    return JSON.stringify(request.inputs.map((a) => [a.sheet, a.address, typeof a.value, String(a.value)]));
+  }
+
   get(request: ScenarioRequest): CachedResult | undefined {
-    return this.entries.get(RunCache.keyOf(request));
+    const entry = this.entries.get(RunCache.keyOf(request));
+    if (entry === undefined) return undefined;
+    if (entry.result.kind === 'rejected' && entry.exact !== RunCache.exactKeyOf(request)) return undefined;
+    return entry.result;
   }
 
   set(request: ScenarioRequest, result: CachedResult): void {
-    this.entries.set(RunCache.keyOf(request), result);
+    this.entries.set(RunCache.keyOf(request), { result, exact: RunCache.exactKeyOf(request) });
   }
 
   get size(): number {
@@ -101,7 +115,7 @@ function compareTuples(a: readonly string[], b: readonly string[]): number {
 }
 
 export class CheckContext {
-  readonly counts: RunCounts = { probe: 0, reference: 0, narrowing: 0 };
+  readonly counts: RunCounts = { baseline: 0, probe: 0, reference: 0, narrowing: 0 };
   private readonly cache: RunCache;
   private inFlight = false;
   private lastYield: number;
@@ -120,22 +134,35 @@ export class CheckContext {
     return this.deps.isCurrent(this.ruleId, this.revision);
   }
 
+  /**
+   * True when `send` would answer this request from the cache, so it would send no run. Narrowing
+   * asks this before its cap check, since a cache hit costs nothing (design N1 to N3; PR #48 review
+   * round 1, blocking 5).
+   */
+  isCached(request: ScenarioRequest): boolean {
+    return this.cache.get(request) !== undefined;
+  }
+
+  /**
+   * A stale rule gets `stale`, even for a request in the cache, and an answer that comes back after
+   * the rule turned stale is dropped, not cached (Requirement 14, criterion 3; PR #48 review round 1,
+   * blocking 3).
+   */
   async send(request: ScenarioRequest, purpose: RunPurpose): Promise<SendResult> {
     if (this.inFlight) {
       throw new Error('internal: a second send started before the first settled');
     }
     this.inFlight = true;
     try {
+      if (!this.current()) return { kind: 'stale' };
       const hit = this.cache.get(request);
       if (hit !== undefined) return { ...hit, cached: true };
-      if (!this.current()) return { kind: 'stale' };
       await this.deps.untilNotLoading();
       if (!this.current()) return { kind: 'stale' };
 
       const result = await this.deps.port.run(request);
       this.counts[purpose] += 1;
       if (result.kind === 'engineFailed') return { kind: 'engineFailed' };
-      this.cache.set(request, result);
 
       const now = this.deps.clock();
       if (now - this.lastYield >= YIELD_INTERVAL_MS) {
@@ -143,6 +170,7 @@ export class CheckContext {
         this.lastYield = this.deps.clock();
       }
       if (!this.current()) return { kind: 'stale' };
+      this.cache.set(request, result);
       return { ...result, cached: false };
     } finally {
       this.inFlight = false;

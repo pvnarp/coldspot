@@ -118,7 +118,7 @@ describe('CheckContext.send', () => {
     expect(h.sent).toHaveLength(1);
     expect(first).toMatchObject({ kind: 'outcome', cached: false });
     expect(second).toMatchObject({ kind: 'outcome', cached: true });
-    expect(ctx.counts).toEqual({ probe: 1, reference: 0, narrowing: 0 });
+    expect(ctx.counts).toEqual({ baseline: 0, probe: 1, reference: 0, narrowing: 0 });
   });
 
   it('sends nothing for a stale rule', async () => {
@@ -127,7 +127,7 @@ describe('CheckContext.send', () => {
     const ctx = new CheckContext(h.deps, 1, 0);
     expect(await ctx.send(req(1), 'probe')).toEqual({ kind: 'stale' });
     expect(h.sent).toHaveLength(0);
-    expect(ctx.counts).toEqual({ probe: 0, reference: 0, narrowing: 0 });
+    expect(ctx.counts).toEqual({ baseline: 0, probe: 0, reference: 0, narrowing: 0 });
   });
 
   it('sends nothing when the rule turns stale while waiting', async () => {
@@ -203,7 +203,7 @@ describe('CheckContext.send', () => {
     await ctx.send(req(4), 'narrowing');
     await ctx.send(req(5), 'narrowing');
     await ctx.send(req(6), 'narrowing');
-    expect(ctx.counts).toEqual({ probe: 2, reference: 1, narrowing: 3 });
+    expect(ctx.counts).toEqual({ baseline: 0, probe: 2, reference: 1, narrowing: 3 });
   });
 
   it('passes a rejection through and caches it', async () => {

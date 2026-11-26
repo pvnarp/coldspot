@@ -205,16 +205,19 @@ describe('narrowPair', () => {
   });
 
   it('costs nothing for a middle value that was probed', async () => {
-    const config: CheckConfig = { probeBudget: 2000, narrowingCap: 0 };
+    // A cap of 0 now returns the pair unchanged (Requirement 11, criterion 10; PR #48 review round
+    // 1, should fix 2), so the used cap comes from one narrowing run sent first.
+    const config: CheckConfig = { probeBudget: 2000, narrowingCap: 1 };
     const { ctx, port } = setup(tableFn((x) => num(step(x))), config);
-    // The middle of 0 and 74 is 37, which is already known. The cap of 0 would stop a run.
+    await ctx.send({ inputs: [{ sheet: 'S', address: 'A1', value: 99 }], outputs: [binding.watched] }, 'narrowing');
+    // The middle of 0 and 74 is 37, which is already known. The used cap stops the next run.
     const result = await narrowPair(ctx, grid, idx(0), idx(74), {
       binding,
       points: [at(0, step), at(37, step), at(74, step)],
     });
-    expect(port.log.length).toBe(0);
+    expect(port.log.length).toBe(1);
     expect(result).toMatchObject({ kind: 'pair', from: 0, raised: 37 });
-    expect(result).toMatchObject({ note: 'noNarrowing' });
+    expect(result).toMatchObject({ note: 'capRanOut' });
   });
 
   it('does not count a run answered from the context cache against the cap', async () => {
@@ -264,7 +267,7 @@ describe('narrowPair', () => {
         binding,
         points: [at(0, step), at(50, step)],
       }),
-    ).toEqual({ kind: 'cannotTest' });
+    ).toEqual({ kind: 'cannotTest', cells: [{ cell: binding.watched, reasons: [{ type: 'unparsable' }] }] });
   });
 
   it('throws when the output at a pair member is not known', async () => {

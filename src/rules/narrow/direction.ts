@@ -4,11 +4,11 @@
 // Neither assumes the output rises and falls once.
 
 import type { CheckContext } from '../check/context';
-import { toObserved } from '../compare/observed';
+import { cannotTestCells, toObserved } from '../compare/observed';
 import type { ResolutionGrid } from '../probe/grid';
 import { toRequest } from '../probe/plan';
 import { EQUALITY_TOLERANCE } from '../types';
-import type { NotNarrowedNote, ResolvedBinding } from '../types';
+import type { CantTestDetail, NotNarrowedNote, ResolvedBinding } from '../types';
 import type { ScenarioRejection } from '../../model/rejections';
 
 export type DirectionBinding = Extract<ResolvedBinding, { kind: 'direction' }>;
@@ -58,7 +58,7 @@ export type NarrowedPair =
       note?: NotNarrowedNote;
     }
   | { kind: 'rejected'; rejection: ScenarioRejection }
-  | { kind: 'cannotTest' }
+  | { kind: 'cannotTest'; cells: CantTestDetail['cells'] }
   | { kind: 'engineFailed' }
   | { kind: 'stale' };
 
@@ -69,9 +69,10 @@ const breaks = (lowerOut: number, higherOut: number): boolean =>
  * Narrows the Breaking_Pair at grid indexes (a, b) toward adjacent members. Takes the member nearest
  * the middle, keeps (a, middle) when it breaks even if (middle, b) also breaks, otherwise keeps
  * (middle, b). A middle output that is not a number, or neither half breaking, stops with
- * `pairNotNarrowed`. A run that would be sent after the Narrowing_Cap is used stops with
- * `capRanOut` (`noNarrowing` when the cap is 0). A value already known, or answered from the
- * context's cache, costs nothing.
+ * `pairNotNarrowed`. A cap of 0 returns the pair as given with `noNarrowing` (Requirement 11,
+ * criterion 10; PR #48 review round 1, should fix 2). A run that would be sent after the
+ * Narrowing_Cap is used stops with `capRanOut`. A value already known, or answered from the
+ * context's cache, costs nothing, even when the cap is used (PR #48 review round 1, blocking 5).
  */
 export async function narrowPair(
   ctx: CheckContext,
@@ -106,18 +107,15 @@ export async function narrowPair(
     ...(note === undefined ? {} : { note }),
   });
 
+  if (cap === 0) return result('noNarrowing');
+  const outputs = [{ sheet: binding.watched.sheet, address: binding.watched.address }];
   while (hi - lo > 1n) {
     const mid = lo + (hi - lo) / 2n;
     const value = grid.at(mid);
     let outMid = known.get(value);
     if (outMid === undefined) {
-      if (cap === 0) return result('noNarrowing');
-      if (ctx.counts.narrowing >= cap) return result('capRanOut');
-      const request = toRequest(
-        binding,
-        { slots: [value], ref: [binding.input.load] },
-        [{ sheet: binding.watched.sheet, address: binding.watched.address }],
-      );
+      const request = toRequest(binding, { slots: [value], ref: [binding.input.load] }, outputs);
+      if (!ctx.isCached(request) && ctx.counts.narrowing >= cap) return result('capRanOut');
       const sent = await ctx.send(request, 'narrowing');
       if (sent.kind === 'stale') return { kind: 'stale' };
       if (sent.kind === 'engineFailed') return { kind: 'engineFailed' };
@@ -125,7 +123,9 @@ export async function narrowPair(
       const first = sent.outcome.results[0];
       if (first === undefined) throw new RangeError('The answer has no result for the watched cell');
       const observed = toObserved(first);
-      if (observed === 'cannotTest') return { kind: 'cannotTest' };
+      if (observed === 'cannotTest') {
+        return { kind: 'cannotTest', cells: cannotTestCells(outputs, sent.outcome.results) };
+      }
       if (observed.kind !== 'number') return result('pairNotNarrowed');
       outMid = observed.value;
       known.set(value, outMid);

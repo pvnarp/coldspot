@@ -225,17 +225,24 @@ describe('shrinkScenario: cap', () => {
   });
 
   it('gives no note when the search finishes within the cap', async () => {
+    // The fixture breaks (50) for every A1 above 0, so the start [3] breaks as its judgement says,
+    // and the one narrowing run at 1 breaks too (PR #48 review round 1, should fix 6: the first
+    // version always answered 5, inside the bounds).
     const binding = boundsBinding(['A1']);
-    const { ctx } = setup({ rows: [], otherwise: [num(5)] }, { probeBudget: 3, narrowingCap: 3 });
+    const fn: SheetFunction = {
+      rows: [1, 2, 3].map((x) => ({ when: [when('A1', x)], then: [num(50)] })),
+      otherwise: [num(5)],
+    };
+    const { ctx, port } = setup(fn, { probeBudget: 3, narrowingCap: 3 });
     const result = await shrinkScenario(
       ctx,
       binding,
-      { slots: [1], ref: [0] },
+      { slots: [3], ref: [0] },
       boundsJudge,
       startJudgement,
     );
-    expect(result).toMatchObject({ kind: 'shrunk', scenario: { slots: [1] } });
-    expect(result).not.toHaveProperty('note');
+    expect(result).toEqual({ kind: 'shrunk', scenario: { slots: [1], ref: [0] }, judgement: startJudgement });
+    expect(port.log.map((q) => q.inputs[0]?.value)).toEqual([1]);
   });
 });
 
@@ -246,7 +253,7 @@ describe('shrinkScenario: stops', () => {
     const { ctx } = setup({ rows: [], otherwise: [num(50)] });
     const withPort = new CheckContext({ ...ctx.deps, port }, 1, 1);
     const result = await shrinkScenario(withPort, binding, start, boundsJudge, startJudgement);
-    expect(result).toEqual({ kind: 'cannotTest' });
+    expect(result).toEqual({ kind: 'cannotTest', cells: [{ cell: watched, reasons: [{ type: 'unparsable' }] }] });
   });
 
   it('ends with engineFailed when the engine fails', async () => {

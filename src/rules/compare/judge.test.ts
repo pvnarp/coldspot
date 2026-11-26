@@ -27,7 +27,10 @@ describe('judgeDirectionPair', () => {
   });
 
   it('holds at exactly the tolerance and breaks just beyond it', () => {
-    expect(judgeDirectionPair(num(1), num(1 - 0.000001)).broken).toBe(false);
+    // The difference is compared as written (design Decision R8). 1 - (1 - 0.000001) is just above
+    // 0.000001 in floating point, so that first case broke; it now uses an exact difference (PR #48
+    // review round 1, blocking 1).
+    expect(judgeDirectionPair(num(0.000001), num(0)).broken).toBe(false);
     expect(judgeDirectionPair(num(1), num(1 - 0.0000011)).broken).toBe(true);
   });
 
@@ -42,7 +45,9 @@ describe('judgeDirectionPair', () => {
   });
 
   it('does not judge a pair whose lower output is not a number', () => {
-    expect(judgeDirectionPair(text('x'), num(1)).broken).toBe(false);
+    // That output breaks its own scenario (judgeDirectionOutput), so the pair judge refuses it
+    // instead of saying the pair holds (PR #48 review round 1, should fix 1).
+    expect(() => judgeDirectionPair(text('x'), num(1))).toThrow(RangeError);
   });
 });
 

@@ -9,6 +9,8 @@
 export interface ScenarioSize {
   readonly changedCount: number;
   readonly totalDistance: number;
+  /** The total distance scaled by DISTANCE_SCALE, given when `totalDistance` overflows. */
+  readonly totalDistanceScaled?: number;
   /** Indexes of the changed cells in Rule_Cell_Order, ascending. */
   readonly changedIndexes: readonly number[];
   readonly tryOrder: number;
@@ -19,7 +21,30 @@ export interface OffsetSize {
   readonly r: number;
   /** Absolute distance of the base value X from the load value of the Base_Cell. */
   readonly xDistance: number;
+  /** The distance scaled by DISTANCE_SCALE, given when `xDistance` overflows. */
+  readonly xDistanceScaled?: number;
   readonly tryOrder: number;
+}
+
+/**
+ * Distances between finite doubles can overflow, for example from -1e308 to 1e308. A size then
+ * also carries its distance summed from values scaled by this power of 2, which is exact for such
+ * large values, and two overflowing distances compare by those (PR #48 review round 1, should fix 4).
+ */
+export const DISTANCE_SCALE = 2 ** -64;
+
+/** The sum of `|value - load|` over the pairs, scaled by DISTANCE_SCALE. */
+export function scaledDistance(pairs: readonly (readonly [number, number])[]): number {
+  let total = 0;
+  for (const [value, load] of pairs) total += Math.abs(value * DISTANCE_SCALE - load * DISTANCE_SCALE);
+  return total;
+}
+
+function compareDistances(a: number, aScaled: number | undefined, b: number, bScaled: number | undefined): -1 | 0 | 1 {
+  if (a === Infinity && b === Infinity && aScaled !== undefined && bScaled !== undefined) {
+    return compareNumbers(aScaled, bScaled);
+  }
+  return compareNumbers(a, b);
 }
 
 function compareNumbers(a: number, b: number): -1 | 0 | 1 {
@@ -41,7 +66,7 @@ function compareIndexes(a: readonly number[], b: readonly number[]): -1 | 0 | 1 
 export function compareSmallness(a: ScenarioSize, b: ScenarioSize): -1 | 0 | 1 {
   const byCount = compareNumbers(a.changedCount, b.changedCount);
   if (byCount !== 0) return byCount;
-  const byDistance = compareNumbers(a.totalDistance, b.totalDistance);
+  const byDistance = compareDistances(a.totalDistance, a.totalDistanceScaled, b.totalDistance, b.totalDistanceScaled);
   if (byDistance !== 0) return byDistance;
   const byIndexes = compareIndexes(a.changedIndexes, b.changedIndexes);
   if (byIndexes !== 0) return byIndexes;
@@ -52,7 +77,7 @@ export function compareSmallness(a: ScenarioSize, b: ScenarioSize): -1 | 0 | 1 {
 export function compareOffsetSmallness(a: OffsetSize, b: OffsetSize): -1 | 0 | 1 {
   const byR = compareNumbers(a.r, b.r);
   if (byR !== 0) return byR;
-  const byX = compareNumbers(a.xDistance, b.xDistance);
+  const byX = compareDistances(a.xDistance, a.xDistanceScaled, b.xDistance, b.xDistanceScaled);
   if (byX !== 0) return byX;
   return compareNumbers(a.tryOrder, b.tryOrder);
 }

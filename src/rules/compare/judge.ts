@@ -16,18 +16,30 @@ export type Judgement =
 const HOLDS: Judgement = { broken: false };
 
 /**
+ * One Direction output (Requirement 9, criteria 9 and 10): an error, text, a boolean or empty
+ * breaks the rule in that scenario, with that value as the actual value and "a number" expected.
+ * Each probed output is judged with this before any pair (PR #48 review round 1, should fix 1).
+ */
+export function judgeDirectionOutput(output: Observed): Judgement {
+  if (output.kind === 'number') return HOLDS;
+  return { broken: true, expected: { kind: 'aNumber' }, actual: output };
+}
+
+/**
  * Direction pair (Requirement 9, criteria 5, 9 and 10). `atLower` is the output at the lower input
- * value and `atHigher` the output at the higher one. The pair breaks when `atHigher` is below
- * `atLower` by more than the tolerance. When the output at `atHigher` is an error, text, a
- * boolean or empty, it breaks with that value as the actual value, and the expected value is
- * "a number". When only `atLower` is not a number, no pair can be judged, so the pair holds.
+ * value and `atHigher` the output at the higher one. The pair breaks when `atLower - atHigher` is
+ * above the tolerance (design Decision R8). The difference is taken as written: subtracting the
+ * tolerance from `atLower` first can round it away at large magnitudes (PR #48 review round 1,
+ * blocking 1). When the output at `atHigher` is not a number, it breaks as `judgeDirectionOutput`
+ * says. A lower output that is not a number breaks its own scenario, not this pair, so it throws:
+ * the caller judges it with `judgeDirectionOutput` first.
  */
 export function judgeDirectionPair(atLower: Observed, atHigher: Observed): Judgement {
-  if (atHigher.kind !== 'number') {
-    return { broken: true, expected: { kind: 'aNumber' }, actual: atHigher };
+  if (atHigher.kind !== 'number') return judgeDirectionOutput(atHigher);
+  if (atLower.kind !== 'number') {
+    throw new RangeError('The lower output is not a number: judge it with judgeDirectionOutput');
   }
-  if (atLower.kind !== 'number') return HOLDS;
-  if (atHigher.value < atLower.value - EQUALITY_TOLERANCE) {
+  if (atLower.value - atHigher.value > EQUALITY_TOLERANCE) {
     return {
       broken: true,
       expected: { kind: 'notBelow', value: atLower.value },
@@ -37,11 +49,16 @@ export function judgeDirectionPair(atLower: Observed, atHigher: Observed): Judge
   return HOLDS;
 }
 
-/** Bounds (Requirement 9, criteria 6, 9 and 10), inclusive with the tolerance. */
+/**
+ * Bounds (Requirement 9, criteria 6, 9 and 10), inclusive with the tolerance. It breaks when the
+ * output is below the lower value, or above the upper value, by more than the tolerance, so the
+ * difference is compared, not a shifted limit, which can round the tolerance away at large
+ * magnitudes (PR #48 review round 1, blocking 1).
+ */
 export function judgeBounds(output: Observed, lower: number, upper: number): Judgement {
   const expected: ExpectedValue = { kind: 'between', lower, upper };
   if (output.kind !== 'number') return { broken: true, expected, actual: output };
-  if (output.value < lower - EQUALITY_TOLERANCE || output.value > upper + EQUALITY_TOLERANCE) {
+  if (lower - output.value > EQUALITY_TOLERANCE || output.value - upper > EQUALITY_TOLERANCE) {
     return { broken: true, expected, actual: output };
   }
   return HOLDS;
@@ -57,10 +74,10 @@ export function judgeTotals(
   rows: readonly { cell: ResolvedCell; value: Observed }[],
   total: Observed,
 ): Judgement {
-  let sum = 0;
+  const values: number[] = [];
   for (const row of rows) {
     const v = row.value;
-    if (v.kind === 'number') sum += v.value;
+    if (v.kind === 'number') values.push(v.value);
     else if (v.kind === 'empty') continue;
     else {
       return {
@@ -70,6 +87,7 @@ export function judgeTotals(
       };
     }
   }
+  const sum = sumOf(values);
   const expected: ExpectedValue = { kind: 'sum', value: sum };
   if (total.kind !== 'number') return { broken: true, expected, actual: total };
   if (Math.abs(total.value - sum) > EQUALITY_TOLERANCE) {
@@ -90,4 +108,19 @@ export function judgeUnchanged(changed: Observed, reference: Observed): Judgemen
     expected: { kind: 'observed', value: reference },
     actual: changed,
   };
+}
+
+/**
+ * The sum of finite values in order. When a running sum overflows, the values are summed again
+ * scaled by a power of 2, which is exact for numbers this large, and scaled back, so finite rows
+ * whose sum is a double never give an infinite expected total (PR #48 review round 1, should fix 3).
+ */
+function sumOf(values: readonly number[]): number {
+  let sum = 0;
+  for (const v of values) sum += v;
+  if (Number.isFinite(sum)) return sum;
+  const scale = 2 ** Math.ceil(Math.log2(values.length + 1));
+  let scaled = 0;
+  for (const v of values) scaled += v / scale;
+  return scaled * scale;
 }

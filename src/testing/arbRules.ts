@@ -690,13 +690,32 @@ const arbSlotAssignment: fc.Arbitrary<InputAssignment> = fc.record({
 
 const arbAnswers: fc.Arbitrary<CellResult[]> = fc.array(arbCellResult, { minLength: 1, maxLength: 3 });
 
-export const arbSheetFunction: fc.Arbitrary<SheetFunction> = fc.record({
-  rows: fc.array(
-    fc.record({
-      when: fc.array(arbSlotAssignment, { maxLength: 2 }),
-      then: arbAnswers,
-    }) as fc.Arbitrary<SheetFunctionRow>,
-    { maxLength: 6 },
-  ),
-  otherwise: arbAnswers,
-});
+function sheetFunctionOf(assignment: fc.Arbitrary<InputAssignment>): fc.Arbitrary<SheetFunction> {
+  return fc.record({
+    rows: fc.array(
+      fc.record({
+        when: fc.array(assignment, { maxLength: 2 }),
+        then: arbAnswers,
+      }) as fc.Arbitrary<SheetFunctionRow>,
+      { maxLength: 6 },
+    ),
+    otherwise: arbAnswers,
+  });
+}
+
+export const arbSheetFunction: fc.Arbitrary<SheetFunction> = sheetFunctionOf(arbSlotAssignment);
+
+/**
+ * A sheet function whose conditions name the given cells with the given values, so a test can
+ * draw functions over a rule's own input slots, such as the cells of a Sort_Block, and the
+ * function can answer two arrangements differently (PR #48 review round 1, should fix 7).
+ */
+export function arbSheetFunctionOver(
+  cells: readonly { readonly sheet: string; readonly address: string }[],
+  values: fc.Arbitrary<InputAssignment['value']>,
+): fc.Arbitrary<SheetFunction> {
+  const assignment = fc
+    .tuple(fc.constantFrom(...cells), values)
+    .map(([c, value]): InputAssignment => ({ sheet: c.sheet, address: c.address, value }));
+  return sheetFunctionOf(assignment);
+}
