@@ -234,7 +234,10 @@ export interface FaultyRuleCase extends IndexedModel {
   valid: RuleSpec;
   /** The valid rule with the faults applied. It may hold NaN, so it is not plain data. */
   faulty: RuleSpec;
-  /** The reason code each injected fault is meant to cause, in the order applied. */
+  /**
+   * The reason code of each applied fault, in the order applied. A chosen fault that would overwrite
+   * or undo an earlier one is skipped, so the faulty rule gives every code listed here.
+   */
   faults: BindingReasonCode[];
 }
 
@@ -436,10 +439,18 @@ export const arbRule: fc.Arbitrary<RuleCase> = arbIndexedModel.chain(({ model, i
 
 // ---- Faults ----
 
+// A fault names the fields it writes and the fields its effect depends on, as dotted paths. A
+// chosen fault is skipped when it would write a field an earlier fault wrote or read, or read a
+// field an earlier fault wrote, so every recorded code is still caused by the faulty rule (PR #45
+// review round 1, should fix 2). A path covers the paths under it.
 interface Fault {
   code: BindingReasonCode;
+  writes: string[];
+  reads?: string[];
   apply: () => void;
 }
+
+const covers = (a: string, b: string): boolean => a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
 
 type Ref = CellInput | RangeInput;
 
@@ -453,41 +464,55 @@ function firstCellOf(ref: Ref): CellInput {
   return { sheet: ref.sheet, address: text };
 }
 
-function refFaults(ref: Ref, needsNumber: boolean): Fault[] {
+// A cell kind can only be read on a known sheet, so those faults read the sheet.
+function refFaults(ref: Ref, needsNumber: boolean, path: string): Fault[] {
+  const text = (code: BindingReasonCode, value: string): Fault => ({
+    code,
+    writes: [`${path}.text`],
+    reads: [`${path}.sheet`],
+    apply: () => setText(ref, value),
+  });
   const faults: Fault[] = [
-    { code: 'unknown_sheet', apply: () => { ref.sheet = 'No Such Sheet'; } },
-    { code: 'invalid_address', apply: () => setText(ref, 'A0') },
+    { code: 'unknown_sheet', writes: [`${path}.sheet`], apply: () => { ref.sheet = 'No Such Sheet'; } },
+    { code: 'invalid_address', writes: [`${path}.text`], apply: () => setText(ref, 'A0') },
   ];
   if (needsNumber) {
     faults.push(
-      { code: 'formula_cell', apply: () => setText(ref, 'C1') },
-      { code: 'empty_cell', apply: () => setText(ref, 'Z99') },
-      { code: 'not_a_number', apply: () => setText(ref, 'A10') },
+      text('formula_cell', 'C1'),
+      // A cell inside the array formula range G1:G3 with no cell of its own.
+      text('formula_cell', 'G2'),
+      text('empty_cell', 'Z99'),
+      text('not_a_number', 'A10'),
     );
   }
   return faults;
 }
 
-function probeFaults(holder: { probe?: ProbeRangeInput }): Fault[] {
+function probeFaults(holder: { probe?: ProbeRangeInput }, path: string): Fault[] {
   const probe = holder.probe;
   if (probe === undefined) return [];
   return [
-    { code: 'min_above_max', apply: () => { probe.min = probe.max + 1; } },
-    { code: 'resolution_not_positive', apply: () => { probe.resolution = 0; } },
-    { code: 'non_finite_number', apply: () => { probe.min = Number.NaN; } },
-    { code: 'probe_range_missing', apply: () => { delete holder.probe; } },
+    { code: 'min_above_max', writes: [`${path}.min`], reads: [`${path}.max`], apply: () => { probe.min = probe.max + 1; } },
+    { code: 'resolution_not_positive', writes: [`${path}.resolution`], apply: () => { probe.resolution = 0; } },
+    { code: 'non_finite_number', writes: [`${path}.min`], apply: () => { probe.min = Number.NaN; } },
+    { code: 'probe_range_missing', writes: [path], apply: () => { delete holder.probe; } },
   ];
 }
 
-function listFaults(entries: InputListEntry[]): Fault[] {
+function listFaults(entries: InputListEntry[], path: string): Fault[] {
   const faults: Fault[] = [];
-  for (const entry of entries) {
-    faults.push(...refFaults(entry.target, true), ...probeFaults(entry));
-  }
-  const first = entries[0];
-  if (first !== undefined) {
-    faults.push({ code: 'duplicate_cell', apply: () => { entries.push(structuredClone(first)); } });
-  }
+  entries.forEach((entry, k) => {
+    faults.push(...refFaults(entry.target, true, `${path}.${k}.target`), ...probeFaults(entry, `${path}.${k}.probe`));
+  });
+  // A copy of any entry, not only the first, added at the end.
+  entries.forEach((entry, k) => {
+    faults.push({
+      code: 'duplicate_cell',
+      writes: [`${path}.copy${k}`],
+      reads: [`${path}.${k}`],
+      apply: () => { entries.push(structuredClone(entry)); },
+    });
+  });
   return faults;
 }
 
@@ -496,67 +521,108 @@ function faultsOf(spec: RuleSpec): Fault[] {
     case 'unchanged': {
       if (spec.pattern === 'resort') {
         const block = spec.sortBlock;
+        const range = (code: BindingReasonCode, value: string, needsSheet: boolean): Fault => ({
+          code,
+          writes: ['sortBlock.range'],
+          ...(needsSheet ? { reads: ['sortBlock.sheet'] } : {}),
+          apply: () => { block.range = value; },
+        });
         return [
-          ...refFaults(spec.watched, false),
-          { code: 'unknown_sheet', apply: () => { block.sheet = 'No Such Sheet'; } },
-          { code: 'invalid_address', apply: () => { block.range = 'F6:E1'; } },
-          { code: 'too_few_rows', apply: () => { block.range = 'E1:F1'; } },
-          { code: 'formula_cell', apply: () => { block.range = 'C1:D2'; } },
-          { code: 'empty_cell', apply: () => { block.range = 'H1:H2'; } },
-          { code: 'not_a_usable_constant', apply: () => { block.range = 'E8:F9'; } },
+          ...refFaults(spec.watched, false, 'watched'),
+          { code: 'unknown_sheet', writes: ['sortBlock.sheet'], apply: () => { block.sheet = 'No Such Sheet'; } },
+          range('invalid_address', 'F6:E1', false),
+          range('too_few_rows', 'E1:F1', false),
+          range('formula_cell', 'C1:D2', true),
+          // The interior of the array formula range G1:G3.
+          range('formula_cell', 'G2:G3', true),
+          range('empty_cell', 'H1:H2', true),
+          range('not_a_usable_constant', 'E8:F9', true),
+          // The block's cells are the pattern's Input_Cells, so watching one is a cell used twice.
+          {
+            code: 'cell_used_twice',
+            writes: ['watched'],
+            reads: ['sortBlock'],
+            apply: () => { Object.assign(spec.watched, firstCellOf(block)); },
+          },
         ];
       }
       const faults: Fault[] = [
-        ...refFaults(spec.watched, false),
-        ...refFaults(spec.base.cell, true),
-        ...probeFaults(spec.base),
-        ...refFaults(spec.refund, true),
-        ...refFaults(spec.rebooking, true),
-        { code: 'cell_used_twice', apply: () => { Object.assign(spec.watched, spec.base.cell); } },
+        ...refFaults(spec.watched, false, 'watched'),
+        ...refFaults(spec.base.cell, true, 'base.cell'),
+        ...probeFaults(spec.base, 'base.probe'),
+        ...refFaults(spec.refund, true, 'refund'),
+        ...refFaults(spec.rebooking, true, 'rebooking'),
+        {
+          code: 'cell_used_twice',
+          writes: ['watched'],
+          reads: ['base.cell'],
+          apply: () => { Object.assign(spec.watched, spec.base.cell); },
+        },
       ];
       const amount = spec.refundAmount;
       if (amount !== undefined) {
         faults.push(
-          { code: 'negative_refund_amount', apply: () => { amount.min = -1; } },
-          { code: 'min_above_max', apply: () => { amount.min = amount.max + 1; } },
-          { code: 'resolution_not_positive', apply: () => { amount.resolution = 0; } },
-          { code: 'non_finite_number', apply: () => { amount.max = Number.POSITIVE_INFINITY; } },
-          { code: 'probe_range_missing', apply: () => { delete spec.refundAmount; } },
+          { code: 'negative_refund_amount', writes: ['refundAmount.min'], apply: () => { amount.min = -1; } },
+          { code: 'min_above_max', writes: ['refundAmount.min'], reads: ['refundAmount.max'], apply: () => { amount.min = amount.max + 1; } },
+          { code: 'resolution_not_positive', writes: ['refundAmount.resolution'], apply: () => { amount.resolution = 0; } },
+          { code: 'non_finite_number', writes: ['refundAmount.max'], apply: () => { amount.max = Number.POSITIVE_INFINITY; } },
+          { code: 'probe_range_missing', writes: ['refundAmount'], apply: () => { delete spec.refundAmount; } },
         );
       }
       return faults;
     }
     case 'direction':
       return [
-        ...refFaults(spec.input.cell, true),
-        ...probeFaults(spec.input),
-        ...refFaults(spec.watched, false),
-        { code: 'cell_used_twice', apply: () => { Object.assign(spec.watched, spec.input.cell); } },
+        ...refFaults(spec.input.cell, true, 'input.cell'),
+        ...probeFaults(spec.input, 'input.probe'),
+        ...refFaults(spec.watched, false, 'watched'),
+        {
+          code: 'cell_used_twice',
+          writes: ['watched'],
+          reads: ['input.cell'],
+          apply: () => { Object.assign(spec.watched, spec.input.cell); },
+        },
       ];
     case 'bounds':
       return [
-        ...refFaults(spec.watched, false),
-        { code: 'lower_above_upper', apply: () => { spec.lower = spec.upper + 1; } },
-        { code: 'non_finite_number', apply: () => { spec.lower = Number.NaN; } },
-        { code: 'non_finite_number', apply: () => { spec.upper = Number.POSITIVE_INFINITY; } },
-        ...listFaults(spec.inputs),
+        ...refFaults(spec.watched, false, 'watched'),
+        { code: 'lower_above_upper', writes: ['lower'], reads: ['upper'], apply: () => { spec.lower = spec.upper + 1; } },
+        { code: 'non_finite_number', writes: ['lower'], apply: () => { spec.lower = Number.NaN; } },
+        { code: 'non_finite_number', writes: ['upper'], apply: () => { spec.upper = Number.POSITIVE_INFINITY; } },
+        ...listFaults(spec.inputs, 'inputs'),
         {
           code: 'cell_used_twice',
+          writes: ['watched'],
+          reads: ['inputs.0.target'],
           apply: () => { Object.assign(spec.watched, firstCellOf(spec.inputs[0].target)); },
         },
       ];
     case 'totals': {
       const rows = spec.rows;
-      const faults: Fault[] = [...refFaults(spec.total, false)];
-      for (const row of rows) faults.push(...refFaults(row, false));
+      const faults: Fault[] = [...refFaults(spec.total, false, 'total')];
+      rows.forEach((row, k) => faults.push(...refFaults(row, false, `rows.${k}`)));
+      rows.forEach((row, k) => {
+        faults.push({
+          code: 'duplicate_cell',
+          writes: [`rows.copy${k}`],
+          reads: [`rows.${k}`],
+          apply: () => { rows.push(structuredClone(row)); },
+        });
+      });
       faults.push(
-        { code: 'duplicate_cell', apply: () => { rows.push(structuredClone(rows[0])); } },
-        { code: 'cell_used_twice', apply: () => { Object.assign(spec.total, firstCellOf(rows[0])); } },
         {
           code: 'cell_used_twice',
+          writes: ['total'],
+          reads: ['rows.0'],
+          apply: () => { Object.assign(spec.total, firstCellOf(rows[0])); },
+        },
+        {
+          code: 'cell_used_twice',
+          writes: ['total'],
+          reads: ['inputs.0.target'],
           apply: () => { Object.assign(spec.total, firstCellOf(spec.inputs[0].target)); },
         },
-        ...listFaults(spec.inputs),
+        ...listFaults(spec.inputs, 'inputs'),
       );
       return faults;
     }
@@ -564,19 +630,31 @@ function faultsOf(spec: RuleSpec): Fault[] {
 }
 
 // A valid rule with faults injected at random positions, several per item. `faulty` always
-// differs from `valid`, because each fault writes a value the valid rule does not hold.
+// differs from `valid`: the first chosen fault is always applied, and each fault writes a value
+// the valid rule does not hold.
 export const arbFaultyRule: fc.Arbitrary<FaultyRuleCase> = arbRule.chain(({ model, index, spec }) => {
   const positions = faultsOf(spec).map((_, i) => i);
-  return fc.subarray(positions, { minLength: 1, maxLength: Math.min(6, positions.length) }).map((chosen): FaultyRuleCase => {
-    const faulty = structuredClone(spec);
-    const faults = faultsOf(faulty);
-    const codes: BindingReasonCode[] = [];
-    for (const i of chosen) {
-      const fault = faults[i];
-      if (fault === undefined) continue;
-      fault.apply();
-      codes.push(fault.code);
-    }
-    return { model, index, valid: spec, faulty, faults: codes };
-  });
+  return fc
+    .shuffledSubarray(positions, { minLength: 1, maxLength: Math.min(6, positions.length) })
+    .map((chosen): FaultyRuleCase => {
+      const faulty = structuredClone(spec);
+      const faults = faultsOf(faulty);
+      const codes: BindingReasonCode[] = [];
+      const written: string[] = [];
+      const read: string[] = [];
+      for (const i of chosen) {
+        const fault = faults[i];
+        if (fault === undefined) continue;
+        const reads = fault.reads ?? [];
+        const clash =
+          fault.writes.some((w) => [...written, ...read].some((p) => covers(w, p))) ||
+          reads.some((r) => written.some((p) => covers(r, p)));
+        if (clash) continue;
+        fault.apply();
+        codes.push(fault.code);
+        written.push(...fault.writes);
+        read.push(...reads);
+      }
+      return { model, index, valid: spec, faulty, faults: codes };
+    });
 });
