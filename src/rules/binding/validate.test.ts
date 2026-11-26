@@ -462,9 +462,15 @@ describe('validateBinding part 2: numbers and cross checks', () => {
     expect(baseIssues[0]?.reasons).toEqual(['probe_range_missing']);
   });
 
-  it('rejects a duplicate Input_Cell once, across entries', () => {
+  // Each list entry is its own item since PR #45 review round 1 (blocking 4), so every later
+  // appearance of A2 is listed with the reason (Requirement 4, criteria 10 and 16). This case
+  // expected one issue when every appearance merged into one (PR #45 review round 2, blocking 2).
+  it('rejects each later appearance of a duplicate Input_Cell, across entries', () => {
     const issues = issuesOf(validateBinding(bounds(0, 10, [entry('Sheet1', 'A1:A2'), entry('Sheet1', 'A2'), entry('sheet1', '$A$2')]), index));
-    expect(issues.map((i) => [i.subject, [...i.reasons]])).toEqual([['Sheet1!A2', ['duplicate_cell']]]);
+    expect(issues.map((i) => [i.subject, [...i.reasons]])).toEqual([
+      ['Sheet1!A2', ['duplicate_cell']],
+      ['Sheet1!A2', ['duplicate_cell']],
+    ]);
   });
 
   it('keeps the same address on two sheets as two cells', () => {

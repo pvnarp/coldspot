@@ -154,9 +154,13 @@ describe('PR #45 review round 1, blocking 6: what the written rectangles decide 
     expect(shown(validateBinding(spec, index))).toEqual([['sortBlock', 'Missing!A1:B1', ['unknown_sheet', 'too_few_rows']]]);
   });
 
+  // Round 2 (blocking 3) names the shared cell A1 rather than the whole range.
   it('finds an Input_Cell inside a Row_Cell range that is over the limit', () => {
     const spec: RuleSpec = { kind: 'totals', total: cell('G3'), rows: [{ sheet: 'Sheet1', range: 'A1:A1001' }], inputs: [entry('A1')] };
-    expect(shown(validateBinding(spec, index))).toEqual([['rows', 'Sheet1!A1:A1001', ['too_many_cells', 'cell_used_twice'], '1001']]);
+    expect(shown(validateBinding(spec, index))).toEqual([
+      ['rows', 'Sheet1!A1:A1001', ['too_many_cells'], '1001'],
+      ['rows', 'Sheet1!A1', ['cell_used_twice']],
+    ]);
   });
 });
 
@@ -250,5 +254,73 @@ describe('PR #45 review round 1, should fix 3: success cases assert success and 
   it('rejects a Totals input with no probe with the exact issue', () => {
     const spec: RuleSpec = { kind: 'totals', total: cell('G3'), rows: [{ sheet: 'Sheet1', range: 'C1' }], inputs: [entry('B1', 'Sheet1', false)] };
     expect(shown(validateBinding(spec, index))).toEqual([['inputs', 'Sheet1!B1', ['probe_range_missing']]]);
+  });
+});
+
+// PR #45 review round 2. Each case is worked by hand from Requirement 4.
+
+describe('PR #45 review round 2, blocking 1: a one-cell Sort_Block is one item', () => {
+  it('lists a one-cell block that holds a formula once, with both reasons', () => {
+    const spec: RuleSpec = { kind: 'unchanged', pattern: 'resort', watched: cell('G3'), sortBlock: { sheet: 'Sheet1', range: 'C1' } };
+    expect(shown(validateBinding(spec, index))).toEqual([['sortBlock', 'Sheet1!C1', ['formula_cell', 'too_few_rows']]]);
+  });
+
+  it.each([['$C$1', 'Sheet1'], ['C1', 'sheet1']])('lists a one-cell block written %s on %s once, by its Cell_Label', (range, sheet) => {
+    const spec: RuleSpec = { kind: 'unchanged', pattern: 'resort', watched: cell('G3'), sortBlock: { sheet, range } };
+    expect(shown(validateBinding(spec, index))).toEqual([['sortBlock', 'Sheet1!C1', ['formula_cell', 'too_few_rows']]]);
+  });
+});
+
+describe('PR #45 review round 2, blocking 2: every later appearance of a cell is a duplicate', () => {
+  it('gives the third appearance of a cell the duplicate reason beside its own', () => {
+    const spec = bounds([entry('A1'), entry('A1'), entry('A1', 'Sheet1', false)]);
+    expect(shown(validateBinding(spec, index))).toEqual([
+      ['inputs', 'Sheet1!A1', ['duplicate_cell']],
+      ['inputs', 'Sheet1!A1', ['duplicate_cell', 'probe_range_missing']],
+    ]);
+  });
+});
+
+describe('PR #45 review round 2, blocking 3: an overlap of ranges that are not expanded names the shared cells', () => {
+  it('names the one shared cell of two Input_Cell ranges over the limit', () => {
+    expect(shown(validateBinding(bounds([entry('A1:A1000'), entry('A1000:B1000')]), index))).toEqual([
+      ['inputs', 'Sheet1!A1000', ['duplicate_cell']],
+      ['inputs', 'the list', ['too_many_cells'], '1002'],
+    ]);
+  });
+
+  it('names a range written twice as the range, with its other reasons', () => {
+    const spec = bounds([entry('A1:A1000'), entry('A1:A1000', 'Sheet1', false)]);
+    expect(shown(validateBinding(spec, index))).toEqual([
+      ['inputs', 'Sheet1!A1:A1000', ['duplicate_cell', 'probe_range_missing']],
+      ['inputs', 'the list', ['too_many_cells'], '2000'],
+    ]);
+  });
+
+  it('names the Input_Cell inside a Row_Cell range over the limit, apart from the range', () => {
+    const spec: RuleSpec = { kind: 'totals', total: cell('G3'), rows: [{ sheet: 'Sheet1', range: 'A1:A1001' }], inputs: [entry('A1')] };
+    expect(shown(validateBinding(spec, index))).toEqual([
+      ['rows', 'Sheet1!A1:A1001', ['too_many_cells'], '1001'],
+      ['rows', 'Sheet1!A1', ['cell_used_twice']],
+    ]);
+  });
+
+  it('names the shared cells on an unknown sheet by the sheet as written', () => {
+    expect(shown(validateBinding(bounds([entry('A1:A2', 'Gone'), entry('A2:A3', 'Gone')]), index))).toEqual([
+      ['inputs', 'Gone!A1:A2', ['unknown_sheet']],
+      ['inputs', 'Gone!A2:A3', ['unknown_sheet']],
+      ['inputs', 'Gone!A2', ['duplicate_cell']],
+    ]);
+  });
+});
+
+describe('PR #45 review round 2, should fix: overlap checks do not compare every pair of entries', () => {
+  it('checks 20,000 distinct single-cell entries quickly', () => {
+    const many = Array.from({ length: 20000 }, (_, i) => entry(`A${i + 1}`)) as [InputListEntry, ...InputListEntry[]];
+    const started = performance.now();
+    const result = validateBinding(bounds(many), index);
+    const took = performance.now() - started;
+    expect(result.ok).toBe(false);
+    expect(took).toBeLessThan(1000);
   });
 });

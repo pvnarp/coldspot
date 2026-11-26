@@ -343,7 +343,11 @@ function resolveBlock(issues: Issues, index: CellIndex, slot: Place, input: Rang
   // review round 1, blocking 6).
   const rect = readRect(input.range);
   if (rect === null) return undefined;
-  const label = written(input.sheet, input.range);
+  // A block of one cell on a known sheet is that cell, named by its Cell_Label, so the block's
+  // reasons and the cell's join one issue however the cell is written (PR #45 review round 2,
+  // blocking 1).
+  const single = target !== undefined && rectSize(rect) === 1;
+  const label = single ? cellLabel({ sheet: target.sheet, address: formatCellAddress(rect.column1, rect.row1) }) : written(input.sheet, input.range);
   const rows = rect.row2 - rect.row1 + 1;
   const cols = rect.column2 - rect.column1 + 1;
   if (rows < 2) issues.add(slot.rank, 0, slot.parameter, label, 'too_few_rows');
@@ -359,7 +363,7 @@ function resolveBlock(issues: Issues, index: CellIndex, slot: Place, input: Rang
   expanded.cells.forEach((address, position) => {
     const cell: ResolvedCell = { sheet: target.sheet, address };
     cells.push(cell);
-    const load = blockLoad(issues, slot, position + 1, cell, index.entryAt(target.key, address));
+    const load = blockLoad(issues, slot, single ? 0 : position + 1, cell, index.entryAt(target.key, address));
     if (load !== undefined) loads.push(load);
   });
   if (issues.count !== before) return undefined;
@@ -442,9 +446,10 @@ function resolveSpec(spec: RuleSpec, index: CellIndex, issues: Issues): Resolved
 // binding even when part 1 rejected some of its cells (Requirement 4, criterion 16). An item that
 // part 1 also rejected gets the same subject, so its reasons join one issue.
 
-/** Where an item sits: its sheet key and its rectangle. */
+/** Where an item sits: its sheet key, the sheet as it is shown, and its rectangle. */
 interface Area {
   key: string;
+  sheet: string;
   rect: Rect;
 }
 
@@ -465,15 +470,78 @@ interface Placed {
   item: Item;
 }
 
-// Two items share a cell when their rectangles meet on one sheet. An entry that is not expanded is
-// compared by its written rectangle, so an overlap is found without building the cells (PR #45
-// review round 1, blocking 1 and 6).
-function overlaps(a: Item, b: Item): boolean {
-  if (a.area === undefined || b.area === undefined || a.area.key !== b.area.key) return false;
-  const p = a.area.rect;
-  const q = b.area.rect;
-  return p.column1 <= q.column2 && q.column1 <= p.column2 && p.row1 <= q.row2 && q.row1 <= p.row2;
+const sizeOf = (r: Rect): number => (r.column2 - r.column1 + 1) * (r.row2 - r.row1 + 1);
+
+// The cells two rectangles share, or null when they share none.
+function meet(p: Rect, q: Rect): Rect | null {
+  const r = {
+    column1: Math.max(p.column1, q.column1),
+    row1: Math.max(p.row1, q.row1),
+    column2: Math.min(p.column2, q.column2),
+    row2: Math.min(p.row2, q.row2),
+  };
+  return r.column1 <= r.column2 && r.row1 <= r.row2 ? r : null;
 }
+
+const cellId = (key: string, column: number, row: number): string => `${key}\u0000${column},${row}`;
+
+// The areas seen so far, for overlap lookups: single cells in a map, larger rectangles in a list.
+// A lookup costs the number of larger rectangles plus the smaller of the asked rectangle's size and
+// the number of single cells, not the number of all earlier items (PR #45 review round 2, should
+// fix).
+class Areas {
+  private readonly cells = new Map<string, Rect>();
+  private readonly rects: Area[] = [];
+
+  add(area: Area): void {
+    const { rect } = area;
+    if (sizeOf(rect) === 1) this.cells.set(cellId(area.key, rect.column1, rect.row1), rect);
+    else this.rects.push(area);
+  }
+
+  // The cells `area` shares with the first area seen that meets it, or null.
+  shared(area: Area): Rect | null {
+    const { key, rect } = area;
+    for (const other of this.rects) {
+      if (other.key !== key) continue;
+      const common = meet(rect, other.rect);
+      if (common !== null) return common;
+    }
+    if (sizeOf(rect) <= this.cells.size) {
+      for (let row = rect.row1; row <= rect.row2; row += 1) {
+        for (let column = rect.column1; column <= rect.column2; column += 1) {
+          const hit = this.cells.get(cellId(key, column, row));
+          if (hit !== undefined) return hit;
+        }
+      }
+      return null;
+    }
+    for (const [id, cell] of this.cells) {
+      if (id.startsWith(`${key}\u0000`) && meet(rect, cell) !== null) return cell;
+    }
+    return null;
+  }
+}
+
+const formatRect = (r: Rect): string =>
+  sizeOf(r) === 1
+    ? formatCellAddress(r.column1, r.row1)
+    : `${formatCellAddress(r.column1, r.row1)}:${formatCellAddress(r.column2, r.row2)}`;
+
+// Adds `code` for the cells an item shares with another. When it shares all of itself, the item is
+// named and the reason joins its other reasons. When it shares only part, which happens only for an
+// entry that is not expanded, the shared cells are named as their own item right after the entry,
+// so the message does not call the whole range repeated (PR #45 review round 2, blocking 3).
+function addShared(issues: Issues, placed: Placed, area: Area, common: Rect, code: BindingReasonCode): void {
+  const { rank, parameter, item } = placed;
+  const r = area.rect;
+  const whole = common.column1 === r.column1 && common.row1 === r.row1 && common.column2 === r.column2 && common.row2 === r.row2;
+  if (whole) issues.add(rank, item.order, parameter, item.subject, code);
+  else issues.add(rank, item.order + 1, parameter, cellLabel({ sheet: area.sheet, address: formatRect(common) }), code);
+}
+
+// The sheet an item is shown on: the workbook's name for a known sheet, else the name as written.
+const shownSheet = (index: CellIndex, key: string, writtenSheet: string): string => index.sheetNameOf(key) ?? writtenSheet;
 
 // One cell, read silently. A cell that does not resolve is named as written.
 function silentCell(index: CellIndex, input: CellInput): Item {
@@ -481,16 +549,18 @@ function silentCell(index: CellIndex, input: CellInput): Item {
   const name = index.sheetNameOf(key);
   const rect = input.address.includes(':') ? null : readRect(input.address);
   if (rect === null) return { subject: written(input.sheet, input.address), order: 0 };
-  const area = { key, rect };
+  const area = { key, sheet: shownSheet(index, key, input.sheet), rect };
   if (name === undefined) return { subject: written(input.sheet, input.address), area, order: 0 };
   return { subject: cellLabel({ sheet: name, address: formatCellAddress(rect.column1, rect.row1) }), area, order: 0 };
 }
 
 // A rectangle read silently, with its area when the text reads.
-function silentRange(range: RangeInput, order: number): Item {
+function silentRange(index: CellIndex, range: RangeInput, order: number): Item {
   const rect = readRect(range.range);
   const subject = written(range.sheet, range.range);
-  return rect === null ? { subject, order } : { subject, area: { key: sheetKey(range.sheet), rect }, order };
+  if (rect === null) return { subject, order };
+  const key = sheetKey(range.sheet);
+  return { subject, area: { key, sheet: shownSheet(index, key, range.sheet), rect }, order };
 }
 
 // The cells of a list, read silently, one array per entry. Expanded only when the entry reads and
@@ -505,14 +575,16 @@ function silentList(index: CellIndex, ranges: readonly RangeInput[]): Item[][] {
   return ranges.map((range, i): Item[] => {
     const key = sheetKey(range.sheet);
     const name = index.sheetNameOf(key);
-    const asWritten = [silentRange(range, i * ENTRY_STRIDE)];
+    const asWritten = [silentRange(index, range, i * ENTRY_STRIDE)];
     if (name === undefined || total > MAX_RANGE_CELLS) return asWritten;
     const expanded = expandRange(key, range.range);
     if (!expanded.ok) return asWritten;
     return expanded.cells.map((address, position): Item => {
       const parsed = parseCellAddress(address);
       const item: Item = { subject: cellLabel({ sheet: name, address }), order: i * ENTRY_STRIDE + position };
-      if (parsed.ok) item.area = { key, rect: { column1: parsed.column, row1: parsed.row, column2: parsed.column, row2: parsed.row } };
+      if (parsed.ok) {
+        item.area = { key, sheet: name, rect: { column1: parsed.column, row1: parsed.row, column2: parsed.column, row2: parsed.row } };
+      }
       return item;
     });
   });
@@ -540,27 +612,29 @@ function checkProbe(
 }
 
 // An item that shares a cell with an earlier item of the same list is a duplicate, at its own place.
-// The same cell or rectangle named a third time is not reported again: the reason names the cell
-// once, at its second appearance (task 8.4 as Kiro read it).
+// Every later appearance is its own item and gets the reason, beside its other reasons (Requirement
+// 4, criteria 10 and 16; PR #45 review round 2, blocking 2).
 function checkDuplicates(issues: Issues, cells: readonly Placed[]): void {
-  const reported = new Set<string>();
-  cells.forEach(({ rank, parameter, item }, i) => {
-    const { area } = item;
-    if (area === undefined) return;
-    const same = `${area.key}\u0000${area.rect.column1},${area.rect.row1},${area.rect.column2},${area.rect.row2}`;
-    if (reported.has(same)) return;
-    if (cells.slice(0, i).some((earlier) => overlaps(earlier.item, item))) {
-      reported.add(same);
-      issues.add(rank, item.order, parameter, item.subject, 'duplicate_cell');
-    }
-  });
+  const seen = new Areas();
+  for (const placed of cells) {
+    const { area } = placed.item;
+    if (area === undefined) continue;
+    const common = seen.shared(area);
+    if (common !== null) addShared(issues, placed, area, common, 'duplicate_cell');
+    seen.add(area);
+  }
 }
 
 // An item of `cells` that shares a cell with one of `against` is listed on its own parameter, each
 // item for itself (PR #45 review round 1, blocking 5).
 function checkUsedTwice(issues: Issues, cells: readonly Placed[], against: readonly Placed[]): void {
-  for (const { rank, parameter, item } of cells) {
-    if (against.some((other) => overlaps(item, other.item))) issues.add(rank, item.order, parameter, item.subject, 'cell_used_twice');
+  const others = new Areas();
+  for (const { item } of against) if (item.area !== undefined) others.add(item.area);
+  for (const placed of cells) {
+    const { area } = placed.item;
+    if (area === undefined) continue;
+    const common = others.shared(area);
+    if (common !== null) addShared(issues, placed, area, common, 'cell_used_twice');
   }
 }
 
@@ -575,7 +649,7 @@ function crossChecks(spec: RuleSpec, index: CellIndex, issues: Issues): void {
       if (spec.pattern === 'resort') {
         // The cells of the Sort_Block are the pattern's Input_Cells (glossary, Rule_Cell_Order).
         const watched = place(0, 'watched', [silentCell(index, spec.watched)]);
-        checkUsedTwice(issues, watched, place(1, 'sortBlock', [silentRange(spec.sortBlock, 0)]));
+        checkUsedTwice(issues, watched, place(1, 'sortBlock', [silentRange(index, spec.sortBlock, 0)]));
         return;
       }
       const watched = place(0, 'watched', [silentCell(index, spec.watched)]);
