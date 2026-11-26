@@ -95,11 +95,24 @@ function destructured(node: ts.Node): readonly { object: string; name: string; a
     return [];
   }
   const object = globalName(node.initializer);
-  if (object === undefined) return [];
-  return node.name.elements.flatMap((element) => {
+  return object === undefined ? [] : boundReads(node.name, object);
+}
+
+// The members an object binding pattern reads from the object it stands for. A nested pattern reads
+// a member of a member: `const { document: { cookie } } = window` reads document.cookie, because a
+// member of the global object stands for the global of that name (PR #66 review round 2, should
+// fix 3). A nested pattern under any other object stands for no name the scan knows.
+function boundReads(
+  pattern: ts.ObjectBindingPattern,
+  object: string,
+): readonly { object: string; name: string; at: ts.Node }[] {
+  return pattern.elements.flatMap((element) => {
     const key = element.propertyName ?? element.name;
-    if (ts.isIdentifier(key) || ts.isStringLiteralLike(key)) return [{ object, name: key.text, at: element }];
-    return [];
+    if (!ts.isIdentifier(key) && !ts.isStringLiteralLike(key)) return [];
+    const read = { object, name: key.text, at: element };
+    if (!ts.isObjectBindingPattern(element.name)) return [read];
+    const nested = GLOBAL_OBJECTS.has(object) ? boundReads(element.name, key.text) : [];
+    return [read, ...nested];
   });
 }
 

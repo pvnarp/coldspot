@@ -24,7 +24,8 @@ import { CLOCK_FILE, PANEL_FILES, RUN_CHECK_FILE, scanRulesFile, scanRulesSource
 // a name built at run time (globalThis['local' + 'Storage']), an alias (const M = Math;
 // M.random()) and a destructuring assignment that is not a declaration escape it. A member read
 // through globalThis, window or self, and a destructuring declaration, are caught (PR #66 review
-// round 1, blocking 2). Comments are never matched. A string that is exactly a forbidden name is reported. It does not run the app, and the
+// round 1, blocking 2), and so is a nested one such as const { document: { cookie } } = window
+// (round 2, should fix 3). Comments are never matched. A string that is exactly a forbidden name is reported. It does not run the app, and the
 // in-browser request observation is a separate browser test.
 
 
@@ -130,6 +131,31 @@ describe('rules scan self-test: planted violations are caught', () => {
     ['a cookie member of an object that is not document', 'src/rules/check/x.ts', 'const c = request.document.cookie;'],
   ])('does not report %s (qualified or wider form)', (_name, file, code) => {
     expect(scanRulesFile(file, code)).toEqual([]);
+  });
+
+  // PR #66 review round 2, should fix 3: a nested destructuring declaration reads a member of a
+  // member, so `const { document: { cookie } } = window` reads document.cookie. Each case is on line 2
+  // to check that the report points at the nested binding, not line 1.
+  it.each<[string, string, string]>([
+    ['storage or download API', 'src/rules/state/x.ts', 'const a = 1;\nconst { document: { cookie } } = window;'],
+    ['storage or download API', 'src/app/RuleEditor.tsx', 'const a = 1;\nconst { document: { cookie: c } } = self;'],
+    ['storage or download API', 'src/app/useRules.ts', "const a = 1;\nconst { 'document': { 'cookie': c } } = globalThis;"],
+    ['Math.random', 'src/rules/probe/x.ts', 'const a = 1;\nconst { Math: { random } } = globalThis;'],
+    ['Date.now', 'src/rules/check/x.ts', 'const a = 1;\nconst { Date: { now: clock } } = window;'],
+    ['Math.random', 'src/rules/probe/x.ts', 'const a = 1;\nconst { globalThis: { Math: { random } } } = window;'],
+    ['storage or download API', 'src/rules/state/x.ts', 'const a = 1;\nconst { document: { cookie } } = window.globalThis;'],
+  ])('reports %s in %s (nested destructuring)', (rule, file, code) => {
+    const found = scanRulesFile(file, code).filter((v) => v.rule === rule);
+    expect(found.map((v) => v.line)).toEqual([2]);
+  });
+
+  it.each<[string, string]>([
+    ['a nested cookie of an object that is not document', 'const { a: { cookie } } = obj;'],
+    ['a nested random of an object that is not Math', 'const { rng: { random } } = globalThis;'],
+    ['a nested document of an object that is not global', 'const { document: { cookie } } = page;'],
+    ['a nested Math member that is not random', 'const { Math: { floor } } = globalThis;'],
+  ])('does not report %s (nested destructuring)', (_name, code) => {
+    expect(scanRulesFile('src/rules/check/x.ts', code)).toEqual([]);
   });
 
   it('reports a forbidden import at its own line (PR #66 review round 1, nit)', () => {
