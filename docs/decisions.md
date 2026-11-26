@@ -3,6 +3,14 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: Three task 8.3 test fixtures changed in task 8.4 (PR #45)
+
+Decided by Claude under the owner's standing go-ahead, Nov 25. AGENTS.md rule 7 says never to edit a test to make it pass, so this is recorded for the owner to review.
+
+- **What happened.** Kiro built task 8.4 (cross checks) and stopped without ticking it, because three of its own task 8.3 tests failed. Each fixture used `Sheet1!C1` as both the watched cell and an input, which Requirement 4, criterion 11 rejects as cell used twice. Task 8.3 had no cross checks, so the tests passed then.
+- **The call.** The code is right and the fixtures broke the requirement. In those three tests only, the watched cell moved from `C1` to `G3`, a cell that is no input there. Every assertion is unchanged, and each change carries a comment saying why. Kiro proposed the fix and applied it in commit `0cdc46d`. Kiro also added a labeled test that a watched cell that is also a rejected input gives two issues.
+- **Check.** Claude Code's review agrees. Codex round 1 is asked this question directly, and its answer is in the pull request.
+
 ## 2026-11-25: PR #43 review calls
 
 Decided by Claude under the owner's standing go-ahead, Nov 25. Codex round 1 (head `41b27d3`) and Claude Code's own review agree on both. Kiro made the spec text change.
