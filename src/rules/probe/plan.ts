@@ -8,7 +8,7 @@ import type { InputAssignment, OutputCell, ScenarioRequest } from '../../model/r
 import type { ResolvedBinding, ResolvedCell, Scenario, Slot } from '../types';
 import { makeRng, seedFromRule } from './prng';
 import { requiredPairs, requiredScenarios } from './required';
-import { drawScenarios, spaceOf, type OffsetScenario } from './space';
+import { DRAW_FACTOR, drawScenarios, spaceOf, type OffsetScenario } from './space';
 
 /** A Probe: a scenario of slots, or an (X, R) pair for the Offsetting_Pair_Pattern. */
 export type Probe = Scenario | OffsetScenario;
@@ -26,9 +26,13 @@ function pairKey(pair: OffsetScenario): string {
 
 /**
  * The Probes of a resolved rule: the required Probes in the order of requirement 7, then drawn
- * Probes. At most `budget` Probes are yielded (the Reference runs of the offsetting pattern are
- * counted by the caller, which passes the budget that is left). The load scenario and any
- * scenario already yielded are never yielded.
+ * Probes. `budget` is the rule's Probe_Budget: at most that many Probes are yielded, and at most
+ * DRAW_FACTOR x `budget` draws are made (Decision R7). The stream is lazy, so for the Offsetting
+ * pattern the caller checks its live balance before each send, counts each Reference run it
+ * sends, and stops before an uncached X when fewer than two runs are left (Decision R7,
+ * "Counting"; PR #46 review round 1, should fix 2). The load scenario and any scenario already
+ * yielded are never yielded. The offsetting pair at the load values (X the Base_Cell load, R the
+ * Load_Derived_Amount) is yielded: it is compared with its Reference, not with the Baseline_Run.
  */
 export function* probeStream(binding: ResolvedBinding, budget: number): ProbeStream {
   if (budget <= 0) return;
@@ -46,7 +50,8 @@ export function* probeStream(binding: ResolvedBinding, budget: number): ProbeStr
       count += 1;
       if (count >= budget) return;
     }
-    for (const pair of drawScenarios(space.space, rng, budget - count, (key) => used.has(key))) {
+    const options = { used: used.size, drawCap: DRAW_FACTOR * budget };
+    for (const pair of drawScenarios(space.space, rng, budget - count, (key) => used.has(key), options)) {
       yield pair;
       count += 1;
     }
@@ -65,7 +70,8 @@ export function* probeStream(binding: ResolvedBinding, budget: number): ProbeStr
     count += 1;
     if (count >= budget) return;
   }
-  for (const scenario of drawScenarios(space.space, rng, budget - count, (key) => used.has(key))) {
+  const options = { used: used.size, drawCap: DRAW_FACTOR * budget };
+  for (const scenario of drawScenarios(space.space, rng, budget - count, (key) => used.has(key), options)) {
     yield scenario;
     count += 1;
   }

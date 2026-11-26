@@ -2,19 +2,22 @@ import { describe, expect, it } from 'vitest';
 import type { ResolvedBinding } from '../types';
 import { cyrb128, makeRng, seedFromRule } from './prng';
 
-/** Independent sfc32 reference: typed array state, same public algorithm. */
+/**
+ * Independent sfc32 reference: typed array state, same public algorithm. The output adds the
+ * counter before the counter steps, as the published code does; the first version stepped it
+ * first, as the production code did (PR #46 review round 1, blocking 5).
+ */
 function referenceOutputs(seed: readonly number[], skip: number, count: number): number[] {
   const s = new Uint32Array(4);
   s.set(seed);
   const out: number[] = [];
   for (let i = 0; i < skip + count; i += 1) {
     const t = new Uint32Array(1);
-    t[0] = s[0]! + s[1]!;
+    t[0] = s[0]! + s[1]! + s[3]!;
     const a = s[1]! ^ (s[1]! >>> 9);
     const b = s[2]! + (s[2]! << 3);
     const c = ((s[2]! << 21) | (s[2]! >>> 11)) >>> 0;
     s[3] = s[3]! + 1;
-    t[0] = t[0]! + s[3]!;
     s[0] = a;
     s[1] = b;
     s[2] = c + t[0]!;

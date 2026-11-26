@@ -22,8 +22,8 @@ export interface OffsetScenario {
 export interface ScenarioSpace<S> {
   /** The number of distinct scenarios, load scenario included, in `bigint`. */
   readonly size: bigint;
-  /** Every distinct scenario in a fixed order. Throws a RangeError when `size` is above ENUM_LIMIT. */
-  listAll(): S[];
+  /** Every distinct scenario in a fixed order. Throws a RangeError when `size` is above `limit`. */
+  listAll(limit?: bigint): S[];
   /** One scenario drawn from the seeded generator. It may repeat, or fail `isValid`. */
   draw(rng: Rng): S;
   /** Equal keys mean the same scenario. */
@@ -32,8 +32,8 @@ export interface ScenarioSpace<S> {
   isValid(scenario: S): boolean;
 }
 
-function requireEnumerable(size: bigint): void {
-  if (size > BigInt(ENUM_LIMIT)) {
+function requireEnumerable(size: bigint, limit: bigint = BigInt(ENUM_LIMIT)): void {
+  if (size > limit) {
     throw new RangeError('The scenario space is too large to list');
   }
 }
@@ -41,6 +41,64 @@ function requireEnumerable(size: bigint): void {
 function slotsKey(slots: readonly Slot[]): string {
   return JSON.stringify(slots);
 }
+
+// ---- Axes: the distinct members of a grid ----
+
+/** One axis of a product space: members in ascending order. */
+interface Axis {
+  readonly size: bigint;
+  at(index: bigint): number;
+}
+
+// A grid can hold one double at several neighbouring positions (glossary, Resolution_Grid), and a
+// space counts distinct scenarios: Requirement 7, criterion 2 tries every distinct scenario, and
+// the list-or-draw switch of Decision R7 needs their number (PR #46 review round 1, blocking 4).
+// The axis walks the distinct values, jumping over a run of equal positions by galloping and
+// halving, since `at` is non-decreasing. When a grid has more than `limit` distinct values the
+// space is drawn from anyway, and the axis is the grid's positions.
+function axisOf(grid: ResolutionGrid, limit: bigint): Axis {
+  if (limit < 1n) return grid;
+  const values: number[] = [];
+  let i = 0n;
+  while (i < grid.size) {
+    const v = grid.at(i);
+    values.push(v);
+    if (BigInt(values.length) > limit) return grid;
+    let lo = i;
+    let step = 1n;
+    let hi = i + 1n;
+    while (hi < grid.size && grid.at(hi) <= v) {
+      lo = hi;
+      step *= 2n;
+      hi = i + step;
+    }
+    if (hi > grid.size) hi = grid.size;
+    while (hi - lo > 1n) {
+      const mid = lo + (hi - lo) / 2n;
+      if (grid.at(mid) <= v) lo = mid;
+      else hi = mid;
+    }
+    i = hi;
+  }
+  return { size: BigInt(values.length), at: (k) => values[Number(k)]! };
+}
+
+// The axes of a product. Once the product is above `bound`, the space is drawn from whatever the
+// other axes hold, so the later axes keep their positions and are not walked, which keeps the
+// count cheap for a rule with many large grids. `bound` is at least the most the list-or-draw
+// switch of drawScenarios can list: ENUM_LIMIT plus the scenarios a caller can have used.
+function axesOf(grids: readonly ResolutionGrid[], bound: bigint): Axis[] {
+  let product = 1n;
+  return grids.map((grid) => {
+    const axis = axisOf(grid, product > bound ? 0n : bound / product);
+    product *= axis.size;
+    return axis;
+  });
+}
+
+// The scenarios a caller can have used before drawing: the load scenario and the required Probes,
+// at most three per Input_Cell plus two (Requirement 7, criterion 7), or four X by three R.
+const usedBound = (inputs: number): bigint => BigInt(ENUM_LIMIT + 3 * inputs + 16);
 
 // ---- Grid products: Direction, Bounds and Totals ----
 
@@ -52,27 +110,31 @@ export interface GridInput {
 /** The product of the Resolution_Grids of the Input_Cells, in Rule_Cell_Order. */
 export function gridSpace(inputs: readonly GridInput[]): ScenarioSpace<Scenario> {
   const ref: readonly Slot[] = inputs.map((input) => input.load);
-  const size = inputs.reduce((total, input) => total * input.grid.size, 1n);
+  const axes = axesOf(
+    inputs.map((input) => input.grid),
+    usedBound(inputs.length),
+  );
+  const size = axes.reduce((total, axis) => total * axis.size, 1n);
   return {
     size,
-    listAll(): Scenario[] {
-      requireEnumerable(size);
+    listAll(limit?: bigint): Scenario[] {
+      requireEnumerable(size, limit);
       const out: Scenario[] = [];
       for (let n = 0n; n < size; n += 1n) {
         // Mixed radix, the first input is the most significant digit.
         let rest = n;
         const slots: Slot[] = new Array<Slot>(inputs.length);
-        for (let i = inputs.length - 1; i >= 0; i -= 1) {
-          const input = inputs[i]!;
-          slots[i] = input.grid.at(rest % input.grid.size);
-          rest /= input.grid.size;
+        for (let i = axes.length - 1; i >= 0; i -= 1) {
+          const axis = axes[i]!;
+          slots[i] = axis.at(rest % axis.size);
+          rest /= axis.size;
         }
         out.push({ slots, ref });
       }
       return out;
     },
     draw(rng: Rng): Scenario {
-      const slots = inputs.map((input) => input.grid.at(rng.nextBelow(input.grid.size)));
+      const slots = axes.map((axis) => axis.at(rng.nextBelow(axis.size)));
       return { slots, ref };
     },
     key: (scenario) => slotsKey(scenario.slots),
@@ -140,8 +202,8 @@ export function resortSpace(
 
   return {
     size,
-    listAll(): Scenario[] {
-      requireEnumerable(size);
+    listAll(limit?: bigint): Scenario[] {
+      requireEnumerable(size, limit);
       const out: Scenario[] = [];
       const remaining = classSizes.slice();
       const sequence: number[] = [];
@@ -181,29 +243,27 @@ export function offsetSpace(
   refundRange: ResolvedProbe,
   loadDerived: number | undefined,
 ): ScenarioSpace<OffsetScenario> {
-  const baseGrid = buildGrid(baseRange, baseLoad);
-  const refundGrid = buildRefundGrid(refundRange, loadDerived);
-  const hasZero = refundGrid.indexOf(0) !== undefined;
-  const refundCount = refundGrid.size - (hasZero ? 1n : 0n);
-  const size = refundCount > 0n ? baseGrid.size * refundCount : 0n;
+  // The refund grid never holds 0 (glossary), so every pair of the product is a scenario.
+  const [base, refund] = axesOf([buildGrid(baseRange, baseLoad), buildRefundGrid(refundRange, loadDerived)], usedBound(1)) as [Axis, Axis];
+  const size = base.size * refund.size;
   return {
     size,
-    listAll(): OffsetScenario[] {
-      requireEnumerable(size);
+    listAll(limit?: bigint): OffsetScenario[] {
+      requireEnumerable(size, limit);
       const out: OffsetScenario[] = [];
-      for (let i = 0n; i < baseGrid.size; i += 1n) {
-        const x = baseGrid.at(i);
-        for (let j = 0n; j < refundGrid.size; j += 1n) {
-          const r = refundGrid.at(j);
-          if (r !== 0) out.push({ x, r });
-        }
+      // An empty refund grid ends at once, without walking the base grid (PR #46 review round 1,
+      // blocking 2).
+      if (size === 0n) return out;
+      for (let i = 0n; i < base.size; i += 1n) {
+        const x = base.at(i);
+        for (let j = 0n; j < refund.size; j += 1n) out.push({ x, r: refund.at(j) });
       }
       return out;
     },
     draw(rng: Rng): OffsetScenario {
       return {
-        x: baseGrid.at(rng.nextBelow(baseGrid.size)),
-        r: refundGrid.at(rng.nextBelow(refundGrid.size)),
+        x: base.at(rng.nextBelow(base.size)),
+        r: refund.at(rng.nextBelow(refund.size)),
       };
     },
     key: (scenario) => JSON.stringify([scenario.x, scenario.r]),
@@ -273,29 +333,40 @@ export function shuffleInPlace<T>(items: T[], rng: Rng): void {
   }
 }
 
+/** How a caller takes scenarios from a space (design Decision R7, "Small spaces"). */
+export interface DrawOptions {
+  /** Scenarios of the space already used (the load scenario and the required Probes). Default 0. */
+  used?: number;
+  /** The most draws made from a large space. Default DRAW_FACTOR x `budget`. */
+  drawCap?: number;
+}
+
 /**
  * The scenarios of a space, one at a time, never one twice. At most `budget` are yielded.
  * `skip(key)` is asked just before each yield, so a caller that marks keys as used while it
  * consumes the iterator sees them skipped (the load scenario, required Probes, runs in the cache).
- * A space of at most ENUM_LIMIT is listed, shuffled and taken in that order. A larger space is
- * drawn from, repeats and skipped scenarios are passed over, and at most DRAW_FACTOR x budget
- * draws are made, so fewer than `budget` scenarios can come out.
+ * When the distinct scenarios left (the size less `used`) are at most ENUM_LIMIT, those left are
+ * listed, shuffled and taken in that order. A larger space is drawn from, repeats and skipped
+ * scenarios are passed over, and at most `drawCap` draws are made, so fewer than `budget`
+ * scenarios can come out (PR #46 review round 1, should fix 1).
  */
 export function* drawScenarios<S>(
   space: ScenarioSpace<S>,
   rng: Rng,
   budget: number,
   skip: (key: string) => boolean,
+  options: DrawOptions = {},
 ): Generator<S, void, undefined> {
   if (budget <= 0) return;
+  const used = BigInt(options.used ?? 0);
   const yielded = new Set<string>();
   let count = 0;
-  if (space.size <= BigInt(ENUM_LIMIT)) {
-    const all = space.listAll();
-    shuffleInPlace(all, rng);
-    for (const scenario of all) {
+  if (space.size - used <= BigInt(ENUM_LIMIT)) {
+    const left = space.listAll(BigInt(ENUM_LIMIT) + used).filter((s) => space.isValid(s) && !skip(space.key(s)));
+    shuffleInPlace(left, rng);
+    for (const scenario of left) {
       const key = space.key(scenario);
-      if (!space.isValid(scenario) || yielded.has(key) || skip(key)) continue;
+      if (yielded.has(key) || skip(key)) continue;
       yielded.add(key);
       yield scenario;
       count += 1;
@@ -303,7 +374,7 @@ export function* drawScenarios<S>(
     }
     return;
   }
-  const drawCap = DRAW_FACTOR * budget;
+  const drawCap = options.drawCap ?? DRAW_FACTOR * budget;
   for (let draws = 0; draws < drawCap; draws += 1) {
     const scenario = space.draw(rng);
     const key = space.key(scenario);

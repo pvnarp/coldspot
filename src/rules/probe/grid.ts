@@ -58,14 +58,19 @@ function decText(int: bigint, scale: number): string {
   return negative ? `-${body}` : body;
 }
 
-function buildFromExtras(range: ResolvedProbe, candidates: readonly number[]): ResolutionGrid {
+// `noZero` leaves a member equal to 0 out, for the refund grid (glossary, Resolution_Grid: "a
+// member equal to 0 is left out, because R is above 0"). Validation keeps the refund min at 0 or
+// above, so the only series point that can be 0 is the first: the series then starts one step
+// above it (PR #46 review round 1, blocking 1).
+function buildFromExtras(range: ResolvedProbe, candidates: readonly number[], noZero = false): ResolutionGrid {
   const minDec = toDec(range.min);
   const resDec = toDec(range.resolution);
   const maxDec = toDec(range.max);
-  const finite = candidates.filter((c) => Number.isFinite(c));
+  const finite = candidates.filter((c) => Number.isFinite(c) && !(noZero && c === 0));
   const scale = Math.max(minDec.scale, resDec.scale, maxDec.scale, ...finite.map((c) => toDec(c).scale));
-  const minI = rescale(minDec, scale);
   const resI = rescale(resDec, scale);
+  const firstI = rescale(minDec, scale);
+  const minI = noZero && firstI === 0n && resI > 0n ? resI : firstI;
   const maxI = rescale(maxDec, scale);
 
   const count = resI > 0n && maxI >= minI ? (maxI - minI) / resI + 1n : maxI >= minI ? 1n : 0n;
@@ -150,5 +155,5 @@ export function buildGrid(range: ResolvedProbe, load: number): ResolutionGrid {
 /** Grid of the refund amount: series, max, and loadDerived when it exists. Never a cell load, never 0. */
 export function buildRefundGrid(range: ResolvedProbe, loadDerived: number | undefined): ResolutionGrid {
   const candidates = loadDerived === undefined ? [range.max] : [range.max, loadDerived];
-  return buildFromExtras(range, candidates);
+  return buildFromExtras(range, candidates, true);
 }

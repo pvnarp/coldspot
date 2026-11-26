@@ -108,15 +108,17 @@ describe('buildGrid', () => {
 });
 
 describe('buildRefundGrid', () => {
+  // The series point 0 is left out, since R is above 0 (glossary, Resolution_Grid). These two
+  // cases first expected it (PR #46 review round 1, blocking 1).
   it('adds max and loadDerived when it exists', () => {
     const grid = buildRefundGrid({ min: 0, max: 10, resolution: 4 }, 5);
-    expect(members(grid)).toEqual([0, 4, 5, 8, 10]);
-    expect(grid.indexOf(5)).toBe(2n);
+    expect(members(grid)).toEqual([4, 5, 8, 10]);
+    expect(grid.indexOf(5)).toBe(1n);
   });
 
   it('leaves loadDerived out when undefined', () => {
     const grid = buildRefundGrid({ min: 0, max: 10, resolution: 4 }, undefined);
-    expect(members(grid)).toEqual([0, 4, 8, 10]);
+    expect(members(grid)).toEqual([4, 8, 10]);
   });
 
   it('never adds 0 when the series does not hold it', () => {

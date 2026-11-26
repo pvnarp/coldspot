@@ -87,12 +87,13 @@ export function makeRng(seed: readonly [number, number, number, number]): Rng {
   let d = seed[3] | 0;
 
   const nextU32 = (): number => {
-    let t = (a + b) | 0;
+    // The published order: the output adds the counter, then the counter steps (PR #46 review
+    // round 1, blocking 5).
+    const t = (((a + b) | 0) + d) | 0;
+    d = (d + 1) | 0;
     a = b ^ (b >>> 9);
     b = (c + (c << 3)) | 0;
     c = (c << 21) | (c >>> 11);
-    d = (d + 1) | 0;
-    t = (t + d) | 0;
     c = (c + t) | 0;
     return t >>> 0;
   };
