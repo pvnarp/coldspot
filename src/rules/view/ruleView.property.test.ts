@@ -10,12 +10,21 @@
  * Oracle: `expectedView` below, a text builder written separately from `buildRuleView`. It does not
  * import the view's text helpers or the number display code. Numbers in this test are whole numbers
  * so the oracle can write each format code with plain string work (grouping, sign, percent).
- * Limits: the Rule_Sentence is checked by Property 1 and not here; Not_Run issue lines are checked
- * for their count and for naming the item, not word for word, because their wording belongs to
- * the reason table; a rejection (`describeRejection`) is not generated. The `got` value of a
- * "not calculable" expected value is written in the Watched_Cell format, as the view does (the
- * design text names only the expected and actual values for that format). Shrinks to the smallest
- * result that differs.
+ * Limits: the Rule_Sentence wording is checked by Property 1; here it is checked for Direction,
+ * Bounds and Totals bindings and a binding that did not resolve, so the view's sentence is wired
+ * and uses the format source. The `got` value of a "not calculable" expected value is written in
+ * the Watched_Cell format, as the view does (the design text names only the expected and actual
+ * values for that format). Shrinks to the smallest result that differs.
+ *
+ * PR #64 review round 1, blocking 6: the expected view is computed before the view is built, from
+ * a copy, and the result, binding and Findings are deep-frozen while the view is built twice, so a
+ * view that changes its input in place fails.
+ * PR #64 review round 1, should fix 3: Not_Run lines are checked word for word against a separate
+ * table, for binding issues and for scenario rejections; cannot-test reasons carry payloads (two
+ * `upstream` reasons on one cell naming different cells, function lists), the Findings hold decoys
+ * of the same reason type with another payload or on another cell, and the oracle matches a
+ * Finding by deep equality of cell and reason; the binding is Direction, Bounds, Totals or none;
+ * a Bounds break in the Baseline_Run must show the load values of its inputs.
  */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -25,15 +34,18 @@ import {
   type ErrorCode,
   type Finding,
 } from '../../model/findings';
+import type { ItemReasonCode, RejectedItem, ScenarioRejection } from '../../model/rejections';
 import type { NumberFormatSource } from '../number/source';
 import type {
   BindingIssue,
+  BindingReasonCode,
   BrokenDetail,
   ExpectedValue,
   NotNarrowedNote,
   Observed,
   ResolvedBinding,
   ResolvedCell,
+  ResolvedInput,
   Rule,
   RuleResult,
   RuleStatus,
@@ -119,6 +131,95 @@ function expectedText(e: ExpectedValue, code: string | undefined): string {
   }
 }
 
+function joinAnd(labels: readonly string[]): string {
+  if (labels.length <= 1) return labels[0] ?? '';
+  return `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
+}
+
+/** The Rule_Sentence of the bindings this test generates, written from the Text forms. */
+function sentenceText(b: ResolvedBinding | undefined, formats: Map<string, string>): string | null {
+  if (b === undefined) return null;
+  switch (b.kind) {
+    case 'direction':
+      return `${label(b.watched)} should never go down when ${label(b.input.cell)} goes up.`;
+    case 'bounds': {
+      const code = formats.get(label(b.watched));
+      const inputs = joinAnd(b.inputs.map((i) => label(i.cell)));
+      return `${label(b.watched)} should stay between ${numberText(b.lower, code)} and ${numberText(b.upper, code)}, inclusive, when ${inputs} change.`;
+    }
+    case 'totals': {
+      const rows = joinAnd(b.rows.map(label));
+      const inputs = joinAnd(b.inputs.map((i) => label(i.cell)));
+      return `${label(b.total)} should equal the sum of ${rows} when ${inputs} change.`;
+    }
+    default:
+      throw new Error('binding kind not generated in this test');
+  }
+}
+
+// Requirement 4 words for the reason codes this test generates, in the order of Requirement 4.
+const ISSUE_ORDER: readonly BindingReasonCode[] = ['unknown_sheet', 'formula_cell', 'empty_cell'];
+const ISSUE_TEXT: Partial<Record<BindingReasonCode, string>> = {
+  unknown_sheet: 'is on a sheet that the workbook does not have',
+  formula_cell: 'holds a formula, and only a typed value can be used here',
+  empty_cell: 'is empty',
+};
+
+function issueLine(issue: BindingIssue): string {
+  const words = ISSUE_ORDER.filter((c) => issue.reasons.includes(c)).map((c) => ISSUE_TEXT[c] ?? '?');
+  return `${issue.parameter}: ${issue.subject} ${words.join('; and ')}.`;
+}
+
+const ITEM_TEXT: Partial<Record<ItemReasonCode, string>> = {
+  unknown_sheet: 'unknown sheet',
+  formula_cell: 'formula cell',
+  duplicate_assignment: 'duplicate assignment',
+  empty_cell: 'empty cell',
+};
+
+function rejectionLines(r: ScenarioRejection): string[] {
+  if (r.code === 'no_workbook') return ['No workbook is loaded.'];
+  return r.items.map((item) => {
+    const reasons = item.reasons
+      .map((code) =>
+        code === 'duplicate_assignment' && item.firstPosition !== undefined
+          ? `duplicate assignment (the first assignment for this cell is input ${item.firstPosition})`
+          : (ITEM_TEXT[code] ?? '?'),
+      )
+      .join(', ');
+    return `${item.list === 'inputs' ? 'Input' : 'Output'} ${item.position}, ${item.sheet}, cell ${item.address}: ${reasons}.`;
+  });
+}
+
+function notRunLines(result: RuleResult): string[] {
+  const lines = [
+    ...(result.notRun?.issues ?? []).map(issueLine),
+    ...(result.notRun?.rejection === undefined ? [] : rejectionLines(result.notRun.rejection)),
+  ];
+  return lines.length > 0 ? lines : ['This rule could not be checked.'];
+}
+
+/** Deep equality of plain data, written here so the oracle does not use the view's own. */
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  return (
+    ka.length === kb.length &&
+    ka.every((k) => kb.includes(k) && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+  );
+}
+
+function deepFreeze<T>(value: T): T {
+  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const v of Object.values(value)) deepFreeze(v);
+  }
+  return value;
+}
+
 interface Expected {
   status: RuleStatus | null;
   statusLabel: string;
@@ -131,6 +232,8 @@ interface Expected {
     note: string | null;
   } | null;
   cantTest: { cell: string; reasons: string[] }[] | null;
+  sentence: string | null;
+  notRun: string[] | null;
 }
 
 function expectedView(
@@ -138,6 +241,7 @@ function expectedView(
   result: RuleResult | null,
   findings: readonly Finding[],
   formats: Map<string, string>,
+  b: ResolvedBinding | undefined = undefined,
 ): Expected {
   const none: Expected = {
     status: null,
@@ -145,6 +249,8 @@ function expectedView(
     summary: null,
     broken: null,
     cantTest: null,
+    sentence: sentenceText(b, formats),
+    notRun: null,
   };
   if (result === null || result.ruleId !== rule.id || result.revision !== rule.revision) {
     return none;
@@ -198,7 +304,9 @@ function expectedView(
               (f) =>
                 f.kind === 'cannotTest' &&
                 label(f.cell) === label(entry.cell) &&
-                f.reason.type === reason.type,
+                f.reason.type === reason.type &&
+                // PR #64 review round 1, should fix 3: the whole reason, payload included.
+                same(f.reason, reason),
             );
             return hit === undefined ? 'This cell cannot be tested.' : hit.message;
           }),
@@ -206,7 +314,7 @@ function expectedView(
       };
     }
     case 'notRun':
-      return { ...none, status: 'notRun', statusLabel: 'Not run' };
+      return { ...none, status: 'notRun', statusLabel: 'Not run', notRun: notRunLines(result) };
   }
 }
 
@@ -275,7 +383,27 @@ const arbBroken: fc.Arbitrary<BrokenDetail> = fc
     return detail;
   });
 
-const REASONS: CannotTestReason[] = [{ type: 'unparsable' }, { type: 'oneCellLookup' }];
+const REASONS: CannotTestReason[] = [
+  { type: 'unparsable' },
+  { type: 'oneCellLookup' },
+  // PR #64 review round 1, should fix 3: reasons with payloads, two of one type on one cell.
+  { type: 'upstream', upstream: { sheet: 'Sheet1', address: 'A1' } },
+  { type: 'upstream', upstream: { sheet: 'Data', address: 'B2' } },
+  { type: 'unsupportedFunction', functions: ['INDIRECT'] },
+];
+
+/** A Finding of the same reason type with another payload, or the same reason on another cell. */
+const DECOY_CELL: ResolvedCell = { sheet: 'Data', address: 'Z99' };
+function decoysFor(cell: ResolvedCell, reason: CannotTestReason): Finding[] {
+  const out: Finding[] = [cannotTestFinding(DECOY_CELL, '=1', reason)];
+  if (reason.type === 'upstream') {
+    out.push(cannotTestFinding(cell, '=1', { type: 'upstream', upstream: DECOY_CELL }));
+  }
+  if (reason.type === 'unsupportedFunction') {
+    out.push(cannotTestFinding(cell, '=1', { type: 'unsupportedFunction', functions: ['CELL'] }));
+  }
+  return out;
+}
 
 const arbCantTest: fc.Arbitrary<{ cell: ResolvedCell; reasons: CannotTestReason[] }[]> = fc.array(
   fc.record({
@@ -290,6 +418,32 @@ const arbIssue: fc.Arbitrary<BindingIssue> = fc.record({
   subject: fc.constantFrom('Zed9', 'Sheet1!B2', 'Q7'),
   reasons: fc.constantFrom<BindingIssue['reasons']>(['unknown_sheet'], ['empty_cell', 'formula_cell']),
 });
+
+const arbItem: fc.Arbitrary<RejectedItem> = fc
+  .record({
+    list: fc.constantFrom<'inputs' | 'outputs'>('inputs', 'outputs'),
+    position: fc.integer({ min: 1, max: 9 }),
+    sheet: fc.constantFrom('Sheet1', 'Zed'),
+    address: fc.constantFrom('B2', 'C3'),
+    reasons: fc.constantFrom<RejectedItem['reasons']>(
+      ['unknown_sheet'],
+      ['formula_cell', 'empty_cell'],
+      ['duplicate_assignment'],
+    ),
+    first: fc.integer({ min: 1, max: 9 }),
+  })
+  .map(({ first, ...rest }): RejectedItem => {
+    const item: RejectedItem = { ...rest, requestPosition: rest.position };
+    if (rest.reasons.includes('duplicate_assignment')) item.firstPosition = first;
+    return item;
+  });
+
+const arbRejection: fc.Arbitrary<ScenarioRejection> = fc.oneof(
+  fc.constant<ScenarioRejection>({ code: 'no_workbook' }),
+  fc
+    .array(arbItem, { minLength: 1, maxLength: 3 })
+    .map((items): ScenarioRejection => ({ code: 'invalid_request', items: items as [RejectedItem, ...RejectedItem[]] })),
+);
 
 const arbResult: fc.Arbitrary<RuleResult> = fc.oneof(
   fc
@@ -329,6 +483,16 @@ const arbResult: fc.Arbitrary<RuleResult> = fc.oneof(
     scenariosTried: 0,
     notRun: { internal: true },
   }),
+  // PR #64 review round 1, should fix 3: a Not_Run from a rejected scenario.
+  arbRejection.map(
+    (rejection): RuleResult => ({
+      ruleId: 1,
+      revision: 0,
+      status: 'notRun',
+      scenariosTried: 0,
+      notRun: { rejection },
+    }),
+  ),
 );
 
 /** A result, none, or a result of another revision. */
@@ -375,12 +539,57 @@ const binding: ResolvedBinding = {
   watched: { sheet: 'Sheet1', address: 'E12' },
 };
 
+const PROBE = { min: 0, max: 100, resolution: 1 };
+const arbInputs: fc.Arbitrary<ResolvedInput[]> = fc
+  .uniqueArray(fc.constantFrom('A1', 'B2', 'C3'), { minLength: 1, maxLength: 3 })
+  .chain((addresses) =>
+    fc
+      .array(arbWhole, { minLength: addresses.length, maxLength: addresses.length })
+      .map((loads) =>
+        addresses.map((address, i): ResolvedInput => ({
+          cell: { sheet: 'Sheet1', address },
+          load: loads[i] ?? 0,
+          probe: PROBE,
+        })),
+      ),
+  );
+
+/** PR #64 review round 1, should fix 3: the binding is Direction, Bounds, Totals or none. */
+const arbBinding: fc.Arbitrary<ResolvedBinding | undefined> = fc.oneof(
+  fc.constant<ResolvedBinding | undefined>(binding),
+  fc
+    .record({ inputs: arbInputs, lower: arbWhole, upper: arbWhole })
+    .map(
+      ({ inputs, lower, upper }): ResolvedBinding => ({
+        kind: 'bounds',
+        watched: { sheet: 'Sheet1', address: 'E12' },
+        lower,
+        upper,
+        inputs,
+      }),
+    ),
+  arbInputs.map(
+    (inputs): ResolvedBinding => ({
+      kind: 'totals',
+      total: { sheet: 'Data', address: 'E12' },
+      rows: [
+        { sheet: 'Data', address: 'C3' },
+        { sheet: 'Data', address: 'B2' },
+      ],
+      inputs,
+    }),
+  ),
+  fc.constant<ResolvedBinding | undefined>(undefined),
+);
+
 function findingsFor(result: RuleResult | null): Finding[] {
   // Every other generated cannot-test cell gets a finding with its own message, so both the
-  // matching-finding text and the fallback text are produced.
+  // matching-finding text and the fallback text are produced. Decoys of the same reason type with
+  // another payload, or on another cell, come first (PR #64 review round 1, should fix 3).
   const cells = result?.cantTest?.cells ?? [];
   const out: Finding[] = [];
   cells.forEach((entry, index) => {
+    for (const reason of entry.reasons) out.push(...decoysFor(entry.cell, reason));
     if (index % 2 === 0) {
       for (const reason of entry.reasons) {
         out.push(cannotTestFinding(entry.cell, '=1', reason));
@@ -393,11 +602,26 @@ function findingsFor(result: RuleResult | null): Finding[] {
 describe('Feature: rules-check, Property 28: Result views are exact', () => {
   it('writes each view exactly as the separate text builder does', () => {
     fc.assert(
-      fc.property(arbShown, arbFormats, (result, formats) => {
+      fc.property(arbShown, arbFormats, arbBinding, (result, formats, bound) => {
         const fmt: NumberFormatSource = { formatOf: (s, a) => formats.get(`${s}!${a}`) };
         const findings = findingsFor(result);
-        const view: RuleView = buildRuleView(rule, result, binding, findings, fmt);
-        const want = expectedView(rule, result, findings, formats);
+        // PR #64 review round 1, blocking 6: the expectation first, from copies; then the view is
+        // built twice from frozen arguments, and both builds must agree.
+        const want = expectedView(
+          rule,
+          structuredClone(result),
+          structuredClone(findings),
+          formats,
+          structuredClone(bound),
+        );
+        deepFreeze(result);
+        deepFreeze(findings);
+        deepFreeze(bound);
+        const view: RuleView = buildRuleView(rule, result, bound, findings, fmt);
+        expect(buildRuleView(rule, result, bound, findings, fmt)).toEqual(view);
+
+        expect(view.sentence).toBe(want.sentence);
+        expect(view.notRun).toEqual(want.notRun);
 
         expect(view.status).toBe(want.status);
         expect(view.statusLabel).toBe(want.statusLabel);
@@ -428,7 +652,8 @@ describe('Feature: rules-check, Property 28: Result views are exact', () => {
             issues.forEach((issue, i) => {
               expect(view.notRun?.[i]).toContain(issue.subject);
             });
-          } else {
+          } else if (result.notRun?.rejection === undefined) {
+            // The internal mark. A rejection is checked word for word above (should fix 3).
             expect(view.notRun).toEqual(['This rule could not be checked.']);
           }
         } else {
@@ -443,6 +668,36 @@ describe('Feature: rules-check, Property 28: Result views are exact', () => {
         }
       }),
       { numRuns: 300 },
+    );
+  });
+
+  it('shows the load values of a Bounds break in the Baseline_Run (PR #64 review round 1, should fix 3)', () => {
+    fc.assert(
+      fc.property(arbInputs, arbFormats, arbNote, (inputs, formats, note) => {
+        const bounds: ResolvedBinding = {
+          kind: 'bounds',
+          watched: { sheet: 'Sheet1', address: 'E12' },
+          lower: 0,
+          upper: 5,
+          inputs,
+        };
+        // A break in the Baseline_Run: the Breaking_Input is the load of every input.
+        const broken: BrokenDetail = {
+          cell: { sheet: 'Sheet1', address: 'E12' },
+          inputs: inputs.map((i) => ({ cell: i.cell, value: i.load })),
+          expected: { kind: 'between', lower: 0, upper: 5 },
+          actual: { kind: 'number', value: 30 },
+        };
+        if (note !== undefined) broken.note = note;
+        const result: RuleResult = { ruleId: 1, revision: 0, status: 'broken', scenariosTried: 1, broken };
+        const fmt: NumberFormatSource = { formatOf: (s, a) => formats.get(`${s}!${a}`) };
+        const lines = inputs.map((i) => `${label(i.cell)} set to ${numberText(i.load, formats.get(label(i.cell)))}`);
+        deepFreeze(result);
+        const view = buildRuleView(rule, result, bounds, [], fmt);
+        expect(view.broken?.inputs).toEqual(lines);
+        expect(view.sentence).toBe(sentenceText(bounds, formats));
+      }),
+      { numRuns: 100 },
     );
   });
 });

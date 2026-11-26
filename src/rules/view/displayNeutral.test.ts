@@ -12,13 +12,26 @@
  * same status, scenariosTried, Breaking_Input values and Observed values, and differ only in text.
  * No field of `CheckDeps` or of the arguments of `checkRule` may be a NumberFormatSource.
  *
- * Limits: a generated workbook that does not load in full is skipped, and the test asserts that
- * some did load. The Findings list is empty here (Findings do not carry display data).
+ * Limits: the Findings list is empty here (Findings do not carry display data). The displayed
+ * Broken values are compared with `displayValue` and `displayNumber` of the saved values in each
+ * view's own format: those encoders are the display unit, tested by its own properties; the
+ * separate text oracle is Property 28.
+ *
+ * PR #64 review round 1, blocking 6: the result is deep-frozen while both views are built, so a view
+ * that changes it in place fails here (two in-place reversals would leave it equal).
+ * PR #64 review round 1, should fix 4: each view's Broken cell, inputs, expected and actual values
+ * must be the encodings of the saved values in that view's format, and the types of `CheckDeps`,
+ * `CheckConfig` and `checkRule`'s arguments must have no NumberFormatSource member.
+ * PR #64 review round 1, should fix 5: a workbook that does not load fails the test instead of
+ * being skipped, so every one of the runs checks a loaded workbook.
  */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { arbRule } from '../../testing/arbRules';
 import { createInProcessEnginePort } from '../../testing/inProcessEnginePort';
+import { displayNumber, displayValue } from '../number/format';
+import { cellLabel } from '../sentence/cellLabel';
+import type { RuleView } from './ruleView';
 import type { InProcessEnginePort } from '../../testing/inProcessEnginePort';
 import { validateBinding } from '../binding/validate';
 import { checkRule } from '../check/checkRule';
@@ -27,7 +40,7 @@ import { noNumberFormats } from '../number/source';
 import type { NumberFormatSource } from '../number/source';
 import { ruleSentence } from '../sentence/ruleSentence';
 import { defaultCheckConfig } from '../types';
-import type { Rule, RuleResult } from '../types';
+import type { CheckConfig, ExpectedValue, Rule, RuleResult, Slot } from '../types';
 import { buildRuleView } from './ruleView';
 
 const RUNS = 100;
@@ -76,12 +89,76 @@ function makeSource(spec: SourceSpec): NumberFormatSource {
   };
 }
 
+// PR #64 review round 1, should fix 4: the declared types, not only the fixture's values. A
+// NumberFormatSource member (optional or not) of CheckDeps, CheckConfig or an argument of
+// checkRule makes `npm run typecheck` fail on these lines.
+type FormatKeys<T> = {
+  [K in keyof T]-?: [NonNullable<T[K]>] extends [NumberFormatSource] ? K : never;
+}[keyof T];
+type HasNoFormat<T> = [FormatKeys<T>] extends [never] ? true : false;
+type ArgIsFormat = Extract<Parameters<typeof checkRule>[number], NumberFormatSource>;
+const depsHaveNoFormat: HasNoFormat<CheckDeps> = true;
+const configHasNoFormat: HasNoFormat<CheckConfig> = true;
+const argsHaveNoFormat: [ArgIsFormat] extends [never] ? true : false = true;
+
+function deepFreeze<T>(value: T): T {
+  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const v of Object.values(value)) deepFreeze(v);
+  }
+  return value;
+}
+
+function slotText(value: Slot, code: string | undefined): string {
+  if (typeof value === 'number') return displayNumber(value, code);
+  if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
+  return value;
+}
+
+function expectedText(e: ExpectedValue, code: string | undefined): string {
+  switch (e.kind) {
+    case 'observed':
+      return displayValue(e.value, code);
+    case 'notBelow':
+      return `not below ${displayNumber(e.value, code)}`;
+    case 'aNumber':
+      return 'a number';
+    case 'between':
+      return `between ${displayNumber(e.lower, code)} and ${displayNumber(e.upper, code)}`;
+    case 'sum':
+      return displayNumber(e.value, code);
+    case 'notCalculable':
+      return `not calculable because ${cellLabel(e.cell)} gives ${displayValue(e.got, code)}`;
+  }
+}
+
+/** The Broken lines of `view` are the saved values of `result`, written in `src`'s formats. */
+function expectEncodings(view: RuleView, result: RuleResult, src: NumberFormatSource): void {
+  const d = result.broken;
+  if (view.broken === null || d === undefined) return;
+  const code = src.formatOf(d.cell.sheet, d.cell.address);
+  expect(view.broken.cell).toBe(cellLabel(d.cell));
+  expect(view.broken.actual).toBe(displayValue(d.actual, code));
+  expect(view.broken.expected).toBe(expectedText(d.expected, code));
+  const first = d.inputs[0];
+  const lines =
+    d.pair !== undefined && first !== undefined
+      ? [
+          `${cellLabel(first.cell)} raised to ${displayNumber(d.pair.raised, src.formatOf(first.cell.sheet, first.cell.address))} (from ${displayNumber(d.pair.from, src.formatOf(first.cell.sheet, first.cell.address))})`,
+        ]
+      : d.inputs.map(
+          (i) => `${cellLabel(i.cell)} set to ${slotText(i.value, src.formatOf(i.cell.sheet, i.cell.address))}`,
+        );
+  expect(view.broken.inputs).toEqual(lines);
+}
+
 function isFormatSource(value: unknown): boolean {
   return typeof value === 'object' && value !== null && 'formatOf' in value;
 }
 
 describe('Property 5: Display never changes a result', () => {
   it('a result is the same with any number format source, and the views differ only in text', async () => {
+    expect([depsHaveNoFormat, configHasNoFormat, argsHaveNoFormat]).toEqual([true, true, true]);
     let loaded = 0;
     await fc.assert(
       fc.asyncProperty(
@@ -89,12 +166,8 @@ describe('Property 5: Display never changes a result', () => {
         arbSourceSpec,
         fc.integer({ min: 0, max: 40 }),
         async ({ model, index, spec }, sourceSpec, budget) => {
-          let enginePort: InProcessEnginePort;
-          try {
-            enginePort = await createInProcessEnginePort(model);
-          } catch {
-            return; // The workbook does not load in full: nothing to check here.
-          }
+          // Every generated workbook must load: a setup error fails the run (should fix 5).
+          const enginePort: InProcessEnginePort = await createInProcessEnginePort(model);
           loaded += 1;
           try {
             const deps: CheckDeps = {
@@ -122,6 +195,7 @@ describe('Property 5: Display never changes a result', () => {
             if (typeof checked !== 'object') return;
             const result: RuleResult = checked;
             const before = structuredClone(result);
+            deepFreeze(result);
 
             const validated = validateBinding(spec, index);
             const binding = validated.ok ? validated.binding : undefined;
@@ -154,6 +228,10 @@ describe('Property 5: Display never changes a result', () => {
               expect(shownView.summary).toBe(plainView.summary);
             }
 
+            // Each view shows the saved values in its own formats (should fix 4).
+            expectEncodings(plainView, result, noNumberFormats);
+            expectEncodings(shownView, result, source);
+
             // The structured values come from the result, which neither view changed.
             expect(result.scenariosTried).toBe(before.scenariosTried);
             expect(result.broken).toEqual(before.broken);
@@ -165,5 +243,6 @@ describe('Property 5: Display never changes a result', () => {
       { numRuns: RUNS },
     );
     expect(loaded).toBeGreaterThan(0);
+    expect(loaded).toBe(RUNS);
   });
 });
