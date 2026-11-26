@@ -3,6 +3,13 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: Requirement 18 pay figures to the cent
+
+Owner's call, answering PR #52 round 1 blocking 2: "to the cent". Owner's words: "Have Kiro reword Requirement 18 in requirements.md so the AI-built sheet's pay figures (6,701.93 and 10,052.89) match to the cent, not as exact numeric values, plus any design.md or tasks.md text that repeats the claim. This requirements.md change is approved. Do it after group 23 merges and before task 27.4, log it in decisions.md, and keep the test asserting to the cent."
+
+- Kiro (kiro-cli, coldspot agent) changed the Introduction and Requirement 18 criteria 7, 8 and 19 in requirements.md, the worked example and the sample-facts oracle in design.md, and task 27.4 in tasks.md. The two AI-built pay figures are met when the value rounded to the cent equals the figure. Every other figure stays a numeric value.
+- The test in `src/samples/samples.pr52.test.ts` keeps checking these two figures to the cent, as before.
+
 ## 2026-11-26: PR #53 review calls
 
 Decided by Claude under the owner's standing go-ahead, Nov 25.
