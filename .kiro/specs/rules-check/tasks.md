@@ -164,7 +164,7 @@ Conventions that apply to every task:
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 10. Seeded generator and Resolution_Grid (`src/rules/probe`)
+- [x] 10. Seeded generator and Resolution_Grid (`src/rules/probe`)
   - [x] 10.1 Implement the seeded generator (`src/rules/probe/prng.ts`)
     - Create `seedFromRule(binding: ResolvedBinding): [number, number, number, number]` (a `cyrb128` hash of a canonical string of the kind, pattern and resolved parameters: canonical addresses, sheet keys, probe ranges, bounds, in rule order, keys sorted, numbers written with `String(n)`, no workbook value, no rule id, no time), `makeRng(seed): Rng` (`sfc32` after 12 discarded outputs) and `nextBelow(n: bigint): bigint` (a `bigint` of `bitLength(n) + 64` bits taken modulo `n`). Both algorithms are written in the repo, with no dependency. No `Math.random` and no `Date.now`.
     - Unit tests: fixed seeds give fixed first outputs; the same binding gives the same seed; changing any one parameter changes the seed; `nextBelow(1n)` is 0; `nextBelow` stays in range for `n` of 2, 3, 2^64 and 2^200.
@@ -180,7 +180,7 @@ Conventions that apply to every task:
     - Unit tests: the planted range min 0, max 200,000, resolution 1 has 200,001 members with 100,000 and 100,001 adjacent; a 0.1 resolution has no float drift (`0.30000000000000004` is not a member); a negative min; a load outside the range joins; zero joins only when in range; a refund grid with and without `loadDerived`; two series points that are the same double leave a repeated member without throwing, and `size` still counts both positions (for example min 2^53, max 2^53 + 2, resolution 1 gives a `size` of 3 with two neighbouring positions holding one value).
     - _Requirements: 7.6, 7.7, 7.9_
 
-  - [ ] 10.4 Write property test for the Resolution_Grid
+  - [x] 10.4 Write property test for the Resolution_Grid
     - **Property 9: Resolution_Grid contents**
     - **Validates: Requirements 7.6, 7.7, 7.9**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: decimal ranges (0.1 steps, negative min, huge counts, load outside the range), plus degenerate ranges where two series points are the same double. Oracle: a list built with exact `bigint` decimals for small sizes; checks `size` (positions, not distinct values) and that a non-member gives `undefined`. For ranges whose series points are distinct doubles it also checks that `at` is strictly ascending and `indexOf(at(i))` equals `i`. For a degenerate range it checks only that `at` is non-decreasing, that no call throws, and that `indexOf` of a member returns an index whose `at` equals it (the design's limit stays, and no rejection is added). Shrinks to the smallest range.
