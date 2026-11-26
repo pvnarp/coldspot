@@ -335,7 +335,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 7.9, 8.2, 8.5, 14.2**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: base and refund ranges, load values with and without a derived amount. Oracle: the request log. Checks that a Reference run is sent exactly once for each X and before the first changed run at that X, the changed run assigns X, -R and +R, R is never 0, `loadDerived` comes first when it exists, a reused Reference counts once, every drawn pair comes after every required pair, and a drawn X is a member of the Base_Cell grid. Shrinks to the fewest X and R values.
 
-  - [ ] 17.4 Write property test for well-formed runs
+  - [x] 17.4 Write property test for well-formed runs
     - **Property 14: Every run is a well-formed Scenario_Run**
     - **Validates: Requirements 8.1, 8.2, 8.3**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: rules and workbooks. Oracle: request log checks. Checks that the first run of a rule has an empty assignment list and the watched cells as outputs, every later run has at most one assignment per cell with finite numbers, outputs are the watched cells, and the controller uses `ScenarioPort.run` only. Shrinks to the first bad request.
