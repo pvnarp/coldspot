@@ -751,11 +751,12 @@ describe('Property 20: Shrinking never ends with a larger scenario, fixed exampl
     const model = modelOf([...cells.map((a, i) => textCell(a, load[i] as string)), formula('C1', 'A1')]);
     const spec: RuleSpec = { kind: 'unchanged', pattern: 'resort', watched: cellRef('C1'), sortBlock: { sheet: SHEET, range: 'A1:A4' } };
     const fn: SheetFunction = {
+      // The Baseline_Run assigns nothing, so it takes `otherwise`: 100, as at yellow or red.
       rows: [
-        { when: [{ sheet: SHEET, address: 'A1', value: 'yellow' }], then: [num(100)] },
-        { when: [{ sheet: SHEET, address: 'A1', value: 'red' }], then: [num(100)] },
+        { when: [{ sheet: SHEET, address: 'A1', value: 'amber' }], then: [num(101)] },
+        { when: [{ sheet: SHEET, address: 'A1', value: 'blue' }], then: [num(101)] },
       ],
-      otherwise: [num(101)],
+      otherwise: [num(100)],
     };
     const port = new FakeScenarioPort({ fn });
     const result = await checkRule(
