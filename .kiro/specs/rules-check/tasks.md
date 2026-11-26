@@ -216,7 +216,7 @@ Conventions that apply to every task:
     - Unit tests: a difference of exactly 0.000001 is equal and 0.0000011 is not; `"a"` against `"A"`; `true` against `1`; empty against `""`; two `#N/A` errors; `#N/A` against `#DIV/0!`; a cannot-test result maps to `'cannotTest'`.
     - _Requirements: 9.1, 9.2, 9.3, 9.4_
 
-  - [ ] 13.2 Implement the judging functions (`src/rules/compare/judge.ts`)
+  - [x] 13.2 Implement the judging functions (`src/rules/compare/judge.ts`)
     - Create `judgeDirectionPair`, `judgeBounds`, `judgeTotals` and `judgeUnchanged` by Requirement 9, criteria 5 to 10. Direction: a pair breaks when the output at the higher value is below the lower's by more than the tolerance, and an error, text, boolean or empty output breaks the scenario with that value as the actual value. Bounds: below lower or above upper by more than the tolerance, and a non-number breaks. Totals: the sum of Row_Cells in rule order with an empty counting 0, a Row_Cell that is an error, text or boolean makes the scenario break with the first such Row_Cell named for "not calculable because", and a Total_Cell that is not a number breaks. Unchanged: a break when `valuesEqual(changed, reference)` is false, except two errors with the same code are equal.
     - Unit tests: each kind with a break, no break and a boundary case; an empty Row_Cell; an error Row_Cell naming the first; an Unchanged Reference error with the same code in the changed run; a Direction output that is text.
     - _Requirements: 9.5, 9.6, 9.7, 9.8, 9.9, 9.10, 13.8_
