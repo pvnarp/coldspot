@@ -73,34 +73,52 @@ export function specifierText(node: ts.Node | undefined): string | undefined {
   return at !== undefined && (ts.isStringLiteral(at) || ts.isNoSubstitutionTemplateLiteral(at)) ? at.text : undefined;
 }
 
+// A module reference with the node that makes it (the import or export declaration, the
+// `import x = require` declaration, the import type node or the call) and the line of its
+// specifier. Added for the rules scan (PR #66 review round 1, blocking 2): it reads which names an
+// import takes and reports the import's own line.
+export interface ModuleRefSite {
+  readonly ref: ModuleRef;
+  readonly site: ts.Node;
+  readonly line: number;
+}
+
 // Every module reference of a file, in source order: static imports and re-exports, side-effect
 // imports, `import x = require('x')`, dynamic `import(...)`, `require(...)` and import types, also
 // in JSDoc. Every reference of a declaration file is type-only: the build emits nothing for one
 // (PR #36 review round 2, should fix 3).
 export function moduleRefs(fileName: string, source: string): readonly ModuleRef[] {
+  return moduleRefSites(fileName, source).map((found) => found.ref);
+}
+
+// The same references as moduleRefs, each with its site and line.
+export function moduleRefSites(fileName: string, source: string): readonly ModuleRefSite[] {
   const file = parseSource(fileName, source);
   const declarationFile = file.isDeclarationFile;
-  const found: ModuleRef[] = [];
-  const add = (argument: ts.Node | undefined, typeOnly: boolean): void => {
+  const found: ModuleRefSite[] = [];
+  const add = (site: ts.Node, argument: ts.Node | undefined, typeOnly: boolean): void => {
     const text = specifierText(argument);
     const erased = typeOnly || declarationFile;
-    if (text !== undefined) found.push({ specifier: text, typeOnly: erased });
-    else if (argument !== undefined) found.push({ specifier: argument.getText(file), typeOnly: erased, computed: true });
+    const line = lineOfNode(file, argument ?? site);
+    if (text !== undefined) found.push({ ref: { specifier: text, typeOnly: erased }, site, line });
+    else if (argument !== undefined) {
+      found.push({ ref: { specifier: argument.getText(file), typeOnly: erased, computed: true }, site, line });
+    }
   };
   const walk = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node)) {
-      add(node.moduleSpecifier, node.importClause?.isTypeOnly === true);
+      add(node, node.moduleSpecifier, node.importClause?.isTypeOnly === true);
     } else if (ts.isExportDeclaration(node) && node.moduleSpecifier !== undefined) {
-      add(node.moduleSpecifier, node.isTypeOnly);
+      add(node, node.moduleSpecifier, node.isTypeOnly);
     } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
-      add(node.moduleReference.expression, node.isTypeOnly);
+      add(node, node.moduleReference.expression, node.isTypeOnly);
     } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
-      add(node.argument.literal, true);
+      add(node, node.argument.literal, true);
     } else if (ts.isCallExpression(node)) {
       const callee = node.expression;
       const isImport = callee.kind === ts.SyntaxKind.ImportKeyword;
       const isRequire = ts.isIdentifier(callee) && callee.text === 'require';
-      if (isImport || isRequire) add(node.arguments[0], false);
+      if (isImport || isRequire) add(node, node.arguments[0], false);
     }
     // JSDoc is not a child: `/** @typedef {import('x').T} */` is reached only through it.
     for (const doc of (node as { jsDoc?: readonly ts.Node[] }).jsDoc ?? []) walk(doc);

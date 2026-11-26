@@ -3,7 +3,7 @@ import { join, posix, relative, sep } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { isScannedPath, scanSource } from '../testing/sourceScan';
-import { lineOfNode, moduleRefs, parseSource } from '../testing/sourceSyntax';
+import { lineOfNode, moduleRefSites, parseSource } from '../testing/sourceSyntax';
 
 // Task 24.1 (requirements 3.3 and 17.5; design, "Scan tests (new)"). Scan tests for the rules code.
 //
@@ -23,8 +23,10 @@ import { lineOfNode, moduleRefs, parseSource } from '../testing/sourceSyntax';
 //   text: src/rules/check/runCheck.ts may also import src/log/safeLog (design CR-5), see allowedImport.
 //
 // Limits: the scan reads source text with the TypeScript compiler. It reads names, not meaning:
-// a name built at run time (globalThis['local' + 'Storage']) escapes it. Comments are never
-// matched. A string that is exactly a forbidden name is reported. It does not run the app, and the
+// a name built at run time (globalThis['local' + 'Storage']), an alias (const M = Math;
+// M.random()) and a destructuring assignment that is not a declaration escape it. A member read
+// through globalThis, window or self, and a destructuring declaration, are caught (PR #66 review
+// round 1, blocking 2). Comments are never matched. A string that is exactly a forbidden name is reported. It does not run the app, and the
 // in-browser request observation is a separate browser test.
 
 export interface RulesViolation {
@@ -61,22 +63,96 @@ function inScope(file: string): boolean {
   return inRules(file) || PANEL_FILES.includes(file);
 }
 
-// The name of a member read as `object.name` or `object['name']`, with the object's identifier.
-function memberOf(node: ts.Node): { object: string; name: string } | undefined {
-  if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
-    return { object: node.expression.text, name: node.name.text };
-  }
-  if (
-    ts.isElementAccessExpression(node) &&
-    ts.isIdentifier(node.expression) &&
-    ts.isStringLiteralLike(node.argumentExpression)
+// The global object's names. `globalThis.Math`, `window.Math` and `self.Math` are read as `Math`.
+const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(['globalThis', 'window', 'self']);
+
+function unwrap(node: ts.Expression): ts.Expression {
+  let at = node;
+  while (
+    ts.isParenthesizedExpression(at) ||
+    ts.isNonNullExpression(at) ||
+    ts.isAsExpression(at) ||
+    ts.isSatisfiesExpression(at) ||
+    ts.isTypeAssertionExpression(at)
   ) {
-    return { object: node.expression.text, name: node.argumentExpression.text };
+    at = at.expression;
+  }
+  return at;
+}
+
+// A member read as `receiver.name` or `receiver['name']`, also with `?.`.
+function memberParts(node: ts.Node): { receiver: ts.Expression; name: string } | undefined {
+  if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.name)) {
+    return { receiver: node.expression, name: node.name.text };
+  }
+  if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) {
+    return { receiver: node.expression, name: node.argumentExpression.text };
   }
   return undefined;
 }
 
-function allowedImport(file: string, specifier: string, typeOnly: boolean): boolean {
+// The name an expression stands for: an identifier, or a member of the global object read through
+// globalThis, window or self, also chained (window.globalThis.Math is Math).
+function globalName(node: ts.Expression): string | undefined {
+  const at = unwrap(node);
+  if (ts.isIdentifier(at)) return at.text;
+  const member = memberParts(at);
+  if (member === undefined) return undefined;
+  const receiver = globalName(member.receiver);
+  return receiver !== undefined && GLOBAL_OBJECTS.has(receiver) ? member.name : undefined;
+}
+
+// The name of a member read as `object.name` or `object['name']`, with the name the object stands
+// for (see globalName).
+function memberOf(node: ts.Node): { object: string; name: string } | undefined {
+  const member = memberParts(node);
+  if (member === undefined) return undefined;
+  const object = globalName(member.receiver);
+  return object === undefined ? undefined : { object, name: member.name };
+}
+
+// The members a destructuring declaration reads: `const { random } = Math` reads Math.random.
+function destructured(node: ts.Node): readonly { object: string; name: string; at: ts.Node }[] {
+  if (!ts.isVariableDeclaration(node) || !ts.isObjectBindingPattern(node.name) || node.initializer === undefined) {
+    return [];
+  }
+  const object = globalName(node.initializer);
+  if (object === undefined) return [];
+  return node.name.elements.flatMap((element) => {
+    const key = element.propertyName ?? element.name;
+    if (ts.isIdentifier(key) || ts.isStringLiteralLike(key)) return [{ object, name: key.text, at: element }];
+    return [];
+  });
+}
+
+// The names an import or re-export takes, or undefined when it takes a default, a namespace,
+// everything (`export * from`) or the module itself.
+function namesTaken(site: ts.Node): readonly string[] | undefined {
+  if (ts.isImportDeclaration(site)) {
+    const clause = site.importClause;
+    if (clause === undefined || clause.name !== undefined) return undefined;
+    const bindings = clause.namedBindings;
+    if (bindings === undefined || !ts.isNamedImports(bindings)) return undefined;
+    return bindings.elements.map((element) => (element.propertyName ?? element.name).text);
+  }
+  if (ts.isExportDeclaration(site)) {
+    const clause = site.exportClause;
+    if (clause === undefined || !ts.isNamedExports(clause)) return undefined;
+    return clause.elements.map((element) => (element.propertyName ?? element.name).text);
+  }
+  if (ts.isImportTypeNode(site)) {
+    if (site.isTypeOf || site.qualifier === undefined || !ts.isIdentifier(site.qualifier)) return undefined;
+    return [site.qualifier.text];
+  }
+  return undefined;
+}
+
+function takesOnly(site: ts.Node, name: string): boolean {
+  const names = namesTaken(site);
+  return names !== undefined && names.length > 0 && names.every((taken) => taken === name);
+}
+
+function allowedImport(file: string, specifier: string, typeOnly: boolean, site: ts.Node): boolean {
   if (!/^\.{1,2}\//.test(specifier)) return false;
   const target = posix.normalize(posix.join(posix.dirname(file), specifier.replace(/[?#].*$/, '')));
   if (target.startsWith('src/model/')) return true;
@@ -84,9 +160,13 @@ function allowedImport(file: string, specifier: string, typeOnly: boolean): bool
   if (/^src\/engine\/lookup\/order(?:\.ts)?$/.test(target)) return true;
   // SPEC AMBIGUITY (task 24.1 and design CR-5): the task's list of allowed imports leaves out
   // src/log/safeLog, but design CR-5 and task 18.2 require exactly one safeLog call, in runCheck.
-  // Read narrowly: only runCheck.ts may import safeLog, and no other file in src/rules may.
-  if (file === RUN_CHECK_FILE && /^src\/log\/safeLog(?:\.ts)?$/.test(target)) return true;
-  return typeOnly && /^src\/samples\/manifest(?:\.ts)?$/.test(target);
+  // Read narrowly: only runCheck.ts may import safeLog, it may import only logFault, and no other
+  // file in src/rules may import it (PR #66 review round 1, blocking 2: the import, not the module).
+  if (file === RUN_CHECK_FILE && /^src\/log\/safeLog(?:\.ts)?$/.test(target)) {
+    return ts.isImportDeclaration(site) && takesOnly(site, 'logFault');
+  }
+  // Only the SampleId type, by a type-only import, re-export or import type (not `typeof import`).
+  return typeOnly && /^src\/samples\/manifest(?:\.ts)?$/.test(target) && takesOnly(site, 'SampleId');
 }
 
 // Scans one file for the rules-specific checks. `file` is repo-relative with forward slashes.
@@ -106,15 +186,20 @@ export function scanRulesSource(file: string, source: string): readonly RulesVio
     }
     const cookie = memberOf(node);
     if (cookie?.object === 'document' && cookie.name === 'cookie') report(node, 'storage or download API');
+    for (const read of destructured(node)) {
+      if (checkClock && read.object === 'Math' && read.name === 'random') report(read.at, 'Math.random');
+      if (checkClock && read.object === 'Date' && read.name === 'now') report(read.at, 'Date.now');
+      if (read.object === 'document' && read.name === 'cookie') report(read.at, 'storage or download API');
+    }
     if (ts.isIdentifier(node) && STORAGE_NAMES.has(node.text)) report(node, 'storage or download API');
     else if (ts.isStringLiteralLike(node) && STORAGE_NAMES.has(node.text)) report(node, 'storage or download API');
     ts.forEachChild(node, visit);
   };
   visit(parsed);
   if (inRules(file) && !file.startsWith(WIRING_DIR)) {
-    for (const ref of moduleRefs(file, source)) {
-      if (ref.computed === true || !allowedImport(file, ref.specifier, ref.typeOnly)) {
-        found.push({ file, line: 1, rule: 'forbidden import' });
+    for (const { ref, site, line } of moduleRefSites(file, source)) {
+      if (ref.computed === true || !allowedImport(file, ref.specifier, ref.typeOnly, site)) {
+        found.push({ file, line, rule: 'forbidden import' });
       }
     }
   }
@@ -196,6 +281,61 @@ describe('rules scan self-test: planted violations are caught', () => {
     ['forbidden import', 'src/rules/check/x.ts', "const m = require('node:fs');"],
   ])('reports %s in %s', (rule, file, code) => {
     expect(scanRulesFile(file, code).map((v) => v.rule)).toContain(rule);
+  });
+
+  // PR #66 review round 1, blocking 2: a use qualified by the global object, a destructured read,
+  // and a manifest import that takes more than the SampleId type.
+  it.each<[string, string, string]>([
+    ['Math.random', 'src/rules/probe/x.ts', 'const r = globalThis.Math.random();'],
+    ['Date.now', 'src/rules/probe/x.ts', 'const t = globalThis.Date.now();'],
+    ['Math.random', 'src/rules/probe/x.ts', 'const r = window.Math.random();'],
+    ['Date.now', 'src/rules/check/x.ts', "const t = self['Date'].now();"],
+    ['Math.random', 'src/rules/probe/x.ts', "const r = globalThis['Math']['random']();"],
+    ['Math.random', 'src/rules/probe/x.ts', 'const r = (Math).random();'],
+    ['Date.now', 'src/rules/check/x.ts', 'const t = Date?.now();'],
+    ['Math.random', 'src/rules/probe/x.ts', 'const { random } = Math;'],
+    ['Date.now', 'src/rules/check/x.ts', 'const { now: clock } = globalThis.Date;'],
+    ['storage or download API', 'src/rules/state/x.ts', 'const c = window.document.cookie;'],
+    ['storage or download API', 'src/app/RuleEditor.tsx', 'globalThis.document.cookie = v;'],
+    ['storage or download API', 'src/app/useRules.ts', "const c = globalThis['document']['cookie'];"],
+    ['storage or download API', 'src/rules/state/x.ts', 'const { cookie } = document;'],
+    [
+      'forbidden import',
+      'src/rules/state/x.ts',
+      "export type Catalog = typeof import('../../samples/manifest').SAMPLE_WORKBOOKS;",
+    ],
+    ['forbidden import', 'src/rules/state/x.ts', "type M = import('../../samples/manifest');"],
+    // Not valid TypeScript today (SampleId is a type), but a `typeof` import type reads a value.
+    ['forbidden import', 'src/rules/state/x.ts', "type V = typeof import('../../samples/manifest').SampleId;"],
+    ['forbidden import', 'src/rules/state/x.ts', "import type { SampleId, SAMPLE_WORKBOOKS } from '../../samples/manifest';"],
+    ['forbidden import', 'src/rules/state/x.ts', "import type * as manifest from '../../samples/manifest';"],
+    ['forbidden import', 'src/rules/state/x.ts', "import type Manifest from '../../samples/manifest';"],
+    ['forbidden import', 'src/rules/state/x.ts', "export type { SAMPLE_WORKBOOKS } from '../../samples/manifest';"],
+    ['forbidden import', 'src/rules/state/x.ts', "export type * from '../../samples/manifest';"],
+    ['forbidden import', 'src/rules/state/x.ts', "import '../../samples/manifest';"],
+    ['forbidden import', RUN_CHECK_FILE, "import { logFault, LOG_CODES } from '../../log/safeLog';"],
+    ['forbidden import', RUN_CHECK_FILE, "import * as safeLog from '../../log/safeLog';"],
+    ['forbidden import', RUN_CHECK_FILE, "export { logFault } from '../../log/safeLog';"],
+  ])('reports %s in %s (qualified or wider form)', (rule, file, code) => {
+    expect(scanRulesFile(file, code).map((v) => v.rule)).toContain(rule);
+  });
+
+  it.each<[string, string, string]>([
+    ['the SampleId type renamed', 'src/rules/bundled/x.ts', "import type { SampleId as Id } from '../../samples/manifest';"],
+    ['the SampleId import type', 'src/rules/state/x.ts', "type Id = import('../../samples/manifest').SampleId;"],
+    ['a type-only re-export of SampleId', 'src/rules/state/x.ts', "export type { SampleId } from '../../samples/manifest';"],
+    ['another Math or Date member through the global object', 'src/rules/check/x.ts', 'const n = globalThis.Math.floor(x); const d = window.Date;'],
+    ['a destructured Math member that is not random', 'src/rules/check/x.ts', 'const { floor, max } = Math;'],
+    ['a random member of an object that is not Math', 'src/rules/check/x.ts', 'const r = rng.Math.random(); const t = clock.Date.now();'],
+    ['a cookie member of an object that is not document', 'src/rules/check/x.ts', 'const c = request.document.cookie;'],
+  ])('does not report %s (qualified or wider form)', (_name, file, code) => {
+    expect(scanRulesFile(file, code)).toEqual([]);
+  });
+
+  it('reports a forbidden import at its own line (PR #66 review round 1, nit)', () => {
+    expect(scanRulesSource('src/rules/check/x.ts', "const a = 1;\n\nimport { x } from 'react';\n")).toEqual([
+      { file: 'src/rules/check/x.ts', line: 3, rule: 'forbidden import' },
+    ]);
   });
 
   it('reports the right line number', () => {
