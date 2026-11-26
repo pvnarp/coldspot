@@ -66,7 +66,7 @@ Conventions that apply to every task:
   - Run `typecheck`, `lint` and `test` in the container (`docker compose run --rm dev npm run <script>`). State which spec 1 tests were updated (tasks 2.1, 2.2 and 3.2), if any.
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 5. Addresses, cell labels and the cell index (`src/rules`)
+- [x] 5. Addresses, cell labels and the cell index (`src/rules`)
   - [x] 5.1 Implement range expansion (`src/rules/address/expand.ts`)
     - Create `expandRange(sheetKey: string, range: string)` and `expandList(...)` as the design gives them: row by row, left to right, canonical addresses, built on spec 1's `parseCellAddress`. A range is two valid addresses on one sheet joined by a colon, first corner not below and not to the right of the second. Return `invalid_address` for a reversed range or a range where none is allowed, and `too_many_cells` with the count above 1,000.
     - Unit tests: `B2` alone; `B2:C3` order; `$B$2:c3` canonical; reversed corners; `A1:B2:C3`; a range with a sheet prefix inside; 1,000 cells accepted and 1,001 rejected with the count; a single column of 1,000 cells.
@@ -88,7 +88,7 @@ Conventions that apply to every task:
     - Unit tests: `Sheet1!E12`; `'My Sheet'!E12`; a name with an apostrophe; a non-ASCII letter name; an underscore name; join of 1, 2, 3 and 6 labels; order kept when the labels are not alphabetical.
     - _Requirements: 2.2, 2.7_
 
-  - [ ] 5.5 Write property test for Cell_Label
+  - [x] 5.5 Write property test for Cell_Label
     - **Property 2: Cell_Label round trip and list joining**
     - **Validates: Requirements 2.2, 2.7**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: random names and addresses, lists of 1 to 6 labels. Oracle: the round trip `parseCellLabel(cellLabel(c))` equals `c`, and a string reference for joining. Shrinks to the shortest name or list.
