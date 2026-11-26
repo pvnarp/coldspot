@@ -22,7 +22,13 @@ export interface OffsetScenario {
 export interface ScenarioSpace<S> {
   /** The number of distinct scenarios, load scenario included, in `bigint`. */
   readonly size: bigint;
-  /** Every distinct scenario in a fixed order. Throws a RangeError when `size` is above `limit`. */
+  /**
+   * False when `size` counts grid positions for a space too large to count distinct values in,
+   * so it can be above the number of distinct scenarios. Such a space is only drawn from. Left
+   * out, the space is exact (PR #46 review round 2, should fix 1).
+   */
+  readonly exact?: boolean;
+  /** Every distinct scenario in a fixed order. Throws a RangeError when `size` is above `limit` or not exact. */
   listAll(limit?: bigint): S[];
   /** One scenario drawn from the seeded generator. It may repeat, or fail `isValid`. */
   draw(rng: Rng): S;
@@ -32,8 +38,8 @@ export interface ScenarioSpace<S> {
   isValid(scenario: S): boolean;
 }
 
-function requireEnumerable(size: bigint, limit: bigint = BigInt(ENUM_LIMIT)): void {
-  if (size > limit) {
+function requireEnumerable(size: bigint, limit: bigint = BigInt(ENUM_LIMIT), exact = true): void {
+  if (!exact || size > limit) {
     throw new RangeError('The scenario space is too large to list');
   }
 }
@@ -44,10 +50,27 @@ function slotsKey(slots: readonly Slot[]): string {
 
 // ---- Axes: the distinct members of a grid ----
 
-/** One axis of a product space: members in ascending order. */
+/** One axis of a product space: members in ascending order. `exact` is false for grid positions. */
 interface Axis {
   readonly size: bigint;
   at(index: bigint): number;
+  readonly exact: boolean;
+}
+
+const positions = (grid: ResolutionGrid): Axis => ({ size: grid.size, at: (k) => grid.at(k), exact: false });
+
+// The value `make` gives, made on the first call only, so a space reads its grids only when it
+// is used (PR #46 review round 2, blocking).
+function lazy<T>(make: () => T): () => T {
+  let made = false;
+  let value: T | undefined;
+  return () => {
+    if (!made) {
+      value = make();
+      made = true;
+    }
+    return value as T;
+  };
 }
 
 // A grid can hold one double at several neighbouring positions (glossary, Resolution_Grid), and a
@@ -55,32 +78,72 @@ interface Axis {
 // the list-or-draw switch of Decision R7 needs their number (PR #46 review round 1, blocking 4).
 // The axis walks the distinct values, jumping over a run of equal positions by galloping and
 // halving, since `at` is non-decreasing. When a grid has more than `limit` distinct values the
-// space is drawn from anyway, and the axis is the grid's positions.
+// space is drawn from anyway, and the axis is the grid's positions. Before walking a large grid,
+// `limit + 1` evenly spaced positions are read: when their values strictly ascend, the grid has
+// more than `limit` distinct values and is not walked, which bounds the reads for a grid of
+// countless positions (PR #46 review round 2, blocking).
 function axisOf(grid: ResolutionGrid, limit: bigint): Axis {
-  if (limit < 1n) return grid;
+  if (limit < 1n) return positions(grid);
+  if (grid.size > limit + 1n) {
+    const last = grid.size - 1n;
+    let previous = grid.at(0n);
+    let ascending = true;
+    for (let j = 1n; j <= limit && ascending; j += 1n) {
+      const value = grid.at((last * j) / limit);
+      ascending = value > previous;
+      previous = value;
+    }
+    if (ascending) return positions(grid);
+  }
   const values: number[] = [];
   let i = 0n;
+  let run = 1n;
   while (i < grid.size) {
     const v = grid.at(i);
     values.push(v);
-    if (BigInt(values.length) > limit) return grid;
-    let lo = i;
+    if (BigInt(values.length) > limit) return positions(grid);
+    const next = nextAbove(grid, i, v, run);
+    run = next - i;
+    i = next;
+  }
+  return { size: BigInt(values.length), at: (k) => values[Number(k)]!, exact: true };
+}
+
+// The first position after `from` whose value is above `v` (the value at `from`), or the grid's
+// size. The search starts at `from + run`, the length of the run before, and gallops outward from
+// there: runs of one binade differ by a step or two, so a grid of long runs costs a few reads per
+// value, not the logarithm of the run (PR #46 review round 2, own review).
+function nextAbove(grid: ResolutionGrid, from: bigint, v: number, run: bigint): bigint {
+  const size = grid.size;
+  const guess = from + (run > 0n ? run : 1n);
+  // Invariant: the value at lo is at most v, and hi is the size or holds a value above v.
+  let lo = from;
+  let hi: bigint;
+  if (guess >= size || grid.at(guess) > v) {
+    hi = guess < size ? guess : size;
     let step = 1n;
-    let hi = i + 1n;
-    while (hi < grid.size && grid.at(hi) <= v) {
+    while (hi - step > lo && grid.at(hi - step) > v) {
+      hi -= step;
+      step *= 2n;
+    }
+    if (hi - step > lo) lo = hi - step;
+  } else {
+    lo = guess;
+    let step = 1n;
+    hi = lo + step;
+    while (hi < size && grid.at(hi) <= v) {
       lo = hi;
       step *= 2n;
-      hi = i + step;
+      hi = lo + step;
     }
-    if (hi > grid.size) hi = grid.size;
-    while (hi - lo > 1n) {
-      const mid = lo + (hi - lo) / 2n;
-      if (grid.at(mid) <= v) lo = mid;
-      else hi = mid;
-    }
-    i = hi;
+    if (hi > size) hi = size;
   }
-  return { size: BigInt(values.length), at: (k) => values[Number(k)]! };
+  while (hi - lo > 1n) {
+    const mid = lo + (hi - lo) / 2n;
+    if (grid.at(mid) <= v) lo = mid;
+    else hi = mid;
+  }
+  return hi;
 }
 
 // The axes of a product. Once the product is above `bound`, the space is drawn from whatever the
@@ -90,7 +153,7 @@ function axisOf(grid: ResolutionGrid, limit: bigint): Axis {
 function axesOf(grids: readonly ResolutionGrid[], bound: bigint): Axis[] {
   let product = 1n;
   return grids.map((grid) => {
-    const axis = axisOf(grid, product > bound ? 0n : bound / product);
+    const axis = axisOf(grid, product > bound || product === 0n ? 0n : bound / product);
     product *= axis.size;
     return axis;
   });
@@ -110,15 +173,19 @@ export interface GridInput {
 /** The product of the Resolution_Grids of the Input_Cells, in Rule_Cell_Order. */
 export function gridSpace(inputs: readonly GridInput[]): ScenarioSpace<Scenario> {
   const ref: readonly Slot[] = inputs.map((input) => input.load);
-  const axes = axesOf(
-    inputs.map((input) => input.grid),
-    usedBound(inputs.length),
-  );
-  const size = axes.reduce((total, axis) => total * axis.size, 1n);
+  const axesNow = lazy(() => axesOf(inputs.map((input) => input.grid), usedBound(inputs.length)));
+  const sizeNow = lazy(() => axesNow().reduce((total, axis) => total * axis.size, 1n));
   return {
-    size,
+    get size(): bigint {
+      return sizeNow();
+    },
+    get exact(): boolean {
+      return axesNow().every((axis) => axis.exact);
+    },
     listAll(limit?: bigint): Scenario[] {
-      requireEnumerable(size, limit);
+      const axes = axesNow();
+      const size = sizeNow();
+      requireEnumerable(size, limit, axes.every((axis) => axis.exact));
       const out: Scenario[] = [];
       for (let n = 0n; n < size; n += 1n) {
         // Mixed radix, the first input is the most significant digit.
@@ -134,7 +201,7 @@ export function gridSpace(inputs: readonly GridInput[]): ScenarioSpace<Scenario>
       return out;
     },
     draw(rng: Rng): Scenario {
-      const slots = axes.map((axis) => axis.at(rng.nextBelow(axis.size)));
+      const slots = axesNow().map((axis) => axis.at(rng.nextBelow(axis.size)));
       return { slots, ref };
     },
     key: (scenario) => slotsKey(scenario.slots),
@@ -243,17 +310,42 @@ export function offsetSpace(
   refundRange: ResolvedProbe,
   loadDerived: number | undefined,
 ): ScenarioSpace<OffsetScenario> {
-  // The refund grid never holds 0 (glossary), so every pair of the product is a scenario.
-  const [base, refund] = axesOf([buildGrid(baseRange, baseLoad), buildRefundGrid(refundRange, loadDerived)], usedBound(1)) as [Axis, Axis];
-  const size = base.size * refund.size;
+  return pairSpace(buildGrid(baseRange, baseLoad), buildRefundGrid(refundRange, loadDerived));
+}
+
+/**
+ * Pairs (X, R) of two grids. The refund grid never holds 0 (glossary), so every pair of the
+ * product is a scenario. The refund grid is counted first: when it is empty the base grid is never
+ * read (PR #46 review round 2, blocking).
+ */
+export function pairSpace(baseGrid: ResolutionGrid, refundGrid: ResolutionGrid): ScenarioSpace<OffsetScenario> {
+  const bound = usedBound(1);
+  const axesNow = lazy((): [Axis, Axis] | undefined => {
+    const refund = axisOf(refundGrid, bound);
+    if (refund.size === 0n) return undefined;
+    return [axisOf(baseGrid, refund.exact ? bound / refund.size : 0n), refund];
+  });
+  const sizeNow = (): bigint => {
+    const axes = axesNow();
+    return axes === undefined ? 0n : axes[0].size * axes[1].size;
+  };
+  const exactNow = (): boolean => {
+    const axes = axesNow();
+    return axes === undefined || (axes[0].exact && axes[1].exact);
+  };
   return {
-    size,
+    get size(): bigint {
+      return sizeNow();
+    },
+    get exact(): boolean {
+      return exactNow();
+    },
     listAll(limit?: bigint): OffsetScenario[] {
-      requireEnumerable(size, limit);
+      requireEnumerable(sizeNow(), limit, exactNow());
+      const axes = axesNow();
       const out: OffsetScenario[] = [];
-      // An empty refund grid ends at once, without walking the base grid (PR #46 review round 1,
-      // blocking 2).
-      if (size === 0n) return out;
+      if (axes === undefined) return out;
+      const [base, refund] = axes;
       for (let i = 0n; i < base.size; i += 1n) {
         const x = base.at(i);
         for (let j = 0n; j < refund.size; j += 1n) out.push({ x, r: refund.at(j) });
@@ -261,10 +353,10 @@ export function offsetSpace(
       return out;
     },
     draw(rng: Rng): OffsetScenario {
-      return {
-        x: base.at(rng.nextBelow(base.size)),
-        r: refund.at(rng.nextBelow(refund.size)),
-      };
+      const axes = axesNow();
+      if (axes === undefined) throw new RangeError('The pair space is empty');
+      const [base, refund] = axes;
+      return { x: base.at(rng.nextBelow(base.size)), r: refund.at(rng.nextBelow(refund.size)) };
     },
     key: (scenario) => JSON.stringify([scenario.x, scenario.r]),
     isValid: (scenario) => scenario.r !== 0,
@@ -361,7 +453,7 @@ export function* drawScenarios<S>(
   const used = BigInt(options.used ?? 0);
   const yielded = new Set<string>();
   let count = 0;
-  if (space.size - used <= BigInt(ENUM_LIMIT)) {
+  if (space.exact !== false && space.size - used <= BigInt(ENUM_LIMIT)) {
     const left = space.listAll(BigInt(ENUM_LIMIT) + used).filter((s) => space.isValid(s) && !skip(space.key(s)));
     shuffleInPlace(left, rng);
     for (const scenario of left) {

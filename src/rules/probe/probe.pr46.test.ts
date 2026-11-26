@@ -3,7 +3,7 @@ import type { ResolvedBinding, ResolvedCell, ResolvedInput, Scenario } from '../
 import { buildGrid, buildRefundGrid, type ResolutionGrid } from './grid';
 import { probeStream, toRequest } from './plan';
 import { makeRng, seedFromRule } from './prng';
-import { drawScenarios, gridSpace, offsetSpace, type OffsetScenario, type ScenarioSpace } from './space';
+import { drawScenarios, gridSpace, offsetSpace, pairSpace, type OffsetScenario, type ScenarioSpace } from './space';
 
 // PR #46 review round 1. Each case is worked by hand from Requirement 7, the glossary and
 // design Decision R7.
@@ -209,5 +209,67 @@ describe('PR #46 review round 1, blocking 4 follow-up: counting distinct values 
     const started = performance.now();
     expect(probeStream(binding, 10).next().done).toBe(false);
     expect(performance.now() - started).toBeLessThan(500);
+  });
+});
+
+// PR #46 review round 2.
+
+function counting(grid: ResolutionGrid): { grid: ResolutionGrid; reads: () => number } {
+  let reads = 0;
+  return {
+    grid: {
+      size: grid.size,
+      at: (index) => {
+        reads += 1;
+        return grid.at(index);
+      },
+      indexOf: (value) => grid.indexOf(value),
+    },
+    reads: () => reads,
+  };
+}
+
+describe('PR #46 review round 2, blocking: a space reads its grids only when it is used', () => {
+  it('never reads the base grid when the refund grid is empty', () => {
+    const base = counting(buildGrid({ min: 0, max: 2_000_000, resolution: 1 }, 0));
+    const space = pairSpace(base.grid, buildRefundGrid({ min: 0, max: 0, resolution: 1 }, undefined));
+    expect(space.size).toBe(0n);
+    expect(space.listAll()).toEqual([]);
+    expect(base.reads()).toBe(0);
+  });
+
+  it('reads nothing while it is built', () => {
+    const grid = counting(buildGrid({ min: 0, max: 100, resolution: 1 }, 0));
+    gridSpace([{ grid: grid.grid, load: 0 }]);
+    expect(grid.reads()).toBe(0);
+  });
+
+  it('counts a grid with very many distinct values in a bounded number of reads', () => {
+    const grid = counting(buildGrid({ min: 1, max: 2, resolution: 1e-300 }, 1));
+    const space = gridSpace([{ grid: grid.grid, load: 1 }]);
+    expect(space.size).toBeGreaterThan(4000n);
+    expect(grid.reads()).toBeLessThan(5000);
+  });
+});
+
+describe('PR #46 review round 2, should fix 1: a space whose count is not exact is never listed', () => {
+  it('marks a grid with more distinct values than it counts, and refuses to list it', () => {
+    const space = gridSpace([{ grid: buildGrid({ min: M, max: M + 10000, resolution: 1 }, M), load: M }]);
+    expect(space.exact).toBe(false);
+    expect(() => space.listAll(20000n)).toThrow(RangeError);
+  });
+
+  it('marks a small space exact', () => {
+    expect(gridSpace([{ grid: buildGrid({ min: 0, max: 10, resolution: 1 }, 0), load: 0 }]).exact).toBe(true);
+  });
+});
+
+describe('PR #46 review round 2, own review: a degenerate grid with long runs is counted in few reads', () => {
+  it('counts the 4,001 distinct values of 2^53 to 2^53 + 8000 at resolution 1e-290 exactly and cheaply', () => {
+    const grid = counting(buildGrid({ min: M, max: M + 8000, resolution: 1e-290 }, M));
+    const space = gridSpace([{ grid: grid.grid, load: M }]);
+    expect(space.size).toBe(4001n);
+    expect(space.exact).toBe(true);
+    expect(grid.reads()).toBeLessThan(50_000);
   });
 });
