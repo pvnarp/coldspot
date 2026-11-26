@@ -371,7 +371,7 @@ Conventions that apply to every task:
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: table functions with and without breaks. Oracle: an independent judge over the request log. Checks that a rule is Broken exactly when the binding passed, some scenario sent breaks it, and no cannot-test result or rejection occurred. Shrinks to the smallest function.
 
 - [ ] 18. The Check (`src/rules/check/runCheck.ts`)
-  - [ ] 18.1 Implement `runCheck`: order, progress and yielding
+  - [x] 18.1 Implement `runCheck`: order, progress and yielding
     - Create `runCheck(deps: CheckDeps, rules: readonly Rule[]): Promise<CheckEnd>`. Check each rule one after another in the order given, report `ruleStarted` (check id and rule id) and `ruleChecked` (check id, rule id and rule revision) events, and report `checkEnded`. The result of one rule (Not_Run, Can't_Test or Broken) never stops the next rule. There is no cancel. A rule added during a Check is not part of it. Yielding to the page is done by `CheckContext.send` (task 13.4), so the page gets control at least every 100 ms.
     - Unit tests with a fake clock and fake port: rules run in order; a Broken or Not_Run rule does not stop the next; events carry the check id (and the rule revision on `ruleChecked`); the number of events matches the rules; a yield happens during a long rule.
     - _Requirements: 6.3, 6.5, 6.6, 6.9, 6.10_
