@@ -3,6 +3,16 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: PR #53 review calls
+
+Decided by Claude under the owner's standing go-ahead, Nov 25.
+
+- **A running Check reads the service state as it is now (round 1, blocking 1 and 2).** `useRules` read the loading phase and the model from the last render. Between a service notification and React's render, a Check could send a scenario during a file open, or keep going on the old workbook after a new one loaded. The hook now takes `readState` and `watchState` from `useWorkbookService`. `isLoading`, `untilNotLoading` and the start check read the live state, a waiting Check resumes on the notification itself, and `isCheckCurrent` also requires the live model to be the Check's model. Tests in `src/app/rules.pr53.test.tsx` freeze the harness's re-render to stand in for that window. Each failed on Kiro's code, and the blocking 2 test still failed with only the blocking 1 change.
+- **The panel hides the old workbook's rules until the store catches up (round 1, blocking 2).** `RulesPanel` shows the rules only when the store's workbook key is the model it is given.
+- **A new-rule draft is reset when another workbook loads (round 1, should fix 4).** The new-rule editor is keyed to the model, so a rejected open keeps the draft.
+- **Broken values keep their spaces (round 1, should fix 5).** The expected and actual values and the input lines are `white-space: pre-wrap`.
+- **Stronger tests beside Kiro's (round 1, should fix 1 to 3).** New tests check a result kept through a rejected open, the findings passed through, rule order by sentence, one view per row, the running rule by its own sentence, an edited bundled field and two Not_Run reasons. They passed on Kiro's code, so they add coverage. Kiro's tests are kept. The only change to one is the `useRules.test.tsx` harness, which now passes the two new source fields; no assertion changed.
+
 ## 2026-11-26: PR #52 review calls
 
 Decided by Claude under the owner's standing go-ahead, Nov 25, except where it says open.
