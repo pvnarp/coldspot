@@ -521,7 +521,7 @@ Conventions that apply to every task:
     - Confirm by reading, and report what was read: `check_app` in `local-ci/gate.sh` runs `npm run test:e2e`; `package.json` defines `test:e2e` as `playwright test`; `playwright.config.ts` has `testDir: 'e2e'`. The four `rules-*.spec.ts` Browser_Rule_Tests of group 28 go in their own folder `e2e-rules/`, which is outside `testDir: 'e2e'`, so that run never sees them. `vitest.config.ts` includes only `src/**/*.test.{ts,tsx}` and `scripts/**/*.test.ts`, so `e2e-rules/` is also outside the Vitest include and `npm test` never loads it. The new script `test:e2e-rules` does not appear in `gate.sh`, so `check_app` never runs it, and `check_app` reads no browser result file. List the four Browser_Rule_Test items of group 28 in the report. Add no code to the Gate for them, do not edit `local-ci/`, `playwright.config.ts` or the `test:e2e` script, and add no file or report that records a result of them. The folder, config and script are created in task 28.1; re-read `gate.sh` and the Vitest config there to confirm nothing changed.
     - _Requirements: 20.4, 20.5_
 
-- [ ] 26. Checkpoint - Panel, privacy and Gate
+- [x] 26. Checkpoint - Panel, privacy and Gate
   - Run `typecheck`, `lint`, `test` and `build` in the container. Property tests also run in the Kiro IDE. State which tests in groups 27 and 28 have not run and why. For each browser run (spec 1 task 25.3, which covers workbook loads and raw scenarios, and task 28.1, which covers the rule markers), state whether it ran, its outcome and its scope, and keep a failed 25.3 or a missing rules-specific run visible as open evidence for Requirement 17, criterion 7 (task 24.4).
   - Ensure all tests pass, ask the user if questions arise.
 
