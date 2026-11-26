@@ -480,7 +480,7 @@ Conventions that apply to every task:
     - Component tests: every kind and pattern shows its fields; no Probe_Range field has a default value; add is disabled with no workbook; a changed rule calls change once; remove calls remove once; a Bundled_Rule can be changed and removed.
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 3.1, 3.2, 3.8_
 
-  - [ ] 23.3 Implement the result view component (`src/app/RuleResultView.tsx`)
+  - [x] 23.3 Implement the result view component (`src/app/RuleResultView.tsx`)
     - Render the plain structure that `buildRuleView` returns: sentence, status (the label "Can't test" for Can't_Test, "Not checked yet" with no status for a rule with no result), the Holds text, the Broken lines, the Can't test cells, the Not_Run reasons and the Lookup_Warning notes. Render the text as given, with no extra wording that claims a pass.
     - Component tests: each status renders its exact text; no element says "passed" or "verified"; the Not_Narrowed_Note sits beside the Breaking_Input; a Lookup_Warning note renders beside the status.
     - _Requirements: 12.7, 12.8, 12.9, 12.10, 13.1, 13.10, 13.12, 14.1, 16.3_
