@@ -5,9 +5,8 @@
 // their own cell and only for display (Requirement 2, criteria 13 and 15 to 17).
 
 import type { CellRef, Finding } from '../../model/findings';
-import { formatCellAddress, parseCellAddress } from '../../model/address';
+import { parseCellAddress } from '../../model/address';
 import { describeRejection } from '../../model/rejections';
-import { expandRange } from '../address/expand';
 import { sheetKey } from '../cellIndex';
 import { describeBindingIssue } from '../binding/reasons';
 import { displayNumber, displayValue } from '../number/format';
@@ -17,7 +16,6 @@ import { ruleSentence } from '../sentence/ruleSentence';
 import {
   NOT_NARROWED_TEXT,
   type BrokenDetail,
-  type CellInput,
   type ExpectedValue,
   type ResolvedBinding,
   type ResolvedCell,
@@ -181,29 +179,53 @@ function watchedCells(binding: ResolvedBinding): ResolvedCell[] {
   }
 }
 
-/** A cell of the rule's own text, as the sheet key and the canonical address, or null if unreadable. */
-function specCell(input: CellInput): { key: string; address: string } | null {
-  const parsed = parseCellAddress(input.address);
-  return parsed.ok ? { key: sheetKey(input.sheet), address: formatCellAddress(parsed.column, parsed.row) } : null;
+/** A rectangle of cells on one sheet, by sheet key. One cell is a rectangle of one. */
+interface WatchedArea {
+  key: string;
+  column1: number;
+  row1: number;
+  column2: number;
+  row2: number;
 }
 
 /**
- * The watched cells named by the rule's text, for a rule whose binding did not resolve. A failed
- * binding of one parameter must not hide the note of a valid watched cell (Requirement 16.3; PR #50
- * review round 1, blocking 1). Cells that cannot be read are left out.
+ * The area of one cell ("B2") or, where `range` allows it, one range ("B2:C3") as written, or null
+ * when the text is not one valid address or range, or the range is reversed (the readings of
+ * `expandRange`). It is not
+ * expanded, so a range over the 1,000 cell limit still counts (PR #50 review round 2, blocking 1).
  */
-function specWatchedCells(spec: RuleSpec): { key: string; address: string }[] {
-  const cells: ({ key: string; address: string } | null)[] = [];
-  if (spec.kind === 'totals') {
-    cells.push(specCell(spec.total));
-    for (const row of spec.rows) {
-      const expanded = expandRange(sheetKey(row.sheet), row.range);
-      if (expanded.ok) cells.push(...expanded.cells.map((address) => ({ key: sheetKey(row.sheet), address })));
-    }
-  } else {
-    cells.push(specCell(spec.watched));
-  }
-  return cells.filter((c): c is { key: string; address: string } => c !== null);
+function areaOf(sheet: string, text: string, range: boolean): WatchedArea | null {
+  const parts = text.split(':');
+  if (parts.length !== 1 && !(range && parts.length === 2)) return null;
+  const first = parseCellAddress(parts[0] ?? '');
+  const second = parts.length === 2 ? parseCellAddress(parts[1] ?? '') : first;
+  if (!first.ok || !second.ok || first.column > second.column || first.row > second.row) return null;
+  return { key: sheetKey(sheet), column1: first.column, row1: first.row, column2: second.column, row2: second.row };
+}
+
+/**
+ * The watched areas named by the rule's text, for a rule whose binding did not resolve. A failed
+ * binding of one parameter must not hide the note of a valid watched cell (Requirement 16.3; PR #50
+ * review round 1, blocking 1). Text that cannot be read is left out.
+ */
+function specWatchedAreas(spec: RuleSpec): WatchedArea[] {
+  const areas =
+    spec.kind === 'totals'
+      ? [areaOf(spec.total.sheet, spec.total.address, false), ...spec.rows.map((row) => areaOf(row.sheet, row.range, true))]
+      : [areaOf(spec.watched.sheet, spec.watched.address, false)];
+  return areas.filter((a): a is WatchedArea => a !== null);
+}
+
+function inArea(area: WatchedArea, cell: CellRef): boolean {
+  if (sheetKey(cell.sheet) !== area.key) return false;
+  const parsed = parseCellAddress(cell.address);
+  return (
+    parsed.ok &&
+    parsed.column >= area.column1 &&
+    parsed.column <= area.column2 &&
+    parsed.row >= area.row1 &&
+    parsed.row <= area.row2
+  );
 }
 
 function lookupNotes(
@@ -211,15 +233,14 @@ function lookupNotes(
   binding: ResolvedBinding | undefined,
   findings: readonly Finding[],
 ): string[] {
-  const watched =
+  const inWatched = (cell: CellRef): boolean =>
     binding === undefined
-      ? specWatchedCells(spec)
-      : watchedCells(binding).map((cell) => ({ key: sheetKey(cell.sheet), address: cell.address }));
+      ? specWatchedAreas(spec).some((area) => inArea(area, cell))
+      : watchedCells(binding).some((watched) => sameCell(cell, watched));
   const notes: string[] = [];
   for (const finding of findings) {
     if (finding.kind !== 'lookupWarning') continue;
-    const key = sheetKey(finding.cell.sheet);
-    if (watched.some((cell) => cell.key === key && cell.address === finding.cell.address)) {
+    if (inWatched(finding.cell)) {
       notes.push(`${cellLabel(finding.cell)}: ${finding.message}`);
     }
   }
@@ -308,10 +329,13 @@ export function buildRuleView(
   // A broken or cannot-test result with no detail keeps the status the Check gave, with no detail.
   // The view never decides a status (PR #50 review round 1, should fix 3), and it never reads as
   // holding.
+  // A Can't test result still states that the rule was not checked (Requirement 12.9; round 2,
+  // should fix 1).
   return {
     ...base,
     status: result.status,
     statusLabel: result.status === 'broken' ? 'Broken' : CANT_TEST_LABEL,
+    summary: result.status === 'cantTest' ? CANT_TEST_STATEMENT : null,
     notes,
   };
 }

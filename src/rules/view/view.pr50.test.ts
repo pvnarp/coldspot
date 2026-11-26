@@ -131,3 +131,38 @@ describe('PR #50 review round 1, should fix 6: view cases that pin what they nam
     ]);
   });
 });
+
+describe('PR #50 review round 2', () => {
+  it('blocking 1: notes a warning inside a Row_Cell range of more than 1,000 cells', () => {
+    const spec: RuleSpec = {
+      kind: 'totals',
+      total: { sheet: 'Sheet1', address: 'D1' },
+      rows: [{ sheet: 'Sheet1', range: 'B1:B1001' }, { sheet: 'Sheet1', range: 'B4:B2' }],
+      inputs: [{ target: { sheet: 'Sheet1', range: 'A2' } }],
+    };
+    const findings = [warning('B500'), warning('C500'), warning('B1002')];
+    const view = buildRuleView(ruleOf(spec), missingProbe, undefined, findings, noNumberFormats);
+    expect(view.notes).toEqual([`Sheet1!B500: ${MESSAGE}`]);
+  });
+
+  it('reads a range written as the Watched_Cell as no cell', () => {
+    const spec: RuleSpec = {
+      kind: 'direction',
+      input: { cell: { sheet: 'Sheet1', address: 'A1' } },
+      watched: { sheet: 'Sheet1', address: 'E1:E20' },
+    };
+    const view = buildRuleView(ruleOf(spec), missingProbe, undefined, [warning('E12')], noNumberFormats);
+    expect(view.notes).toEqual([]);
+  });
+
+  it("should fix 1: a Can't test result with no detail still states the rule was not checked", () => {
+    const view = buildRuleView(ruleOf({
+      kind: 'direction',
+      input: { cell: { sheet: 'Sheet1', address: 'A1' } },
+      watched: { sheet: 'Sheet1', address: 'E12' },
+    }), result({ status: 'cantTest' }), undefined, [], noNumberFormats);
+    expect(view.status).toBe('cantTest');
+    expect(view.summary).toBe('This rule was not checked.');
+    expect(view.cantTest).toBeNull();
+  });
+});

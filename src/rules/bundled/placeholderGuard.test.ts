@@ -12,10 +12,11 @@ function isPending(cell: CellInput): boolean {
   return cell.sheet === PENDING.sheet && cell.address === PENDING.address;
 }
 
+/** The real cell groups the guard reads. */
+const CELL_GROUPS: readonly object[] = [AI_BUILT_CELLS, CORRECT_CELLS, PLANTED_CELLS];
+
 /** True when any cell of the given groups is still PENDING. The default is the real three groups. */
-function anyCellPending(
-  groups: readonly object[] = [AI_BUILT_CELLS, CORRECT_CELLS, PLANTED_CELLS],
-): boolean {
+function anyCellPending(groups: readonly object[] = CELL_GROUPS): boolean {
   return groups.flatMap((group) => Object.values(group) as CellInput[]).some(isPending);
 }
 
@@ -60,6 +61,13 @@ describe('placeholder guard', () => {
     it('does not match an id that is only a prefix of another name', () => {
       expect(newSampleFiles(['planted-clean-extra.xlsx'])).toEqual([]);
     });
+  });
+
+  it('reads every real cell group, each one once (PR #50 review round 2, should fix 2)', () => {
+    expect(CELL_GROUPS).toHaveLength(3);
+    expect(CELL_GROUPS[0]).toBe(AI_BUILT_CELLS);
+    expect(CELL_GROUPS[1]).toBe(CORRECT_CELLS);
+    expect(CELL_GROUPS[2]).toBe(PLANTED_CELLS);
   });
 
   it('finds a PENDING cell among filled ones through the same check the real test uses', () => {
