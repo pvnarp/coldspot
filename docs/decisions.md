@@ -3,6 +3,13 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: Steering after the browser tests
+
+The follow-up named in PR #62: after spec 1 group 25 merged (PR #61), Kiro CLI updated the steering lines that still said only the smoke test exists and task 25.4 is not written (PR #63, IAC-625).
+
+- Codex round 1 found two blocking items (the e2e targets and the lockdown summary were stated too broadly) and four should fix; round 2 found the same two lines still too detailed to be exact. Kiro CLI shortened them to the shape of each test and points to each e2e file's header for the method. There was no round 3; Claude Code checked the last pass.
+- Spec 1 task 27.2 ("Update the steering files for the new app code") still runs as a spec task.
+
 ## 2026-11-26: PR #61 review calls
 
 Spec 1 group 25 (browser tests). Claude Code wrote the review fixes in `e2e/` only; no `src/` file changed. Each fix was shown to catch a wrong app that the earlier test passed.
