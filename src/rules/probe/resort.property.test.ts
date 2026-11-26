@@ -31,7 +31,7 @@ interface Block {
 // Mostly few distinct rows, so many rows are equal; sometimes up to eight, so the space can pass
 // ENUM_LIMIT and be drawn (PR #58 review round 1, blocking 4). The block sits on 'Data' or
 // 'Sheet1' at an offset, so a wrong sheet or address shows (should fix 5).
-const arbBlock: fc.Arbitrary<Block> = fc
+const arbPooledBlock: fc.Arbitrary<Block> = fc
   .record({
     rows: fc.integer({ min: 2, max: 8 }),
     cols: fc.integer({ min: 1, max: 3 }),
@@ -59,6 +59,26 @@ const address = (column: number, row: number): string => `${String.fromCharCode(
 
 // The watched formula cell is on Sheet1 at the block's top-left address when the block is on
 // 'Data', so only the sheet tells them apart; otherwise it is at H1.
+// Seven or eight distinct rows: 5,040 or more arrangements, past ENUM_LIMIT, so the stream draws
+// (PR #58 review round 1, blocking 4).
+const arbWideBlock: fc.Arbitrary<Block> = fc
+  .record({
+    rows: fc.integer({ min: 7, max: 8 }),
+    sheet: fc.constantFrom('Data', 'Sheet1'),
+    left: fc.integer({ min: 0, max: 3 }),
+    top: fc.integer({ min: 0, max: 5 }),
+  })
+  .chain(({ rows, sheet, left, top }) =>
+    fc
+      .uniqueArray(fc.oneof(fc.integer({ min: -50, max: 50 }), fc.constantFrom<Cell>('a', 'b', '\u00e9', true)), {
+        minLength: rows,
+        maxLength: rows,
+      })
+      .map((loads): Block => ({ rows, cols: 1, loads, sheet, left, top })),
+  );
+
+const arbBlock: fc.Arbitrary<Block> = fc.oneof(arbPooledBlock, arbPooledBlock, arbWideBlock);
+
 function typedBinding(block: Block): ResolvedBinding {
   const cells = block.loads.map((_v, i) => ({
     sheet: block.sheet,
