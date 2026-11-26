@@ -376,7 +376,7 @@ Conventions that apply to every task:
     - Unit tests with a fake clock and fake port: rules run in order; a Broken or Not_Run rule does not stop the next; events carry the check id (and the rule revision on `ruleChecked`); the number of events matches the rules; a yield happens during a long rule.
     - _Requirements: 6.3, 6.5, 6.6, 6.9, 6.10_
 
-  - [ ] 18.2 Implement `runCheck`: stale results, pause, failure and exceptions
+  - [x] 18.2 Implement `runCheck`: stale results, pause, failure and exceptions
     - In `runCheck.ts`, add: after every `await`, read `isCurrent(ruleId, revision)`; when a rule changed or was removed drop that rule's work and go on with the others; when the workbook was replaced stop and send nothing more; while `phase` is loading wait (report `checkPaused`) and resume when it is not; on `'engineFailed'` end the Check with `engineFailed` and report no result; a late result from an ended Check is dropped. Wrap each rule: an unexpected exception gives that rule Not_Run with `{ internal: true }` (shown as "This rule could not be checked."), one `safeLog.logFault({ category: 'rules', code: 'rules_exception' })`, and the Check goes on. This is the only `safeLog` call site in `src/rules`.
     - Unit tests: a rule edited mid-check drops only its result; a replaced workbook ends the Check with no further run; a file open pauses and then resumes on the same workbook (rejected open) or ends the Check (new workbook); an engine failure ends the Check with no partial result and no Holds; a thrown error gives Not_Run, one log record with only the category and code, and the next rule still runs; a marker string in the thrown message never reaches the log.
     - _Requirements: 6.3, 15.1, 15.2, 15.3, 15.4, 15.5, 15.6, 17.4_
