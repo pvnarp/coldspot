@@ -165,7 +165,7 @@ Conventions that apply to every task:
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 10. Seeded generator and Resolution_Grid (`src/rules/probe`)
-  - [ ] 10.1 Implement the seeded generator (`src/rules/probe/prng.ts`)
+  - [x] 10.1 Implement the seeded generator (`src/rules/probe/prng.ts`)
     - Create `seedFromRule(binding: ResolvedBinding): [number, number, number, number]` (a `cyrb128` hash of a canonical string of the kind, pattern and resolved parameters: canonical addresses, sheet keys, probe ranges, bounds, in rule order, keys sorted, numbers written with `String(n)`, no workbook value, no rule id, no time), `makeRng(seed): Rng` (`sfc32` after 12 discarded outputs) and `nextBelow(n: bigint): bigint` (a `bigint` of `bitLength(n) + 64` bits taken modulo `n`). Both algorithms are written in the repo, with no dependency. No `Math.random` and no `Date.now`.
     - Unit tests: fixed seeds give fixed first outputs; the same binding gives the same seed; changing any one parameter changes the seed; `nextBelow(1n)` is 0; `nextBelow` stays in range for `n` of 2, 3, 2^64 and 2^200.
     - _Requirements: 7.4_
@@ -175,7 +175,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 7.4**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: rules and `bigint` bounds up to 2^200. Oracle: replay equality of the same seed, a different seed for any changed parameter (collisions aside), and the range check `[0, n)`. Shrinks to the smallest `n`.
 
-  - [ ] 10.3 Implement the Resolution_Grid (`src/rules/probe/grid.ts`)
+  - [x] 10.3 Implement the Resolution_Grid (`src/rules/probe/grid.ts`)
     - Create `ResolutionGrid`, `buildGrid(range: ResolvedProbe, load: number): ResolutionGrid` and `buildRefundGrid(range: ResolvedProbe, loadDerived: number | undefined): ResolutionGrid` as in the design's "Resolution_Grid". The series is computed on decimal strings scaled to a common power of ten in `bigint`, never by a float sum. `buildGrid` adds max, the load value (even outside min to max) and zero when `min <= 0 <= max`. `buildRefundGrid` adds max and `loadDerived` when it exists, never a cell load, and never 0. `at(i)` is strictly ascending and `indexOf(at(i))` is `i` when the series points are distinct doubles; when two series points are the same double, `at` is non-decreasing and nothing throws. `indexOf(v)` gives `undefined` for a non-member, and `size` is a `bigint` that counts positions, not distinct values.
     - Unit tests: the planted range min 0, max 200,000, resolution 1 has 200,001 members with 100,000 and 100,001 adjacent; a 0.1 resolution has no float drift (`0.30000000000000004` is not a member); a negative min; a load outside the range joins; zero joins only when in range; a refund grid with and without `loadDerived`; two series points that are the same double leave a repeated member without throwing, and `size` still counts both positions (for example min 2^53, max 2^53 + 2, resolution 1 gives a `size` of 3 with two neighbouring positions holding one value).
     - _Requirements: 7.6, 7.7, 7.9_
@@ -186,17 +186,17 @@ Conventions that apply to every task:
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: decimal ranges (0.1 steps, negative min, huge counts, load outside the range), plus degenerate ranges where two series points are the same double. Oracle: a list built with exact `bigint` decimals for small sizes; checks `size` (positions, not distinct values) and that a non-member gives `undefined`. For ranges whose series points are distinct doubles it also checks that `at` is strictly ascending and `indexOf(at(i))` equals `i`. For a degenerate range it checks only that `at` is non-decreasing, that no call throws, and that `indexOf` of a member returns an index whose `at` equals it (the design's limit stays, and no rejection is added). Shrinks to the smallest range.
 
 - [ ] 11. Probe generation (`src/rules/probe`)
-  - [ ] 11.1 Implement scenario spaces (`src/rules/probe/space.ts`)
+  - [x] 11.1 Implement scenario spaces (`src/rules/probe/space.ts`)
     - Create the scenario space of each kind with its size, a way to list every distinct scenario, and a way to draw one: grid products for Direction, Bounds and Totals; row arrangements for the Resort_Pattern, counted as the `bigint` multinomial over classes of equal rows; (X, R) pairs for the Offsetting_Pair_Pattern, with R never 0. Add `ENUM_LIMIT = 4000`: at or below it, list all distinct scenarios, shuffle with a Fisher-Yates driven by the seeded generator, and take them until the budget ends; above it, draw and skip repeats with at most `20 x Probe_Budget` draws.
     - Unit tests: a space smaller than the budget is listed once each with no repeat; a space above `ENUM_LIMIT` hits the draw cap and stops; the same seed gives the same order; the multinomial for rows with duplicates; the pair space never holds R equal to 0.
     - _Requirements: 7.1, 7.2, 7.3, 7.4_
 
-  - [ ] 11.2 Implement the required Probes (`src/rules/probe/required.ts`)
+  - [x] 11.2 Implement the required Probes (`src/rules/probe/required.ts`)
     - Create the required Probes of each kind in the exact orders of Requirement 7, criteria 6 to 9. Direction: min, max, and zero when in range (the load is the Baseline_Run). Bounds and Totals: for each Input_Cell in Rule_Cell_Order its min, max and zero when in range with all others at load, then every cell at min, then every cell at max. Resort: reversed rows, ascending by first column, descending by first column (a stable sort with spec 1's `compareValues`, numbers before text before booleans, text without letter case, ties keep load order), skipping any arrangement equal to the load one or one already used. Offsetting: X from the load value, min, max, zero when in range (skipping repeats), and for each X, R from `loadDerived` when it exists, the refund min when above 0, and its max.
     - Unit tests: the exact order for each kind on a small example; zero not repeated when it equals min; a skipped arrangement; `loadDerived` first; a refund min of 0 not used as R; duplicates removed.
     - _Requirements: 7.5, 7.6, 7.7, 7.8, 7.9_
 
-  - [ ] 11.3 Implement the probe stream and request builder (`src/rules/probe/plan.ts`)
+  - [x] 11.3 Implement the probe stream and request builder (`src/rules/probe/plan.ts`)
     - Create `ProbeStream` (required Probes first, then drawn Probes from the space, each scenario once, the load scenario skipped) and `toRequest(binding, scenario, outputs): ScenarioRequest`. Only changed slots become Input_Assignments, at most one per cell. The offsetting scenarios assign all three cells (X, -R, +R), and the Reference scenario assigns X, 0 and 0. A Resort scenario assigns the load value of the cell at the same position in the permuted arrangement to each Sort_Block cell and never assigns a formula cell. The design names no file for `toRequest`; this task places it in `plan.ts`. Report that.
     - Unit tests: no assignment for an unchanged slot; one assignment per cell; the offsetting changed run and Reference run assignments; a Resort request moves constants only inside the block; the stream is deterministic for one binding; the stream ends when the space is used up.
     - _Requirements: 7.4, 7.5, 8.2, 8.5, 8.6_
@@ -206,7 +206,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 7.8, 8.6**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: Sort_Blocks of 2 to 8 rows with many duplicate rows. Oracle: row multiset comparison, and a separately written stable sort for the ascending and descending arrangements. Checks that every changed run assigns constants only inside the block, that no arrangement repeats or equals the load one, and that no formula cell is assigned. Shrinks to the fewest rows.
 
-- [ ] 12. Checkpoint - Probe generation
+- [x] 12. Checkpoint - Probe generation
   - Run `typecheck`, `lint` and `test` in the container. Property tests also run in the Kiro IDE.
   - Ensure all tests pass, ask the user if questions arise.
 
