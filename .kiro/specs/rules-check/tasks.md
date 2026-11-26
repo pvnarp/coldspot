@@ -170,7 +170,7 @@ Conventions that apply to every task:
     - Unit tests: fixed seeds give fixed first outputs; the same binding gives the same seed; changing any one parameter changes the seed; `nextBelow(1n)` is 0; `nextBelow` stays in range for `n` of 2, 3, 2^64 and 2^200.
     - _Requirements: 7.4_
 
-  - [ ] 10.2 Write property test for the seeded generator
+  - [x] 10.2 Write property test for the seeded generator
     - **Property 10: The seeded generator is deterministic and in range**
     - **Validates: Requirements 7.4**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: rules and `bigint` bounds up to 2^200. Oracle: replay equality of the same seed, a different seed for any changed parameter (collisions aside), and the range check `[0, n)`. Shrinks to the smallest `n`.
