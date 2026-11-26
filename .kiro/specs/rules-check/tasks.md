@@ -386,7 +386,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 7.10, 19.1**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: rules and fake or in-process engines. Oracle: equality of two runs (equal Rule_Results, and the same ordered request log). Shrinks to the smallest rule list.
 
-  - [ ] 18.4 Write property test for rule independence
+  - [x] 18.4 Write property test for rule independence
     - **Property 26: Rule order and other rules do not matter**
     - **Validates: Requirements 6.3, 6.9, 19.2**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: lists of 1 to 6 rules, random permutations and subsets. Oracle: per-rule result map equality; a rule that ends Not_Run, Can't test or Broken does not stop the next. Shrinks to two rules.
