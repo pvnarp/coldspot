@@ -31,15 +31,18 @@
  *
  * "Every budgeted probe run" is counted against a space size listed here, not by the code under
  * test: grids are the series, max, load and 0 when in range (exact in doubles because `arbRule`
- * ranges are whole or half numbers), Resort counts distinct row orders. When that space is at most
- * ENUM_LIMIT (4,000) scenarios, exactly min(budget, size) probe runs are sent. For Offsetting the
- * whole space (every pair and one Reference per X) is sent when it fits; otherwise the runs are
- * exactly the budget with one X, and within one of it with more, because a last lone run cannot
- * carry a new X's Reference (PR #60 review round 1, blocking 3).
+ * ranges are whole or half numbers), Resort counts distinct row orders. When the scenarios left
+ * after the load scenario and the required Probes (listed here too) are at most ENUM_LIMIT (4,000),
+ * they are listed (Decision R7, "Small spaces"), so exactly min(budget, size) probe runs are sent;
+ * a budget no larger than the required Probes is always used whole (PR #60 review round 1,
+ * blocking 3; round 2, should fix 2). For Offsetting the run count is worked out from the required
+ * pairs and the space: exact when the required part does not fit, when every drawn pair fits, or
+ * when no drawn pair needs a new X's Reference; otherwise the budget or one less, one less only
+ * when an unsent pair sits at an X with no Reference yet (round 2, blocking 1).
  *
- * Limits: answers come from functions in a double port, not the real engine. A space above
- * ENUM_LIMIT is drawn and may give fewer runs than the budget by design, so it is held only to the
- * budget.
+ * Limits: answers come from functions in a double port, not the real engine. A space whose rest
+ * after the required Probes is above ENUM_LIMIT is drawn and may give fewer runs than the budget by
+ * design, so it is held only to the budget.
  */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -241,8 +244,72 @@ function factorial(n: number): number {
   return n <= 1 ? 1 : n * factorial(n - 1);
 }
 
-/** The probe scenarios other than the load one, when the space is listed. */
-function slotSpaceSize(binding: ResolvedBinding): number | undefined {
+type Slot = number | string | boolean;
+
+function minMaxZero(p: ResolvedProbe): number[] {
+  const values = [p.min, p.max];
+  if (p.min <= 0 && p.max >= 0) values.push(0);
+  return values.filter((v, i) => values.indexOf(v) === i);
+}
+
+function rank(slot: Slot): number {
+  return typeof slot === 'number' ? 0 : typeof slot === 'string' ? 1 : 2;
+}
+
+function compareSlots(a: Slot, b: Slot): number {
+  if (rank(a) !== rank(b)) return rank(a) - rank(b);
+  if (typeof a === 'number' && typeof b === 'number') return a < b ? -1 : a > b ? 1 : 0;
+  if (typeof a === 'string' && typeof b === 'string') {
+    const x = a.toLowerCase();
+    const y = b.toLowerCase();
+    return x < y ? -1 : x > y ? 1 : 0;
+  }
+  return Number(a) - Number(b);
+}
+
+/**
+ * The number of distinct required Probes other than the load scenario, in the order of
+ * Requirement 7, criteria 6 to 8 (each Input_Cell at its min, max and 0, then all at min and all
+ * at max; or the reversed, ascending and descending row orders), written here (should fix 2).
+ */
+function requiredSlotCount(binding: Exclude<ResolvedBinding, { kind: 'offsetting' }>): number {
+  let loads: Slot[];
+  const lists: Slot[][] = [];
+  if (binding.kind === 'resort') {
+    loads = binding.block.loads.map((c) => (c.type === 'error' ? c.code : c.value));
+    const rows: Slot[][] = [];
+    for (let i = 0; i < loads.length; i += binding.block.cols) rows.push(loads.slice(i, i + binding.block.cols));
+    const first = (r: Slot[]): Slot => r[0] as Slot;
+    lists.push(rows.slice().reverse().flat());
+    lists.push(rows.slice().sort((a, b) => compareSlots(first(a), first(b))).flat());
+    lists.push(rows.slice().sort((a, b) => compareSlots(first(b), first(a))).flat());
+  } else {
+    const inputs = binding.kind === 'direction' ? [binding.input] : binding.inputs;
+    loads = inputs.map((i) => i.load);
+    inputs.forEach((input, i) => {
+      for (const v of minMaxZero(input.probe)) {
+        const slots = loads.slice();
+        slots[i] = v;
+        lists.push(slots);
+      }
+    });
+    if (binding.kind !== 'direction') {
+      lists.push(inputs.map((i) => i.probe.min));
+      lists.push(inputs.map((i) => i.probe.max));
+    }
+  }
+  const keys = new Set(lists.map((l) => JSON.stringify(l)));
+  keys.delete(JSON.stringify(loads));
+  return keys.size;
+}
+
+/**
+ * The probe scenarios other than the load one, when they are listed: when those left after the
+ * load scenario and the required Probes are at most ENUM_LIMIT (Decision R7, "Small spaces";
+ * PR #60 review round 2, should fix 2).
+ */
+function slotSpaceSize(binding: Exclude<ResolvedBinding, { kind: 'offsetting' }>): number | undefined {
+  const required = requiredSlotCount(binding);
   if (binding.kind === 'resort') {
     const loads = binding.block.loads.map((c) => (c.type === 'error' ? c.code : c.value));
     const rows: string[] = [];
@@ -252,9 +319,8 @@ function slotSpaceSize(binding: ResolvedBinding): number | undefined {
     for (const row of rows) counts.set(row, (counts.get(row) ?? 0) + 1);
     let orders = factorial(rows.length);
     for (const c of counts.values()) orders /= factorial(c);
-    return orders <= ENUM_LIMIT ? orders - 1 : undefined;
+    return orders - 1 - required <= ENUM_LIMIT ? orders - 1 : undefined;
   }
-  if (binding.kind === 'offsetting') return undefined;
   const inputs = binding.kind === 'direction' ? [binding.input] : binding.inputs;
   let product = 1;
   for (const input of inputs) {
@@ -262,22 +328,105 @@ function slotSpaceSize(binding: ResolvedBinding): number | undefined {
     if (grid === undefined) return undefined;
     product *= grid.size;
   }
-  return product <= ENUM_LIMIT ? product - 1 : undefined;
+  return product - 1 - required <= ENUM_LIMIT ? product - 1 : undefined;
 }
 
-/** The runs (probes and References) an Offsetting check sends: exact, or a range of two. */
-function offsetRuns(binding: Extract<ResolvedBinding, { kind: 'offsetting' }>, budget: number): [number, number] | undefined {
-  const xs = gridOf(binding.base.probe, [binding.base.load], true);
-  const rs = gridOf(binding.refundAmount, binding.loadDerived === undefined ? [] : [binding.loadDerived], false);
-  if (xs === undefined || rs === undefined) return undefined;
-  rs.delete(0);
-  const pairs = xs.size * rs.size;
-  if (pairs > ENUM_LIMIT) return undefined;
-  // No refund amount above 0 leaves no pair, so no Reference either.
-  if (budget < 2 || pairs === 0) return [0, 0];
-  const whole = pairs + xs.size;
-  if (whole <= budget) return [whole, whole];
-  return xs.size === 1 ? [budget, budget] : [budget - 1, budget];
+// ---- Offsetting: pairs by cell identity, and the run count (PR #60 review round 2, blocking 1) ----
+
+interface Pair {
+  readonly x: number;
+  readonly r: number;
+}
+
+const pairKey = (p: Pair): string => `${String(p.x)}|${String(p.r)}`;
+
+/** The (X, R) of an Offsetting request, read by sheet and address; R is 0 for a Reference run. */
+function pairOf(binding: Extract<ResolvedBinding, { kind: 'offsetting' }>, request: ScenarioRequest): Pair {
+  const at = (cell: { sheet: string; address: string }): number => {
+    const hits = request.inputs.filter((a) => a.sheet === cell.sheet && a.address === cell.address);
+    expect(hits).toHaveLength(1);
+    const value = hits[0]?.value;
+    if (typeof value !== 'number') throw new Error(`no number at ${cell.sheet}!${cell.address}`);
+    return value;
+  };
+  const x = at(binding.base.cell);
+  const r = at(binding.rebooking);
+  expect(at(binding.refund)).toBe(0 - r);
+  return { x, r };
+}
+
+/** The required pairs in the order of Requirement 7, criterion 9: X outer, R inner, no repeat, no R of 0. */
+function requiredPairsOf(binding: Extract<ResolvedBinding, { kind: 'offsetting' }>): Pair[] {
+  const xs: number[] = [];
+  for (const x of [binding.base.load, ...minMaxZero(binding.base.probe)]) if (!xs.includes(x)) xs.push(x);
+  const rs: number[] = [];
+  if (binding.loadDerived !== undefined) rs.push(binding.loadDerived);
+  if (binding.refundAmount.min > 0) rs.push(binding.refundAmount.min);
+  rs.push(binding.refundAmount.max);
+  const pairs: Pair[] = [];
+  for (const x of xs) {
+    for (const r of rs) {
+      if (r !== 0 && !pairs.some((p) => p.x === x && p.r === r)) pairs.push({ x, r });
+    }
+  }
+  return pairs;
+}
+
+/**
+ * The run count of a clean Offsetting check. The required pairs are walked as Decision R7
+ * "Counting" says: a new X needs two runs (its Reference and the changed run), an X with a
+ * Reference one. If the required part stops early, nothing else is sent. Otherwise the drawn
+ * pairs are the rest of the space, listed when at most ENUM_LIMIT are left, in an order this file
+ * does not know; the count is exact when they all fit or none needs a new Reference, and is
+ * otherwise the budget or one less, one less only when an unsent pair is at an X with no Reference
+ * sent.
+ */
+function expectOffsetCount(binding: Extract<ResolvedBinding, { kind: 'offsetting' }>, budget: number, runs: readonly Pair[]): void {
+  const required = requiredPairsOf(binding);
+  const referenced = new Set<number>();
+  let used = 0;
+  let complete = true;
+  for (const pair of required) {
+    const need = referenced.has(pair.x) ? 1 : 2;
+    if (budget - used < need) {
+      complete = false;
+      break;
+    }
+    if (!referenced.has(pair.x)) {
+      referenced.add(pair.x);
+      used += 1;
+    }
+    used += 1;
+  }
+  expect(runs.length).toBeLessThanOrEqual(budget);
+  if (!complete) {
+    expect(runs).toHaveLength(used);
+    return;
+  }
+  expect(runs.length).toBeGreaterThanOrEqual(used);
+  const base = gridOf(binding.base.probe, [binding.base.load], true);
+  const refund = gridOf(binding.refundAmount, binding.loadDerived === undefined ? [] : [binding.loadDerived], false);
+  if (base === undefined || refund === undefined) return;
+  refund.delete(0);
+  if (base.size * refund.size - required.length > ENUM_LIMIT) return;
+  const requiredKeys = new Set(required.map(pairKey));
+  const drawn: Pair[] = [];
+  for (const x of base) for (const r of refund) if (!requiredKeys.has(pairKey({ x, r }))) drawn.push({ x, r });
+  const remaining = budget - used;
+  const newXs = new Set(drawn.filter((p) => !referenced.has(p.x)).map((p) => p.x));
+  const cost = drawn.length + newXs.size;
+  if (cost <= remaining) {
+    expect(runs).toHaveLength(used + cost);
+  } else if (newXs.size === 0) {
+    expect(runs).toHaveLength(budget);
+  } else {
+    expect(runs.length).toBeGreaterThanOrEqual(budget - 1);
+    if (runs.length === budget - 1) {
+      const sent = new Set(runs.map(pairKey));
+      const withReference = new Set(runs.filter((p) => p.r === 0).map((p) => p.x));
+      expect(drawn.some((p) => !sent.has(pairKey(p)) && !withReference.has(p.x))).toBe(true);
+    }
+  }
 }
 
 describe('Property 22: Holds is clean', () => {
@@ -319,14 +468,15 @@ describe('Property 22: Holds is clean', () => {
           // (PR #60 review round 1, blocking 3).
           const runs = port.sent.length - 1;
           if (binding.kind === 'offsetting') {
-            const range = offsetRuns(binding, budget);
-            if (range !== undefined) {
-              expect(runs).toBeGreaterThanOrEqual(range[0]);
-              expect(runs).toBeLessThanOrEqual(range[1]);
-            }
+            const pairs = port.sent.slice(1).map((s) => pairOf(binding, s.request));
+            // Each (X, R) is sent once, a Reference being R = 0 (round 2, should fix 1).
+            expect(new Set(pairs.map(pairKey)).size).toBe(pairs.length);
+            expectOffsetCount(binding, budget, pairs);
           } else {
             const size = slotSpaceSize(binding);
             if (size !== undefined) expect(runs).toBe(Math.min(budget, size));
+            // The required Probes come first, so a budget no larger than them is used whole.
+            if (budget <= requiredSlotCount(binding)) expect(runs).toBe(budget);
           }
 
           // Nothing was narrowed: a clean rule has no break to narrow.

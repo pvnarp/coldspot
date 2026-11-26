@@ -5,7 +5,8 @@
  * Generator: a rule of every kind and pattern (`arbRule`), a probe budget of 0 to 30, a narrowing
  * cap of 0 to 30, a run number (1 is the Baseline_Run, later numbers are probe or Reference runs),
  * a non-empty choice of which output cells answer cannot-test in that run, and one to three reasons
- * in a given order for each such cell. The choice is made per output index with no wrap, and is
+ * for each such cell, in spec 1's order of reasons (Requirement 9, criterion 2; PR #60 review round
+ * 2, should fix 6). The choice is made per output index with no wrap, and is
  * often a single index taken modulo the output count, so any Row_Cell of a Totals rule can be the
  * only marked cell (PR #60 review round 1, should fix 5). Every other run answers with a clean
  * value, so no scenario breaks the rule before the cannot-test result appears. A second property
@@ -37,13 +38,17 @@ import type { CheckDeps, PortResult, ScenarioPort } from './context';
 
 const RUNS = 200;
 
+/**
+ * In the order spec 1 gives for the marks of one cell (Requirement 9, criterion 2), so a sorted
+ * list of indexes is a list of reasons in that order (PR #60 review round 2, should fix 6).
+ */
 const REASONS: readonly CannotTestReason[] = [
   { type: 'unparsable' },
   { type: 'arrayFormula' },
+  { type: 'unusableName', name: 'Rate' },
+  { type: 'volatile', functions: ['NOW'] },
   { type: 'matchEmptyText' },
   { type: 'oneCellLookup' },
-  { type: 'volatile', functions: ['NOW'] },
-  { type: 'unusableName', name: 'Rate' },
 ];
 
 /** More than any generated rule has outputs (a Total_Cell and at most 36 Row_Cells). */
@@ -56,7 +61,7 @@ interface Plan {
   readonly single: number | undefined;
   /** Otherwise, one entry per output index, with no wrap. */
   readonly mask: readonly boolean[];
-  /** The reason indexes of each output, in the order its Cell_Result gives them. */
+  /** The reason indexes of each output, ascending, so in the order its Cell_Result gives them. */
   readonly reasons: readonly (readonly number[])[];
 }
 
@@ -65,7 +70,9 @@ const arbPlan: fc.Arbitrary<Plan> = fc.record({
   single: fc.option(fc.nat({ max: MAX_OUTPUTS - 1 }), { nil: undefined }),
   mask: fc.array(fc.boolean(), { minLength: MAX_OUTPUTS, maxLength: MAX_OUTPUTS }),
   reasons: fc.array(
-    fc.uniqueArray(fc.integer({ min: 0, max: REASONS.length - 1 }), { minLength: 1, maxLength: 3 }),
+    fc
+      .uniqueArray(fc.integer({ min: 0, max: REASONS.length - 1 }), { minLength: 1, maxLength: 3 })
+      .map((ns) => [...ns].sort((a, b) => a - b)),
     { minLength: MAX_OUTPUTS, maxLength: MAX_OUTPUTS },
   ),
 });
@@ -232,7 +239,8 @@ describe("Property 23: Can't test sends no probes and lists cells in order", () 
     rows: [{ sheet: 'Sheet1', range: 'C1:C2' }],
     inputs: [{ target: { sheet: 'Sheet1', range: 'A1' }, probe: { min: 0, max: 8, resolution: 1 } }],
   };
-  const LATE_REASONS: Reasons = [{ type: 'oneCellLookup' }, { type: 'unparsable' }];
+  // Spec 1's order: a formula that cannot be read comes before a one-cell lookup table (round 2, should fix 6).
+  const LATE_REASONS: Reasons = [{ type: 'unparsable' }, { type: 'oneCellLookup' }];
 
   class PlantedTotalsPort implements ScenarioPort {
     readonly log: ScenarioRequest[] = [];

@@ -232,14 +232,20 @@ function functionOf(c: Case, breakFrom: number | undefined): SheetFunction {
 }
 
 /**
- * Over a list of runs after the Baseline_Run: each X has at most one Reference, and every Reference
- * is immediately followed by a changed run at the same X (Requirement 7, criterion 9).
+ * Over a list of runs after the Baseline_Run: each X has at most one Reference, every Reference
+ * is immediately followed by a changed run at the same X (Requirement 7, criterion 9), and every
+ * changed run comes after the Reference of its X (PR #60 review round 2, should fix 4).
  */
 function expectPaired(runs: readonly Run[]): void {
   const referenceXs = runs.filter(isReference).map((r) => r.x);
   expect(referenceXs).toHaveLength(new Set(referenceXs).size);
+  const referenced = new Set<number>();
   for (const [i, run] of runs.entries()) {
-    if (!isReference(run)) continue;
+    if (!isReference(run)) {
+      expect(referenced.has(run.x)).toBe(true);
+      continue;
+    }
+    referenced.add(run.x);
     const next = runs[i + 1];
     expect(next).toBeDefined();
     expect(next !== undefined && !isReference(next) && next.x === run.x).toBe(true);

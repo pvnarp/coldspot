@@ -27,7 +27,9 @@
  * the pair, the note, the expected and actual values and the narrowing requests must all equal the
  * oracle's, so a Holds result where the oracle finds a break fails. A second generator branch
  * draws small grids with a budget above the grid size, so every member is probed, and a drop at
- * the lower range end.
+ * the lower range end. Fixed witnesses (holds, no pair, capRanOut, every member probed with the
+ * pair at the lower end) replace counters that a seed could leave at 0 (PR #60 review round 2,
+ * should fix 5).
  *
  * Limits: the answers come from a table in a fake port, not from the real engine. Only grids of
  * 2 to 60 positions are generated. The probed values come from the run with a cap of 0, so the
@@ -334,6 +336,41 @@ async function rerun(c: Case, value: number): Promise<CellResult | undefined> {
   return answer.outcome.results[0];
 }
 
+/**
+ * Checks one case against the oracle: the probes do not depend on the cap, and the verdict, pair,
+ * note, expected and actual values and narrowing runs are the oracle's. Returns the oracle's answer.
+ */
+async function againstOracle(c: Case): Promise<Expected> {
+  const probeLog = (await checkLogged(c, 0)).requests;
+  const { result, requests } = await checkLogged(c, c.cap);
+  // The probes do not depend on the cap.
+  expect(requests.slice(0, probeLog.length)).toEqual(probeLog);
+  const probed = probeLog.map((r) => valueOf(c, r));
+  const want = expectedOf(c, probed, c.cap);
+  if (want.kind === 'holds') {
+    expect(result.status).toBe('holds');
+    expect(requests.length).toBe(probeLog.length);
+    return want;
+  }
+  expect(result.status).toBe('broken');
+  const broken = result.broken;
+  if (broken === undefined) throw new Error('a Broken result has no broken detail');
+  if (want.kind === 'nonNumber') {
+    // An error or text output breaks its own scenario: no pair (Requirement 10.7).
+    expect(broken.pair).toBeUndefined();
+    expect(broken.expected).toEqual({ kind: 'aNumber' });
+    expect(broken.actual.kind).not.toBe('number');
+    return want;
+  }
+  expect(broken.pair).toEqual({ from: want.from, raised: want.raised });
+  expect(broken.note).toBe(want.note);
+  expect(broken.inputs).toEqual([{ cell: { sheet: SHEET, address: 'A1' }, value: want.raised }]);
+  expect(broken.expected).toEqual({ kind: 'notBelow', value: want.outFrom });
+  expect(broken.actual).toEqual({ kind: 'number', value: want.outRaised });
+  expect(requests.slice(probeLog.length).map((r) => valueOf(c, r))).toEqual(want.mids);
+  return want;
+}
+
 describe('Property 16: A Direction result is an adjacent grid pair that breaks again', () => {
   it('a reported pair is a pair of grid members, adjacent unless a note applies, and it breaks on a re-run', async () => {
     let pairsChecked = 0;
@@ -399,54 +436,53 @@ describe('Property 16: A Direction result is an adjacent grid pair that breaks a
     );
   });
   it('the verdict, pair, note and narrowing runs equal an independent scan and bisection of the logged probes', async () => {
-    // PR #60 review round 1, blocking 2.
-    const seen = { holds: 0, pair: 0, nonNumber: 0, capRanOut: 0, stuck: 0, allProbedLowEnd: 0 };
+    // PR #60 review round 1, blocking 2. Round 2, should fix 5: the outcome counters that could
+    // fail a correct implementation by seed are replaced by the fixed witnesses below.
     await fc.assert(
       fc.asyncProperty(arbAny, async (c) => {
-        const probeLog = (await checkLogged(c, 0)).requests;
-        const { result, requests } = await checkLogged(c, c.cap);
-        // The probes do not depend on the cap.
-        expect(requests.slice(0, probeLog.length)).toEqual(probeLog);
-        const probed = probeLog.map((r) => valueOf(c, r));
-        const want = expectedOf(c, probed, c.cap);
-
-        if (want.kind === 'holds') {
-          seen.holds += 1;
-          expect(result.status).toBe('holds');
-          expect(requests.length).toBe(probeLog.length);
-          return;
-        }
-        expect(result.status).toBe('broken');
-        const broken = result.broken;
-        if (broken === undefined) throw new Error('a Broken result has no broken detail');
-        if (want.kind === 'nonNumber') {
-          // An error or text output breaks its own scenario: no pair (Requirement 10.7).
-          seen.nonNumber += 1;
-          expect(broken.pair).toBeUndefined();
-          expect(broken.expected).toEqual({ kind: 'aNumber' });
-          expect(broken.actual.kind).not.toBe('number');
-          return;
-        }
-        seen.pair += 1;
-        if (want.note === 'capRanOut') seen.capRanOut += 1;
-        if (want.note === 'pairNotNarrowed') seen.stuck += 1;
-        const grid = gridOf(c);
-        if (want.probedFrom === grid[0] && grid.every((v) => probed.includes(v))) seen.allProbedLowEnd += 1;
-        expect(broken.pair).toEqual({ from: want.from, raised: want.raised });
-        expect(broken.note).toBe(want.note);
-        expect(broken.inputs).toEqual([{ cell: { sheet: SHEET, address: 'A1' }, value: want.raised }]);
-        expect(broken.expected).toEqual({ kind: 'notBelow', value: want.outFrom });
-        expect(broken.actual).toEqual({ kind: 'number', value: want.outRaised });
-        expect(requests.slice(probeLog.length).map((r) => valueOf(c, r))).toEqual(want.mids);
+        await againstOracle(c);
       }),
       { numRuns: RUNS },
     );
-    // Guard against a vacuous run: each outcome is reached.
-    expect(seen.holds).toBeGreaterThan(0);
-    expect(seen.pair).toBeGreaterThan(0);
-    expect(seen.nonNumber).toBeGreaterThan(0);
-    expect(seen.capRanOut).toBeGreaterThan(0);
-    expect(seen.allProbedLowEnd).toBeGreaterThan(0);
+  });
+
+  // PR #60 review round 2, should fix 5: one fixed witness per outcome, each checked in full
+  // against the oracle as the drawn cases are.
+  const flat = (rows: SheetFunction['rows'], budget: number, cap: number, count = 5): Case => ({
+    min: 0,
+    step: 1,
+    count,
+    loadIndex: 0,
+    fn: { rows, otherwise: [{ kind: 'value', value: 0 }] },
+    budget,
+    cap,
+  });
+  const at = (value: number, answer: CellResult): SheetFunction['rows'][number] => ({
+    when: [{ sheet: SHEET, address: 'A1', value }],
+    then: [answer],
+  });
+
+  it('oracle witness: a flat table holds', async () => {
+    expect((await againstOracle(flat([], 10, 10))).kind).toBe('holds');
+  });
+
+  it('oracle witness: a text output breaks with no pair', async () => {
+    expect((await againstOracle(flat([at(3, { kind: 'value', value: 'text' })], 10, 10))).kind).toBe('nonNumber');
+  });
+
+  it('oracle witness: a cap that runs out keeps the narrowest pair with capRanOut', async () => {
+    // Grid 0 to 8, load 0, budget 1 (the probe is 8), a drop only at 8, cap 2: runs 4 and 6.
+    const want = await againstOracle(flat([at(8, { kind: 'value', value: -1 })], 1, 2, 9));
+    expect(want).toMatchObject({ kind: 'pair', from: 6, raised: 8, note: 'capRanOut', mids: [4, 6] });
+  });
+
+  it('oracle witness: every member probed and the first pair at the lower range end', async () => {
+    // Grid 0 to 3, load 3, budget 10: every member is probed; 0 answers 2 and 1 answers 0.
+    const c: Case = { ...flat([at(0, { kind: 'value', value: 2 }), at(1, { kind: 'value', value: 0 })], 10, 10, 4), loadIndex: 3 };
+    const want = await againstOracle(c);
+    expect(want).toMatchObject({ kind: 'pair', probedFrom: 0, from: 0, raised: 1, note: undefined });
+    const probed = (await checkLogged(c, 0)).requests.map((r) => valueOf(c, r));
+    expect([...probed].sort((x, y) => x - y)).toEqual(gridOf(c));
   });
 
   it('a text middle stops narrowing with the stuck-pair note, as the oracle says', async () => {

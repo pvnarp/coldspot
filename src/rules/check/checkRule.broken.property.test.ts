@@ -30,13 +30,15 @@
  *
  * Limits: answers come from a double port, not the real engine. The Direction judge looks only at
  * the Baseline_Run and the probe runs, since narrowing runs between a pair can split one drop into
- * drops within the tolerance. It takes the number of those runs from a second run of the same rule
- * and budget against a constant function, which sends every probe and no narrowing run; that leans
- * on the probe stream not depending on the answers (Property 2 covers the stream itself). Shrinks to
- * the smallest function, rule and budget.
+ * drops within the tolerance. The number of those runs is worked out here from the grid (Decision
+ * R7: Direction probes run to the end unless a probe is not a number, and a space this small is
+ * listed whole), not taken from a production run (PR #60 review round 2, should fix 3). A second
+ * run against a constant function must send the same number. Shrinks to the smallest function,
+ * rule and budget.
  */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import type { ErrorCode } from '../../model/findings';
 import type { CellResult, InputAssignment, ScalarValue, ScenarioRequest } from '../../model/results';
 import { arbFaultyRule, arbRule } from '../../testing/arbRules';
 import { validateBinding } from '../binding/validate';
@@ -260,6 +262,46 @@ function assigned(request: ScenarioRequest, cell: ResolvedCell): ScalarValue | u
  * Whether the runs sent break the rule. `probed` is the number of leading runs that are the
  * Baseline_Run and the probe runs; only the Direction judge uses it.
  */
+/**
+ * The explicit Reference request (X, 0, 0) sent before changed run `i`, never the Baseline_Run, or
+ * undefined when run `i` is not a changed run.
+ */
+function referenceBefore(binding: ResolvedBinding, sent: readonly Sent[], i: number): Sent | undefined {
+  if (binding.kind !== 'offsetting') return undefined;
+  const c = sent[i];
+  if (c === undefined) return undefined;
+  const refund = assigned(c.request, binding.refund);
+  if (refund === undefined || refund === 0) return undefined;
+  const x = assigned(c.request, binding.base.cell);
+  const ref = sent
+    .slice(0, i)
+    .find(
+      (r) =>
+        r.request.inputs.length > 0 &&
+        assigned(r.request, binding.base.cell) === x &&
+        assigned(r.request, binding.refund) === 0 &&
+        assigned(r.request, binding.rebooking) === 0,
+    );
+  if (ref === undefined) throw new Error('a changed run was sent with no Reference request for its X');
+  return ref;
+}
+
+/**
+ * Whether two error values with the same code were compared and found equal: a Resort run against
+ * the Baseline_Run, or a changed Offsetting run against its Reference (should fix 5).
+ */
+function matchedErrors(binding: ResolvedBinding, sent: readonly Sent[]): boolean {
+  const bothErrors = (a: CellResult | undefined, b: CellResult | undefined): boolean => a?.kind === 'error' && same(a, b);
+  if (binding.kind === 'resort') {
+    const first = sent[0]?.results[0];
+    return sent.slice(1).some((s) => bothErrors(s.results[0], first));
+  }
+  return sent.some((c, i) => {
+    const ref = referenceBefore(binding, sent, i);
+    return ref !== undefined && bothErrors(c.results[0], ref.results[0]);
+  });
+}
+
 function sentBreaks(binding: ResolvedBinding, sent: readonly Sent[], probed: number): boolean {
   switch (binding.kind) {
     case 'bounds':
@@ -300,25 +342,30 @@ function sentBreaks(binding: ResolvedBinding, sent: readonly Sent[], probed: num
       return sent.slice(1).some((s) => !same(s.results[0], first));
     }
     case 'offsetting':
+      // Each changed run against the explicit Reference request (X, 0, 0) sent before it, never
+      // the Baseline_Run, even when the loads make the baseline look the same.
       return sent.some((c, i) => {
-        const refund = assigned(c.request, binding.refund);
-        if (refund === undefined || refund === 0) return false;
-        const x = assigned(c.request, binding.base.cell);
-        // The explicit Reference request (X, 0, 0) sent before this changed run, never the
-        // Baseline_Run, even when the loads make the baseline look the same.
-        const ref = sent
-          .slice(0, i)
-          .find(
-            (r) =>
-              r.request.inputs.length > 0 &&
-              assigned(r.request, binding.base.cell) === x &&
-              assigned(r.request, binding.refund) === 0 &&
-              assigned(r.request, binding.rebooking) === 0,
-          );
-        if (ref === undefined) throw new Error('a changed run was sent with no Reference request for its X');
-        return !same(c.results[0], ref.results[0]);
+        const ref = referenceBefore(binding, sent, i);
+        return ref !== undefined && !same(c.results[0], ref.results[0]);
       });
   }
+}
+
+/**
+ * The Baseline_Run and the probe runs of a Direction rule whose probes are all numbers, worked out
+ * from the grid: its distinct members are the series `min + k x resolution` up to `max`, `max`,
+ * the load value, and 0 when it is in range (design, Resolution_Grid). The load scenario is the
+ * Baseline_Run, so the space is one smaller. The generated ranges are small and exact in binary.
+ */
+function directionProbedRuns(binding: ResolvedBinding, budget: number): number {
+  if (binding.kind !== 'direction') return Number.POSITIVE_INFINITY;
+  const { min, max, resolution } = binding.input.probe;
+  const members = new Set<number>();
+  for (let k = 0; min + k * resolution <= max; k += 1) members.add(min + k * resolution);
+  members.add(max);
+  members.add(binding.input.load);
+  if (min <= 0 && max >= 0) members.add(0);
+  return 1 + Math.min(budget, members.size - 1);
 }
 
 /** The number of runs a Direction rule sends against a constant function: the Baseline_Run and its probes. */
@@ -371,12 +418,12 @@ describe('Property 24: Broken exactly when a scenario breaks', () => {
           }
 
           const config = { probeBudget: budget, narrowingCap: cap };
-          const breaks = sentBreaks(binding, port.sent, await probedRuns(binding, index, spec, config));
+          const probed = directionProbedRuns(binding, budget);
+          // The independent count agrees with what a constant function makes production send.
+          if (binding.kind === 'direction') expect(await probedRuns(binding, index, spec, config)).toBe(probed);
+          const breaks = sentBreaks(binding, port.sent, probed);
           tally[breaks ? 'broken' : 'holds'] += 1;
-          const firstOut = port.sent[0]?.results[0];
-          if (!breaks && (binding.kind === 'resort' || binding.kind === 'offsetting') && firstOut?.kind === 'error') {
-            tally.errorHolds += 1;
-          }
+          if (!breaks && matchedErrors(binding, port.sent)) tally.errorHolds += 1;
           expect(result.status).toBe(breaks ? 'broken' : 'holds');
           expect(result.broken !== undefined).toBe(breaks);
           expect(result.cantTest).toBeUndefined();
@@ -388,7 +435,9 @@ describe('Property 24: Broken exactly when a scenario breaks', () => {
     // The generator reaches both outcomes, so the property is not true by emptiness.
     expect(tally.broken).toBeGreaterThan(0);
     expect(tally.holds).toBeGreaterThan(0);
-    // Unchanged rules whose outputs are matching errors were judged and held (should fix 6).
+    // Unchanged rules that compared matching errors were judged and held (round 1, should fix 6;
+    // round 2, should fix 5: only a real comparison of two errors counts). The fixed case below
+    // shows it without depending on the seed.
     expect(tally.errorHolds).toBeGreaterThan(0);
   });
 
@@ -505,5 +554,61 @@ describe('Property 24: Broken exactly when a scenario breaks', () => {
     // to 1 - 0.000001 sees 0.999999 inside it.
     expect(await statusOf(byA1(() => 0.999999), bounds)).toBe('broken');
     expect(await statusOf(byA1(() => 0.9999995), bounds)).toBe('holds');
+  });
+
+  it('a Resort rule whose every run answers the same error holds, and a different error breaks', async () => {
+    // Two matching #N/A values are equal (Requirement 9), so the rule holds after real comparisons
+    // (PR #60 review round 2, should fix 5).
+    const index = buildCellIndex({
+      fileName: 'errors.xlsx',
+      date1904: false,
+      sheets: [
+        {
+          name: 'Sheet1',
+          visibility: 'visible',
+          cells: [
+            { address: 'A1', kind: 'constant', value: { type: 'number', value: 3 } },
+            { address: 'A2', kind: 'constant', value: { type: 'number', value: 1 } },
+            { address: 'A3', kind: 'constant', value: { type: 'number', value: 2 } },
+            { address: 'C1', kind: 'formula', formula: 'A1' },
+          ],
+        },
+      ],
+      names: [],
+      externalLinks: [],
+    });
+    const spec: RuleSpec = { kind: 'unchanged', pattern: 'resort', watched: { sheet: 'Sheet1', address: 'C1' }, sortBlock: { sheet: 'Sheet1', range: 'A1:A3' } };
+    let runs = 0;
+    const answer = (code: (n: number) => ErrorCode): ScenarioPort => ({
+      run: () => {
+        runs += 1;
+        return Promise.resolve({ kind: 'outcome', outcome: { results: [{ kind: 'error', code: code(runs) } satisfies CellResult], runDurationMs: 0 } });
+      },
+    });
+    const matching = await checkRule(depsFor(answer(() => '#N/A'), index, { probeBudget: 5, narrowingCap: 5 }), ruleOf(spec));
+    if (matching === 'stale' || matching === 'engineFailed') throw new Error(`unexpected ${matching}`);
+    expect(matching.status).toBe('holds');
+    // Every one of the five other arrangements was compared with the Baseline_Run.
+    expect(runs).toBe(6);
+    runs = 0;
+    const differs = await checkRule(
+      depsFor(answer((n) => (n === 1 ? '#N/A' : '#DIV/0!')), index, { probeBudget: 5, narrowingCap: 5 }),
+      ruleOf(spec),
+    );
+    if (differs === 'stale' || differs === 'engineFailed') throw new Error(`unexpected ${differs}`);
+    expect(differs.status).toBe('broken');
+  });
+
+  it('a Direction drop between probes is not hidden by a short probe count', async () => {
+    // Grid 0 to 2 by 1, load 0, budget 2: the Baseline_Run and two probes, all numbers. Outputs
+    // (0, 1), (1, 0), (2, 2) drop from 0 to 1, so the rule is Broken; the judge must read all three
+    // runs (PR #60 review round 2, should fix 3).
+    const validated = validateBinding(directionOn(1), fixedIndex);
+    if (!validated.ok) throw new Error('the fixed Direction rule does not validate');
+    expect(directionProbedRuns(validated.binding, 2)).toBe(3);
+    expect(directionProbedRuns(validated.binding, 1)).toBe(2);
+    expect(directionProbedRuns(validated.binding, 30)).toBe(3);
+    const out = (a1: number): number => [1, 0, 2][a1] ?? 0;
+    expect(await statusOf(byA1(out), directionOn(1))).toBe('broken');
   });
 });

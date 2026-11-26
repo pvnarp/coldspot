@@ -13,7 +13,12 @@
  * Oracle, written here and not taken from the code under test:
  * - a run counter: the narrowing runs sent are the requests logged beyond the log of the same rule
  *   checked with a cap of 0, whose requests must be a prefix (PR #60 review round 1, blocking 4).
- *   `scenariosTried` is checked against that count, never used to make it;
+ *   That cap-0 log must be the Baseline_Run and exactly the probes counted here from the grid, the
+ *   budget and the table (PR #60 review round 2, blocking 2). `scenariosTried` is checked against
+ *   these counts, never used to make them;
+ * - for Direction, the pair, note and narrowing runs are found here: the first breaking pair of the
+ *   logged probes in ascending order of value, bisected over the listed grid for the runs the cap
+ *   allows (PR #60 review round 2, blocking 2);
  * - the exact note strings, written out in this file and compared with `NOT_NARROWED_TEXT` and
  *   with the note the Rules_Panel view shows;
  * - the table is evaluated directly (`evalSheetFunction`) to check that a reported pair breaks.
@@ -27,8 +32,9 @@
  * - when narrowing used fewer runs than the cap, the only note allowed is the stuck-pair note
  *   (Direction only), and a Direction pair with no note is adjacent grid members;
  * - a result that is not Broken has no note.
- * Two fixed examples show the three outcomes (cap 0, a cap that runs out, a cap that is enough) on
- * a planted table.
+ * Fixed examples show the three outcomes (cap 0, a cap that runs out, a cap that is enough) on a
+ * planted table; they are the witnesses of those outcomes, so no drawn-outcome counter can fail a
+ * correct implementation by seed (PR #60 review round 2, should fix 5).
  * PR #60 review round 1, blocking 4: for Direction, the cap that a narrowing needs is exactly
  * enough (same pair, no capRanOut) and one less runs out; fixed cap-boundary cases on grids 0 to 8
  * and 0 to 2 pin the logged runs, the pair, the note and the shown text. Should fix 3: a Bounds
@@ -187,10 +193,12 @@ function depsFor(port: FakeScenarioPort, c: Case, narrowingCap: number): CheckDe
 interface Run {
   readonly result: RuleResult;
   readonly requests: readonly ScenarioRequest[];
+  /** The log of the same rule checked with a cap of 0: the Baseline_Run and the probes. */
+  readonly probeRequests: readonly ScenarioRequest[];
   /**
    * Narrowing runs sent: the requests logged beyond the log of the same rule checked with a cap of
-   * 0 (PR #60 review round 1, blocking 4). For a cap of 0 it is the log beyond the Baseline_Run and
-   * the probes `scenariosTried` counts, the only place that count is used.
+   * 0 (PR #60 review round 1, blocking 4). That log is checked against a probe count made here
+   * (round 2, blocking 2), so a cap of 0 sends none.
    */
   readonly narrowingSent: number;
 }
@@ -205,16 +213,161 @@ async function checkOnce(c: Case, narrowingCap: number): Promise<{ result: RuleR
 
 async function check(c: Case, narrowingCap: number): Promise<Run> {
   const probes = await checkOnce(c, 0);
-  const probeSent = probes.requests.length - probes.result.scenariosTried;
-  if (narrowingCap === 0) return { ...probes, narrowingSent: probeSent };
-  // With a cap of 0 nothing is narrowed, so its log is the Baseline_Run and the probes.
-  expect(probeSent).toBe(0);
+  // With a cap of 0 nothing is narrowed: the log is the Baseline_Run and the probes, counted here
+  // and not from `scenariosTried` (PR #60 review round 2, blocking 2).
+  expectProbeLog(c, probes.requests);
+  expect(probes.result.scenariosTried).toBe(probes.requests.length);
+  if (narrowingCap === 0) return { ...probes, probeRequests: probes.requests, narrowingSent: 0 };
   const run = await checkOnce(c, narrowingCap);
   expect(run.requests.slice(0, probes.requests.length)).toEqual(probes.requests);
   const narrowingSent = run.requests.length - probes.requests.length;
   // The count the result reports agrees with the log (it counts no narrowing run).
   expect(run.result.scenariosTried).toBe(probes.requests.length);
-  return { ...run, narrowingSent };
+  return { ...run, probeRequests: probes.requests, narrowingSent };
+}
+
+/** The table's answers to one scenario: B1, and C1 too for a Totals rule. No value is the load. */
+function answersAt(c: Case, value: number | undefined): CellResult[] {
+  const outputs = [{ sheet: SHEET, address: 'B1' }, ...(c.kind === 'totals' ? [{ sheet: SHEET, address: 'C1' }] : [])];
+  const inputs = value === undefined ? [] : [{ sheet: SHEET, address: 'A1', value }];
+  return evalSheetFunction(c.fn, { inputs, outputs });
+}
+
+const numberOf = (r: CellResult | undefined): number | undefined =>
+  r?.kind === 'value' && typeof r.value === 'number' ? r.value : undefined;
+
+/**
+ * Whether a scenario stops the probes, judged here (round 2, blocking 2): for Direction an output
+ * that is not a number; for Bounds [-1, 1] a break; for Totals a Row_Cell or Total_Cell that is
+ * not a number, or a total off its one row by more than the tolerance.
+ */
+function stopsProbes(c: Case, value: number | undefined): boolean {
+  const [first, second] = answersAt(c, value);
+  const out = numberOf(first);
+  if (c.kind === 'direction') return out === undefined;
+  if (c.kind === 'bounds') return out === undefined || -1 - out > TOLERANCE || out - 1 > TOLERANCE;
+  const row = numberOf(second);
+  return row === undefined || out === undefined || Math.abs(out - row) > TOLERANCE;
+}
+
+/**
+ * The cap-0 log is the Baseline_Run and then distinct grid members other than the load: all of
+ * them up to the budget, or up to and including the first that stops the probes. A break at the
+ * load sends no probe (PR #60 review round 2, blocking 2).
+ */
+function expectProbeLog(c: Case, requests: readonly ScenarioRequest[]): void {
+  expect(requests[0]?.inputs).toEqual([]);
+  if (stopsProbes(c, undefined)) {
+    expect(requests).toHaveLength(1);
+    return;
+  }
+  const grid = gridOf(c);
+  const load = gridValue(c, c.loadIndex);
+  const values = loggedValues(c, requests.slice(1));
+  for (const v of values) {
+    expect(grid).toContain(v);
+    expect(v).not.toBe(load);
+  }
+  expect(new Set(values).size).toBe(values.length);
+  const stop = values.findIndex((v) => stopsProbes(c, v));
+  expect(values.length).toBe(stop >= 0 ? stop + 1 : Math.min(c.budget, grid.length - 1));
+}
+
+type DirectionExpected =
+  | { readonly kind: 'holds' }
+  | { readonly kind: 'nonNumber' }
+  | {
+      readonly kind: 'pair';
+      readonly from: number;
+      readonly raised: number;
+      readonly note: NotNarrowedNote | undefined;
+      /** The A1 values of the narrowing runs, in order. */
+      readonly mids: readonly number[];
+    };
+
+/**
+ * For Direction (PR #60 review round 2, blocking 2): judges the probed values, finds the first
+ * breaking pair in ascending order of value and bisects it over the listed grid, the lower half
+ * first. A value already known costs nothing, a run past the cap stops with capRanOut, a middle that
+ * is not a number or breaks neither half stops with pairNotNarrowed, and a cap of 0 keeps the
+ * probed pair with noNarrowing.
+ */
+function directionExpected(c: Case, probed: readonly number[], cap: number): DirectionExpected {
+  const known = new Map<number, number>();
+  for (const value of probed) {
+    const out = numberOf(answersAt(c, value)[0]);
+    if (out === undefined) return { kind: 'nonNumber' };
+    known.set(value, out);
+  }
+  const sorted = [...known.keys()].sort((x, y) => x - y);
+  const outOf = (value: number): number => {
+    const out = known.get(value);
+    if (out === undefined) throw new Error('internal: an unknown value');
+    return out;
+  };
+  let first = -1;
+  for (let i = 1; i < sorted.length; i += 1) {
+    if (outOf(sorted[i - 1] as number) - outOf(sorted[i] as number) > TOLERANCE) {
+      first = i;
+      break;
+    }
+  }
+  if (first < 0) return { kind: 'holds' };
+  const grid = gridOf(c);
+  let lo = grid.indexOf(sorted[first - 1] as number);
+  let hi = grid.indexOf(sorted[first] as number);
+  let outLo = outOf(grid[lo] as number);
+  let outHi = outOf(grid[hi] as number);
+  const mids: number[] = [];
+  const done = (note?: NotNarrowedNote): DirectionExpected => ({
+    kind: 'pair',
+    from: grid[lo] as number,
+    raised: grid[hi] as number,
+    note,
+    mids,
+  });
+  if (cap === 0) return done('noNarrowing');
+  while (hi - lo > 1) {
+    const mid = lo + Math.floor((hi - lo) / 2);
+    const value = grid[mid] as number;
+    let out = known.get(value);
+    if (out === undefined) {
+      if (mids.length >= cap) return done('capRanOut');
+      mids.push(value);
+      const got = numberOf(answersAt(c, value)[0]);
+      if (got === undefined) return done('pairNotNarrowed');
+      out = got;
+      known.set(value, got);
+    }
+    if (outLo - out > TOLERANCE) {
+      hi = mid;
+      outHi = out;
+    } else if (out - outHi > TOLERANCE) {
+      lo = mid;
+      outLo = out;
+    } else {
+      return done('pairNotNarrowed');
+    }
+  }
+  return done();
+}
+
+/** A Direction run against the oracle above: verdict, pair, note and narrowing runs. */
+function expectDirection(c: Case, run: Run, cap: number): void {
+  const want = directionExpected(c, loggedValues(c, run.probeRequests), cap);
+  if (want.kind === 'holds') {
+    expect(run.result.status).toBe('holds');
+    expect(run.narrowingSent).toBe(0);
+    return;
+  }
+  expect(run.result.status).toBe('broken');
+  if (want.kind === 'nonNumber') {
+    expect(run.result.broken?.pair).toBeUndefined();
+    return;
+  }
+  expect(run.result.broken?.pair).toEqual({ from: want.from, raised: want.raised });
+  expect(run.result.broken?.note).toBe(want.note);
+  expect(loggedValues(c, run.requests.slice(run.probeRequests.length))).toEqual(want.mids);
 }
 
 /** The A1 value of each logged request, the load value for the Baseline_Run. */
@@ -257,10 +410,14 @@ function gridOf(c: Case): number[] {
 
 describe('Property 18: Caps and notes', () => {
   it('narrowing sends at most cap runs, and each note matches what happened', async () => {
-    const seen = { noNarrowing: 0, capRanOut: 0, stuck: 0, clean: 0 };
+    // PR #60 review round 2, should fix 5: the outcome counters that could fail by seed are gone;
+    // the planted examples below are fixed witnesses of noNarrowing and of a clean finish.
     await fc.assert(
       fc.asyncProperty(arbCase, async (c) => {
-        const { result, requests, narrowingSent } = await check(c, c.cap);
+        const run = await check(c, c.cap);
+        const { result, requests, narrowingSent } = run;
+        // PR #60 review round 2, blocking 2: Direction against the independent scan and bisection.
+        if (c.kind === 'direction') expectDirection(c, run, c.cap);
         expect(narrowingSent).toBeGreaterThanOrEqual(0);
         expect(narrowingSent).toBeLessThanOrEqual(c.cap);
         if (c.cap === 0) expect(narrowingSent).toBe(0);
@@ -282,7 +439,6 @@ describe('Property 18: Caps and notes', () => {
         if (note === 'noNarrowing') {
           expect(c.cap).toBe(0);
           expect(narrowingSent).toBe(0);
-          seen.noNarrowing += 1;
         } else if (c.cap === 0 && !baselineOnly) {
           // A break found by a probe with a cap of 0 must say that no narrowing was performed.
           throw new Error('a break found by a probe with a cap of 0 has no noNarrowing note');
@@ -291,17 +447,14 @@ describe('Property 18: Caps and notes', () => {
         if (note === 'capRanOut') {
           expect(narrowingSent).toBe(c.cap);
           expect(c.cap).toBeGreaterThan(0);
-          seen.capRanOut += 1;
         }
 
         if (note === 'pairNotNarrowed') {
           expect(c.kind).toBe('direction');
           // The stuck pair can show up on the run that uses the last of the cap.
           expect(narrowingSent).toBeLessThanOrEqual(c.cap);
-          seen.stuck += 1;
         }
 
-        if (note === undefined) seen.clean += 1;
         // Finished narrowing: no note, except the stuck-pair note.
         if (narrowingSent < c.cap) expect([undefined, 'pairNotNarrowed']).toContain(note);
 
@@ -328,9 +481,6 @@ describe('Property 18: Caps and notes', () => {
       }),
       { numRuns: RUNS },
     );
-    // Guard against a vacuous run: the generator must reach each kind of outcome.
-    expect(seen.noNarrowing).toBeGreaterThan(0);
-    expect(seen.clean).toBeGreaterThan(0);
   });
 
   it('the note sentences are the exact glossary text', () => {
@@ -343,8 +493,8 @@ describe('Property 18: Caps and notes', () => {
   });
 
   it('for Direction, the cap a narrowing needs is exactly enough and one less runs out', async () => {
-    // PR #60 review round 1, blocking 4.
-    let boundaries = 0;
+    // PR #60 review round 1, blocking 4. Round 2, should fix 5: the drawn-boundary counter is gone;
+    // the fixed cases below on grid 0 to 8 (cap 3 enough, cap 2 runs out) are its witness.
     await fc.assert(
       fc.asyncProperty(arbCase, async (c0) => {
         const c: Case = { ...c0, kind: 'direction', budget: Math.max(c0.budget, 2) };
@@ -353,13 +503,15 @@ describe('Property 18: Caps and notes', () => {
         if (pair === undefined || full.result.broken?.note === 'noNarrowing') return;
         const needed = full.narrowingSent;
         if (needed === 0) return;
-        boundaries += 1;
         const enough = await check(c, needed);
         expect(enough.narrowingSent).toBe(needed);
         expect(enough.result).toEqual(full.result);
         expect(enough.result.broken?.note).not.toBe('capRanOut');
         const short = await check(c, needed - 1);
         expect(short.narrowingSent).toBe(needed - 1);
+        // PR #60 review round 2, blocking 2: the short pair is the independent bisection's.
+        expectDirection(c, full, 1000);
+        expectDirection(c, short, needed - 1);
         expect(loggedValues(c, short.requests)).toEqual(loggedValues(c, full.requests).slice(0, -1));
         if (needed - 1 === 0) {
           expect(short.result.broken?.note).toBe('noNarrowing');
@@ -370,7 +522,6 @@ describe('Property 18: Caps and notes', () => {
       }),
       { numRuns: RUNS },
     );
-    expect(boundaries).toBeGreaterThan(0);
   });
 });
 
@@ -453,6 +604,43 @@ describe('Property 18: Caps and notes, the cap boundary', () => {
     expect(result.broken?.pair).toEqual({ from: 6, raised: 8 });
     expect(result.broken?.note).toBe('capRanOut');
     expect(shownNote(c, result)).toBe(CAP_RAN_OUT_TEXT);
+  });
+
+  it('(0, 8) with cap 3 is exactly enough: runs 4, 6 and 7 and finishes at (7, 8) with no note', async () => {
+    // PR #60 review round 2, should fix 5: a fixed witness of a cap that is exactly enough.
+    const c = dropAtTop(8);
+    const { result, requests, narrowingSent } = await check(c, 3);
+    expect(loggedValues(c, requests)).toEqual([0, 8, 4, 6, 7]);
+    expect(narrowingSent).toBe(3);
+    expect(result.broken?.pair).toEqual({ from: 7, raised: 8 });
+    expect(result.broken?.note).toBeUndefined();
+  });
+
+  it('(8, 16) with cap 2 runs 12 and 14 and reports (14, 16) with capRanOut', async () => {
+    // PR #60 review round 2, blocking 2: grid 0 to 16, load 8, budget 2, a drop only at 16. The
+    // probes are 0 and 16, so the probed pair is (8, 16); reporting it unchanged must fail.
+    const c: Case = {
+      kind: 'direction',
+      min: 0,
+      step: 1,
+      count: 17,
+      loadIndex: 8,
+      fn: {
+        rows: [{ when: [{ sheet: SHEET, address: 'A1', value: 16 }], then: [{ kind: 'value', value: -1 }] }],
+        otherwise: [{ kind: 'value', value: 0 }],
+      },
+      budget: 2,
+      cap: 0,
+    };
+    const run = await check(c, 2);
+    const values = loggedValues(c, run.requests);
+    expect(values[0]).toBe(8);
+    expect([...values.slice(1, 3)].sort((x, y) => x - y)).toEqual([0, 16]);
+    expect(values.slice(3)).toEqual([12, 14]);
+    expect(run.result.broken?.pair).toEqual({ from: 14, raised: 16 });
+    expect(run.result.broken?.note).toBe('capRanOut');
+    expect(shownNote(c, run.result)).toBe(CAP_RAN_OUT_TEXT);
+    expectDirection(c, run, 2);
   });
 
   it('(0, 2) with cap 1 runs 1 and finishes at (1, 2) with no note', async () => {
