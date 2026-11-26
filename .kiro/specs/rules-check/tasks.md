@@ -511,13 +511,13 @@ Conventions that apply to every task:
     - Limit: Requirement 17, criterion 7 also rests on request-observing evidence from a real browser. Spec 1 task 25.3 (`e2e/no-network.spec.ts`) observes workbook loads and raw scenarios only, and task 28.1 exercises the rule markers. This task records the code review only. Record in the report the outcome of each browser run that exists when this task runs (task 25.3 and task 28.1: not built, built but not run, ran and passed, or ran and failed), with its scope. Do not report criterion 17.7 as fully met. A failed task 25.3, or a missing or failed rules-specific run (task 28.1), stays visible in this assessment as open evidence. It is picked up at checkpoint 26 and again at the final checkpoint 30.
     - _Requirements: 17.7_
 
-- [ ] 25. The Gate
+- [x] 25. The Gate
   - [x] 25.1 Confirm that the Gate runs the rule tests and change nothing in it
     - Read `check_app` in `local-ci/gate.sh` and the Vitest config. Confirm that `npm test` is part of `check_app` and that the Vitest include pattern picks up the test files under `src/rules/`, `src/app/` and `src/security/`. Do not edit `local-ci/gate.sh` or `local-ci/README.md`. Do not plant a failing test: spec 1's gate test with a failing stub (its task 1.4) is what covers exit code 1, so state that limit.
     - Report: what was read, and that nothing was run through the Gate here (the owner runs `bash local-ci/gate.sh quick` on a clean committed head).
     - _Requirements: 20.1, 20.2, 20.3_
 
-  - [ ] 25.2 Keep the Browser_Rule_Tests out of the Gate
+  - [x] 25.2 Keep the Browser_Rule_Tests out of the Gate
     - Confirm by reading, and report what was read: `check_app` in `local-ci/gate.sh` runs `npm run test:e2e`; `package.json` defines `test:e2e` as `playwright test`; `playwright.config.ts` has `testDir: 'e2e'`. The four `rules-*.spec.ts` Browser_Rule_Tests of group 28 go in their own folder `e2e-rules/`, which is outside `testDir: 'e2e'`, so that run never sees them. `vitest.config.ts` includes only `src/**/*.test.{ts,tsx}` and `scripts/**/*.test.ts`, so `e2e-rules/` is also outside the Vitest include and `npm test` never loads it. The new script `test:e2e-rules` does not appear in `gate.sh`, so `check_app` never runs it, and `check_app` reads no browser result file. List the four Browser_Rule_Test items of group 28 in the report. Add no code to the Gate for them, do not edit `local-ci/`, `playwright.config.ts` or the `test:e2e` script, and add no file or report that records a result of them. The folder, config and script are created in task 28.1; re-read `gate.sh` and the Vitest config there to confirm nothing changed.
     - _Requirements: 20.4, 20.5_
 
