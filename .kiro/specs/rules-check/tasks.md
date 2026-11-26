@@ -319,7 +319,7 @@ Conventions that apply to every task:
     - Unit tests with the fake port: the exact run order for a small range including `loadDerived`; a Reference never sent twice; R never 0; a break at the first changed run needs no narrowing; the budget stopping before a Reference; a Holds run counts Reference runs once in `scenariosTried`.
     - _Requirements: 7.9, 8.2, 8.5, 9.8, 11.5, 14.2_
 
-- [ ] 17. Properties of the check of one rule
+- [x] 17. Properties of the check of one rule
   - [x] 17.1 Write property test for a rejected binding
     - **Property 8: A rejected binding sends nothing**
     - **Validates: Requirements 4.17, 4.18, 4.19, 12.12, 12.14**
@@ -365,7 +365,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 9.4, 12.4, 12.5, 12.7, 12.8, 12.9**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: ports returning cannot-test at a random run and cell (including any Row_Cell, and a result that appears only in a later run). Oracle: the request log and the `CellResult` order. Checks that the status is Can't test, no probe follows a cannot-test Baseline_Run, no break is shown, and the cells and reasons are listed in the order Total_Cell or Watched_Cell then Row_Cells, with the reasons as the Cell_Results give them. Shrinks to the earliest run.
 
-  - [ ] 17.10 Write property test for Broken
+  - [x] 17.10 Write property test for Broken
     - **Property 24: Broken exactly when a scenario breaks**
     - **Validates: Requirements 12.3, 19.4**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: table functions with and without breaks. Oracle: an independent judge over the request log. Checks that a rule is Broken exactly when the binding passed, some scenario sent breaks it, and no cannot-test result or rejection occurred. Shrinks to the smallest function.
