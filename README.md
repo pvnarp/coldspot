@@ -2,13 +2,14 @@
 
 AI writes the sheet, Coldspot proves it. Drop in a spreadsheet, and Coldspot runs thousands of
 generated inputs through its real formulas, checks them against rules written in plain English,
-and shows each broken rule as a ghost on the cell, with the smallest input that breaks it.
+and shows the smallest breaking input it found within the scenarios it tried. Showing each broken rule
+as a ghost on the cell is planned and not built yet.
 
 Solo entry by Pavan Aripakula for Kiroween 2026, Frankenstein category.
 
 | | |
 | --- | --- |
-| Status | The workbook import and formula runner (groups 1 to 26 of its spec) and most of the rules check are built. The ghost on the cell is not built yet. |
+| Status | The workbook import and formula runner (groups 1 to 27 of its spec; only its final checkpoint, 28, is open) and most of the rules check are built. The ghost on the cell is not built yet. |
 | Build window | 2026-11-19 to 2026-11-28 |
 | Hard cutoff | 2026-12-04, 2:00 PM PT |
 | Built with | Kiro IDE and Kiro CLI |
@@ -34,13 +35,16 @@ SheetJS, the .xlsx reader, is installed from the SheetJS CDN tarball
 `package-lock.json`, which npm checks on every install. Installs and gate runs therefore need
 `cdn.sheetjs.com` reachable.
 
-Cell values stay in the browser. The formulas run in a Web Worker on your machine, and the app
-sends no cell value to a server, a log or an analytics call.
+Cell values stay in the browser. The formulas run in a Web Worker on your machine. Loading and
+evaluating a workbook sends no cell value to a server, a log or an analytics call. The tests cover
+that path only. The privacy checks for the rules panel are not built yet.
 
 ## Sample workbooks
 
 The six workbooks in `public/samples/` are invented test material. They are not real users' sheets,
-and none of them uses the SEC filing case described below. To regenerate them from
+and `commission-basic.xlsx` and `findings-tour.xlsx` do not use the SEC filing case described
+below. `commission-ai-built.xlsx` and `commission-correct.xlsx` are built on the public plan named
+in that disclaimer. To regenerate them from
 `scripts/make-samples.ts`:
 
     docker compose run --rm dev node scripts/make-samples.ts
