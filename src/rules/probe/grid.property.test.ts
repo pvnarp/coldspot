@@ -35,8 +35,11 @@ interface Case {
   derivedI: bigint | undefined;
 }
 
+// One in three cases has 0.1 steps around zero, where float sums drift (PR #58 review round 1,
+// should fix 2).
 const arbCase: fc.Arbitrary<Case> = fc
   .record({
+    tenth: fc.boolean(),
     d: fc.integer({ min: 0, max: 3 }),
     minI: fc.bigInt({ min: -3000n, max: 3000n }),
     resI: fc.bigInt({ min: 1n, max: 300n }),
@@ -46,7 +49,8 @@ const arbCase: fc.Arbitrary<Case> = fc
     loadMode: fc.constantFrom('inside', 'shift', 'min'),
     derived: fc.option(fc.bigInt({ min: 0n, max: 4000n }), { nil: undefined }),
   })
-  .map((r) => {
+  .map((raw) => {
+    const r = raw.tenth ? { ...raw, d: 1, minI: raw.minI % 40n, resI: 1n } : raw;
     const extra = r.extra % r.resI;
     const maxI = r.minI + (r.count - 1n) * r.resI + extra;
     const loadI =
@@ -72,6 +76,11 @@ function checkAgainst(grid: ResolutionGrid, expected: readonly bigint[], d: numb
   }
   // Half a unit below the first member is at a finer scale, so no member can equal it.
   expect(grid.indexOf(num(expected[0]! * 10n - 5n, d + 1))).toBeUndefined();
+  // Half a unit after each member, between it and the next one, and past the last one (PR #58
+  // review round 1, should fix 2).
+  for (const member of expected) expect(grid.indexOf(num(member * 10n + 5n, d + 1))).toBeUndefined();
+  // The float sum 0.1 + 0.2 is not the member 0.3.
+  if (d === 1 && expected.includes(3n)) expect(grid.indexOf(0.1 + 0.2)).toBeUndefined();
   expect(grid.indexOf(Number.NaN)).toBeUndefined();
   expect(grid.indexOf(Number.POSITIVE_INFINITY)).toBeUndefined();
 }
@@ -170,6 +179,19 @@ describe('Property 9: Resolution_Grid contents', () => {
           for (const v of [max, num(load, 0)]) if (!seriesDoubles.has(v)) extraDoubles.add(v);
           expect(grid.size).toBe(positions + BigInt(extraDoubles.size));
 
+          // Every position holds its own double: the series point at each position, with the
+          // extras in value order (PR #58 review round 1, blocking 3).
+          const members: number[] = [];
+          for (let k = 0n; k < positions; k += 1n) members.push(Number(BigInt(min) + k));
+          members.push(...extraDoubles);
+          members.sort((a, b) => a - b);
+          for (let i = 0; i < members.length; i += 1) expect(grid.at(BigInt(i))).toBe(members[i]);
+          for (const value of members) {
+            const index = grid.indexOf(value);
+            expect(index).toBeDefined();
+            expect(grid.at(index!)).toBe(value);
+          }
+
           let previous = Number.NEGATIVE_INFINITY;
           for (let i = 0n; i < grid.size; i += 1n) {
             const value = grid.at(i);
@@ -180,6 +202,59 @@ describe('Property 9: Resolution_Grid contents', () => {
             expect(grid.at(index!)).toBe(value);
           }
           expect(grid.indexOf(min * 2)).toBeUndefined();
+        },
+      ),
+      RUNS,
+    );
+  });
+
+  it('a refund range with no series point above 0 keeps max and the derived amount only', () => {
+    // For example min 0, max 0.05 and resolution 0.1 give the one member 0.05 (PR #58 review
+    // round 1, should fix 3).
+    fc.assert(
+      fc.property(
+        fc.record({
+          d: fc.integer({ min: 0, max: 3 }),
+          resI: fc.bigInt({ min: 2n, max: 300n }),
+          maxPick: fc.bigInt({ min: 0n, max: 1000n }),
+          derived: fc.option(fc.bigInt({ min: 1n, max: 4000n }), { nil: undefined }),
+        }),
+        (r) => {
+          const maxI = 1n + (r.maxPick % (r.resI - 1n));
+          const expected = sorted(r.derived === undefined ? [maxI] : [maxI, r.derived]);
+          const grid = buildRefundGrid(
+            { min: 0, max: num(maxI, r.d), resolution: num(r.resI, r.d) },
+            r.derived === undefined ? undefined : num(r.derived, r.d),
+          );
+          checkAgainst(grid, expected, r.d);
+        },
+      ),
+      RUNS,
+    );
+  });
+
+  it('counts every position exactly up to 2^53 + 1, around zero', () => {
+    // [-2^52, 2^52] with resolution 1 has 2^53 + 1 distinct positions; a count routed through
+    // Number loses one (PR #58 review round 1, should fix 3).
+    const edge = 2n ** 52n;
+    fc.assert(
+      fc.property(
+        fc.oneof(
+          fc.constant([-edge, edge] as const),
+          fc.tuple(fc.bigInt({ min: -edge, max: 0n }), fc.bigInt({ min: 0n, max: edge })),
+        ),
+        fc.array(fc.bigInt({ min: 0n, max: 2n ** 53n }), { minLength: 3, maxLength: 3 }),
+        ([minI, maxI], picks) => {
+          const grid = buildGrid({ min: Number(minI), max: Number(maxI), resolution: 1 }, 0);
+          const size = maxI - minI + 1n;
+          expect(grid.size).toBe(size);
+          expect(grid.at(size - 1n)).toBe(Number(maxI));
+          for (const p of picks) {
+            const k = p % size;
+            expect(grid.at(k)).toBe(Number(minI + k));
+            expect(grid.indexOf(Number(minI + k))).toBe(k);
+          }
+          expect(grid.indexOf(0.5)).toBeUndefined();
         },
       ),
       RUNS,
