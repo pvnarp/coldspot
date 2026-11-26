@@ -3,14 +3,14 @@
 ## Current state
 The repo holds a Vite, React and TypeScript app (`package.json`, `src/`, `e2e/`, `public/samples/`, `vite.config.ts`, `vitest.config.ts`, `playwright.config.ts`, `eslint.config.js`, `tsconfig.json`), docs, the Kiro agents and hooks, a git hook, the gate and its tests. The gate runs the app checks (npm ci, typecheck, lint, test, the Playwright tests in `e2e/`, build) in the container. It needs bash, git, grep, tar, jq and Docker.
 
-## Stack (from `docs/decisions.md`; confirm against `package.json`). Spec 1 groups 1 to 24 and most of spec 2 are built (see `product.md`).
+## Stack (from `docs/decisions.md`; confirm against `package.json`). Spec 1 groups 1 to 26 and most of spec 2 are built (see `product.md`).
 - TypeScript 7.0.2 (the `typescript7` package, run by `npm run typecheck`), React 19.3.1, Vite 8.3.8, Vitest 5.1.1, fast-check 4.11.0
 - HyperFormula 3.5.0 as the formula engine (`GPL-3.0-only`, `licenseKey: 'gpl-v3'` in `src/engine/config.ts`)
 - SheetJS 0.20.3 from the SheetJS CDN tarball, pinned with its integrity hash in `package-lock.json`, for .xlsx import (not the npm 0.18.5 copy)
 - Netlify hosting, with the Content Security Policy sent through a `_headers` file that `src/security/cspPlugin.ts` emits on every `vite build`
-- Playwright 1.64.1 with Chromium in the dev image. `e2e/` holds the spec 1 group 25 browser tests: the harness checks, the CSP canary, the no-network-request test, the worker lockdown test, the sample request and responsiveness tests, the SheetJS bundle and large-file test, the server header test, and the Chromium smoke test. They run against the production build served from `dist/` by `e2e/server.ts`, in Chromium only. `playwright.config.ts` sets one worker and runs files in turn, because the specs share one external-origin hit log. The spec 2 browser tests (group 28) are not built.
+- Playwright 1.64.1 with Chromium in the dev image. `e2e/` holds the spec 1 group 25 browser tests: the harness checks, the CSP canary, the no-network-request test, the worker lockdown test, the sample request and responsiveness tests, the SheetJS bundle and large-file test, and the server header test. It also holds the Chromium smoke test, which task 2.2 added to check the dev image. Tests run in Chromium only, and `e2e/server.ts` serves the build. Each kind of test has its own target. The sample and responsiveness tests open the production page from `dist/`. The worker tests use the worker scripts shipped in `dist/`. The CSP canary runs a separately built harness page and probe worker under `/__e2e/` with the production policy. The server header tests read `dist/_headers` and use Playwright's request fixture, with no browser page. The smoke test uses `page.setContent()` and makes no request. `playwright.config.ts` sets one worker and runs files in turn, because the specs share one external-origin hit log. The spec 2 browser tests (group 28) are not built.
 - App `package.json` license: `GPL-3.0-only`
-- Property-based tests with fast-check under Vitest. They run through `npm test` in the container and in the gate. The held property tests of both specs were built headless through kiro-cli (`docs/decisions.md`, "2026-11-26: PR #57 review calls").
+- Property-based tests with fast-check under Vitest. They run through `npm test` in the container and in the gate. The held property tests built so far were built headless through kiro-cli (`docs/decisions.md`, "2026-11-26: PR #57 review calls").
 
 ## Rules
 - **Every node, npm or test command runs as `docker compose run --rm dev <command>`** (OrbStack, `compose.yaml`, service `dev`). Never run node, npm, npx or tests on the Mac, and never install anything on the Mac. `node_modules` lives in a named volume. Pin exact versions.
@@ -43,7 +43,7 @@ The repo holds a Vite, React and TypeScript app (`package.json`, `src/`, `e2e/`,
 - Never claim something ran, passed or was verified unless it did. State the limits of a result.
 
 ## Git
-- One Linear issue, one branch, one pull request, merged before the next starts.
+- One Linear issue, one branch, one pull request, merged before the next starts. Exception (`docs/decisions.md`, "2026-11-26: Submission target Wed Dec 2, spec 1 groups 25 to 28 in parallel"): spec 1 groups 25 to 28 run in a second worktree beside spec 2. Gates and merges stay one at a time.
 - Stage by explicit path. Never force push. Never use Kiro's "Run all" tasks.
 - Commits are authored as Pavan Aripakula, `36963345+pvnarp@users.noreply.github.com`.
 - Subject: imperative, about 50 characters, ends with the Linear id, e.g. `Add the formula engine wrapper (IAC-514)`.
