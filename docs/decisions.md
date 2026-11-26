@@ -5,7 +5,7 @@ Research and the reasoning behind each live in the project's Notion page and Lin
 
 ## 2026-11-26: Two safeLog call sites in the rules check
 
-Task 24.4 said the only `safeLog` call is the one of task 18.2. The code has a second `logFault` call: the `.catch` on `runCheck` in `src/app/useRules.ts`, which runs only if `runCheck` itself rejects. Both calls write only `{ category: 'rules', code: 'rules_exception' }`. A full read-only review by Kiro (every file under `src/rules` and the four Rules_Panel files) and the PR #66 Codex review found no workbook or rule value in either.
+Task 24.4 said the only `safeLog` call is the one of task 18.2. The code has a second `logFault` call: the `.catch` on `runCheck` in `src/app/useRules.ts`, which runs only if `runCheck` itself rejects. Both calls write only `{ category: 'rules', code: 'rules_exception' }`. A full read-only review by Kiro (the 31 non-test files under `src/rules` and the four Rules_Panel files, read in full) and the PR #66 Codex review found no workbook or rule value in either.
 
 Owner's words: "Keep, Kiro fixes text". The call stays as a last-resort fault record, and Kiro changed the task 24.4 text to name both call sites. Limit: whether `runCheck` can reject at all has not been shown by a run.
 
