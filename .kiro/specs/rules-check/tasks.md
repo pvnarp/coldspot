@@ -116,7 +116,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 2.12, 2.14, 2.15, 2.16, 2.17, 2.18**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: format codes from the grammar plus near misses (`;`, `[Red]`, `@`, `0.0000000`), and numbers. Oracle: a reference formatter that uses the Property 3 `bigint` reference. Shrinks to the shortest code. This test covers parsing, applying and the fallback. Which cell's format a displayed value takes (2.15 to 2.17) is also checked in Property 28 (task 20.5).
 
-- [ ] 7. Rule sentences (`src/rules/sentence/ruleSentence.ts`)
+- [x] 7. Rule sentences (`src/rules/sentence/ruleSentence.ts`)
   - [x] 7.1 Add generators for resolved bindings
     - Create `src/testing/arbRules.ts` with `arbProbeRange` (decimals, negatives, large counts, load outside the range), `arbResolvedCell` (names with spaces, quotes, non-ASCII) and `arbBinding` (a `ResolvedBinding` of every kind, with random labels and numbers; an offsetting binding leaves the `loadDerived` key out when it has no derived amount, never sets it to `undefined`, and the generator produces both an absent and a positive derived amount). Later tasks add `arbCellIndex`, `arbRule` and `arbFaultyRule` to this file.
     - Unit tests: generated bindings satisfy the type's invariants (min not above max, resolution above 0, non-empty lists) and pass `isPlainData`.
@@ -127,7 +127,7 @@ Conventions that apply to every task:
     - Unit tests: one exact sentence per kind and pattern, including `Sheet1!A2:C20`, the Direction example `Sheet1!E12 should never go down when Sheet1!B2 goes up.`, a Totals sentence with three Row_Cells, a Bounds sentence with two Input_Cells and a format source that gives the Watched_Cell a format, and the same rule built twice.
     - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8_
 
-  - [ ] 7.3 Write property test for Rule_Sentence
+  - [x] 7.3 Write property test for Rule_Sentence
     - **Property 1: Rule_Sentence is the template, and deterministic**
     - **Validates: Requirements 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.8**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: resolved bindings of every kind with random labels and numbers. Oracle: a template builder written separately in the test. Shrinks to the smallest rule that differs.
