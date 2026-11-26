@@ -370,7 +370,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 12.3, 19.4**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: table functions with and without breaks. Oracle: an independent judge over the request log. Checks that a rule is Broken exactly when the binding passed, some scenario sent breaks it, and no cannot-test result or rejection occurred. Shrinks to the smallest function.
 
-- [ ] 18. The Check (`src/rules/check/runCheck.ts`)
+- [x] 18. The Check (`src/rules/check/runCheck.ts`)
   - [x] 18.1 Implement `runCheck`: order, progress and yielding
     - Create `runCheck(deps: CheckDeps, rules: readonly Rule[]): Promise<CheckEnd>`. Check each rule one after another in the order given, report `ruleStarted` (check id and rule id) and `ruleChecked` (check id, rule id and rule revision) events, and report `checkEnded`. The result of one rule (Not_Run, Can't_Test or Broken) never stops the next rule. There is no cancel. A rule added during a Check is not part of it. Yielding to the page is done by `CheckContext.send` (task 13.4), so the page gets control at least every 100 ms.
     - Unit tests with a fake clock and fake port: rules run in order; a Broken or Not_Run rule does not stop the next; events carry the check id (and the rule revision on `ruleChecked`); the number of events matches the rules; a yield happens during a long rule.
@@ -381,29 +381,29 @@ Conventions that apply to every task:
     - Unit tests: a rule edited mid-check drops only its result; a replaced workbook ends the Check with no further run; a file open pauses and then resumes on the same workbook (rejected open) or ends the Check (new workbook); an engine failure ends the Check with no partial result and no Holds; a thrown error gives Not_Run, one log record with only the category and code, and the next rule still runs; a marker string in the thrown message never reaches the log.
     - _Requirements: 6.3, 15.1, 15.2, 15.3, 15.4, 15.5, 15.6, 17.4_
 
-  - [ ] 18.3 Write property test for determinism
+  - [x] 18.3 Write property test for determinism
     - **Property 25: A Check is deterministic**
     - **Validates: Requirements 7.10, 19.1**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: rules and fake or in-process engines. Oracle: equality of two runs (equal Rule_Results, and the same ordered request log). Shrinks to the smallest rule list.
 
-  - [ ] 18.4 Write property test for rule independence
+  - [x] 18.4 Write property test for rule independence
     - **Property 26: Rule order and other rules do not matter**
     - **Validates: Requirements 6.3, 6.9, 19.2**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: lists of 1 to 6 rules, random permutations and subsets. Oracle: per-rule result map equality; a rule that ends Not_Run, Can't test or Broken does not stop the next. Shrinks to two rules.
 
-  - [ ] 18.5 Write property test that a Check leaves the workbook unchanged
+  - [x] 18.5 Write property test that a Check leaves the workbook unchanged
     - **Property 27: The workbook is unchanged by a Check**
     - **Validates: Requirements 8.4, 19.6**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: small workbooks and rules, run through spec 1's real `FormulaEngine` with the in-process port of task 16.2, including a Check cut short by a stale result or a rejection. Oracle: a full read of every cell through an empty-assignment run before and after. This rests on spec 1's restore after each run, so it needs spec 1's engine code (built, per the prerequisite). Shrinks to the smallest workbook.
 
-- [ ] 19. Bundled rules data (`src/rules/bundled`)
+- [x] 19. Bundled rules data (`src/rules/bundled`)
   - [x] 19.1 Define the bundled-rule table with named placeholders
     - Create `src/rules/bundled/sampleAddresses.ts` (`PENDING`, `AI_BUILT_CELLS`, `CORRECT_CELLS`, `PLANTED_CELLS`, every cell set to `PENDING`, which fails validation on purpose) and `src/rules/bundled/bundledRules.ts` (`BundledRuleEntry`, `BASE_PROBE`, `REFUND_PROBE`, `DEAL_PROBE`, `OFFSET_RULE`, `PLANTED_RULE` and the four-entry table with its Expected_Status values), with the probe ranges and ids of the design's "Sample rules" tables. Fix no cell address and no sheet formula here.
     - Id typing: the four new ids join `SampleId` in task 22.2. Until then, declare them in one `NEW_SAMPLE_IDS` constant in `bundledRules.ts` and export the widened id type from the same file, `export type WidenedSampleId = SampleId | (typeof NEW_SAMPLE_IDS)[number]`. Use it for `BundledRuleEntry.sampleId` and for the `sampleId` of the `workbookChanged` event (task 20.1), so a test can name a new id before the manifest has it. Task 22.2 removes `NEW_SAMPLE_IDS` and `WidenedSampleId` together and types both fields as `SampleId` again. Add no other mechanism. Report this, and report if spec 1 defines `SampleId` as a standalone union that can take the ids directly. Also report, as a one-time observation made when this task is finished, whether every cell of `AI_BUILT_CELLS`, `CORRECT_CELLS` and `PLANTED_CELLS` was `PENDING`. The lasting check is the placeholder guard of task 19.3.
     - Unit tests: exactly four entries with the ids and Expected_Statuses of the design; the two planted entries hold the same `RuleSpec` value; the two commission entries use the same two probe ranges (`BASE_PROBE` and `REFUND_PROBE`); which cells the commission entries bind is not tested until task 22.2 fills them, and no standing test asserts that a cell is `PENDING`, since task 22.2 fills them and the assertion would turn false; `commission-basic` and `findings-tour` have no entry; the table is plain data.
     - _Requirements: 5.1, 5.6, 18.1, 18.3, 18.18, 18.20_
 
-  - [ ] 19.2 Write property test for the paired samples
+  - [x] 19.2 Write property test for the paired samples
     - **Property 33: The paired samples share their rule and ranges**
     - **Validates: Requirements 18.17, 18.18, 18.20**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: none, since this checks data. Oracle: structural equality and `buildGrid`. Checks that the two planted entries hold the same `RuleSpec`, the AI-built and correct entries hold the same two probe ranges, the planted grid has 100,000 and 100,001 as adjacent members with neither the max nor the load value 97,500 between them, the refund min is 5,000,000 and the base range holds 10,000,000. This needs no sample sheet.
@@ -412,18 +412,18 @@ Conventions that apply to every task:
     - Create `src/rules/bundled/placeholderGuard.test.ts`: fail when any file for the four new ids exists under `public/samples/` while any cell of `AI_BUILT_CELLS`, `CORRECT_CELLS` or `PLANTED_CELLS` is still `PENDING`. Include a self-test with a planted violation (a fake directory listing).
     - _Requirements: 18.1_
 
-- [ ] 20. Rules state and result views (`src/rules/state`, `src/rules/view`)
+- [x] 20. Rules state and result views (`src/rules/state`, `src/rules/view`)
   - [x] 20.1 Implement the rules state reducer (`src/rules/state/rulesState.ts`)
     - Create `RuleEntry`, `RulesState`, `RulesEvent` and the pure reducer as in the design. `workbookChanged` carries the identity of `LoadedWorkbook.model` and the `sampleId` when there is one, typed `WidenedSampleId` (exported by `bundledRules.ts` with `NEW_SAMPLE_IDS`, task 19.1) until task 22.2 puts `SampleId` back, so the tests below can name a new id before the manifest has it; a different key or none discards every rule and result; the same key (a rejected or partial open) keeps them; a new sample key adds the Bundled_Rules whose `sampleId` matches, in bundled order, as ordinary rules, and a file key adds none. `ruleAdded` is ignored when no workbook is loaded. `ruleChanged` and `ruleRemoved` raise the rule's revision and clear its result (the rule shows "not checked yet" with no status). `checkStarted` clears every result before any run and is ignored while a Check runs. `ruleStarted`, `ruleChecked` and `checkPaused` carrying another check id are ignored. Two more checks apply, and no event gains a field: `ruleStarted` (check id and rule id, no revision) is also ignored when its rule is no longer in the list, and `ruleChecked` is also ignored when its revision is not the rule's current one or its rule is gone. `checkPaused` carries no rule id and no revision, so only its check id is checked. Rules are kept in memory only: the module has no storage, file or server access.
     - Unit tests: one case per event and per rule of the design's "Rules state"; bundled rules appear for a sample (one of the ids in `NEW_SAMPLE_IDS`) and not for a file with the same bytes; bundled rules can be changed and removed; a rejected open keeps rules and results; an engine failure clears them; ordering is order added with bundled first; a late `ruleChecked` is ignored; a second `checkStarted` is ignored.
     - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 3.10, 3.11, 5.2, 5.3, 5.4, 5.5, 6.4, 6.7, 6.8, 15.1, 15.2, 15.6_
 
-  - [ ] 20.2 Write property test for the rules state
+  - [x] 20.2 Write property test for the rules state
     - **Property 29: Stale results are never shown**
     - **Validates: Requirements 3.1, 3.2, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 3.10, 3.11, 6.4, 6.5, 6.7, 6.8, 15.1, 15.2, 15.3, 15.4, 15.5, 15.6**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: event sequences (workbook replaced, rejected or partial open, engine failure, rule added, changed or removed, Check started or ended, late `ruleChecked`) with a fake port that answers late. Oracle: a reference reducer model written separately. Checks that a Check never reports a result of another Check, workbook or rule revision, a new workbook or an engine failure clears all rules and results, a rejected or partial open keeps them, a changed or removed rule shows as not checked yet, a second start is ignored while a Check runs, a start clears old results first, no rule can be added with no workbook, rules are listed in the order added with Bundled_Rules first, any rule can be changed or removed, a file open adds no Bundled_Rule, progress is finished over total, and `runCheck` sends no run once `isCurrent` is false or while `phase` is loading. Shrinks to the shortest event list.
 
-  - [ ] 20.3 Write property test for bundled rules in the state
+  - [x] 20.3 Write property test for bundled rules in the state
     - **Property 32: Bundled rules validate and carry their status**
     - **Validates: Requirements 5.1, 5.2, 5.4, 5.5, 5.6, 5.7, 18.1, 18.3**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: the table, files and samples as inputs. Oracle: structural checks. Checks that entries are added only for a newly loaded sample whose `sampleId` matches, in bundled order, never for a file even with the same bytes, a bundled rule is checked like any other rule, nothing on the check path reads `expectedStatus` (a test that deep-freezes the table and replaces `expectedStatus` with a throwing getter must still give identical results), and the table is exactly the four entries. The part that runs `validateBinding` against the real sample sheets cannot run until the sheets exist; it is task 27.3. Shrinks to the first bad entry.
@@ -433,17 +433,17 @@ Conventions that apply to every task:
     - Unit tests: one exact text per case above, including N of 1 and 2,001, each of the three note sentences, each expected-value form, a format source that gives the Input_Cell and the Watched_Cell different formats, a Can't test rule with two cells and two reasons on one of them, a Not_Run with two issues, a Lookup_Warning note beside Holds with the status unchanged, and the load-values case.
     - _Requirements: 2.15, 2.16, 2.17, 11.7, 12.7, 12.8, 12.9, 12.10, 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 13.7, 13.8, 13.9, 13.10, 13.11, 13.12, 14.1, 14.2, 16.3, 16.4, 19.7_
 
-  - [ ] 20.5 Write property test for the result views
+  - [x] 20.5 Write property test for the result views
     - **Property 28: Result views are exact**
     - **Validates: Requirements 11.7, 12.10, 13.1, 13.2, 13.3, 13.4, 13.5, 13.6, 13.7, 13.9, 13.10, 13.11, 14.1, 14.2, 19.7, 2.15, 2.16**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: results of every kind and format source. Oracle: a separate text builder written in the test. Checks the Holds sentence with N grouped (singular for 1), the Broken lines in the forms of Requirement 13 with Display_Numbers in the right cell's format, the sentence of Requirement 13 criterion 10, the load values when the break is in the Baseline_Run, the cannot-test cells with reasons, the Not_Run reasons in plain words, the three note texts exactly, that a Broken result says the Breaking_Input is the smallest the search found within the scenarios and range tried and not a proof, and that a Not_Run rule never shows as holding. A result states only what was tried. Shrinks to the smallest result.
 
-  - [ ] 20.6 Write property test for Findings and notes
+  - [x] 20.6 Write property test for Findings and notes
     - **Property 30: Findings are untouched and the note keeps the status**
     - **Validates: Requirements 14.3, 16.1, 16.2, 16.3, 16.4**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: Findings lists and rules, with the Findings list deep-frozen during a Check and a view build. Oracle: deep equality of the Findings before and after, status comparison with and without a Lookup_Warning on a watched cell, and a check that no Rule_Result text appears in `buildFindingsView` output. Shrinks to the smallest list.
 
-  - [ ] 20.7 Write property test that display never changes a result
+  - [x] 20.7 Write property test that display never changes a result
     - **Property 5: Display never changes a result**
     - **Validates: Requirements 2.13**
     - Property-based test: Kiro runs property-based tests only in the IDE. Create `src/rules/view/displayNeutral.test.ts`. Generator: rules plus a random `NumberFormatSource`. Oracle: metamorphic. Run `checkRule` once per rule through the in-process engine port of task 16.2, then build `ruleSentence` and `buildRuleView` with `noNumberFormats` and with the random source. Assert that the `RuleResult` is deeply equal before and after both views are built; that the two views give the same statuses, `scenariosTried`, Breaking_Input values and Observed values and differ only in text; and that no field of `CheckDeps` or of `checkRule`'s arguments is a `NumberFormatSource`. Shrinks to the smallest rule and source.
