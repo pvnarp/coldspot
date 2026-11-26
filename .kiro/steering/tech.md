@@ -10,7 +10,7 @@ The repo holds a Vite, React and TypeScript app (`package.json`, `src/`, `e2e/`,
 - Netlify hosting, with the Content Security Policy sent through a `_headers` file that `src/security/cspPlugin.ts` emits on every `vite build`
 - Playwright 1.64.1 with Chromium in the dev image. Only the smoke test `e2e/smoke.spec.ts` exists; the browser test groups of both specs are not built.
 - App `package.json` license: `GPL-3.0-only`
-- Property-based tests with fast-check under Vitest. They run through `npm test` in the container and in the gate. The spec property tasks are built headless through kiro-cli (`docs/decisions.md`, "2026-11-26: PR #57 review calls").
+- Property-based tests with fast-check under Vitest. They run through `npm test` in the container and in the gate. The held property tests of both specs were built headless through kiro-cli (`docs/decisions.md`, "2026-11-26: PR #57 review calls").
 
 ## Rules
 - **Every node, npm or test command runs as `docker compose run --rm dev <command>`** (OrbStack, `compose.yaml`, service `dev`). Never run node, npm, npx or tests on the Mac, and never install anything on the Mac. `node_modules` lives in a named volume. Pin exact versions.

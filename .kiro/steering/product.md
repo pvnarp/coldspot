@@ -1,6 +1,6 @@
 # Product
 
-**Coldspot** tests a spreadsheet's real formulas against plain-English rules using thousands of generated inputs. It shows each broken rule as a "ghost" on the cell, with the smallest input that breaks it. Tagline: "AI writes the sheet, Coldspot proves it."
+**Coldspot** aims to test a spreadsheet's real formulas against plain-English rules, using up to 2,000 generated inputs per rule by default. The aim is to show each broken rule as a "ghost" on the cell, with the smallest input that breaks it (the ghost is not built yet; see Status). Tagline: "AI writes the sheet, Coldspot proves it."
 
 - Solo entry by Pavan Aripakula (pvnarp) for Kiroween 2026, Frankenstein category.
 - Status: two specs are largely built on main. Build window 2026-11-19 to 2026-11-28; hard cutoff 2026-12-04, 2:00 PM PT.
