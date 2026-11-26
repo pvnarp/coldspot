@@ -370,7 +370,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 12.3, 19.4**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: table functions with and without breaks. Oracle: an independent judge over the request log. Checks that a rule is Broken exactly when the binding passed, some scenario sent breaks it, and no cannot-test result or rejection occurred. Shrinks to the smallest function.
 
-- [ ] 18. The Check (`src/rules/check/runCheck.ts`)
+- [x] 18. The Check (`src/rules/check/runCheck.ts`)
   - [x] 18.1 Implement `runCheck`: order, progress and yielding
     - Create `runCheck(deps: CheckDeps, rules: readonly Rule[]): Promise<CheckEnd>`. Check each rule one after another in the order given, report `ruleStarted` (check id and rule id) and `ruleChecked` (check id, rule id and rule revision) events, and report `checkEnded`. The result of one rule (Not_Run, Can't_Test or Broken) never stops the next rule. There is no cancel. A rule added during a Check is not part of it. Yielding to the page is done by `CheckContext.send` (task 13.4), so the page gets control at least every 100 ms.
     - Unit tests with a fake clock and fake port: rules run in order; a Broken or Not_Run rule does not stop the next; events carry the check id (and the rule revision on `ruleChecked`); the number of events matches the rules; a yield happens during a long rule.
@@ -391,7 +391,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 6.3, 6.9, 19.2**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: lists of 1 to 6 rules, random permutations and subsets. Oracle: per-rule result map equality; a rule that ends Not_Run, Can't test or Broken does not stop the next. Shrinks to two rules.
 
-  - [ ] 18.5 Write property test that a Check leaves the workbook unchanged
+  - [x] 18.5 Write property test that a Check leaves the workbook unchanged
     - **Property 27: The workbook is unchanged by a Check**
     - **Validates: Requirements 8.4, 19.6**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: small workbooks and rules, run through spec 1's real `FormulaEngine` with the in-process port of task 16.2, including a Check cut short by a stale result or a rejection. Oracle: a full read of every cell through an empty-assignment run before and after. This rests on spec 1's restore after each run, so it needs spec 1's engine code (built, per the prerequisite). Shrinks to the smallest workbook.
