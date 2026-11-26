@@ -133,7 +133,7 @@ Conventions that apply to every task:
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: resolved bindings of every kind with random labels and numbers. Oracle: a template builder written separately in the test. Shrinks to the smallest rule that differs.
 
 - [ ] 8. Binding validation (`src/rules/binding`)
-  - [ ] 8.1 Add generators for cell indexes and rules
+  - [x] 8.1 Add generators for cell indexes and rules
     - Extend `src/testing/arbRules.ts` with `arbCellIndex` (constants, formulas, empties, array ranges, several sheets), `arbRule` (a valid `RuleSpec` of every kind and pattern against a generated index) and `arbFaultyRule` (a valid rule with injected faults at random positions, several per item).
     - Unit tests: every sheet and cell that `arbRule` names exists in the generated index, `arbRule` output is plain data, and `arbFaultyRule` output differs from its valid source in at least one injected fault. The check that a valid rule validates and a faulty one does not is Property 7 (task 8.5).
     - _Requirements: 1.8, 4.16_
