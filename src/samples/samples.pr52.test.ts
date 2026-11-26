@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { FormulaEngine } from '../engine/FormulaEngine';
 import { importWorkbook } from '../import/importWorkbook';
 import type { CellModel, WorkbookModel } from '../model/workbook';
+import { roundDecimalString } from '../rules/number/plain';
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '../..');
 
@@ -61,6 +62,12 @@ describe('PR #52 review round 1, blocking 3: the correct sheet has no top-band m
   });
 });
 
+// The value rounded to the cent, half away from zero, on its decimal text. Pay here is positive.
+function toCent(value: number): number {
+  if (!(value >= 0)) throw new Error(`toCent expects a non-negative number, got ${String(value)}`);
+  return Number(roundDecimalString(String(value), 2));
+}
+
 describe('PR #52 review round 1, should fix 2: the samples hold what the task says, cell by cell', () => {
   it('the correct sheet pays the plan figure 6,701.90 with and without the refund and rebooking', () => {
     const engine = engineFor('commission-correct.xlsx');
@@ -68,13 +75,20 @@ describe('PR #52 review round 1, should fix 2: the samples hold what the task sa
     expect(valueOf(engine, months(10_000_000, -5_000_000, 5_000_000), 'Tracker', 'M21')).toBeCloseTo(6701.9, 6);
   });
 
-  // Requirement 18, criteria 7 and 8 give 6,701.93 and 10,052.89. The sheet's unrounded values are
-  // 6,701.9257 and 10,052.8886, so these match only to the cent. Whether criterion 19 means the
-  // unrounded value is an open owner question (PR #52 review round 1, blocking 2).
+  // Requirement 18, criteria 7, 8 and 19 give 6,701.93 and 10,052.89, met when the value rounded to
+  // the cent equals the figure (owner's call "to the cent", docs/decisions.md, 2026-11-26). The
+  // sheet's unrounded values are 6,701.9257 and 10,052.8886. `toBeCloseTo(x, 2)` rejects a value
+  // that rounds up from a half cent, so the check rounds the value (PR #54 review round 1).
+  it('rounds to the cent half away from zero, so a half cent meets the figure above it', () => {
+    expect(toCent(6701.925)).toBe(6701.93);
+    expect(toCent(6701.924999)).toBe(6701.92);
+    expect(toCent(10052.888559)).toBe(10052.89);
+  });
+
   it('the AI-built sheet pays 6,701.93 and 10,052.89 to the cent', () => {
     const engine = engineFor('commission-ai-built.xlsx');
-    expect(valueOf(engine, months(10_000_000, 0, 0), 'Tracker', 'M21')).toBeCloseTo(6701.93, 2);
-    expect(valueOf(engine, months(10_000_000, -5_000_000, 5_000_000), 'Tracker', 'M21')).toBeCloseTo(10052.89, 2);
+    expect(toCent(valueOf(engine, months(10_000_000, 0, 0), 'Tracker', 'M21'))).toBe(6701.93);
+    expect(toCent(valueOf(engine, months(10_000_000, -5_000_000, 5_000_000), 'Tracker', 'M21'))).toBe(10052.89);
   });
 
   it('the AI-built sheet keeps every formula and constant of the source, except the inputs B19 to B30', () => {
