@@ -171,5 +171,10 @@ test.describe('external origin and recorder', () => {
       `${APP_ORIGIN}${HARNESS_PAGE_PATH}?from=worker`,
       `${APP_ORIGIN}${PROBE_WORKER_PATH}`,
     ]);
+    // A header name is searched too, without case, so text sent only as a name is found.
+    await page.setExtraHTTPHeaders({ 'x-NameText-rec002': '1' });
+    await page.evaluate((target) => (window.coldspotHarness as ColdspotHarness).pageFetch(target), `${APP_ORIGIN}${HARNESS_PAGE_PATH}?from=name`);
+    await recorder.settle();
+    expect(recorder.withText('NameText-rec002').map((entry) => entry.url)).toEqual([`${APP_ORIGIN}${HARNESS_PAGE_PATH}?from=name`]);
   });
 });

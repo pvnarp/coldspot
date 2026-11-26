@@ -106,7 +106,10 @@ export interface RecordedRequest {
 export interface RequestRecorder {
   /** The requests so far, each once, in the order first seen. */
   all: () => RecordedRequest[];
-  /** The requests whose URL, header values or body contain the text. */
+  /**
+   * The requests whose URL, header names, header values or body contain the text. Header names are
+   * compared without case, because the browser may send them in lower case.
+   */
   withText: (text: string) => RecordedRequest[];
   /**
    * Waits until every request seen so far has its full headers. Call it before `withText` or
@@ -185,7 +188,9 @@ export function recordRequests(page: Page, context: BrowserContext = page.contex
           (entry) =>
             entry.url.includes(text) ||
             (entry.postData ?? '').includes(text) ||
-            Object.values(entry.headers).some((value) => value.includes(text)),
+            Object.entries(entry.headers).some(
+              ([name, value]) => name.toLowerCase().includes(text.toLowerCase()) || value.includes(text),
+            ),
         ),
     settle: async (): Promise<void> => {
       // A request seen while waiting adds its own job, so loop until none is left.

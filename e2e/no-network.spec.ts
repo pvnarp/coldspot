@@ -1,11 +1,11 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { ColdspotHarness } from './harness';
 import { APP_ORIGIN, EXTERNAL_ORIGIN, markerWorkbook, recordRequests } from './fixtures';
 import type { RecordedRequest } from './fixtures';
-import { HARNESS_PAGE_PATH, HARNESS_PREFIX, PROBE_WORKER_PATH } from './server';
+import { HARNESS_PAGE_PATH, HARNESS_PREFIX, PROBE_WORKER_PATH, shippedWorkers } from './server';
 
 // No-network-request test (task 25.3, requirements 16.1, 16.2, 16.7, 16.11 and 5.3).
 //
@@ -13,15 +13,17 @@ import { HARNESS_PAGE_PATH, HARNESS_PREFIX, PROBE_WORKER_PATH } from './server';
 // several scenarios run. Every request from the page and from both workers must be a GET with no
 // body to a URL in the exact set this run may load, and no URL, header or body may hold a marker.
 //
-// The permitted set is built from the files the test server serves: the harness page, each file
-// the harness build wrote under `/__e2e/assets/`, and each built file under `/assets/`. A URL is
-// permitted only when it equals one of them, query included, so a request for a file that does not
-// exist, a query string on a real file, the page `/` or anything under `/samples/` fails. No sample
-// is opened in this run, so no sample path is permitted.
+// The permitted set is exact: the harness page, the scripts the built harness page loads to start
+// (its module scripts and their static imports, never a worker copy), and the two worker scripts
+// that the shipped app entry in `dist/` names. A URL is permitted only when it equals one of them,
+// query included, so a request for a file that does not exist, a query string on a real file, the
+// page `/`, anything under `/samples/`, another file in `dist/assets/` or the harness build's own
+// copy of a worker fails. No sample is opened in this run, so no sample path is permitted.
 //
-// Headers are read with `allHeaders()` after the recorder settles, so Cookie is searched too.
-// Two controls run after the checks: a request made inside the probe worker (which has no lockdown)
-// must be recorded, and a cookie holding a marker must be found in a recorded request's headers.
+// Headers are read with `allHeaders()` after the recorder settles, so Cookie is searched too, and
+// the search covers header names as well as values. Three controls run after the checks: a request
+// made inside the probe worker (which has no lockdown) must be recorded, a cookie holding a marker
+// must be found in a recorded request's headers, and a marker in a header name must be found.
 //
 // Limits: Chromium only. The recorder listens on the page and the browser context, and a request
 // that neither reports cannot be seen. The worker control shows that a dedicated worker's fetch is
@@ -29,21 +31,44 @@ import { HARNESS_PAGE_PATH, HARNESS_PREFIX, PROBE_WORKER_PATH } from './server';
 // marker workbook and the scenarios below, not every code path.
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
-const DIST_ASSETS = join(HERE, '..', 'dist', 'assets');
+const DIST = join(HERE, '..', 'dist');
 // Mirrors the harness output folder in e2e/server.ts. The test below fails when the harness page is
 // not there, so a change to that folder cannot leave this set silently empty.
 const HARNESS_OUT = join(HERE, '..', 'node_modules', '.cache', 'coldspot-e2e');
 
-function filesIn(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => entry.name);
+// The harness-build paths the harness page needs to start: each module script and stylesheet the
+// built harness.html names, and the static imports of those scripts, followed transitively. A
+// worker copy among them is an error, because the page must start the shipped workers.
+function harnessBootstrapPaths(): string[] {
+  const html = readFileSync(join(HARNESS_OUT, 'harness.html'), 'utf8');
+  const queue = [...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^"]+)"/g)].map((match) => match[1] ?? '');
+  const found = new Set<string>();
+  while (queue.length > 0) {
+    const path = queue.shift() ?? '';
+    if (!path.startsWith(HARNESS_PREFIX)) throw new Error(`The harness page loads ${path}, outside ${HARNESS_PREFIX}.`);
+    if (/\.worker-[^/]+\.js$/.test(path)) throw new Error(`The harness page loads a worker copy, ${path}.`);
+    if (found.has(path)) continue;
+    found.add(path);
+    if (!path.endsWith('.js')) continue;
+    const code = readFileSync(join(HARNESS_OUT, path.slice(HARNESS_PREFIX.length)), 'utf8');
+    for (const match of code.matchAll(/\b(?:import|from)\s*["'](\.{1,2}\/[^"']+\.js)["']/g)) {
+      queue.push(new URL(match[1] ?? '', `http://h.invalid${path}`).pathname);
+    }
+  }
+  return [...found];
+}
+
+function shippedWorkerUrls(): { engine: string; import: string } {
+  const paths = shippedWorkers(DIST);
+  return { engine: `${APP_ORIGIN}${paths.engine}`, import: `${APP_ORIGIN}${paths.import}` };
 }
 
 function permittedUrls(): Set<string> {
   const urls = new Set<string>([`${APP_ORIGIN}${HARNESS_PAGE_PATH}`]);
-  for (const name of filesIn(join(HARNESS_OUT, 'assets'))) urls.add(`${APP_ORIGIN}${HARNESS_PREFIX}assets/${name}`);
-  for (const name of filesIn(DIST_ASSETS)) urls.add(`${APP_ORIGIN}/assets/${name}`);
+  for (const path of harnessBootstrapPaths()) urls.add(`${APP_ORIGIN}${path}`);
+  const workers = shippedWorkerUrls();
+  urls.add(workers.engine);
+  urls.add(workers.import);
   return urls;
 }
 
@@ -55,29 +80,37 @@ test.describe('no network requests', () => {
   test('the permitted set holds only exact served URLs and refuses near misses', () => {
     expect(existsSync(join(HARNESS_OUT, 'harness.html')), 'the harness build is where this test looks').toBe(true);
     const permitted = permittedUrls();
-    const engine = [...permitted].find((url) => /\/assets\/engine\.worker-[^/]+\.js$/.test(url));
-    expect(engine).toBeDefined();
+    const workers = shippedWorkerUrls();
+    const engine = workers.engine;
     const get = (url: string): Pick<RecordedRequest, 'url' | 'method' | 'postData'> => ({ url, method: 'GET', postData: null });
     expect(isPermitted(get(`${APP_ORIGIN}${HARNESS_PAGE_PATH}`), permitted)).toBe(true);
-    expect(isPermitted(get(engine ?? ''), permitted)).toBe(true);
+    expect(isPermitted(get(engine), permitted)).toBe(true);
+    expect(isPermitted(get(workers.import), permitted)).toBe(true);
+    const harnessCopy = `${APP_ORIGIN}${HARNESS_PREFIX}assets/${new URL(engine).pathname.slice('/assets/'.length)}`;
+    expect(existsSync(join(HARNESS_OUT, 'assets', new URL(engine).pathname.slice('/assets/'.length))), 'the harness build holds a worker copy to refuse').toBe(true);
+    const distEntry = /<script\b[^>]*\bsrc="([^"]+)"/.exec(readFileSync(join(DIST, 'index.html'), 'utf8'))?.[1] ?? '';
+    expect(distEntry).toMatch(/^\/assets\//);
     for (const url of [
+      harnessCopy,
+      `${APP_ORIGIN}${distEntry}`,
       `${APP_ORIGIN}/assets/missing.js`,
       `${APP_ORIGIN}/samples/unlisted.xlsx?debug=1`,
       `${APP_ORIGIN}/samples/commission-basic.xlsx`,
       `${APP_ORIGIN}/`,
       `${APP_ORIGIN}${PROBE_WORKER_PATH}`,
-      `${engine ?? ''}?debug=1`,
+      `${engine}?debug=1`,
       `${EXTERNAL_ORIGIN}${HARNESS_PAGE_PATH}`,
     ]) {
       expect(isPermitted(get(url), permitted), url).toBe(false);
     }
-    expect(isPermitted({ url: engine ?? '', method: 'POST', postData: null }, permitted)).toBe(false);
-    expect(isPermitted({ url: engine ?? '', method: 'GET', postData: 'x' }, permitted)).toBe(false);
+    expect(isPermitted({ url: engine, method: 'POST', postData: null }, permitted)).toBe(false);
+    expect(isPermitted({ url: engine, method: 'GET', postData: 'x' }, permitted)).toBe(false);
   });
 
   test('opening a workbook and running scenarios makes only permitted same-origin requests with no marker', async ({ page }) => {
     const workbook = markerWorkbook('nonet1');
     const permitted = permittedUrls();
+    const workers = shippedWorkerUrls();
     const recorder = recordRequests(page);
     await page.goto(HARNESS_PAGE_PATH);
     await page.waitForSelector('html[data-harness="ready"]');
@@ -100,10 +133,11 @@ test.describe('no network requests', () => {
 
     await recorder.settle();
     const requests = recorder.all();
-    // Both workers started, so their script requests were made and are among the ones checked.
+    // Both shipped workers started, so their exact script URLs were requested and are among the
+    // ones checked.
     const urls = requests.map((entry) => entry.url);
-    expect(urls.some((url) => /\/assets\/engine\.worker-[^/]+\.js$/.test(url))).toBe(true);
-    expect(urls.some((url) => /\/assets\/import\.worker-[^/]+\.js$/.test(url))).toBe(true);
+    expect(urls).toContain(workers.engine);
+    expect(urls).toContain(workers.import);
     expect(requests.filter((entry) => !entry.headersComplete).map((entry) => entry.url)).toEqual([]);
 
     const rejected = requests.filter((entry) => !isPermitted(entry, permitted)).map((entry) => `${entry.method} ${entry.url}`);
@@ -136,5 +170,15 @@ test.describe('no network requests', () => {
     expect(withCookie.length).toBe(1);
     expect(withCookie[0]?.url).not.toContain(cookieText);
     expect(withCookie[0]?.headers['cookie']).toContain(cookieText);
+
+    // Control 3: a marker that travels only in a header name, with a plain value, is found.
+    // Chromium sends header names in lower case, so the search compares names without case.
+    const nameText = `${workbook.marker}_H`;
+    await page.setExtraHTTPHeaders({ [`x-${nameText}`]: '1' });
+    await page.evaluate((target) => (window.coldspotHarness as ColdspotHarness).pageFetch(target), `${APP_ORIGIN}${HARNESS_PAGE_PATH}?h=1`);
+    await recorder.settle();
+    const withName = recorder.withText(nameText);
+    expect(withName.map((entry) => entry.url)).toEqual([`${APP_ORIGIN}${HARNESS_PAGE_PATH}?h=1`]);
+    expect(Object.values(withName[0]?.headers ?? {}).some((value) => value.includes(nameText))).toBe(false);
   });
 });
