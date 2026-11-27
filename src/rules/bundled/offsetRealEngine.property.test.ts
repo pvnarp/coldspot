@@ -13,14 +13,15 @@
 // - `checkRule`, with generated probe ranges and budgets, holds on the correct sheet after at least
 //   a Reference and a changed run, and is Broken on the AI-built one. The Broken detail is checked
 //   against direct engine runs: its inputs are X, -R and +R, X is a member of the Base_Cell grid
-//   (the generated series, its max, the load value or 0) and R of the refund grid (the series
-//   without 0, or its max), its actual value is the pay for them and its expected value the pay for
+//   (the generated series, its max or the load value; 0 is a member only on the series, since
+//   every generated min is 0 or above) and R of the refund grid (the series without 0, or its max), its actual value is the pay for them and its expected value the pay for
 //   X, 0, 0. Every generated refund range has a max above 0. A refund range of 0 to 0 has no pair,
 //   so it is pinned on its own: the check holds after the Baseline_Run alone, on both sheets
 //   (PR #72 review round 1, blocking).
 //
-// Every amount is built in whole cents and divided by 100 once, so it is the decimal it names
-// (PR #72 review round 1, should fix 3).
+// Amounts with cents, and every probe max and resolution, are computed in whole cents and divided by
+// 100 once, so each is the decimal it names. Whole-dollar amounts and probe minimums are integers
+// already (PR #72 review round 1, should fix 3).
 //
 // Oracle: direct runs of the engine and the equality tolerance of the rule code
 // (`EQUALITY_TOLERANCE`), compared here, not through the judge.
@@ -124,10 +125,12 @@ const arbCheck = fc.record({
   budget: fc.integer({ min: 2, max: 60 }),
 });
 
-// The value in whole cents, or undefined when it is not a whole number of cents.
+// The value in whole cents, or undefined when it is not exactly the double of a whole number of
+// cents, so a neighbouring double such as 1.0000000000000002 is not taken for 1.00 (PR #72 review
+// round 2, should fix 2).
 function toCents(value: number): number | undefined {
   const c = Math.round(value * 100);
-  return Math.abs(value * 100 - c) < 1e-6 ? c : undefined;
+  return value === c / 100 ? c : undefined;
 }
 
 const onSeries = (c: number, r: CentRange): boolean =>
@@ -239,7 +242,8 @@ describe('refund and rebooking on the real engine (IAC-539, criterion 4)', () =>
         const rc = toCents(r);
         if (xc === undefined || rc === undefined) throw new Error(`not whole cents: ${String(x)}, ${String(r)}`);
         const loadCents = toCents(loadOf('commission-ai-built', 'Tracker', 'B19'));
-        expect(xc === 0 || xc === loadCents || xc === base.maxCents || onSeries(xc, base), `X ${String(x)}`).toBe(true);
+        // 0 is on the series when it is in range, so it needs no case of its own (round 2, should fix 1).
+        expect(xc === loadCents || xc === base.maxCents || onSeries(xc, base), `X ${String(x)}`).toBe(true);
         expect(rc === refund.maxCents || onSeries(rc, refund), `R ${String(r)}`).toBe(true);
         if (broken.actual.kind !== 'number') throw new Error(`unexpected actual ${JSON.stringify(broken.actual)}`);
         if (broken.expected.kind !== 'observed' || broken.expected.value.kind !== 'number') {
