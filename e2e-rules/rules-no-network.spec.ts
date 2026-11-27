@@ -20,26 +20,32 @@ import { HARNESS_PAGE_PATH, HARNESS_PREFIX, shippedWorkers } from '../e2e/server
 // 1, blocking 1): the harness page, the scripts and stylesheets the built harness page names and
 // their static imports, and the two worker scripts the shipped app entry in `dist/` names, derived
 // from the files the way spec 1's `e2e/no-network.spec.ts` derives them. Every request from the
-// page and from both workers must be a same-origin GET with no body to a URL in that set. Once the
-// workbook is ready and both workers are loaded, adding the rules, the Check and a one second
-// window after the last result make no request at all (blocking 1 and should fix 1).
+// page and from both workers must be a same-origin GET with no body to a URL in that set. The first
+// request is the harness page navigation, and from the moment opening begins the only requests are
+// the two worker script loads, so nothing made at workbook readiness, while adding the rules, during
+// the Check or in a one second window after the last result can hide among startup traffic (round
+// 1, blocking 1 and should fix 1; round 2, should fix 1).
 //
-// The Check must be real (blocking 2): the three statuses are Holds, Not run and Holds, in order,
-// and the Engine_Worker received run requests after the click whose inputs name the marked sheet.
-// The run requests are seen by a test-only wrapper of `Worker.prototype.postMessage`, added before
-// the page loads, that keeps a JSON copy of each message and passes it on unchanged.
+// The Check must be real (round 1, blocking 2; round 2, blocking 1): the three statuses are Holds,
+// Not run and Holds, in order, and each valid rule ran its own probes after the click. The run
+// requests are seen by a test-only wrapper of `Worker.prototype.postMessage`, added before the page
+// loads, that keeps a JSON copy of each message and passes it on unchanged. Each one is matched by
+// id to the engine answer the harness recorded. For this fixture they form exactly two groups of 11
+// answered `ran`, each the Baseline_Run and then A1 at the ten other values from 0 to 10, all
+// watching A3. The click time comes from a capture listener on the button.
 //
-// No URL, header name, header value or body holds a marker. The rule parameters that are not
-// markers (the cell addresses and the bounds) are searched for in every request after the workbook
-// opened. One control checks that a marker in a request header is found, so an empty result can
-// fail.
+// No URL, header name, header value or body holds a marker. One control checks that a marker in a
+// request header name is found, so an empty result can fail. The plain rule parameters (cell
+// addresses and bounds) need no search of their own: no request but the two worker loads is
+// allowed after opening begins.
 //
 // Limits: Chromium only. The recorder listens on the page and the browser context, and a request
 // that neither reports cannot be seen. The post-result window is one second; a request scheduled
 // later than that is not observed. One marker workbook and three rules are covered, not every rule
-// kind or every code path. Sample workbooks are not opened here. The cell addresses are short
-// strings, so their search is limited to requests after the workbook opened, which the zero-request
-// check already requires to be none.
+// kind or every code path. Sample workbooks are not opened here. The pinned run counts belong to
+// this fixture and today's probe plan: a change to either changes them. The run groups are split at
+// each Baseline_Run, so they show that two separate runs of probes happened, not which rule sent
+// which group.
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const DIST = join(HERE, '..', 'dist');
@@ -82,14 +88,6 @@ function isPermitted(entry: RecordedRequest, permitted: ReadonlySet<string>): bo
   );
 }
 
-function carries(entry: RecordedRequest, text: string): boolean {
-  return (
-    entry.url.includes(text) ||
-    (entry.postData ?? '').includes(text) ||
-    Object.entries(entry.headers).some(([name, value]) => name.toLowerCase().includes(text.toLowerCase()) || value.includes(text))
-  );
-}
-
 interface PostedMessage {
   readonly at: number;
   readonly data: unknown;
@@ -99,9 +97,17 @@ interface PostedLog {
   __rulesPosted?: PostedMessage[];
 }
 
+interface ClickLog {
+  __rulesClickedAt?: number;
+}
+
 interface RunMessage {
+  readonly id: number;
   readonly type: 'run';
-  readonly request: { readonly inputs: readonly { readonly sheet: string }[] };
+  readonly request: {
+    readonly inputs: readonly { readonly sheet: string; readonly address: string; readonly value: unknown }[];
+    readonly outputs: readonly { readonly sheet: string; readonly address: string }[];
+  };
 }
 
 function isRunMessage(data: unknown): data is RunMessage {
@@ -110,10 +116,32 @@ function isRunMessage(data: unknown): data is RunMessage {
   const request = record['request'];
   return (
     record['type'] === 'run' &&
+    typeof record['id'] === 'number' &&
     typeof request === 'object' &&
     request !== null &&
-    Array.isArray((request as Record<string, unknown>)['inputs'])
+    Array.isArray((request as Record<string, unknown>)['inputs']) &&
+    Array.isArray((request as Record<string, unknown>)['outputs'])
   );
+}
+
+// One run request the page posted after the click, with the type of the engine answer that carries
+// its id (PR #68 review round 2, blocking 1).
+interface AnsweredRun {
+  readonly id: number;
+  readonly inputs: string;
+  readonly outputs: string;
+  readonly answer: string | null;
+}
+
+// Splits the runs into one group per rule: each rule's checking starts with its Baseline_Run, the
+// run with no input assignment.
+function groupsByBaseline(runs: readonly AnsweredRun[]): AnsweredRun[][] {
+  const groups: AnsweredRun[][] = [];
+  for (const run of runs) {
+    if (run.inputs === '' || groups.length === 0) groups.push([]);
+    groups[groups.length - 1]?.push(run);
+  }
+  return groups;
 }
 
 async function fillByLabel(page: Page, label: string, value: string): Promise<void> {
@@ -151,18 +179,19 @@ test.describe('rules check makes no network request', () => {
     await page.evaluate(() => {
       (window.coldspotHarness as ColdspotHarness).mountApp();
     });
+    // Startup ends here. The initial navigation was recorded, and from the moment opening begins the
+    // only requests allowed are the two worker script loads (PR #68 review round 2, should fix 1).
+    await recorder.settle();
+    const startup = recorder.all();
+    expect(startup[0]?.url).toBe(`${APP_ORIGIN}${HARNESS_PAGE_PATH}`);
+    expect(startup[0]?.resourceType).toBe('document');
+    const startupCount = startup.length;
     const state = await page.evaluate(
       ({ name, bytes }) => (window.coldspotHarness as ColdspotHarness).openBytes(name, bytes),
       { name: workbook.fileName, bytes: [...workbook.bytes] },
     );
     expect(state.phase).toBe('ready');
 
-    // Both workers are loaded now; nothing after this point may make a request (blocking 1).
-    await recorder.settle();
-    const openedUrls = recorder.all().map((entry) => entry.url);
-    expect(openedUrls).toContain(workers.engine);
-    expect(openedUrls).toContain(workers.import);
-    const openedCount = openedUrls.length;
 
     // Rule 1: valid. Changing A1 from 0 to 10 changes A3 (A1 times 2), so Direction holds.
     await expect(page.getByRole('button', { name: 'Add rule' })).toBeEnabled();
@@ -201,13 +230,28 @@ test.describe('rules check makes no network request', () => {
     await page.getByRole('button', { name: 'Add rule' }).click();
     await expect(page.locator('.rule-result')).toHaveCount(3);
 
-    const clickedAt = await page.evaluate(() => performance.now());
-    await page.getByRole('button', { name: 'Check rules' }).click();
+    // The click time is stamped by a capture listener on the button itself, so it is the moment the
+    // click reaches the page, not a moment before Playwright starts it (PR #68 review round 2,
+    // blocking 1).
+    const checkButton = page.getByRole('button', { name: 'Check rules' });
+    await checkButton.evaluate((button) => {
+      button.addEventListener(
+        'click',
+        () => {
+          (window as unknown as ClickLog).__rulesClickedAt = performance.now();
+        },
+        { capture: true, once: true },
+      );
+    });
+    await checkButton.click();
     // The Check is done when the button is back; the statuses are exact and in order (blocking 2).
     await expect(page.getByRole('button', { name: 'Check rules' })).toBeVisible({ timeout: 60_000 });
     await expect
       .poll(() => page.locator('.rule-result').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-status'))))
       .toEqual(['holds', 'notRun', 'holds']);
+    const stamped = await page.evaluate(() => (window as unknown as ClickLog).__rulesClickedAt ?? null);
+    if (stamped === null) throw new Error('the capture listener on Check rules did not stamp the click');
+    const clickedAt = stamped;
 
     // Keep recording for a window after the last result (should fix 1).
     await page.waitForTimeout(AFTER_RESULT_WINDOW_MS);
@@ -217,33 +261,69 @@ test.describe('rules check makes no network request', () => {
 
     // Every request is a same-origin bodyless GET to a permitted URL (blocking 1).
     expect(requests.filter((entry) => !isPermitted(entry, permitted)).map((entry) => `${entry.method} ${entry.url}`)).toEqual([]);
-    // No request at all after the workbook opened: rules, Check and the window (blocking 1, should fix 1).
-    const afterOpen = requests.slice(openedCount);
-    expect(afterOpen.map((entry) => `${entry.method} ${entry.url}`)).toEqual([]);
-
-    // The Engine_Worker ran scenarios after the click, on the marked sheet (blocking 2).
-    const posted = await page.evaluate(() => (window as unknown as PostedLog).__rulesPosted ?? []);
-    const runs = posted.filter((message) => message.at >= clickedAt && isRunMessage(message.data));
-    const runsOnMarkedSheet = runs.filter(
-      (message) => isRunMessage(message.data) && message.data.request.inputs.some((input) => input.sheet === workbook.sheetName),
+    // From the moment opening began, through the rules, the Check and the window, the only requests
+    // are the two worker script loads (PR #68 review round 2, should fix 1).
+    const sinceOpening = requests.slice(startupCount);
+    expect(sinceOpening.map((entry) => `${entry.method} ${entry.url}`).sort()).toEqual(
+      [`GET ${workers.engine}`, `GET ${workers.import}`].sort(),
     );
-    expect(runsOnMarkedSheet.length, 'run requests on the marked sheet after the click').toBeGreaterThan(0);
+
+    // Each valid rule ran its own probes after the click: every posted run is matched to the engine
+    // answer carrying its id, and the runs form one group per valid rule (PR #68 review round 2,
+    // blocking 1).
+    const posted = await page.evaluate(() => (window as unknown as PostedLog).__rulesPosted ?? []);
+    const replies = await page.evaluate(() =>
+      (window.coldspotHarness as ColdspotHarness).workerReplies.filter((reply) => reply.worker === 'engine').map((reply) => reply.data),
+    );
+    const answerTypes = new Map<number, string | null>();
+    for (const data of replies) {
+      if (typeof data !== 'object' || data === null) continue;
+      const record = data as Record<string, unknown>;
+      const id = record['id'];
+      const type = record['type'];
+      if (typeof id === 'number') answerTypes.set(id, typeof type === 'string' ? type : null);
+    }
+    const runs: AnsweredRun[] = posted
+      .filter((message) => message.at >= clickedAt)
+      .map((message) => message.data)
+      .filter(isRunMessage)
+      .map((message) => ({
+        id: message.id,
+        inputs: message.request.inputs.map((input) => `${input.sheet}!${input.address}=${String(input.value)}`).join(','),
+        outputs: message.request.outputs.map((output) => `${output.sheet}!${output.address}`).join(','),
+        answer: answerTypes.get(message.id) ?? null,
+      }));
+    // Observed on this fixture: 22 runs in two groups of 11, one for Direction and one for Bounds, in
+    // the order the rules were added. Each group is the Baseline_Run (A1 at its load value 5) and then
+    // A1 at the other ten values from 0 to 10, in an order the check picks. Invalid rules run nothing.
+    const markedOutput = `${workbook.sheetName}!A3`;
+    const probeValues = [0, 1, 2, 3, 4, 6, 7, 8, 9, 10].map((value) => `${workbook.sheetName}!A1=${value}`).sort();
+    expect(new Set(runs.map((run) => run.id)).size, 'run request ids are distinct').toBe(runs.length);
+    expect(runs.filter((run) => run.answer !== 'ran').map((run) => `${run.id} ${run.answer}`), 'runs not answered ran').toEqual([]);
+    expect(runs.filter((run) => run.outputs !== markedOutput).map((run) => run.outputs), 'runs not watching A3').toEqual([]);
+    const groups = groupsByBaseline(runs);
+    expect(groups.map((group) => group.length), 'runs per valid rule').toEqual([11, 11]);
+    for (const group of groups) {
+      expect(group[0]?.inputs, 'each group starts with the Baseline_Run').toBe('');
+      expect(group.slice(1).map((run) => run.inputs).sort()).toEqual(probeValues);
+    }
+    // The harness's own record of the engine traffic agrees: the same requests, all answered ran.
     const engineRuns = await page.evaluate((after) => {
       const records = (window.coldspotHarness as ColdspotHarness).workerRequests;
-      return records.filter((entry) => entry.worker === 'engine' && entry.type === 'run' && entry.postedAt >= after).map((entry) => entry.answerType);
+      return records
+        .filter((entry) => entry.worker === 'engine' && entry.type === 'run' && entry.postedAt >= after)
+        .map((entry) => ({ id: entry.id, answer: entry.answerType }));
     }, clickedAt);
-    expect(engineRuns.length, 'engine run requests after the click').toBeGreaterThan(0);
-    expect(engineRuns.every((answer) => answer === 'ran')).toBe(true);
+    expect(engineRuns).toEqual(runs.map((run) => ({ id: run.id, answer: 'ran' })));
 
     const markers = [...workbook.markers, `${workbook.marker}_NoSheet`, `${workbook.marker}_X1`, `${workbook.marker}_Y1`];
     for (const marker of markers) {
       expect(recorder.withText(marker), `a request carries the marker ${marker}`).toEqual([]);
       expect(recorder.withText(encodeURIComponent(marker)), `a request carries the encoded marker ${marker}`).toEqual([]);
     }
-    // The rule parameters that are not markers, in any request after the workbook opened (blocking 1).
-    for (const parameter of ['A1', 'A3', '-1000', '1000']) {
-      expect(afterOpen.filter((entry) => carries(entry, parameter)).map((entry) => entry.url), `a request carries ${parameter}`).toEqual([]);
-    }
+    // The plain rule parameters (A1, A3, -1000, 1000) are not searched for separately: the check above
+    // already allows no request but the two worker loads once opening begins, so a request carrying
+    // one fails there (PR #68 review round 2, nit 1).
 
     // Control: a marker that travels only in a header name is found by the same search.
     const nameText = `${workbook.marker}_H`;
