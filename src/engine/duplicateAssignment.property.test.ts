@@ -172,7 +172,7 @@ function expectedFirsts(inputs: readonly Item[]): (number | undefined)[] {
 
 describe('duplicate assignments', () => {
   // Feature: workbook-import-formula-runner, Property 30: Duplicate assignments are listed one by one, whatever the spelling
-  it('lists every later assignment to one cell as a duplicate, whatever the spelling', () => {
+  it('Feature: workbook-import-formula-runner, Property 30: Duplicate assignments are listed one by one, whatever the spelling', () => {
     const loaded = load();
     const before = snapshot(loaded);
     let duplicates = 0;

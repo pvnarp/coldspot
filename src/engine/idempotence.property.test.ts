@@ -90,7 +90,7 @@ const FLOOR_RUNS = 200;
 
 describe('scenario idempotence', () => {
   // Feature: workbook-import-formula-runner, Property 11: Runs are idempotent
-  it('returns equal results when the same valid request is run twice in a row', () => {
+  it('Feature: workbook-import-formula-runner, Property 11: Runs are idempotent', () => {
     fc.assert(
       fc.property(arbCase, (c) => {
         checkCase(c);

@@ -107,7 +107,7 @@ const FLOOR_RUNS = 400;
 
 describe('assigned cells', () => {
   // Feature: workbook-import-formula-runner, Property 13: An assigned cell echoes its assigned value
-  it('returns the assigned value, with the same type, for an assigned cell listed as an output', () => {
+  it('Feature: workbook-import-formula-runner, Property 13: An assigned cell echoes its assigned value', () => {
     const engine = new FormulaEngine();
     expect(engine.load(MODEL).status).toBe('loaded');
 

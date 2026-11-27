@@ -116,7 +116,7 @@ const FLOOR_RUNS = 200;
 
 describe('results follow the listed outputs', () => {
   // Feature: workbook-import-formula-runner, Property 12: Results follow the listed outputs
-  it('returns one result per listed output, in order, and equal results for equal listings', () => {
+  it('Feature: workbook-import-formula-runner, Property 12: Results follow the listed outputs', () => {
     const engine = new FormulaEngine();
     expect(engine.load(MODEL).status).toBe('loaded');
 

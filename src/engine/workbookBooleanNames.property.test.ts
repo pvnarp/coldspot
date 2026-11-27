@@ -171,7 +171,7 @@ function expectedFinding(definition: DefinedNameModel): Finding {
 
 describe('workbook names TRUE and FALSE', () => {
   // Feature: workbook-import-formula-runner, Property 8: Workbook names TRUE and FALSE do not change results
-  it('keeps every dependent value equal to the workbook without the definitions and reports each definition once', () => {
+  it('Feature: workbook-import-formula-runner, Property 8: Workbook names TRUE and FALSE do not change results', () => {
     const seen = { workbookScope: 0, sheetScope: 0, trueDef: 0, falseDef: 0, mixedCase: 0, cross: 0, runs: 0 };
     fc.assert(
       fc.property(arbGenerated, (g) => {
