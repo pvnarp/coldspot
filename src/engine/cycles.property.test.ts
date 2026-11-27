@@ -144,8 +144,8 @@ function withoutCycles(plan: Plan): WorkbookModel {
 }
 
 describe('cycles', () => {
-  // Feature: workbook-import-formula-runner, Property 19: Cycles are reported completely and do not block other cells
-  it('reports each planted cycle in full, returns the right result for cells in and next to cycles, and leaves other cells as they are', () => {
+  // reports each planted cycle in full, returns the right result for cells in and next to cycles, and leaves other cells as they are
+  it('Feature: workbook-import-formula-runner, Property 19: Cycles are reported completely and do not block other cells', () => {
     let runs = 0;
     let groupsSeen = 0;
     let selfCycles = 0;
