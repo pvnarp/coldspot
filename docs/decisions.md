@@ -3,6 +3,15 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-26: IAC-539 items 2 and 3 accepted as read
+
+The IAC-539 check (refund then rebooking rule) found three criteria that depend on how they are read. The owner's words: "IAC-539: accept items 2 and 3 as you read them, including the 6,701.90 vs 6,701.93 wording gap. For item 4, add the small Node property test that runs the real formula engine (not the stand-in) on generated inputs for the refund rule, so the property claim holds against Coldspot's own engine."
+
+- **Item 2.** The app flags Tracker!M21 with 10,000,000, -5,000,000 and 5,000,000, and the sheet pays 10,052.89. The issue says the policy pays 6,701.90. The app's expected value is the sheet's own pay with no refund, 6,701.93 to the cent, as Requirement 18, criterion 7 says. Accepted.
+- **Item 3.** The rule holds on the bundled correct sheet. The repo does not record whether that is the "a1" sheet of the issue. Accepted.
+- **Item 4.** Covered by PR #72 (`38070c7`): `src/rules/bundled/offsetRealEngine.property.test.ts` runs the rule on generated inputs through the real engine in Node, not in a browser Worker.
+- The panel shows the expected and actual pay with six decimals (the inputs show two). Showing them as dollars and cents moved to IAC-627.
+
 ## 2026-11-26: Two safeLog call sites in the rules check
 
 Task 24.4 said the only `safeLog` call is the one of task 18.2. The code has a second `logFault` call: the `.catch` on `runCheck` in `src/app/useRules.ts`, which runs only if `runCheck` itself rejects. Both calls write only `{ category: 'rules', code: 'rules_exception' }`. A full read-only review by Kiro (the 31 non-test files under `src/rules` and the four Rules_Panel files, read in full) and the PR #66 Codex review found no workbook or rule value in either.
