@@ -14,8 +14,9 @@
 //   a Reference and a changed run, and is Broken on the AI-built one. The Broken detail is checked
 //   against direct engine runs: its inputs are X, -R and +R, X is a member of the Base_Cell grid
 //   (the generated series, its max or the load value; 0 is a member only on the series, since
-//   every generated min is 0 or above) and R of the refund grid (the series without 0, or its max), its actual value is the pay for them and its expected value the pay for
-//   X, 0, 0. Every generated refund range has a max above 0. A refund range of 0 to 0 has no pair,
+//   every generated min is 0 or above) and R of the refund grid (the series without 0, or its
+//   max). Its actual value is the pay for them and its expected value the pay for X, 0, 0. Every
+//   generated refund range has a max above 0. A refund range of 0 to 0 has no pair,
 //   so it is pinned on its own: the check holds after the Baseline_Run alone, on both sheets
 //   (PR #72 review round 1, blocking).
 //
@@ -237,7 +238,7 @@ describe('refund and rebooking on the real engine (IAC-539, criterion 4)', () =>
         }
         expect(r).toBeGreaterThan(0);
         expect(minusR).toBe(0 - r);
-        // X and R come from the generated grids, not from anywhere else (should fix 2).
+        // X and R come from the generated grids, not from anywhere else (round 1, should fix 2).
         const xc = toCents(x);
         const rc = toCents(r);
         if (xc === undefined || rc === undefined) throw new Error(`not whole cents: ${String(x)}, ${String(r)}`);
@@ -258,7 +259,7 @@ describe('refund and rebooking on the real engine (IAC-539, criterion 4)', () =>
   });
 
   // The loads of months 2 and 3 are 0, so there is no Load_Derived_Amount, and a refund range of 0
-  // to 0 has no R above 0: no pair is sent (blocking).
+  // to 0 has no R above 0: no pair is sent (round 1, blocking).
   for (const id of ['commission-correct', 'commission-ai-built'] as const) {
     it(`${id}: a refund range of 0 to 0 holds after the Baseline_Run alone`, async () => {
       expect(loadOf(id, 'Tracker', 'B20')).toBe(0);
