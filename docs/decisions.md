@@ -3,6 +3,13 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-27: Playwright MCP and a Coldspot power (IAC-517)
+
+A check of IAC-517 against the repo found no MCP configuration and no Kiro power. The owner chose both fixes:
+
+- **MCP.** Owner's words: "Yes, Playwright MCP (Recommended)", to the question of adding `@playwright/mcp`, pinned, fetched only inside the dev container, in `.kiro/settings/mcp.json`, and having Kiro use it to check the hero ghost. Version 0.0.83 is the last release built on Playwright 1.64 (0.0.84 needs 1.65). It looks for Chromium build 1247 and the dev image has the headless shell build 1248, so it is started with `--executable-path` pointing at the installed shell. A probe in the container on 2026-11-27 listed its tools and opened a data URL; nothing more was run.
+- **Power.** Owner's words: "Our own power in the repo (Recommended)", over the Netlify catalog power or both. Kiro writes a small power folder in the repo, installed from a local path with `kiro-cli powers install`.
+
 ## 2026-11-26: IAC-539 items 2 and 3 accepted as read
 
 The IAC-539 check (refund then rebooking rule) found three criteria that depend on how they are read. The owner's words: "IAC-539: accept items 2 and 3 as you read them, including the 6,701.90 vs 6,701.93 wording gap. For item 4, add the small Node property test that runs the real formula engine (not the stand-in) on generated inputs for the refund rule, so the property claim holds against Coldspot's own engine."
