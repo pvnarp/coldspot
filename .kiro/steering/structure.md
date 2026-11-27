@@ -52,7 +52,7 @@ Config files (`vite.config.ts`, `vitest.config.ts`, `playwright.config.ts`, `esl
 Design: `.kiro/specs/rules-check/design.md`, section with the `src/rules/` tree. `src/rules` has no DOM or React imports. Only `wiring/` imports spec 1's client error classes.
 - `types.ts`, `cellIndex.ts`: rule types and constants, and the cell index.
 - `address/`, `binding/`, `sentence/`, `number/`: range expansion, binding validation, rule sentences, number display.
-- `probe/`, `compare/`, `narrow/`: probe generation, comparison, narrowing to the smallest breaking input.
+- `probe/`, `compare/`, `narrow/`: probe generation, comparison, narrowing to the smallest breaking input found among the scenarios tried.
 - `check/`, `state/`, `view/`: the check of one rule and of all rules, the rules state, result views.
 - `bundled/`, `wiring/`: bundled sample rules, and the adapter to the engine client plus the injected clock.
 - The rules UI is in `src/app/` (`RulesPanel.tsx`, `RuleEditor.tsx`, `RuleResultView.tsx`, `useRules.ts`).
