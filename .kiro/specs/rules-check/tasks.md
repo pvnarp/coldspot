@@ -573,7 +573,7 @@ Conventions that apply to every task:
     - This task waits for spec 1 task 27.2. Do not start it before that task is built.
     - Update `.kiro/steering/structure.md` with the `src/rules/` layout of the design and the four sample workbooks. Read `README.md` and add a line for the two commission samples (built on the public plan, invented test material, not a real user's sheet, with the document description and the date it was read) only if its source disclaimers do not already cover them. Add nothing about the result of a Browser_Rule_Test. No em or en dashes. Do not add `.kiro` to `.gitignore`.
 
-- [ ] 30. Final checkpoint - Whole feature
+- [x] 30. Final checkpoint - Whole feature
   - Run `typecheck`, `lint`, `test` and `build` in the container, and `test:e2e` and `test:e2e-rules` if spec 1 group 25 is built. Property tests also run in the Kiro IDE. Report what ran, what did not (name each test of groups 27 and 28 that has not run), and for each browser run (spec 1 task 25.3 for workbook loads and raw scenarios, task 28.1 for the rule markers) whether it ran, its outcome and its scope. A failed 25.3 or a missing rules-specific run stays visible as open evidence for Requirement 17, criterion 7. Also report the limits in the design's Verification posture. The Gate itself (`bash local-ci/gate.sh quick`) is run by the owner on the clean committed head.
   - Ensure all tests pass, ask the user if questions arise.
 
