@@ -549,7 +549,7 @@ Conventions that apply to every task:
     - Report: the figure 6,701.90 (the plan's pay at its printed rate) is not asserted on any cell, because it is the plan's pay at its printed rate, not a value in a cell of the AI-built sheet, and criterion 15 claims no load pay for the correct sheet. Report also that the load state with pay 8,750.00 is unconfirmed until this test runs.
     - _Requirements: 18.4, 18.5, 18.6, 18.7, 18.8, 18.9, 18.10, 18.11, 18.12, 18.13, 18.14, 18.15, 18.19, 18.20_
 
-- [ ] 28. Browser tests (Playwright with Chromium, written but not run)
+- [x] 28. Browser tests (Playwright with Chromium, written but not run)
   - This group waits for spec 1 group 25 (the browser harness). Do not start it before that group is built.
   - Folder, config and script (owner decision 2026-11-25, "Own folder and script"): the four tests live in `e2e-rules/`, not in `e2e/`, because the gate's `npm run test:e2e` is `playwright test` with `testDir: 'e2e'`. Task 28.1 also creates `playwright.rules.config.ts`, which imports spec 1's `playwright.config.ts` (to which spec 1 task 25.1 gives a production build and a test server) and overrides only `testDir` (`{ ...base, testDir: 'e2e-rules' }`), so the standalone `test:e2e-rules` command has its server. It adds the script `"test:e2e-rules": "playwright test --config playwright.rules.config.ts"` to `package.json`, and adds `e2e-rules` and `playwright.rules.config.ts` to the `include` list of `tsconfig.json` so they are type-checked like `e2e`. They run with `docker compose run --rm dev npm run test:e2e-rules`. `local-ci/`, `playwright.config.ts` and the `test:e2e` script stay unchanged. The tests may import spec 1's harness page and fixtures from `e2e/` but add no spec file there.
   - [x] 28.1 Write the rules request-observing test
@@ -564,7 +564,7 @@ Conventions that apply to every task:
     - Runs only once the sample files of task 22.2 exist. Create `e2e-rules/rules-throughput.spec.ts`: run the Check on a sample with a rule that uses the full Probe_Budget and print scenarios per second and the total time. This is a measurement, not a pass or fail test; it exists to decide whether the batch call CR-D2 is ever needed. Do not report a number that the run did not print. It is not part of the Gate.
     - _Requirements: 6.6, 20.4_
 
-  - [ ] 28.4 Write the click-through test
+  - [x] 28.4 Write the click-through test
     - Runs only once the sample files of task 22.2 exist. Create `e2e-rules/rules-click-through.spec.ts`: open each of the four samples with the real workers, press "Check rules", and assert the statuses of Requirement 18 criteria 4, 5, 9, 11 and 13 as shown in the Rules_Panel. Do not report this as passing until it has run. It is not part of the Gate.
     - _Requirements: 18.4, 18.5, 18.9, 18.11, 18.13, 20.4_
 
