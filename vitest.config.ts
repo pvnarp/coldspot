@@ -11,6 +11,10 @@ export default defineConfig({
     // 15 took 5.1 seconds under full load (PR #30). Not confirmed. A test that needs more still
     // sets its own timeout.
     testTimeout: 60_000,
+    // Hooks get the same limit. One full run at checkpoint 30 of the rules check failed when the
+    // beforeAll of src/rules/bundled/sampleFacts.test.ts passed Vitest's 10 second hook default
+    // during a slow run; see src/config/vitestConfig.test.ts.
+    hookTimeout: 60_000,
     // Sets the fast-check seed from FC_SEED when it is an integer (task 18.3).
     setupFiles: ['src/testing/fastCheckSeed.setup.ts'],
     include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.ts'],
