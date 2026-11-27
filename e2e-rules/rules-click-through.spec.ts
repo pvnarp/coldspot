@@ -21,7 +21,9 @@ import type { Page } from '@playwright/test';
 //
 // Limits: Chromium only. The test reads statuses, status labels, notes and, for the planted sheet,
 // the broken block as the panel shows them. Number text is matched with or without thousands
-// separators and trailing zeros, because criterion 19 fixes values, not the text shown. It does not
+// separators and trailing zeros, because criterion 19 fixes values, not the text shown. "Shown" is
+// Playwright's visibility (a non-empty box and no visibility: hidden): text that is transparent,
+// off screen or covered by another element still counts as shown. It does not
 // check the AI-built sheet's Breaking_Input figures (criterion 7, outside this task), the sample
 // descriptions, or the Expected_Status of each rule beyond these statuses. "No flag" is read as no
 // note beside the status and no status other than Holds; the Findings panel is not read. One run on
@@ -69,7 +71,14 @@ test.describe('rules check click-through on the bundled samples', () => {
       await expect(results).toHaveCount(1);
       await expect(results.first()).toHaveAttribute('data-status', sample.expected);
       // The visible label agrees with the status (PR #68 review round 1, blocking 4).
-      await expect(results.first().locator('.rule-status')).toHaveText(sample.label);
+      const label = results.first().locator('.rule-status');
+      await expect(label).toHaveText(sample.label);
+      // The label is shown, not only present, and the status line as rendered (innerText leaves
+      // out hidden text) starts with it, so a hidden right label beside a shown wrong one fails
+      // (PR #68 review round 2, blocking 2).
+      await expect(label).toBeVisible();
+      const shownLine = await results.first().locator('.rule-status-line').innerText();
+      expect(shownLine.trim().split(/\s+/)[0], 'the status the user sees').toBe(sample.label);
 
       const statuses = await page.locator('.rule-result').evaluateAll((nodes) =>
         nodes.map((node) => node.getAttribute('data-status') ?? 'none'),
@@ -87,12 +96,19 @@ test.describe('rules check click-through on the bundled samples', () => {
       if (sample.button === PLANTED_BUTTON) {
         // Criterion 11, as the panel writes it (PR #68 review round 1, blocking 4).
         const broken = results.first().locator('.rule-broken');
-        await expect(broken.locator('.rule-broken-cell')).toHaveText('Statement!C8');
+        const cell = broken.locator('.rule-broken-cell');
+        await expect(cell).toHaveText('Statement!C8');
         const inputs = broken.locator('.rule-breaking-input li');
         await expect(inputs).toHaveCount(1);
         await expect(inputs.first()).toHaveText(/^Deals!B13 raised to 100,?001(\.0+)? \(from 100,?000(\.0+)?\)$/);
-        await expect(broken.locator('.rule-expected')).toHaveText(/^not below 9,?000(\.0+)?$/);
-        await expect(broken.locator('.rule-actual')).toHaveText(/^0\.120*$/);
+        const expected = broken.locator('.rule-expected');
+        await expect(expected).toHaveText(/^not below 9,?000(\.0+)?$/);
+        const actual = broken.locator('.rule-actual');
+        await expect(actual).toHaveText(/^0\.120*$/);
+        // Each criterion 11 detail is shown, not only present (PR #68 review round 2, blocking 2).
+        for (const detail of [broken, cell, inputs.first(), expected, actual]) {
+          await expect(detail).toBeVisible();
+        }
       }
     });
   }
