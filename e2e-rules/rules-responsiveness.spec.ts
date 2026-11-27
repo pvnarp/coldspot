@@ -180,7 +180,11 @@ test.describe('rules check responsiveness', () => {
     const during = log.filter((entry) => entry.dispatchedAt >= startAt && entry.dispatchedAt <= endAt);
     const delays = during.map((entry) => entry.handledAt - entry.dispatchedAt);
     const shown = (ms: number): string => String(Math.round(ms * 10) / 10);
-    const worst = delays.length === 0 ? 'none' : shown(Math.max(...delays));
+    // The largest delay is read from the sorted copy, not Math.max(...delays): spreading one argument
+    // per press throws a RangeError past the engine's argument limit (200,000 values in the
+    // container's Node), which a long run can reach (PR #68 review round 2, should fix 2).
+    const sorted = [...delays].sort((a, b) => a - b);
+    const worst = sorted.length === 0 ? 'none' : shown(sorted[sorted.length - 1] ?? 0);
     test.info().annotations.push({
       type: 'measured',
       description:
@@ -189,7 +193,6 @@ test.describe('rules check responsiveness', () => {
         `${shown(endAt - startAt)} ms between the page's start and end stamps, worst delay ${worst} ms`,
     });
     test.info().annotations.push({ type: 'delays-ms', description: delays.map(shown).join(', ') });
-    const sorted = [...delays].sort((a, b) => a - b);
     const median = sorted.length === 0 ? 'none' : shown(sorted[Math.floor(sorted.length / 2)] ?? 0);
     const slow = delays.filter((delay) => delay > BOUND_MS);
     // The measured values go to the runner's output, not the console (lint keeps console writes
