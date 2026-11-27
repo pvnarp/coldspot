@@ -564,7 +564,7 @@ const LOOKUP_ONLY: readonly string[] = ['VLOOKUP', 'HLOOKUP'];
 const NEVER_MARKED: readonly string[] = ['LOOKUP', 'MATCH', 'XLOOKUP'];
 
 describe('table shape property', () => {
-  // marks a VLOOKUP or HLOOKUP table exactly for the forms of 9.12
+  // Feature: workbook-import-formula-runner, Property 34: A VLOOKUP or HLOOKUP table is marked exactly for the forms of 9.12
   it('Feature: workbook-import-formula-runner, Property 34: A VLOOKUP or HLOOKUP table is marked exactly for the forms of 9.12', () => {
     // One property, as the design requires (PR #28 review round 3, should fix): the four forms
     // of case are one generator, and each form is counted so none can go unrun.

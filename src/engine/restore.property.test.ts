@@ -183,7 +183,7 @@ const arbCase: fc.Arbitrary<{ model: WorkbookModel; request: ScenarioRequest }> 
   .chain((model) => arbValidRequest(worldOf(model)).map((request) => ({ model, request })));
 
 describe('scenario restore', () => {
-  // leaves the content of every cell, and the value of every cell without volatile reach, as they were before the run
+  // Feature: workbook-import-formula-runner, Property 10: A run leaves the workbook as it was
   it('Feature: workbook-import-formula-runner, Property 10: A run leaves the workbook as it was', () => {
     let compared = 0;
     let withInputs = 0;

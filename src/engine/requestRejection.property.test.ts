@@ -143,7 +143,7 @@ function recased(request: ScenarioRequest, upper: boolean): ScenarioRequest {
 }
 
 describe('request rejection', () => {
-  // rejects an invalid request once, lists every invalid item with every reason, and changes nothing
+  // Feature: workbook-import-formula-runner, Property 14: Invalid requests are rejected once, with every failed check listed for each invalid item, and change nothing
   it('Feature: workbook-import-formula-runner, Property 14: Invalid requests are rejected once, with every failed check listed for each invalid item, and change nothing', () => {
     const loaded = load();
     const { facade } = loaded;

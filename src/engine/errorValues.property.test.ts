@@ -174,7 +174,7 @@ function checkPlan(tally: Tally, plan: Plan): void {
 }
 
 describe('error values', () => {
-  // reports each error code in the Finding and the run result for unmarked cells, and none for marked cells
+  // Feature: workbook-import-formula-runner, Property 18: Error values are reported with their code, and only for unmarked cells
   it('Feature: workbook-import-formula-runner, Property 18: Error values are reported with their code, and only for unmarked cells', () => {
     fc.assert(
       fc.property(arbPlan, (plan) => {

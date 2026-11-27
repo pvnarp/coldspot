@@ -89,7 +89,7 @@ function checkCase({ model, request, other }: CaseOf): Flags {
 const FLOOR_RUNS = 200;
 
 describe('scenario idempotence', () => {
-  // returns equal results when the same valid request is run twice in a row
+  // Feature: workbook-import-formula-runner, Property 11: Runs are idempotent
   it('Feature: workbook-import-formula-runner, Property 11: Runs are idempotent', () => {
     fc.assert(
       fc.property(arbCase, (c) => {

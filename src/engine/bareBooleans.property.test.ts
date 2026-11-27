@@ -107,7 +107,7 @@ function check(c: { shape: Shape; b: boolean; spelling: string; key: number }): 
 }
 
 describe('bare TRUE and FALSE', () => {
-  // evaluates bare TRUE and FALSE in any case as booleans, as an operand and as an argument
+  // Feature: workbook-import-formula-runner, Property 7: Bare TRUE and FALSE evaluate as booleans
   it('Feature: workbook-import-formula-runner, Property 7: Bare TRUE and FALSE evaluate as booleans', () => {
     const seen = { operand: 0, lookup: 0, trueSeen: 0, falseSeen: 0, mixedCase: 0 };
     const tally = (c: { b: boolean; spelling: string }): void => {

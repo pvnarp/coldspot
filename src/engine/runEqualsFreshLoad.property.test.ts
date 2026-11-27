@@ -189,7 +189,7 @@ function rowMajor(a: CellModel, b: CellModel): number {
 }
 
 describe('scenario run against a fresh load', () => {
-  // returns the results of the same request on a fresh load of the original model, in a finite non-negative duration
+  // Feature: workbook-import-formula-runner, Property 9: A scenario run equals the same run on a fresh load
   it('Feature: workbook-import-formula-runner, Property 9: A scenario run equals the same run on a fresh load', () => {
     let compared = 0;
     let skippedPartial = 0;
