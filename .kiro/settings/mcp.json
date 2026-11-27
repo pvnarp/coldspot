@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "playwright": {
+      "command": "bash",
+      "args": ["scripts/mcp-playwright.sh"],
+      "timeout": 300000
+    }
+  }
+}

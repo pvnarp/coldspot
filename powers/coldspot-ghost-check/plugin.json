@@ -1,0 +1,17 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "coldspot-ghost-check",
+  "version": "0.1.0",
+  "description": "Checks a Coldspot ghost in the browser: opens a bundled sample, runs the rules check and reports the broken rule as shown on the page.",
+  "author": { "name": "Pavan Aripakula" },
+  "license": "GPL-3.0-only",
+  "keywords": [
+    "ghost",
+    "broken rule",
+    "rules panel",
+    "check rules",
+    "coldspot browser",
+    "coldspot",
+    "breaking input"
+  ]
+}
