@@ -568,8 +568,8 @@ Conventions that apply to every task:
     - Runs only once the sample files of task 22.2 exist. Create `e2e-rules/rules-click-through.spec.ts`: open each of the four samples with the real workers, press "Check rules", and assert the statuses of Requirement 18 criteria 4, 5, 9, 11 and 13 as shown in the Rules_Panel. Do not report this as passing until it has run. It is not part of the Gate.
     - _Requirements: 18.4, 18.5, 18.9, 18.11, 18.13, 20.4_
 
-- [ ] 29. Documentation
-  - [ ] 29.1 Update the steering structure file and the README sample note
+- [x] 29. Documentation
+  - [x] 29.1 Update the steering structure file and the README sample note
     - This task waits for spec 1 task 27.2. Do not start it before that task is built.
     - Update `.kiro/steering/structure.md` with the `src/rules/` layout of the design and the four sample workbooks. Read `README.md` and add a line for the two commission samples (built on the public plan, invented test material, not a real user's sheet, with the document description and the date it was read) only if its source disclaimers do not already cover them. Add nothing about the result of a Browser_Rule_Test. No em or en dashes. Do not add `.kiro` to `.gitignore`.
 

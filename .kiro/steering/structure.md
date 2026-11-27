@@ -47,3 +47,15 @@ Config files (`vite.config.ts`, `vitest.config.ts`, `playwright.config.ts`, `esl
 - Agents: `coldspot` does the work. `reviewer` is read only and is configured as a sub-agent for review after each spec task and before a pull request.
 - Host denies for built-in agents live in the owner's Kiro user permissions, outside the repo.
 - Open work is tracked in the Linear project "Coldspot (Kiroween 2026)".
+
+## `src/rules/` layout (spec 2)
+Design: `.kiro/specs/rules-check/design.md`, section with the `src/rules/` tree. `src/rules` has no DOM or React imports. Only `wiring/` imports spec 1's client error classes.
+- `types.ts`, `cellIndex.ts`: rule types and constants, and the cell index.
+- `address/`, `binding/`, `sentence/`, `number/`: range expansion, binding validation, rule sentences, number display.
+- `probe/`, `compare/`, `narrow/`: probe generation, comparison, narrowing to the smallest breaking input.
+- `check/`, `state/`, `view/`: the check of one rule and of all rules, the rules state, result views.
+- `bundled/`, `wiring/`: bundled sample rules, and the adapter to the engine client plus the injected clock.
+- The rules UI is in `src/app/` (`RulesPanel.tsx`, `RuleEditor.tsx`, `RuleResultView.tsx`, `useRules.ts`).
+
+## Sample workbooks
+- `public/samples/` holds six invented workbooks. The four added by spec 2 are `commission-ai-built`, `commission-correct`, `planted-more-sales-less-pay` and `planted-clean`. See `src/samples/manifest.ts` for the descriptions.
