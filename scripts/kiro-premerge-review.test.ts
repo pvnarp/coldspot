@@ -231,7 +231,7 @@ describe('kiro-premerge-review.sh runs', () => {
   });
 });
 
-// Review fix (IAC-517, owner decision 2026-11-28): the first real run reviewed nothing, because
+// Review fix (IAC-517, owner decision 2026-11-27): the first real run reviewed nothing, because
 // the workspace guard blocks host git for every agent and headless Kiro refuses file reads
 // without a trust flag. The script now reads the log, the diff and the cited spec text itself
 // and puts them in the prompts, and passes no trust flag. These stand-ins give multi-line git

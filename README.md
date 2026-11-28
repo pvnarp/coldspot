@@ -45,8 +45,10 @@ property test and its browser request test are not built yet.
 Kiro checks a ghost in the browser through the Playwright MCP server in `.kiro/settings/mcp.json`
 and the power in `powers/coldspot-ghost-check`. Kiro starts the server itself, in the `mcp` service,
 which has no network. Before the first use, after `npm ci` above:
+
     docker compose run --rm mcp-fetch
     kiro-cli powers install ./powers/coldspot-ghost-check
+
 Run the fetch again whenever the `mcp_npm` volume is new, and the install again after the power
 folder changes, because Kiro installs a copy. `docs/ghost-check-run.md` records Kiro's runs.
 

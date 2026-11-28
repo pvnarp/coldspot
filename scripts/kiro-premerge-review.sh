@@ -29,8 +29,10 @@
 # Cost: it spends Kiro credits, two sessions per run.
 # Limits: an AI review, not a proof. It reads only committed work (git diff main...HEAD) and
 #   runs no tests. The reviewer sees the diff and the cited spec text, not the rest of the tree.
-#   A prompt over 262144 bytes is refused rather than cut. It changes no tracked file, makes no commit and runs no GitHub or network
-#   command of its own. Kiro CLI itself talks to its service.
+#   A prompt over 262144 bytes is refused rather than cut. That limit fits macOS, which caps
+#   the whole argument list at 1 MiB; Linux caps one argument at 128 KiB, so a prompt between
+#   the two would fail there. It changes no tracked file, makes no commit and runs no GitHub or
+#   network command of its own. Kiro CLI itself talks to its service.
 
 set -u
 
