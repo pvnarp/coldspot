@@ -9,11 +9,13 @@
 # the container's own loopback: the app on http://127.0.0.1:4173 (e2e/server.ts
 # serving the production build) and that server's stand-in external origin on
 # 4174, which --allowed-origins also keeps the browser from navigating to. A
-# redirect cannot leave the container. In one test on 2026-11-28, with stand-in
-# servers on 4173 and 4174 in this service, a 302 from 4173 to 4174 ended on
-# Chrome's error page, a 302 to an outside site failed with
-# ERR_INTERNET_DISCONNECTED, and a script navigation to 4174 stayed on 4173.
-# Which layer stopped the 4174 redirect was not looked into.
+# redirect cannot leave the container, but --allowed-origins does not stop a
+# redirect's request. In one test on 2026-11-28, with stand-in servers on 4173
+# and 4174 in this service, a 302 from 4173 to 4174 sent one browser request to
+# 4174 (its log showed a GET / from HeadlessChrome, matched to that step by
+# time), and the page then ended on Chrome's error page. A 302 to an outside
+# site failed with ERR_INTERNET_DISCONNECTED, and a script navigation to 4174
+# stayed on 4173 and sent no request there.
 # The package is fetched by `docker compose run --rm mcp-fetch` into the
 # `mcp_npm` volume (again whenever that volume is new) and started here with
 # --offline.

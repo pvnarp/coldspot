@@ -124,6 +124,8 @@ describe('ghost-check skill', () => {
   it('counts the retries exactly and names the refused connection as the retry case', () => {
     expect(skillText).toMatch(/navigate again, up to 12 more times \(13 navigations in all\)/);
     expect(skillText).toMatch(/Any other error from a browser tool/);
+    // PR #75 Codex round 1: the retry sentence must name the refused connection itself.
+    expect(skillText).toContain('fail with `net::ERR_CONNECTION_REFUSED`. That error is the retry case: call `browser_wait_for`');
   });
 
   // Round 3: a tool that does not answer is not proof the server closed. Report the last tool
