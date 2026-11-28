@@ -970,4 +970,14 @@ describe('Property 18: Caps and notes, fixed Unchanged cap boundaries', () => {
     expect(result.broken?.inputs.map((i) => i.value)).toEqual([5, -2, 2]);
     expect(shown).toBeNull();
   });
+
+  // The two-run step (a Reference, then the changed run at its X) running out is pinned by hand in
+  // `check.pr60.test.ts`; here an unlimited cap sends the same one run as a cap of 1.
+  it('Offsetting: an unlimited cap sends the same one run and reports R of 2 with no note', async () => {
+    const { result, log, shown } = await runFixed(offsetCells, offsetting, offsetFn, 3, 1_000_000);
+    expect(log.map(valuesOf)).toEqual([...probeLog, 'A1=5,B1=-2,C1=2']);
+    expect(result.broken?.note).toBeUndefined();
+    expect(result.broken?.inputs.map((i) => i.value)).toEqual([5, -2, 2]);
+    expect(shown).toBeNull();
+  });
 });
