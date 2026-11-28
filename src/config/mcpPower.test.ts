@@ -135,7 +135,8 @@ describe('.kiro/agents/coldspot.json', () => {
     // Replaced in the PR #74 review fix: only the four tools the ghost check needs, not the whole
     // server (which includes browser_run_code_unsafe).
     const tools = agent['tools'] as unknown[];
-    expect(tools.filter((tool) => String(tool).startsWith('@playwright'))).toEqual([
+    // Round 2: no wildcard or other MCP selector beside the four names.
+    expect(tools.filter((tool) => tool === '*' || String(tool).startsWith('@'))).toEqual([
       '@playwright/browser_navigate',
       '@playwright/browser_snapshot',
       '@playwright/browser_click',

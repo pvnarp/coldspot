@@ -14,7 +14,7 @@ The repo holds a Vite, React and TypeScript app (`package.json`, `src/`, `e2e/`,
 
 ## Rules
 - **Every node, npm or test command runs as `docker compose run --rm dev <command>`** (OrbStack, `compose.yaml`, service `dev`). Never run node, npm, npx or tests on the Mac, and never install anything on the Mac. `node_modules` lives in a named volume. Pin exact versions.
-- Secrets are never committed. Read them at runtime. `.kiro/settings/mcp.json` holds the `playwright` server. It runs in the compose service `mcp`, which has no network. `docker compose run --rm mcp-fetch` fetches the pinned package once per machine. `.env.example` does not exist yet. When added, it lists names with fake values, and the MCP config names environment variables only.
+- Secrets are never committed. Read them at runtime. `.kiro/settings/mcp.json` holds the `playwright` server. It runs in the compose service `mcp`, which has no network. `docker compose run --rm mcp-fetch` fetches the pinned package into the Compose volume `mcp_npm`, so run it again whenever that volume is new. A fresh checkout also needs `docker compose run --rm dev npm ci` before the server can build the app. `.env.example` does not exist yet. When added, it lists names with fake values, and the MCP config names environment variables only.
 - Every non-trivial change has tests. Never edit or delete a test to make it pass; stop and say why it looks wrong.
 - The gate's app check (`check_app` in `local-ci/gate.sh`) runs typecheck, lint, tests, `npm run test:e2e` (the whole `e2e/` folder) and the build.
 

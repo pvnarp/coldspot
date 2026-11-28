@@ -5,11 +5,11 @@ description: Checks a Coldspot ghost in the browser. Opens a bundled sample work
 
 # Ghost check
 
-This skill drives Coldspot's production build with the workspace `playwright` MCP server (the compose service `mcp`, which runs `scripts/mcp-playwright.sh` in a container with no network). It only reads the page, and you change no file while following it. Starting the server rebuilds `dist/` in the checkout; that is the server's doing, not yours. The samples are invented test material, not real users' sheets.
+This skill drives Coldspot's production build with the workspace `playwright` MCP server (the compose service `mcp`, which runs `scripts/mcp-playwright.sh` in a container with no network, so the browser reaches only that container's own loopback). It only reads the page, and you change no file while following it. Starting the server rebuilds `dist/` in the checkout; that is the server's doing, not yours. The samples are invented test material, not real users' sheets.
 
 ## Steps
 
-1. Open `http://127.0.0.1:4173/` with the browser navigate tool. The browser can reach no other origin. The server starts before the app build finishes, so if the page does not load, the app is still building: call `browser_wait_for` with a time of 5 seconds and navigate again, up to 12 times. If the browser tools stop answering, the server has stopped (the build failed or the test server stopped): report that, and do not keep retrying.
+1. Open `http://127.0.0.1:4173/` with the browser navigate tool. The browser runs in a container with no network, and the navigate tool refuses origins other than this one. The server starts before the app build finishes, so the first navigation can fail with `net::ERR_CONNECTION_REFUSED`: call `browser_wait_for` with a time of 5 seconds and navigate again, up to 12 times. If it still fails, report the last error as shown and stop. If the browser tools stop answering, report that the MCP server has closed, and do not keep retrying. The server closes itself when the app build fails or the test server stops, but give a cause only if an error message names it.
 2. Take a page snapshot. Find the sample button of the sample you were asked about and press it. Wait until the workbook summary appears.
 3. Press "Check rules". Wait until the rules panel shows a result for each rule (take snapshots until no rule is still running). Some samples come with no rules, so the panel says there are no rules to check and there is no "Check rules" button: report that as shown and stop.
 4. Read the result from the page snapshot. For each rule, note:

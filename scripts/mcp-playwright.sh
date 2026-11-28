@@ -9,9 +9,10 @@
 # the container's own loopback: the app on http://127.0.0.1:4173 (e2e/server.ts
 # serving the production build) and that server's stand-in external origin on
 # 4174, which --allowed-origins also keeps the browser from navigating to. A
-# redirect cannot leave the container. The package is fetched once per machine
-# by `docker compose run --rm mcp-fetch` into the `mcp_npm` volume and started
-# here with --offline.
+# redirect cannot leave the container, though one from 4173 could reach 4174.
+# The package is fetched by `docker compose run --rm mcp-fetch` into the
+# `mcp_npm` volume (again whenever that volume is new) and started here with
+# --offline.
 #
 # Why @playwright/mcp 0.0.83: it is the last release built on Playwright 1.64
 # (a 1.64.0 alpha), matching @playwright/test 1.64.1 in package.json. 0.0.84
@@ -36,18 +37,23 @@ stop() {
   exit 1
 }
 
-if ! ls /home/node/.npm/_npx/*/node_modules/@playwright/mcp/package.json >/dev/null 2>&1; then
-  echo "mcp-playwright: @playwright/mcp is not fetched yet. Run once: docker compose run --rm mcp-fetch" >&2
+# npm and Playwright read these two variables too; the image leaves the first
+# unset and sets the second to /ms-playwright.
+npm_cache=${npm_config_cache:-$HOME/.npm}
+browsers=${PLAYWRIGHT_BROWSERS_PATH:-/ms-playwright}
+
+if ! grep -l '"version": "0.0.83"' "$npm_cache"/_npx/*/node_modules/@playwright/mcp/package.json >/dev/null 2>&1; then
+  echo "mcp-playwright: @playwright/mcp 0.0.83 is not fetched in this volume. Run: docker compose run --rm mcp-fetch" >&2
   exit 1
 fi
 
-set -- /ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux-*/chrome-headless-shell
+set -- "$browsers"/chromium_headless_shell-*/chrome-headless-shell-linux-*/chrome-headless-shell
 if [ "$#" -gt 1 ]; then
-  echo "mcp-playwright: more than one headless shell found under /ms-playwright" >&2
+  echo "mcp-playwright: more than one headless shell found under $browsers" >&2
   exit 1
 fi
-if [ ! -x "$1" ]; then
-  echo "mcp-playwright: no executable headless shell found under /ms-playwright" >&2
+if [ ! -f "$1" ] || [ ! -x "$1" ]; then
+  echo "mcp-playwright: no executable headless shell found under $browsers" >&2
   exit 1
 fi
 

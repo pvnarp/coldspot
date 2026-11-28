@@ -86,21 +86,30 @@ describe('scripts/mcp-playwright.sh startup', () => {
     expect(beforeMcp()).toMatch(/kill "\$mcp_pid"/);
   });
 
+  // Round 2: the hint must be printed, not only named in a comment, and the preflight must look
+  // for the pinned version, not any cached copy.
   it('starts the cached package offline and says how to fetch it when it is missing', () => {
-    expect(beforeMcp()).toContain('docker compose run --rm mcp-fetch');
+    expect(beforeMcp()).toMatch(/^\s*echo "mcp-playwright: @playwright\/mcp 0\.0\.83 is not fetched.*docker compose run --rm mcp-fetch/m);
+    expect(beforeMcp()).toContain('grep -l \'"version": "0.0.83"\'');
     expect(scriptText).toContain('exec npx --offline -y @playwright/mcp@0.0.83 ');
   });
 
-  it('checks that the headless shell is executable', () => {
-    expect(beforeMcp()).toContain('[ ! -x "$1" ]');
+  it('checks that the headless shell is a regular executable file', () => {
+    expect(beforeMcp()).toContain('if [ ! -f "$1" ] || [ ! -x "$1" ]; then');
   });
 });
 
 describe('ghost-check skill', () => {
-  it('waits and retries while the app is still building, and reports a stopped server', () => {
+  // Round 2: retry a refused connection, report the last error when retries run out, and name a
+  // cause only when an error message names it. The container has its own loopback servers, so the
+  // skill does not say the browser reaches nothing else.
+  it('retries a refused connection and reports failures without guessing their cause', () => {
     expect(skillText).toContain('browser_wait_for');
-    expect(skillText).toMatch(/still building/);
-    expect(skillText).toMatch(/server has stopped/);
+    expect(skillText).toContain('ERR_CONNECTION_REFUSED');
+    expect(skillText).toMatch(/report the last error/);
+    expect(skillText).toMatch(/only if an error message names it/);
+    expect(skillText).not.toMatch(/can reach no other origin/);
+    expect(skillText).toMatch(/no network/);
   });
 
   it('reports a sample with no rules, and a held rule, as shown', () => {
