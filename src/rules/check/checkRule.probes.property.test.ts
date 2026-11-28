@@ -16,6 +16,8 @@
  * - a space that fits in the budget is tried completely, once each (Direction, Bounds, Totals and
  *   Resort; the load scenario is the Baseline_Run and is not sent again);
  * - `scenariosTried` equals the runs sent, Baseline_Run included.
+ * Assignments are compared as sets, by cell: no criterion orders the Input_Assignments of one
+ * request, so `byCell` puts them in one fixed order before any comparison (PR #60 follow-up).
  *
  * Grids are listed here from the range (series, max, load, and 0 when in range; for the refund
  * amount the series, max and Load_Derived_Amount, never 0), in decimal arithmetic as the design's
@@ -149,6 +151,16 @@ function resortRequired(binding: Extract<ResolvedBinding, { kind: 'resort' }>): 
   const descending = rows.slice().sort((a, b) => compareSlots(first(b), first(a)));
   return { loads, list: dedupe([reversed, ascending, descending].map((o) => o.flat()), loads) };
 }
+
+const cellKey = (a: { sheet: string; address: string }): string => `${a.sheet.toLowerCase()}!${a.address}`;
+
+/** The assignments of one request in a fixed cell order, so that their order never matters. */
+function byCell(inputs: readonly InputAssignment[]): InputAssignment[] {
+  return [...inputs].sort((a, b) => (cellKey(a) < cellKey(b) ? -1 : cellKey(a) > cellKey(b) ? 1 : 0));
+}
+
+/** A request as a key: its assignments by cell, then its outputs in order. */
+const requestKey = (r: ScenarioRequest): string => JSON.stringify({ inputs: byCell(r.inputs), outputs: r.outputs });
 
 function assignmentsOf(cells: readonly { sheet: string; address: string }[], slots: readonly Slot[], loads: readonly Slot[]): InputAssignment[] {
   const out: InputAssignment[] = [];
@@ -487,7 +499,7 @@ describe('Property 11: Probes never repeat and respect the budget and order', ()
         const probes = log.slice(1);
 
         // Pairwise different requests (the Baseline_Run included).
-        const keys = log.map((r) => JSON.stringify(r));
+        const keys = log.map(requestKey);
         expect(new Set(keys).size).toBe(keys.length);
 
         // The budget, and the count of runs sent.
@@ -500,11 +512,11 @@ describe('Property 11: Probes never repeat and respect the budget and order', ()
         if (plan !== undefined) {
           const expected = plan.list.slice(0, budget).map((slots) => assignmentsOf(plan.cells, slots, plan.loads));
           expect(probes.length).toBeGreaterThanOrEqual(expected.length);
-          expected.forEach((inputs, i) => expect(probes[i]?.inputs).toEqual(inputs));
+          expected.forEach((inputs, i) => expect(byCell(probes[i]?.inputs ?? [])).toEqual(byCell(inputs)));
         } else if (binding.kind === 'offsetting') {
           const expected = offsettingRequired(binding, budget);
           expect(probes.length).toBeGreaterThanOrEqual(expected.length);
-          expected.forEach((inputs, i) => expect(probes[i]?.inputs).toEqual(inputs));
+          expected.forEach((inputs, i) => expect(byCell(probes[i]?.inputs ?? [])).toEqual(byCell(inputs)));
         }
 
         // Every probe is a member of its space. A listed space is tried completely when it fits,
@@ -570,7 +582,7 @@ describe('Property 11: Probes never repeat and respect the budget and order', ()
     externalLinks: [],
   });
   const shape = (r: ScenarioRequest): string =>
-    r.inputs.length === 0 ? 'none' : r.inputs.map((a) => String(a.value)).join(',');
+    r.inputs.length === 0 ? 'none' : byCell(r.inputs).map((a) => String(a.value)).join(',');
   const constant: SheetFunction = { rows: [], otherwise: [{ kind: 'value', value: 1 }] };
 
   it.each([
@@ -768,7 +780,7 @@ describe('Property 11: Probes never repeat and respect the budget and order', ()
     if (result === 'stale' || result === 'engineFailed') throw new Error(`unexpected ${result}`);
     expect(result.status).toBe('holds');
     expect(port.log).toHaveLength(31);
-    expect(new Set(port.log.map((r) => JSON.stringify(r))).size).toBe(31);
+    expect(new Set(port.log.map(requestKey)).size).toBe(31);
     expect(port.log.slice(1, 5).map(shape)).toEqual(['22', '28', '5', '22,28,5']);
   });
 });
