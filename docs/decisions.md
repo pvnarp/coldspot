@@ -3,6 +3,24 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-28: hooks audit (IAC-517)
+
+Claude Code ran the four hooks in throwaway clones with Kiro CLI 3.7.1 and read the stored Kiro
+sessions. All four fire, and each script exits as written. Only Pre Tool Use output reached the
+agent: a Guard host shell block came back in the tool result. "No tasks on main" exited 1 with its
+Stop line on `main`, and Kiro ran the task anyway. "Engine tests after edits" and "App checks
+after task" ran their checks and exited 1 on a failing test, and the agent saw neither result.
+No stored IDE session holds Engine tests output either (148 runs). The two task hooks fired only
+when the task ran through Kiro's spec task tools, which no stored session from the build did.
+
+- **No tasks on main.** Owner's choice: "Block writes on main". The hook moves to Pre Tool Use on
+  Kiro's write tools and blocks every Kiro file write while HEAD is `main` or detached. Cost: Kiro
+  cannot write any file on `main`, not only during a spec task.
+- **The two check hooks.** Owner's choice: "Keep, timeout, log". They stay command hooks (no
+  credits). Engine tests gets a 180 s timeout (runs took 15 to 35 s against the 60 s default).
+  Each pass or fail is appended to the git-ignored `local/hook-results.log`. The agent still sees
+  no result, and the gate stays the real check.
+
 ## 2026-11-27: the pre-merge review script puts its inputs in the prompt (IAC-517)
 
 The first real run of `scripts/kiro-premerge-review.sh` reviewed nothing. The workspace guard
