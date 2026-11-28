@@ -1,6 +1,6 @@
 # Ghost check run, 2026-11-28
 
-Kiro checked the hero ghost through the coldspot-ghost-check power's ghost-check skill and the playwright MCP server, branch kiro-premerge-review (IAC-517). The date comes from the timestamps in the Playwright snapshot file names (UTC, 05:03 for the third run; each later section gives its own times). The sample workbooks are invented test material, not real users' sheets. The last section, "Run with the final skill wording", is the run with the final skill wording, and the earlier sections used the wording before commit 23edc64.
+Kiro checked the hero ghost through the coldspot-ghost-check power's ghost-check skill and the playwright MCP server, branch kiro-premerge-review (IAC-517). The date comes from the timestamps in the Playwright snapshot file names (UTC, 05:03 for the third run; each later section gives its own times). The sample workbooks are invented test material, not real users' sheets. The section "Run with the final skill wording" is the CLI run with the final skill wording, and the earlier sections used the wording before commit 23edc64. The last section compares it with a run in the Kiro IDE.
 
 This is a third run. It happened on branch kiro-premerge-review at commit 29998a8, which has the same power and skill as main 022c868 (PR #74 merged). The power was installed from commit e205374, whose power folder is identical to 29998a8's (Claude Code compared the installed copy with the repo before the run). The previous run (commit 7520660) used an earlier wording of step 1 of the skill. In this run the first navigation loaded the page, so the retry step (wait 5 seconds and navigate again, up to 12 times) was not used and `browser_wait_for` was not called. The playwright server runs in the compose service `mcp`, which has no network, and this agent has only four browser tools: navigate, snapshot, click and wait_for.
 
@@ -181,3 +181,22 @@ Retry step: not used. The first navigation loaded the page, so no `browser_wait_
 Unclear in the final wording: nothing in step 1 was unclear to me. The "up to 12 more times (13 navigations in all)" count now settles the earlier ambiguity, but I did not need it. Two small gaps remain in other steps. Step 2 does not say that refs go stale when a snapshot covers only part of the page, which caused the one failed click (call 10). Step 4 lists "expected and actual values", but the page shows the two values with no labels, so the order is an assumption.
 
 Limits: one run, one browser. I did not observe the browser type, the server or the build. The smallest breaking input is the smallest found among the scenarios tried, not a proof. A Holds result covers the 78 scenarios tried and nothing else. The samples are invented test material, not real users' sheets. I did not open the saved snapshot files or check cells in the workbook itself.
+
+## Kiro IDE run, compared with the CLI
+
+Claude Code wrote this section from the owner's log on IAC-517 (2026-11-28). The owner ran the same check in the Kiro IDE on main 7921937, in a second checkout, in Supervised mode, with the coldspot agent.
+
+| | Kiro CLI (section above) | Kiro IDE |
+|---|---|---|
+| Commit | 7c2f148, power from 23edc64 | main 7921937 |
+| Mode | headless, with a `--trust-tools` list | Supervised |
+| Playwright server | connected; the agent loaded 4 browser tools | connected, 25 tools listed |
+| Power | skill loaded and used | installed, skill loaded and used |
+| Tracker!M21 | Broken | Broken |
+| Breaking input | B19 10,000,000.00, B20 -5,000,000.00, B21 5,000,000.00 | the same |
+| Values | 6,701.925706 and 10,052.888559 on the page | expected 6,701.93, actual 10,052.89 |
+| Cost | not recorded | 1.28 credits, 1m 9s |
+
+The values agree at the cent. The IDE figure of 25 tools is the server's full list; the log does not say whether the IDE agent was limited to the four browser tools the CLI agent uses.
+
+One setup difference: the second checkout had no `mcp_npm` volume of its own, because Compose names volumes after the checkout folder. The playwright server did not connect until `docker compose run --rm mcp-fetch` ran once there, and until then the IDE log only said "Connection closed". The CLI runs used the main checkout, whose volume was already fetched.
