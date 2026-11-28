@@ -44,8 +44,9 @@ describe('Property 33: the paired samples share their rule and ranges', () => {
       fc.property(fc.constantFrom('same'), () => {
         const a = entry('planted-more-sales-less-pay').spec;
         const b = entry('planted-clean').spec;
-        expect(a).toEqual(b);
-        expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+        // Structural equality without a key-order requirement; toStrictEqual also tells an absent key
+        // from one set to undefined (PR #64 follow-up: JSON.stringify compared key order).
+        expect(a).toStrictEqual(b);
       }),
       RUNS,
     );

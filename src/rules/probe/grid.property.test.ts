@@ -31,12 +31,14 @@ interface Case {
   count: bigint;
   maxI: bigint;
   loadI: bigint;
+  /** How the load was drawn: at the minimum, inside [min, max], or shifted anywhere. */
+  loadMode: 'inside' | 'shift' | 'min';
   /** Refund grid only: the derived amount, when there is one. */
   derivedI: bigint | undefined;
 }
 
-// One in three cases has 0.1 steps around zero, where float sums drift (PR #58 review round 1,
-// should fix 2).
+// About half the cases (a boolean picks them) have 0.1 steps around zero, where float sums drift
+// (PR #58 review round 1, should fix 2; the count corrected in a PR #58 follow-up).
 const arbCase: fc.Arbitrary<Case> = fc
   .record({
     tenth: fc.boolean(),
@@ -53,9 +55,15 @@ const arbCase: fc.Arbitrary<Case> = fc
     const r = raw.tenth ? { ...raw, d: 1, minI: raw.minI % 40n, resI: 1n } : raw;
     const extra = r.extra % r.resI;
     const maxI = r.minI + (r.count - 1n) * r.resI + extra;
+    // A bigint remainder keeps the sign of loadShift, so it is made non-negative for an inside load.
+    const span = maxI - r.minI + 1n;
     const loadI =
-      r.loadMode === 'min' ? r.minI : r.loadMode === 'inside' ? r.minI + (r.loadShift % (maxI - r.minI + 1n)) : r.minI + r.loadShift;
-    return { d: r.d, minI: r.minI, resI: r.resI, count: r.count, maxI, loadI, derivedI: r.derived };
+      r.loadMode === 'min'
+        ? r.minI
+        : r.loadMode === 'inside'
+          ? r.minI + (((r.loadShift % span) + span) % span)
+          : r.minI + r.loadShift;
+    return { d: r.d, minI: r.minI, resI: r.resI, count: r.count, maxI, loadI, loadMode: r.loadMode, derivedI: r.derived };
   });
 
 function expectedGrid(c: Case): bigint[] {
@@ -89,6 +97,8 @@ describe('Property 9: Resolution_Grid contents', () => {
   it('buildGrid lists the series, max, the load value and zero in range (decimal ranges)', () => {
     fc.assert(
       fc.property(arbCase, (c) => {
+        // The generator keeps its promise: an inside load lies in [min, max] (PR #58 follow-up).
+        if (c.loadMode === 'inside') expect(c.minI <= c.loadI && c.loadI <= c.maxI).toBe(true);
         const grid = buildGrid(
           { min: num(c.minI, c.d), max: num(c.maxI, c.d), resolution: num(c.resI, c.d) },
           num(c.loadI, c.d),

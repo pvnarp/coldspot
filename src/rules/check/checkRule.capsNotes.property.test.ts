@@ -7,8 +7,12 @@
  * by row), a probe budget of 2 to 40 and a narrowing cap of 0 to 30 (small caps are favoured so
  * that the cap runs out often), or now and then a budget and cap of 0. The table answers small
  * whole numbers, and now and then an error or text. A Totals rule has one Row_Cell (PR #60 review
- * round 1, should fix 3). The Unchanged patterns are not drawn here: they need their own workbook
- * shapes, and Property 24 covers them with caps of 0 to 30.
+ * round 1, should fix 3). The Unchanged patterns (Resort and Offsetting_Pair) are drawn by a second
+ * property below, on the workbooks of `arbRule`, with a port whose answer is a function of each
+ * cell's effective value only, so the order of runs never changes an answer (PR #60 follow-up:
+ * their caps and notes were checked nowhere, and Property 24 checks only the status). Its reference
+ * is the same rule checked with a cap that no search reaches: the cap ran out exactly when that
+ * search needs more than `cap` narrowing runs, and otherwise the capped result equals it.
  *
  * Oracle, written here and not taken from the code under test:
  * - a run counter: the narrowing runs sent are the requests logged beyond the log of the same rule
@@ -45,12 +49,14 @@
  */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import type { CellResult, ScenarioRequest } from '../../model/results';
+import type { CellResult, ScalarValue, ScenarioRequest } from '../../model/results';
 import type { CellModel, WorkbookModel } from '../../model/workbook';
+import { arbRule } from '../../testing/arbRules';
+import type { RuleCase } from '../../testing/arbRules';
 import { FakeScenarioPort, evalSheetFunction } from '../../testing/fakeScenarioPort';
 import type { SheetFunction } from '../../testing/fakeScenarioPort';
 import { buildCellIndex } from '../cellIndex';
-import type { CheckDeps } from './context';
+import type { CheckDeps, PortResult, ScenarioPort } from './context';
 import { NOT_NARROWED_TEXT } from '../types';
 import type { NotNarrowedNote, Rule, RuleResult, RuleSpec } from '../types';
 import { validateBinding } from '../binding/validate';
@@ -673,5 +679,305 @@ describe('Property 18: Caps and notes, the cap boundary', () => {
     expect(result.broken?.inputs).toEqual([{ cell: { sheet: SHEET, address: 'A1' }, value: 3 }]);
     expect(result.broken?.note).toBe('noNarrowing');
     expect(shownNote(c, result)).toBe(NO_NARROWING_TEXT);
+  });
+});
+
+// ---- Unchanged patterns (PR #60 follow-up) ----
+
+interface UnchangedCase {
+  readonly rule: RuleCase;
+  readonly budget: number;
+  readonly cap: number;
+  /** Picks the answers; 0 answers the same number everywhere, so the rule holds. */
+  readonly salt: number;
+}
+
+const arbUnchangedCase: fc.Arbitrary<UnchangedCase> = fc.record({
+  rule: arbRule.filter((r) => r.spec.kind === 'unchanged'),
+  budget: fc.oneof({ weight: 1, arbitrary: fc.constant(0) }, { weight: 5, arbitrary: fc.integer({ min: 1, max: 30 }) }),
+  // Small caps are favoured, so that the cap runs out often.
+  cap: fc.oneof({ weight: 3, arbitrary: fc.integer({ min: 0, max: 3 }) }, { weight: 1, arbitrary: fc.integer({ min: 0, max: 30 }) }),
+  salt: fc.oneof({ weight: 1, arbitrary: fc.constant(0) }, { weight: 4, arbitrary: fc.integer({ min: 1, max: 1000 }) }),
+});
+
+/**
+ * Answers every output from the effective value of each constant cell of the workbook (the
+ * assignment when the request has one, otherwise the load value), so one scenario always gets one
+ * answer, whatever the order of runs.
+ */
+class EffectivePort implements ScenarioPort {
+  readonly log: ScenarioRequest[] = [];
+  private readonly loads: ReadonlyArray<readonly [string, ScalarValue]>;
+  private readonly salt: number;
+
+  constructor(rule: RuleCase, salt: number) {
+    const loads: Array<readonly [string, ScalarValue]> = [];
+    for (const sheet of rule.model.sheets) {
+      for (const c of sheet.cells) {
+        if (c.kind !== 'constant') continue;
+        const v = c.value;
+        loads.push([`${sheet.name.toLowerCase()}!${c.address}`, v.type === 'number' || v.type === 'text' || v.type === 'boolean' ? v.value : null]);
+      }
+    }
+    this.loads = loads;
+    this.salt = salt;
+  }
+
+  run(request: ScenarioRequest): Promise<PortResult> {
+    const copy = structuredClone(request);
+    this.log.push(copy);
+    const assigned = new Map<string, ScalarValue>(copy.inputs.map((i) => [`${i.sheet.toLowerCase()}!${i.address}`, i.value]));
+    const state = JSON.stringify(this.loads.map(([key, load]) => (assigned.has(key) ? assigned.get(key) : load)));
+    let h = this.salt;
+    for (const ch of state) h = (h * 31 + ch.charCodeAt(0)) % 1_000_003;
+    const results = copy.outputs.map((_o, k): CellResult => ({ kind: 'value', value: this.salt === 0 ? 0 : (h + k) % 3 }));
+    return Promise.resolve({ kind: 'outcome', outcome: { results, runDurationMs: 0 } });
+  }
+}
+
+/** True when an Offsetting request assigns 0 to the Refund_Cell and the Rebooking_Cell. */
+function isReference(spec: RuleSpec, request: ScenarioRequest): boolean {
+  if (spec.kind !== 'unchanged' || spec.pattern !== 'offsettingPair') return false;
+  const valueAt = (c: { sheet: string; address: string }): unknown =>
+    request.inputs.find((i) => i.sheet.toLowerCase() === c.sheet.toLowerCase() && i.address === c.address)?.value;
+  return valueAt(spec.refund) === 0 && valueAt(spec.rebooking) === 0;
+}
+
+/** Narrowing runs of the longest prefix of whole steps that fits in `cap`. */
+function stepsThatFit(spec: RuleSpec, narrowing: readonly ScenarioRequest[], cap: number): number {
+  let sent = 0;
+  let i = 0;
+  while (i < narrowing.length) {
+    const request = narrowing[i];
+    const size = request !== undefined && isReference(spec, request) ? 2 : 1;
+    if (sent + size > cap) break;
+    sent += size;
+    i += size;
+  }
+  return sent;
+}
+
+async function checkUnchangedOnce(u: UnchangedCase, cap: number): Promise<{ result: RuleResult; requests: readonly ScenarioRequest[] }> {
+  const port = new EffectivePort(u.rule, u.salt);
+  const deps: CheckDeps = {
+    port,
+    index: u.rule.index,
+    config: { probeBudget: u.budget, narrowingCap: cap },
+    clock: () => 0,
+    yieldToPage: () => Promise.resolve(),
+    untilNotLoading: () => Promise.resolve(),
+    isLoading: () => false,
+    isCurrent: () => true,
+    isCheckCurrent: () => true,
+    report: () => undefined,
+    checkId: 1,
+  };
+  const result = await checkRule(deps, { id: 1, revision: 1, spec: u.rule.spec });
+  if (result === 'stale' || result === 'engineFailed') throw new Error(`unexpected ${result}`);
+  return { result, requests: port.log };
+}
+
+describe('Property 18: Caps and notes, the Unchanged patterns', () => {
+  it('narrowing sends at most cap runs, and each note matches what happened', async () => {
+    await fc.assert(
+      fc.asyncProperty(arbUnchangedCase, async (u) => {
+        const validated = validateBinding(u.rule.spec, u.rule.index);
+        if (!validated.ok) throw new Error('arbRule gave a rule that does not validate');
+        // The run counter: requests beyond the log of the same rule checked with a cap of 0.
+        const probes = await checkUnchangedOnce(u, 0);
+        expect(probes.result.scenariosTried).toBe(probes.requests.length);
+        const run = u.cap === 0 ? probes : await checkUnchangedOnce(u, u.cap);
+        expect(run.requests.slice(0, probes.requests.length)).toEqual(probes.requests);
+        const narrowingSent = run.requests.length - probes.requests.length;
+        expect(run.result.scenariosTried).toBe(probes.requests.length);
+        expect(narrowingSent).toBeGreaterThanOrEqual(0);
+        expect(narrowingSent).toBeLessThanOrEqual(u.cap);
+
+        const { result } = run;
+        if (result.status !== 'broken') {
+          expect(result.broken).toBeUndefined();
+          expect(narrowingSent).toBe(0);
+          return;
+        }
+        const broken = result.broken;
+        if (broken === undefined) throw new Error('a Broken result has no broken detail');
+        const note = broken.note;
+        expect(broken.pair).toBeUndefined();
+        // The Baseline_Run is the reference, so a break needs a probe: a cap of 0 says so.
+        expect(probes.requests.length).toBeGreaterThan(1);
+        if (u.cap === 0) expect(note).toBe('noNarrowing');
+        if (note === 'noNarrowing') expect(u.cap).toBe(0);
+        if (note === 'capRanOut') expect(u.cap).toBeGreaterThan(0);
+        // The stuck-pair note is for Direction only.
+        expect(note).not.toBe('pairNotNarrowed');
+        if (u.cap > 0) {
+          // The same rule with a cap no search reaches: every answer is a function of the
+          // scenario, so the capped log is a prefix of this one. The cap ran out exactly when the
+          // whole search needs more than `cap` narrowing runs; otherwise the two runs are the same.
+          const full = await checkUnchangedOnce(u, 1_000_000);
+          const fullNarrowing = full.requests.slice(probes.requests.length);
+          const fullSent = fullNarrowing.length;
+          expect(full.requests.slice(0, run.requests.length)).toEqual(run.requests);
+          if (fullSent > u.cap) {
+            expect(note).toBe('capRanOut');
+            // The capped search sends the longest run of whole steps that fits (PR #78 review,
+            // blocking 1). An Offsetting Reference is sent immediately before the changed run at
+            // its X (Requirement 7, criterion 9), so the two are one step of two runs, and a
+            // Reference never ends the capped log; every other narrowing run is a step of one.
+            expect(narrowingSent).toBe(stepsThatFit(u.rule.spec, fullNarrowing, u.cap));
+          } else {
+            expect(note).toBeUndefined();
+            expect(narrowingSent).toBe(fullSent);
+            expect(result).toStrictEqual(full.result);
+          }
+        }
+        const rule: Rule = { id: 1, revision: 1, spec: u.rule.spec };
+        const shown = buildRuleView(rule, result, validated.binding, [], noNumberFormats).broken?.narrowingNote;
+        expect(shown).toBe(note === undefined ? null : TEXT_OF[note]);
+      }),
+      { numRuns: RUNS },
+    );
+  });
+});
+
+// ---- Fixed Unchanged cap boundaries, worked by hand (PR #78 review, blocking 2) ----
+
+const fixedNum = (address: string, value: number): CellModel => ({ address, kind: 'constant', value: { type: 'number', value } });
+
+function fixedIndex(cells: CellModel[]): ReturnType<typeof buildCellIndex> {
+  return buildCellIndex({
+    fileName: 'test.xlsx',
+    date1904: false,
+    sheets: [{ name: SHEET, visibility: 'visible', cells }],
+    names: [],
+    externalLinks: [],
+  });
+}
+
+async function runFixed(
+  cells: CellModel[],
+  spec: RuleSpec,
+  fn: SheetFunction,
+  budget: number,
+  cap: number,
+): Promise<{ result: RuleResult; log: readonly ScenarioRequest[]; shown: string | null | undefined }> {
+  const index = fixedIndex(cells);
+  const port = new FakeScenarioPort({ fn });
+  const deps: CheckDeps = {
+    port,
+    index,
+    config: { probeBudget: budget, narrowingCap: cap },
+    clock: () => 0,
+    yieldToPage: () => Promise.resolve(),
+    untilNotLoading: () => Promise.resolve(),
+    isLoading: () => false,
+    isCurrent: () => true,
+    isCheckCurrent: () => true,
+    report: () => undefined,
+    checkId: 1,
+  };
+  const rule: Rule = { id: 1, revision: 1, spec };
+  const result = await checkRule(deps, rule);
+  if (result === 'stale' || result === 'engineFailed') throw new Error(`unexpected ${result}`);
+  const validated = validateBinding(spec, index);
+  if (!validated.ok) throw new Error('the fixed rule does not validate');
+  const shown = buildRuleView(rule, result, validated.binding, [], noNumberFormats).broken?.narrowingNote;
+  return { result, log: port.log, shown };
+}
+
+const at1 = (address: string, value: number): { sheet: string; address: string; value: number } => ({ sheet: SHEET, address, value });
+const valuesOf = (r: ScenarioRequest): string => (r.inputs.length === 0 ? 'none' : r.inputs.map((a) => `${a.address}=${String(a.value)}`).join(','));
+
+describe('Property 18: Caps and notes, fixed Unchanged cap boundaries', () => {
+  // A5:A8 hold 1, 2, 3, 4 and the watched cell answers 999 exactly when A5 is 4, else 100. The
+  // reversed arrangement is the first Probe and breaks. The smallest breaking arrangement moves the
+  // fewest cells: A5 must hold 4, so the least is a swap of A5 and A8, 4, 2, 3, 1 (two cells).
+  const resortCells = [fixedNum('A5', 1), fixedNum('A6', 2), fixedNum('A7', 3), fixedNum('A8', 4), { address: 'B1', kind: 'formula', formula: 'SUM(A5:A8)' } as CellModel];
+  const resort: RuleSpec = { kind: 'unchanged', pattern: 'resort', watched: { sheet: SHEET, address: 'B1' }, sortBlock: { sheet: SHEET, range: 'A5:A8' } };
+  const resortFn: SheetFunction = { rows: [{ when: [at1('A5', 4)], then: [{ kind: 'value', value: 999 }] }], otherwise: [{ kind: 'value', value: 100 }] };
+  const loads: Record<string, number> = { A5: 1, A6: 2, A7: 3, A8: 4 };
+  /** The arrangement a request gives, in block order. */
+  const arrangement = (r: ScenarioRequest): number[] =>
+    ['A5', 'A6', 'A7', 'A8'].map((a) => {
+      const v = r.inputs.find((i) => i.address === a)?.value;
+      return typeof v === 'number' ? v : (loads[a] ?? 0);
+    });
+  const moved = (arr: readonly number[]): number => arr.filter((v, i) => v !== [1, 2, 3, 4][i]).length;
+
+  it('Resort: a cap of 0 keeps the reversed arrangement and says no narrowing was performed', async () => {
+    const { result, log, shown } = await runFixed(resortCells, resort, resortFn, 2000, 0);
+    expect(log.map(valuesOf)).toEqual(['none', 'A5=4,A6=3,A7=2,A8=1']);
+    expect(result.broken?.note).toBe('noNarrowing');
+    expect(result.broken?.inputs.map((i) => i.value)).toEqual([4, 3, 2, 1]);
+    expect(shown).toBe(NO_NARROWING_TEXT);
+  });
+
+  it('Resort: a cap of 1 runs out and reports the smallest breaking arrangement it tried', async () => {
+    const { result, log, shown } = await runFixed(resortCells, resort, resortFn, 2000, 1);
+    expect(log).toHaveLength(3);
+    // Judged here from the table: a tried arrangement breaks when A5 is 4; of those, fewest moved.
+    const breaking = log.slice(1).map(arrangement).filter((arr) => arr[0] === 4);
+    const smallest = [...breaking].sort((x, y) => moved(x) - moved(y))[0];
+    expect(result.broken?.note).toBe('capRanOut');
+    expect(result.broken?.inputs.map((i) => i.value)).toEqual(smallest);
+    expect(shown).toBe(CAP_RAN_OUT_TEXT);
+  });
+
+  it('Resort: an unlimited cap reaches the swap of A5 and A8 with no note, in at most 2 narrowing runs', async () => {
+    const { result, log, shown } = await runFixed(resortCells, resort, resortFn, 2000, 1_000_000);
+    expect(result.broken?.note).toBeUndefined();
+    expect(result.broken?.inputs.map((i) => i.value)).toEqual([4, 2, 3, 1]);
+    expect(log.length - 2).toBeLessThanOrEqual(2);
+    expect(shown).toBeNull();
+  });
+
+  // One X (5) and refund amounts 1, 2 and 3. The watched cell answers 999 when the Refund_Cell is
+  // -2 or -3, else 100, so R of 1 holds and R of 2 and 3 break. A budget of 3 sends the Reference
+  // (5, 0, 0) and the required R values 1 and 3 (Requirement 7, criterion 9); R of 3 breaks. The
+  // only smaller untried pair is R of 2, at an X whose Reference is known, so the whole search is
+  // one run, and R of 2 is the smallest breaking pair (Requirement 11, criterion 5).
+  const offsetCells = [fixedNum('A1', 5), fixedNum('B1', 0), fixedNum('C1', 0), { address: 'D1', kind: 'formula', formula: 'A1+B1+C1' } as CellModel];
+  const offsetting: RuleSpec = {
+    kind: 'unchanged',
+    pattern: 'offsettingPair',
+    watched: { sheet: SHEET, address: 'D1' },
+    base: { cell: { sheet: SHEET, address: 'A1' }, probe: { min: 5, max: 5, resolution: 1 } },
+    refund: { sheet: SHEET, address: 'B1' },
+    rebooking: { sheet: SHEET, address: 'C1' },
+    refundAmount: { min: 1, max: 3, resolution: 1 },
+  };
+  const offsetFn: SheetFunction = {
+    rows: [
+      { when: [at1('B1', -2)], then: [{ kind: 'value', value: 999 }] },
+      { when: [at1('B1', -3)], then: [{ kind: 'value', value: 999 }] },
+    ],
+    otherwise: [{ kind: 'value', value: 100 }],
+  };
+  const probeLog = ['none', 'A1=5,B1=0,C1=0', 'A1=5,B1=-1,C1=1', 'A1=5,B1=-3,C1=3'];
+
+  it('Offsetting: a cap of 0 keeps R of 3 and says no narrowing was performed', async () => {
+    const { result, log, shown } = await runFixed(offsetCells, offsetting, offsetFn, 3, 0);
+    expect(log.map(valuesOf)).toEqual(probeLog);
+    expect(result.broken?.note).toBe('noNarrowing');
+    expect(result.broken?.inputs.map((i) => i.value)).toEqual([5, -3, 3]);
+    expect(shown).toBe(NO_NARROWING_TEXT);
+  });
+
+  it('Offsetting: a cap of 1 is enough: one run, R of 2, and no note', async () => {
+    const { result, log, shown } = await runFixed(offsetCells, offsetting, offsetFn, 3, 1);
+    expect(log.map(valuesOf)).toEqual([...probeLog, 'A1=5,B1=-2,C1=2']);
+    expect(result.broken?.note).toBeUndefined();
+    expect(result.broken?.inputs.map((i) => i.value)).toEqual([5, -2, 2]);
+    expect(shown).toBeNull();
+  });
+
+  // The two-run step (a Reference, then the changed run at its X) running out is pinned by hand in
+  // `check.pr60.test.ts`; here an unlimited cap sends the same one run as a cap of 1.
+  it('Offsetting: an unlimited cap sends the same one run and reports R of 2 with no note', async () => {
+    const { result, log, shown } = await runFixed(offsetCells, offsetting, offsetFn, 3, 1_000_000);
+    expect(log.map(valuesOf)).toEqual([...probeLog, 'A1=5,B1=-2,C1=2']);
+    expect(result.broken?.note).toBeUndefined();
+    expect(result.broken?.inputs.map((i) => i.value)).toEqual([5, -2, 2]);
+    expect(shown).toBeNull();
   });
 });

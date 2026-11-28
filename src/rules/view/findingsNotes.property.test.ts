@@ -21,10 +21,11 @@
  * The marker scan includes the bare status words. Two fixed examples, a sheet that answers 0
  * (Holds) and one that answers 1 (the Totals rule is Broken), give two statuses on every seed
  * (should fix 6).
- * Limits: the answers come from a fake port, not the real engine. The independent builder keeps
- * cannot-test rows of one cell in input order, which matches 9.2 only because every generated
- * cannot-test reason is the same type. The Findings_Panel component is
- * not rendered here. Shrinks to the smallest Findings list.
+ * Limits: the answers come from a fake port, not the real engine. The independent builder sorts
+ * the cannot-test rows of one cell by its own copy of the 9.2 order, and the generator draws every
+ * reason type, with names that differ in case (PR #64 follow-up: it used to keep input order, which
+ * matched 9.2 only because every generated reason was the same type). A file of null is not drawn.
+ * The Findings_Panel component is not rendered here. Shrinks to the smallest Findings list.
  */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -37,6 +38,7 @@ import {
   macrosFinding,
   nameConflictFinding,
   pivotTableFinding,
+  type CannotTestReason,
   type CellRef,
   type Finding,
 } from '../../model/findings';
@@ -100,9 +102,28 @@ const arbFunctions: fc.Arbitrary<string[]> = fc.subarray(['VLOOKUP', 'MATCH', 'X
   minLength: 1,
 });
 
+// Every cannot-test reason type, with names and files that differ in case and order, so the order
+// of one cell's rows matters (PR #64 follow-up).
+const arbMarkName: fc.Arbitrary<string> = fc.constantFrom('Rate', 'rate', 'Alpha', 'beta');
+const arbReason: fc.Arbitrary<CannotTestReason> = fc.oneof(
+  fc.constant<CannotTestReason>({ type: 'unparsable' }),
+  fc.constant<CannotTestReason>({ type: 'arrayFormula' }),
+  fc.constant<CannotTestReason>({ type: 'unsupportedFunction', functions: ['WEBSERVICE'] }),
+  arbMarkName.map((name): CannotTestReason => ({ type: 'unsupportedViaName', name, functions: ['WEBSERVICE'] })),
+  fc.constantFrom('Book2.xlsx', 'book1.xlsx', 'Prices.xlsx').map((file): CannotTestReason => ({ type: 'externalFile', file })),
+  arbMarkName.map((name): CannotTestReason => ({ type: 'unusableName', name })),
+  arbMarkName.map((name): CannotTestReason => ({ type: 'circularName', name })),
+  arbMarkName.map((name): CannotTestReason => ({ type: 'unusableViaName', name, unusable: ['Old'] })),
+  fc.constant<CannotTestReason>({ type: 'volatile', functions: ['NOW'] }),
+  arbMarkName.map((name): CannotTestReason => ({ type: 'volatileViaName', name, functions: ['RAND'] })),
+  fc.constant<CannotTestReason>({ type: 'matchEmptyText' }),
+  fc.constant<CannotTestReason>({ type: 'oneCellLookup' }),
+  fc.constant<CannotTestReason>({ type: 'upstream', upstream: { sheet: 'Data', address: 'A1' } }),
+);
+
 const arbFinding: fc.Arbitrary<Finding> = fc.oneof(
   { weight: 4, arbitrary: fc.tuple(arbCell, arbFunctions).map(([c, f]) => lookupWarningFinding(c, '=1', f)) },
-  { weight: 2, arbitrary: arbCell.map((c) => cannotTestFinding(c, '=1', { type: 'unparsable' })) },
+  { weight: 3, arbitrary: fc.tuple(arbCell, arbReason).map(([c, r]) => cannotTestFinding(c, '=1', r)) },
   { weight: 2, arbitrary: arbCell.map((c) => errorValueFinding(c, '=1/0', '#DIV/0!')) },
   { weight: 1, arbitrary: arbCell.map((c) => circularReferenceFinding([{ cell: c, formula: '=A1' }])) },
   { weight: 1, arbitrary: fc.constantFrom(nameConflictFinding('TRUE', null), nameConflictFinding('FALSE', 'Data')) },
@@ -183,6 +204,40 @@ const RESULT_TEXT_MARKERS: readonly string[] = [
 // Spec 1, Requirement 14.4 and the design's FindingsPanel text, written out here.
 const NO_FINDINGS_TEXT = 'No Findings were found. This does not mean any rule has been tested.';
 
+// Spec 1 criterion 9.2, written here from the requirement text, not taken from CANNOT_TEST_RANK: the
+// order of reasons, then A to Z by the defined name or file a mark names, without regard to letter
+// case. Marks that tie keep their input order (Array.prototype.sort is stable).
+const ORDER_9_2: readonly CannotTestReason['type'][] = [
+  'unparsable',
+  'arrayFormula',
+  'unsupportedFunction',
+  'unsupportedViaName',
+  'externalFile',
+  'unusableName',
+  'circularName',
+  'unusableViaName',
+  'volatile',
+  'volatileViaName',
+  'matchEmptyText',
+  'oneCellLookup',
+  'upstream',
+];
+
+function namedKey(r: CannotTestReason): string | null {
+  if ('name' in r) return r.name.toLowerCase();
+  if (r.type === 'externalFile' && r.file !== null) return r.file.toLowerCase();
+  return null;
+}
+
+function order92(a: CannotTestReason, b: CannotTestReason): number {
+  const byType = ORDER_9_2.indexOf(a.type) - ORDER_9_2.indexOf(b.type);
+  if (byType !== 0) return byType;
+  const ka = namedKey(a);
+  const kb = namedKey(b);
+  if (ka === null || kb === null || ka === kb) return 0;
+  return ka < kb ? -1 : 1;
+}
+
 function expectedFindingsView(findings: readonly Finding[]): unknown {
   const cellRow = (f: { cell: CellRef; formula: string; message: string }): unknown => ({
     sheet: f.cell.sheet,
@@ -190,7 +245,7 @@ function expectedFindingsView(findings: readonly Finding[]): unknown {
     formula: f.formula,
     message: f.message,
   });
-  // Cannot-test rows: cells in order of first appearance, rows of one cell together.
+  // Cannot-test rows: cells in order of first appearance, rows of one cell together in 9.2 order.
   const cells: string[] = [];
   for (const f of findings) {
     if (f.kind !== 'cannotTest') continue;
@@ -198,11 +253,10 @@ function expectedFindingsView(findings: readonly Finding[]): unknown {
     if (!cells.includes(key)) cells.push(key);
   }
   const cannotTest = cells.flatMap((key) =>
-    findings.flatMap((f) =>
-      f.kind === 'cannotTest' && `${f.cell.sheet}!${f.cell.address}` === key
-        ? [{ ...(cellRow(f) as object), reason: f.reason }]
-        : [],
-    ),
+    findings
+      .flatMap((f) => (f.kind === 'cannotTest' && `${f.cell.sheet}!${f.cell.address}` === key ? [f] : []))
+      .sort((a, b) => order92(a.reason, b.reason))
+      .map((f) => ({ ...(cellRow(f) as object), reason: f.reason })),
   );
   const groups: Array<{ kind: string; rows: unknown[] }> = [
     { kind: 'cannotTest', rows: cannotTest },

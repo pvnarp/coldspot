@@ -4,7 +4,10 @@
  *
  * Generator: a rule with its workbook (`arbRule`) and a random NumberFormatSource (a default format
  * code from the supported grammar and near misses, plus per-cell overrides for the cells of the
- * workbook).
+ * workbook). One run in three uses a one-sheet workbook whose watched cell falls as its input rises
+ * instead (`arbDirectionBreak`), because every formula in `arbRule`'s workbooks rises with its
+ * inputs, so a Direction rule there always holds and no Broken pair was drawn (PR #64 follow-up).
+ * At least one run must reach the pair branch.
  *
  * Oracle: metamorphic. `checkRule` runs once per rule through the in-process engine port. Then
  * `ruleSentence` and `buildRuleView` are built with `noNumberFormats` and with the random source.
@@ -43,6 +46,9 @@ import { ruleSentence } from '../sentence/ruleSentence';
 import { defaultCheckConfig } from '../types';
 import type { CheckConfig, ExpectedValue, Rule, RuleResult, RuleSpec, Slot } from '../types';
 import { buildRuleView } from './ruleView';
+import { buildCellIndex } from '../cellIndex';
+import type { RuleCase } from '../../testing/arbRules';
+import type { WorkbookModel } from '../../model/workbook';
 
 const RUNS = 100;
 
@@ -62,6 +68,46 @@ const FORMAT_CODES: readonly string[] = [
   '@',
   '',
 ];
+
+/**
+ * A Direction rule over A1 and B1 on one sheet, where B1 falls somewhere as A1 rises over the probe
+ * range, so the rule can break with a pair. The sheet name sometimes needs quoting in a label.
+ */
+const arbDirectionBreak: fc.Arbitrary<RuleCase> = fc
+  .record({
+    sheet: fc.constantFrom('Sheet1', "O'Brien", 'Net 2026'),
+    formula: fc.constantFrom('-A1', '10-A1*2', 'ABS(A1)', '-A1*A1'),
+    min: fc.integer({ min: -10, max: 10 }),
+    span: fc.integer({ min: 1, max: 20 }),
+    resolution: fc.constantFrom(0.5, 1, 2),
+  })
+  .map(({ sheet, formula, min, span, resolution }): RuleCase => {
+    const model: WorkbookModel = {
+      fileName: 'direction-break.xlsx',
+      date1904: false,
+      sheets: [
+        {
+          name: sheet,
+          visibility: 'visible',
+          cells: [
+            { address: 'A1', kind: 'constant', value: { type: 'number', value: min } },
+            { address: 'B1', kind: 'formula', formula },
+          ],
+        },
+      ],
+      names: [],
+      externalLinks: [],
+    };
+    return {
+      model,
+      index: buildCellIndex(model),
+      spec: {
+        kind: 'direction',
+        input: { cell: { sheet, address: 'A1' }, probe: { min, max: min + span, resolution } },
+        watched: { sheet, address: 'B1' },
+      },
+    };
+  });
 
 interface SourceSpec {
   fallback: string | undefined;
@@ -187,9 +233,11 @@ describe('Property 5: Display never changes a result', () => {
       true,
     ]);
     let loaded = 0;
+    // PR #64 follow-up: the pair branch of expectEncodings must run in some of the runs.
+    let pairs = 0;
     await fc.assert(
       fc.asyncProperty(
-        arbRule,
+        fc.oneof({ weight: 2, arbitrary: arbRule }, { weight: 1, arbitrary: arbDirectionBreak }),
         arbSourceSpec,
         fc.integer({ min: 0, max: 40 }),
         async ({ model, index, spec }, sourceSpec, budget) => {
@@ -221,6 +269,7 @@ describe('Property 5: Display never changes a result', () => {
             expect(typeof checked).toBe('object');
             if (typeof checked !== 'object') return;
             const result: RuleResult = checked;
+            if (result.broken?.pair !== undefined) pairs += 1;
             const before = structuredClone(result);
             deepFreeze(result);
 
@@ -271,5 +320,6 @@ describe('Property 5: Display never changes a result', () => {
     );
     expect(loaded).toBeGreaterThan(0);
     expect(loaded).toBe(RUNS);
+    expect(pairs).toBeGreaterThan(0);
   });
 });
