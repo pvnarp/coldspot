@@ -18,6 +18,14 @@ case "$1" in
   status) [ -n "$STUB_DIRTY" ] && echo "?? file.txt"; exit 0 ;;
   rev-list) echo "\${STUB_AHEAD-2}"; exit 0 ;;
   rev-parse) echo "abc1234"; exit 0 ;;
+  log) echo "commit abc1234 Stub subject (IAC-517)"; exit 0 ;;
+  diff) echo "diff --git a/stub b/stub +stub line"; exit 0 ;;
+  show)
+    case "$2" in
+      *tasks.md) echo "  - [ ] 28.1 Stub task _Requirements: 3.1_" ;;
+      *requirements.md) echo "### Requirement 3: Stub requirement" ;;
+    esac
+    exit 0 ;;
   *) exit 99 ;;
 esac
 `;
@@ -219,6 +227,160 @@ describe('kiro-premerge-review.sh runs', () => {
       .trim()
       .split('\n')
       .map((l) => l.split(' ')[0]);
-    for (const v of verbs) expect(['symbolic-ref', 'status', 'rev-list', 'rev-parse']).toContain(v);
+    for (const v of verbs) expect(['symbolic-ref', 'status', 'rev-list', 'rev-parse', 'log', 'diff', 'show']).toContain(v);
+  });
+});
+
+// Review fix (IAC-517, owner decision 2026-11-28): the first real run reviewed nothing, because
+// the workspace guard blocks host git for every agent and headless Kiro refuses file reads
+// without a trust flag. The script now reads the log, the diff and the cited spec text itself
+// and puts them in the prompts, and passes no trust flag. These stand-ins give multi-line git
+// output and spec files, and save each prompt whole.
+describe('kiro-premerge-review.sh puts the reviewer inputs in the prompts', () => {
+  const SPEC_GIT_STUB = `#!/bin/bash
+echo "$*" >> "$STUB_DIR/git.log"
+case "$1" in
+  symbolic-ref) echo "kiro-feature/x"; exit 0 ;;
+  status) exit 0 ;;
+  rev-list) echo 2; exit 0 ;;
+  rev-parse) echo "abc1234"; exit 0 ;;
+  log) [ "$STUB_GIT_FAIL" = log ] && exit 5; printf 'commit abc1234\\nAuthor: Stub <stub@example.invalid>\\n\\nStub subject (IAC-517)\\n'; exit 0 ;;
+  diff)
+    [ "$STUB_GIT_FAIL" = diff ] && exit 5
+    if [ -n "$STUB_DIFF_BYTES" ]; then head -c "$STUB_DIFF_BYTES" /dev/zero | tr '\\0' x; echo; exit 0; fi
+    printf 'diff --git a/x.ts b/x.ts\\n+first added line\\n+second added line\\n'; exit 0 ;;
+  show)
+    [ "$STUB_GIT_FAIL" = show ] && exit 128
+    case "$2" in
+      HEAD:.kiro/specs/rules-check/tasks.md) cat "$STUB_DIR/tasks.md" ;;
+      HEAD:.kiro/specs/rules-check/requirements.md) cat "$STUB_DIR/requirements.md" ;;
+      *) exit 128 ;;
+    esac
+    exit 0 ;;
+  *) exit 99 ;;
+esac
+`;
+
+  const PROMPT_STUB = `#!/bin/bash
+n=$(ls "$STUB_DIR" | grep -c '^prompt-')
+printf '%s' "\${@: -1}" > "$STUB_DIR/prompt-$n.txt"
+printf '%s\\n' "\${@:1:$#-1}" > "$STUB_DIR/args-$n.txt"
+printf 'findings\\nVERDICT: PASS\\n'
+`;
+
+  const TASKS = [
+    '# Implementation Plan',
+    '- [x] 28. Browser checks',
+    '  - [x] 28.1 Observe requests in the browser',
+    '    - First detail of 28.1',
+    '    - _Requirements: 3.1, 20.2_',
+    '  - [ ] 28.2 Another task',
+    '    - Detail of 28.2 only',
+    '    - _Requirements: 4.1_',
+    '',
+  ].join('\n');
+
+  const REQUIREMENTS = [
+    '# Requirements Document',
+    '## Requirements',
+    '### Requirement 3: Rules for the loaded workbook',
+    '#### Acceptance Criteria',
+    '1. Criterion three point one.',
+    '### Requirement 4: Validate a binding',
+    '#### Acceptance Criteria',
+    '1. Criterion four point one.',
+    '### Requirement 20: Data stays in the browser',
+    '#### Acceptance Criteria',
+    '2. Criterion twenty point two.',
+    '## Appendix',
+    'Appendix text.',
+    '',
+  ].join('\n');
+
+  beforeEach(() => {
+    const bin = join(dir, 'bin');
+    writeFileSync(join(bin, 'git'), SPEC_GIT_STUB);
+    writeFileSync(join(bin, 'kiro-cli'), PROMPT_STUB);
+    writeFileSync(join(dir, 'tasks.md'), TASKS);
+    writeFileSync(join(dir, 'requirements.md'), REQUIREMENTS);
+  });
+
+  const prompt = (n: number): string => readFileSync(join(dir, `prompt-${n}.txt`), 'utf8');
+  const args = (n: number): string => readFileSync(join(dir, `args-${n}.txt`), 'utf8');
+  const gitLog = (): string => readFileSync(join(dir, 'git.log'), 'utf8');
+  const noKiroCall = (): void => expect(existsSync(join(dir, 'prompt-0.txt'))).toBe(false);
+
+  it('gives both passes the full commit log and diff, and tells the reviewer not to run git or read files', () => {
+    const r = run(['IAC-517']);
+    expect(r.code).toBe(0);
+    for (const n of [0, 1]) {
+      const p = prompt(n);
+      expect(p).toContain('Author: Stub <stub@example.invalid>\n\nStub subject (IAC-517)');
+      expect(p).toContain('+first added line\n+second added line');
+      expect(p).toContain('Do not run git or any other command, and do not read files');
+      expect(p).toMatch(/VERDICT: NEEDS_CHANGES`, with nothing after it\.$/);
+    }
+    expect(gitLog()).toContain('log ');
+    expect(gitLog()).toMatch(/^diff .*main\.\.\.HEAD$/m);
+    expect(gitLog()).not.toMatch(/^show /m);
+  });
+
+  it('passes no trust flag at all', () => {
+    run(['IAC-517', 'rules-check 28.1']);
+    for (const n of [0, 1]) {
+      expect(args(n)).toBe('chat\n--v3\n--no-interactive\n--agent\nreviewer\n');
+    }
+  });
+
+  it('puts the committed task entry and only the requirements it cites in the requirements pass', () => {
+    const r = run(['IAC-517', 'rules-check 28.1']);
+    expect(r.code).toBe(0);
+    const p = prompt(0);
+    expect(p).toContain('  - [x] 28.1 Observe requests in the browser\n    - First detail of 28.1\n    - _Requirements: 3.1, 20.2_');
+    expect(p).not.toContain('28.2');
+    expect(p).toContain('### Requirement 3: Rules for the loaded workbook\n#### Acceptance Criteria\n1. Criterion three point one.');
+    expect(p).toContain('### Requirement 20: Data stays in the browser\n#### Acceptance Criteria\n2. Criterion twenty point two.');
+    expect(p).not.toContain('Requirement 4');
+    expect(p).not.toContain('Appendix text');
+    expect(gitLog()).toContain('show HEAD:.kiro/specs/rules-check/tasks.md');
+    expect(gitLog()).toContain('show HEAD:.kiro/specs/rules-check/requirements.md');
+  });
+
+  it('includes a parent task with its subtasks', () => {
+    run(['IAC-517', 'rules-check 28']);
+    const p = prompt(0);
+    expect(p).toContain('- [x] 28. Browser checks');
+    expect(p).toContain('28.2 Another task');
+    expect(p).toContain('Requirement 4: Validate a binding');
+  });
+
+  it('refuses a spec task that is not in the committed tasks.md (exit 2, no kiro-cli call)', () => {
+    const r = run(['IAC-517', 'rules-check 99.9']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('99.9');
+    noKiroCall();
+  });
+
+  it('refuses a malformed spec task or a spec folder with no committed tasks.md', () => {
+    for (const task of ['../etc 1.1', 'rules-check', 'rules-check 28.x', 'other-spec 1.1']) {
+      const r = run(['IAC-517', task]);
+      expect(r.code, task).toBe(2);
+    }
+    noKiroCall();
+  });
+
+  it('refuses when git log, git diff or git show fails', () => {
+    for (const fail of ['log', 'diff', 'show']) {
+      const r = run(['IAC-517', 'rules-check 28.1'], { STUB_GIT_FAIL: fail });
+      expect(r.code, fail).toBe(2);
+    }
+    noKiroCall();
+  });
+
+  it('refuses a prompt over 262144 bytes and names its size', () => {
+    const r = run(['IAC-517'], { STUB_DIFF_BYTES: '300000' });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toMatch(/too large .*\d+ bytes.*262144/);
+    noKiroCall();
   });
 });
