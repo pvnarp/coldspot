@@ -17,8 +17,9 @@
 #   0  both verdicts are exactly `VERDICT: PASS`
 #   1  at least one verdict is `VERDICT: NEEDS_CHANGES`
 #   2  refused: bad arguments or Linear id, on main or detached HEAD, uncommitted or untracked
-#      changes, kiro-cli not on PATH, no commits ahead of main, a spec task not in the committed
-#      tasks.md, a git read that failed, or a prompt over 262144 bytes
+#      changes, kiro-cli not on PATH, no commits ahead of main, a branch name with characters
+#      other than letters, digits and . _ / -, a spec task not in the committed tasks.md, a git
+#      read that failed, main or HEAD moving during the reads, or a prompt over 262144 bytes
 #   3  the report folder cannot be created or resolves inside the repository but outside local/,
 #      a session failed, a last non-blank line is not a verdict, or a report could not be saved
 #      (the message names the pass)
@@ -28,10 +29,11 @@
 #   runs and which is not an agent, reads `git log main..HEAD`, `git diff main...HEAD` and, for a
 #   spec task, the task's entry and the whole requirements it cites (from the committed HEAD),
 #   and puts them in the prompts, between markers that carry a random code for each run. The
-#   requirements pass is asked to grade only the cited criteria. Citations may be
-#   `_Requirements: ..._` or `**Validates: Requirements ...**`; a cited item that is not a
-#   requirement number, such as a design section, is named in the prompt and on stderr but not
-#   extracted. It passes no trust flag. The reviewer agent declares read and shell tools, but
+#   requirements pass also gets the parent task's own lines, and is asked to grade only the cited
+#   criteria. Citations may be `_Requirements: ..._` or `**Validates: Requirements ...**`. A
+#   cited item that is not a requirement number, such as a design section, or a cited criterion
+#   missing from requirements.md, goes on stderr and into a marked block, not into the
+#   instructions. A citation in prose only is not found; the prompt says no citation line was. It passes no trust flag. The reviewer agent declares read and shell tools, but
 #   headless Kiro refuses a tool call that is not trusted; in the run on 2026-11-27 the reviewer
 #   called no tool.
 #

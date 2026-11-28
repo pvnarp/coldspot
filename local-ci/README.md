@@ -4,7 +4,7 @@ Before the gate and the merge, run the Kiro pre-merge review (spends Kiro credit
 
     bash scripts/kiro-premerge-review.sh IAC-123 "rules-check 28.1"
 
-It puts the commit log, the diff and the cited spec text in each prompt, and refuses a prompt over 256 KiB (262144 bytes) rather than cut it. Prompts of about 51 KB worked on 2026-11-27; larger ones were not tried. A branch over the limit needs splitting, or a review by hand.
+It puts the commit log and the diff in both prompts, and the cited spec text in the requirements prompt, and refuses a prompt over 256 KiB (262144 bytes) rather than cut it. Prompts of about 51 KB worked on 2026-11-27; larger ones were not tried. A branch over the limit needs splitting, or a review by hand.
 
 Run before every merge to main, from the repo root, on a clean tree:
 
