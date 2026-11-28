@@ -3,12 +3,13 @@
   "hooks": [
     {
       "name": "No tasks on main",
-      "trigger": "PreTaskExec",
+      "trigger": "PreToolUse",
       "action": {
         "type": "command",
         "command": "bash .kiro/hooks/scripts/block-main.sh"
       },
-      "description": "Tells the agent to stop when a spec task starts on main or a detached head",
+      "description": "Blocks Kiro's file writes while HEAD is main or a detached head",
+      "matcher": "write",
       "enabled": true
     }
   ]
