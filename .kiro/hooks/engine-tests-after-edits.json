@@ -10,6 +10,7 @@
       },
       "description": "Runs the engine tests when a write touches src/engine",
       "matcher": "write",
+      "timeout": 180,
       "enabled": true
     }
   ]
