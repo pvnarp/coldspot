@@ -533,10 +533,17 @@ printf 'findings\\nVERDICT: PASS\\n'
   });
 
   it('exits 3 for a report folder inside the repository but outside local/', () => {
-    const r = run(['IAC-517'], { KIRO_REVIEW_DIR: resolve(__dirname) });
-    expect(r.code).toBe(3);
-    expect(r.stderr).toContain('outside local/');
-    noKiroCall();
+    // A throwaway folder inside the repository, removed even if the script writes into it.
+    const inRepo = mkdtempSync(join(__dirname, '.premerge-test-'));
+    try {
+      const r = run(['IAC-517'], { KIRO_REVIEW_DIR: inRepo });
+      expect(r.code).toBe(3);
+      expect(r.stderr).toContain('outside local/');
+      expect(readdirSync(inRepo)).toEqual([]);
+      noKiroCall();
+    } finally {
+      rmSync(inRepo, { recursive: true, force: true });
+    }
   });
 
   it('refuses when main or HEAD moves while the script reads them', () => {
