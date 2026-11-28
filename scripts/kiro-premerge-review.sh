@@ -17,10 +17,11 @@
 # Exit codes (a verdict is the last non-blank line of a pass's output):
 #   0  both verdicts are exactly `VERDICT: PASS`
 #   1  at least one verdict is `VERDICT: NEEDS_CHANGES`
-#   2  refused: bad arguments or Linear id, on main or detached HEAD, uncommitted or untracked
-#      changes, kiro-cli not on PATH, no commits ahead of main, a branch name with characters
-#      other than letters, digits and . _ / -, a spec task not in the committed tasks.md, a git
-#      read that failed, main or HEAD moving during the reads, or a prompt over 262144 bytes
+#   2  refused: bad arguments or Linear id, not run from the repository root, on main or
+#      detached HEAD, uncommitted or untracked changes, kiro-cli not on PATH, no commits ahead
+#      of main, a branch name with characters other than letters, digits and . _ / -, a spec
+#      task not in the committed tasks.md, a git read that failed, main or HEAD moving during
+#      the reads, or a prompt over 262144 bytes
 #   3  the report folder cannot be created or is inside the repository but outside local/,
 #      a session failed, a last non-blank line is not a verdict, or a report could not be saved
 #      (the message names the pass)
@@ -67,6 +68,9 @@ case ${linear_id#IAC-} in
   *[!0-9]*) die "Linear id '$linear_id' does not look like IAC-123" ;;
 esac
 
+# The report folder and the repository check below are relative to the current folder.
+[ -e .git ] || die 'run this from the repository root (the folder that holds .git)'
+
 branch=$(git symbolic-ref --short -q HEAD) || die 'HEAD is detached; check out the branch to review'
 [ -n "$branch" ] || die 'HEAD is detached; check out the branch to review'
 [ "$branch" != main ] || die 'the current branch is main; check out the branch to review'
@@ -105,10 +109,15 @@ place_of() {
   echo outside
 }
 out_dir=${KIRO_REVIEW_DIR:-local/reviews}
+# Before creating anything, check the nearest folder that exists. A missing local/ folder
+# directly under the repository root, as in a fresh clone, is allowed.
 existing=$out_dir
-while [ ! -d "$existing" ]; do existing=$(dirname "$existing"); done
+child=''
+while [ ! -d "$existing" ]; do child=$(basename "$existing"); existing=$(dirname "$existing"); done
 place=$(place_of "$existing") || die "cannot use the report folder $out_dir" 3
-[ "$place" != repo ] || die "the report folder $out_dir is inside the repository but outside local/" 3
+if [ "$place" = repo ] && ! { [ "$existing" -ef "$repo_root" ] && [ "$child" = local ]; }; then
+  die "the report folder $out_dir is inside the repository but outside local/" 3
+fi
 mkdir -p "$out_dir" || die "cannot create the report folder $out_dir" 3
 out_real=$(cd "$out_dir" && /bin/pwd -P) || die "cannot use the report folder $out_dir" 3
 place=$(place_of "$out_real") || die "cannot use the report folder $out_dir" 3

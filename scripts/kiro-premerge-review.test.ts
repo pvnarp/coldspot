@@ -621,4 +621,36 @@ printf 'findings\\nVERDICT: PASS\\n'
     expect(readdirSync(outDir)).toEqual(['kiro-feature-x-abc1234-requirements.md']);
     expect(r.stderr).toContain('no report was saved');
   });
+  // Kiro pre-merge review of PR #75 on 2141b87.
+  function runIn(cwd: string, env: Record<string, string> = {}) {
+    const result = spawnSync('bash', [SCRIPT, 'IAC-517'], {
+      cwd,
+      encoding: 'utf8',
+      env: { PATH: `${join(dir, 'bin')}:${process.env.PATH ?? ''}`, HOME: dir, TMPDIR: dir, STUB_DIR: dir, KIRO_REVIEW_DIR: '', ...env },
+    });
+    return { code: result.status, stdout: result.stdout, stderr: result.stderr };
+  }
+
+  it('creates the default local/reviews folder in a fresh clone with no local/ folder', () => {
+    const repo = join(dir, 'repo');
+    mkdirSync(join(repo, '.git'), { recursive: true });
+    const r = runIn(repo);
+    expect(r.stderr).toBe('');
+    expect(r.code).toBe(0);
+    expect(readdirSync(join(repo, 'local', 'reviews')).sort()).toEqual([
+      'kiro-feature-x-abc1234-requirements.md',
+      'kiro-feature-x-abc1234-review.md',
+    ]);
+  });
+
+  it('refuses to run outside the repository root (exit 2, no kiro-cli call)', () => {
+    const sub = join(dir, 'repo', 'sub');
+    mkdirSync(join(dir, 'repo', '.git'), { recursive: true });
+    mkdirSync(sub);
+    const r = runIn(sub);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('repository root');
+    expect(existsSync(join(sub, 'local'))).toBe(false);
+    noKiroCall();
+  });
 });
