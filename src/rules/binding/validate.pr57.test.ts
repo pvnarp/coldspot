@@ -56,8 +56,10 @@ describe('PR #57 review round 1, blocking 1: every shared part of an entry is na
   });
 
   it('names the whole entry when one earlier item covers it, beside the other parts', () => {
-    // The first entry is A1, inside A1:A2, so the last entry also meets a smaller shared part (A1);
-    // the whole match names it once, with no A1 beside it (PR #57 follow-up: B1 lay outside A1:A2).
+    // The first entry is A1, inside A1:A2, so the last entry also meets a smaller shared part (A1).
+    // Row 3 is the second entry repeating A1. The last entry repeats the second entry whole, so it
+    // is named once (row 4), with no separate A1 row of its own (PR #57 follow-up: B1 lay outside
+    // A1:A2, so no smaller part sat beside the whole match).
     expect(shown(validateBinding(bounds([gone('A1'), gone('A1:A2'), gone('A1:A2')]), index))).toEqual([
       ['inputs', 'Gone!A1', ['unknown_sheet']],
       ['inputs', 'Gone!A1:A2', ['unknown_sheet']],
