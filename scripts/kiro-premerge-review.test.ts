@@ -621,9 +621,17 @@ printf 'findings\\nVERDICT: PASS\\n'
     expect(readdirSync(outDir)).toEqual(['kiro-feature-x-abc1234-requirements.md']);
     expect(r.stderr).toContain('no report was saved');
   });
-  // Kiro pre-merge review of PR #75 on 2141b87.
-  function runIn(cwd: string, env: Record<string, string> = {}) {
-    const result = spawnSync('bash', [SCRIPT, 'IAC-517'], {
+  // Kiro pre-merge review of PR #75 on 2141b87. Each test copies the script into a stand-in
+  // repository, because the script works from the repository that holds it.
+  function fakeRepo(): string {
+    const repo = join(dir, 'repo');
+    mkdirSync(join(repo, 'scripts'), { recursive: true });
+    writeFileSync(join(repo, 'scripts', 'kiro-premerge-review.sh'), readFileSync(SCRIPT));
+    return repo;
+  }
+
+  function runIn(repo: string, cwd: string, env: Record<string, string> = {}) {
+    const result = spawnSync('bash', [join(repo, 'scripts', 'kiro-premerge-review.sh'), 'IAC-517'], {
       cwd,
       encoding: 'utf8',
       env: { PATH: `${join(dir, 'bin')}:${process.env.PATH ?? ''}`, HOME: dir, TMPDIR: dir, STUB_DIR: dir, KIRO_REVIEW_DIR: '', ...env },
@@ -631,26 +639,30 @@ printf 'findings\\nVERDICT: PASS\\n'
     return { code: result.status, stdout: result.stdout, stderr: result.stderr };
   }
 
+  const PAIR = ['kiro-feature-x-abc1234-requirements.md', 'kiro-feature-x-abc1234-review.md'];
+
   it('creates the default local/reviews folder in a fresh clone with no local/ folder', () => {
-    const repo = join(dir, 'repo');
-    mkdirSync(join(repo, '.git'), { recursive: true });
-    const r = runIn(repo);
+    const repo = fakeRepo();
+    const r = runIn(repo, repo);
     expect(r.stderr).toBe('');
     expect(r.code).toBe(0);
-    expect(readdirSync(join(repo, 'local', 'reviews')).sort()).toEqual([
-      'kiro-feature-x-abc1234-requirements.md',
-      'kiro-feature-x-abc1234-review.md',
-    ]);
+    expect(readdirSync(join(repo, 'local', 'reviews')).sort()).toEqual(PAIR);
   });
 
-  it('refuses to run outside the repository root (exit 2, no kiro-cli call)', () => {
-    const sub = join(dir, 'repo', 'sub');
-    mkdirSync(join(dir, 'repo', '.git'), { recursive: true });
+  it('works from a subfolder, with the default reports under the repository root', () => {
+    const repo = fakeRepo();
+    const sub = join(repo, 'sub');
     mkdirSync(sub);
-    const r = runIn(sub);
-    expect(r.code).toBe(2);
-    expect(r.stderr).toContain('repository root');
+    const r = runIn(repo, sub);
+    expect(r.code).toBe(0);
+    expect(readdirSync(join(repo, 'local', 'reviews')).sort()).toEqual(PAIR);
     expect(existsSync(join(sub, 'local'))).toBe(false);
-    noKiroCall();
+  });
+
+  it('takes a relative KIRO_REVIEW_DIR from the folder it was run from', () => {
+    const repo = fakeRepo();
+    const r = runIn(repo, dir, { KIRO_REVIEW_DIR: 'rel-reviews' });
+    expect(r.code).toBe(0);
+    expect(readdirSync(join(dir, 'rel-reviews')).sort()).toEqual(PAIR);
   });
 });

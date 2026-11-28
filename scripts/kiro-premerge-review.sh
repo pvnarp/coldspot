@@ -4,7 +4,7 @@
 # Purpose: before the gate and the merge, run two headless Kiro CLI sessions with the read-only
 #   `reviewer` agent on the committed branch: a requirements analysis and a branch review.
 #
-# Usage (owner, on the Mac, from the repo root):
+# Usage (owner, on the Mac, from any folder in the repo; the script works from the repo root):
 #   bash scripts/kiro-premerge-review.sh <LINEAR-ID> [spec task]
 #   bash scripts/kiro-premerge-review.sh IAC-520 "rules-check 28.1"
 #
@@ -17,8 +17,8 @@
 # Exit codes (a verdict is the last non-blank line of a pass's output):
 #   0  both verdicts are exactly `VERDICT: PASS`
 #   1  at least one verdict is `VERDICT: NEEDS_CHANGES`
-#   2  refused: bad arguments or Linear id, not run from the repository root, on main or
-#      detached HEAD, uncommitted or untracked changes, kiro-cli not on PATH, no commits ahead
+#   2  refused: bad arguments or Linear id, on main or detached HEAD, uncommitted or untracked
+#      changes, kiro-cli not on PATH, no commits ahead
 #      of main, a branch name with characters other than letters, digits and . _ / -, a spec
 #      task not in the committed tasks.md, a git read that failed, main or HEAD moving during
 #      the reads, or a prompt over 262144 bytes
@@ -68,8 +68,11 @@ case ${linear_id#IAC-} in
   *[!0-9]*) die "Linear id '$linear_id' does not look like IAC-123" ;;
 esac
 
-# The report folder and the repository check below are relative to the current folder.
-[ -e .git ] || die 'run this from the repository root (the folder that holds .git)'
+# Work from the repository root, the folder above this script's scripts/ folder, so the script
+# can be run from any folder in the repository. A relative KIRO_REVIEW_DIR is still taken from
+# the folder it was run from.
+caller=$(pwd)
+cd "$(dirname "$0")/.." || die 'cannot change to the repository root'
 
 branch=$(git symbolic-ref --short -q HEAD) || die 'HEAD is detached; check out the branch to review'
 [ -n "$branch" ] || die 'HEAD is detached; check out the branch to review'
@@ -109,6 +112,10 @@ place_of() {
   echo outside
 }
 out_dir=${KIRO_REVIEW_DIR:-local/reviews}
+case $out_dir in
+  /*) ;;
+  *) [ -n "${KIRO_REVIEW_DIR:-}" ] && out_dir="$caller/$out_dir" ;;
+esac
 # Before creating anything, check the nearest folder that exists. A missing local/ folder
 # directly under the repository root, as in a fresh clone, is allowed.
 existing=$out_dir
