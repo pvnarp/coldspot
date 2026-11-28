@@ -726,7 +726,7 @@ class EffectivePort implements ScenarioPort {
   run(request: ScenarioRequest): Promise<PortResult> {
     const copy = structuredClone(request);
     this.log.push(copy);
-    const assigned = new Map(copy.inputs.map((i) => [`${i.sheet.toLowerCase()}!${i.address}`, i.value] as const));
+    const assigned = new Map<string, ScalarValue>(copy.inputs.map((i) => [`${i.sheet.toLowerCase()}!${i.address}`, i.value]));
     const state = JSON.stringify(this.loads.map(([key, load]) => (assigned.has(key) ? assigned.get(key) : load)));
     let h = this.salt;
     for (const ch of state) h = (h * 31 + ch.charCodeAt(0)) % 1_000_003;
