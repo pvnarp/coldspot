@@ -840,18 +840,23 @@ describe('Property 29: Stale results are never shown (PR #64 review round 1, blo
         const key = {};
         const store = freshStore(key);
         const h = startHarness(store, key, { fn, engineFailAt: failAt }, ready());
+        // The rules as they stood when the Check started, so a dropped entry fails (PR #78 review,
+        // should fix 2).
+        const before = store.state.rules.map((e) => ({ id: e.rule.id, revision: e.rule.revision }));
+        expect(before).toHaveLength(SPECS.length);
         const end = await h.pending;
 
         expect(end).toBe('engineFailed');
         expect(h.port.log).toHaveLength(failAt);
         expect(store.state.check).toBeNull();
         expectInvariants(store.state);
-        store.state.rules.forEach((e, i) => {
-          // A rule that finished before the failing run keeps the result it had without the fault;
-          // the failing rule and the rules after it report nothing.
+        expect(store.state.rules.map((e) => ({ id: e.rule.id, revision: e.rule.revision }))).toStrictEqual(before);
+        before.forEach(({ id, revision }, i) => {
+          // A rule that finished before the failing run holds with 5 tried; the failing rule and the
+          // rules after it report nothing.
           const done = (boundaries[i] ?? Infinity) < failAt;
-          const holds: RuleResult = { ruleId: e.rule.id, revision: e.rule.revision, status: 'holds', scenariosTried: RUNS_PER_RULE };
-          expect(e.result).toStrictEqual(done ? holds : null);
+          const holds: RuleResult = { ruleId: id, revision, status: 'holds', scenariosTried: RUNS_PER_RULE };
+          expect(store.state.rules[i]?.result).toStrictEqual(done ? holds : null);
         });
         expect(store.state.rules[0]?.result?.status).toBe('holds');
         // The app answers an engine failure by dropping the workbook (Requirement 15, criteria 4
