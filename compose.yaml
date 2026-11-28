@@ -28,7 +28,8 @@ services:
       - "127.0.0.1:5173:5173"
   # Playwright MCP server for Kiro (.kiro/settings/mcp.json runs `docker compose run --rm -T mcp`).
   # No network: the browser and the server reach only this container's own loopback, redirects
-  # included. Fetch the pinned package once per machine with `docker compose run --rm mcp-fetch`.
+  # included. Fetch the pinned package with `docker compose run --rm mcp-fetch`, once and
+  # again whenever the mcp_npm volume is new.
   mcp:
     extends:
       service: dev

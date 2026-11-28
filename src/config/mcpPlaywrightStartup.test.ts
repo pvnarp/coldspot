@@ -61,6 +61,12 @@ describe('compose.yaml mcp services', () => {
     );
   });
 
+  // Round 3: the fetch is per volume, not per machine.
+  it('describes the fetch as once per volume', () => {
+    expect(composeText).not.toMatch(/once per machine/);
+    expect(composeText).toMatch(/again whenever the mcp_npm volume is new/);
+  });
+
   it('keeps both services out of a plain docker compose up', () => {
     expect(serviceBlock('mcp')).toMatch(/^ {4}profiles: \["mcp"\]$/m);
     expect(serviceBlock('mcp-fetch')).toMatch(/^ {4}profiles: \["mcp"\]$/m);
@@ -110,6 +116,14 @@ describe('ghost-check skill', () => {
     expect(skillText).toMatch(/only if an error message names it/);
     expect(skillText).not.toMatch(/can reach no other origin/);
     expect(skillText).toMatch(/no network/);
+  });
+
+  // Round 3: a tool that does not answer is not proof the server closed. Report the last tool
+  // error, and say the server closed only when the client reports a disconnect.
+  it('reports the last tool error and keeps "closed" for an explicit disconnect', () => {
+    expect(skillText).toMatch(/report the last tool error as shown/);
+    expect(skillText).toMatch(/only if the error says the MCP server disconnected or closed/);
+    expect(skillText).not.toMatch(/If the browser tools stop answering, report that the MCP server has closed/);
   });
 
   it('reports a sample with no rules, and a held rule, as shown', () => {
