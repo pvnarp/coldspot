@@ -79,3 +79,46 @@ The tool call was `load_resource` with `{"id": "plugin::coldspot-ghost-check::sk
 - I did not check the pay cell or input cells in the workbook itself, only what the panel showed.
 - The retry step was not exercised, because the page loaded on the first navigation. This run does not show that the retry step works.
 - One click failed on a stale ref (tool call 11). I did not retry it blindly: I took a fresh snapshot, then clicked again.
+
+## Delayed start run
+
+Why the build was delayed: this run tested the skill's retry step, which the earlier run did not use. For this run only, Claude Code added an uncommitted `compose.override.yaml` that makes the `mcp` service wait 25 seconds before the app build, so the app was not up at the first navigation. This was a temporary override, not the committed setup. Claude Code removes it after the run. I did not see the override file and did not read anything under `powers/`. I know about the delay from the task description only.
+
+Skill loading: `load_resource` with id `plugin::coldspot-ghost-check::skill::ghost-check`. It succeeded. Then I loaded `browser_click`, `browser_snapshot`, `browser_navigate` and `browser_wait_for` and made the first navigation right after, with no wait.
+
+Navigate attempts and waits, in order (the tool gave no clock time; the snapshot file names carry UTC times, 05:05:12 to 05:05:28 on 2026-11-28):
+
+1. `browser_navigate` to `http://127.0.0.1:4173/`. Error: `MCP tool error: ### Error` then `Error: browserBackend.callTool: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:4173/`.
+2. `browser_wait_for` with time 5. Result: "Waited for 5 seconds".
+3. `browser_navigate`. Same error, `net::ERR_CONNECTION_REFUSED at http://127.0.0.1:4173/`.
+4. `browser_wait_for` with time 5. Result: "Waited for 5 seconds".
+5. `browser_navigate`. Same error, `net::ERR_CONNECTION_REFUSED at http://127.0.0.1:4173/`.
+6. `browser_wait_for` with time 5. Result: "Waited for 5 seconds".
+7. `browser_navigate`. Result: `await page.goto('http://127.0.0.1:4173/');` with "Page URL: http://127.0.0.1:4173/" and "Page Title: Coldspot". It succeeded.
+
+That is four navigate attempts (three refused, the fourth loaded) and three `browser_wait_for` calls of 5 seconds each, 15 seconds of waiting in total. The snapshot file names in the wait results were stamped 05-05-12, 05-05-19 and 05-05-26, and the successful navigation 05-05-28.
+
+Result for the AI-built commission sheet, as the page showed it after pressing "AI-built commission sheet" and then "Check rules". The summary heading was `commission-ai-built.xlsx` with "Tracker: 189 formula cells".
+
+- Rule: "Tracker!M21 should stay the same when Tracker!B20 refunds an amount and Tracker!B21 rebooks the same amount, with Tracker!B19 as the base."
+- Status: "Broken"
+- Pay cell: "Tracker!M21"
+- Inputs: "Tracker!B19 set to 10,000,000.00", "Tracker!B20 set to -5,000,000.00", "Tracker!B21 set to 5,000,000.00"
+- Two values: "6,701.925706" and "10,052.888559". The snapshot shows them as two bare paragraphs with no label. I read them as expected then actual, in the skill's order.
+- Note shown: "This is the smallest breaking input Coldspot found among the scenarios and the range it tried. It is not a proof that nothing smaller breaks."
+
+The first snapshot after pressing "Check rules" already showed the result, so I did not wait for a running state.
+
+Did I follow the retry instruction as written: yes. Step 1 says to call `browser_wait_for` with a time of 5 seconds and navigate again, up to 12 times, and to report the last error if it still fails. I waited 5 seconds after each refused navigation and navigated again, and the fourth attempt succeeded, well under the limit of 12. I did not stop early and did not add waits beyond the instruction.
+
+What was unclear in the instruction:
+- "Up to 12 times" can mean 12 retries after the first attempt (13 navigations) or 12 navigations in total. This run did not need to decide.
+- The skill says the first navigation "can fail". It does not say whether a failed navigation tool error counts as a "browser tool error" that the same step says to report without retrying. I read the `net::ERR_CONNECTION_REFUSED` case as covered by the retry rule, since the step names it. A different error would have been reported and not retried.
+- The tool gave no wall clock time, so I could not confirm the delay was about 25 seconds. The 15 seconds of waiting plus call overhead is shorter than that, so the server probably came up for a reason other than the wait alone, or the delay began earlier than my first call. I did not look into it.
+
+Limits:
+- One run, one browser (Chromium through the playwright MCP server, which I did not observe directly).
+- A deliberate delay of about 25 seconds from a temporary override that I did not see. The measured evidence is only the three refused navigations, the 5-second waits and the snapshot file name times.
+- This run covers the refused-connection retry path only, for the AI-built sample. It did not repeat the correct commission sample.
+- The smallest breaking input is the smallest found among the scenarios tried, not a proof.
+- The two values were read by position, not by label.
