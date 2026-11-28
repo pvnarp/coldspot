@@ -2044,7 +2044,8 @@ expect_in "guard-ai-eval: the prompt holds the leading = rule" "$ev_prompt" 'A w
 expect_in "guard-ai-eval: the prompt holds the NAME= rule" "$ev_prompt" 'unquoted NAME= or NAME+='
 expect_in "guard-ai-eval: the prompt names the \\x7f encoding" "$ev_prompt" 'a literal DEL (U+007F) \x7f'
 
-# block-main: a fake git folder with a HEAD file.
+# block-main: a fake git folder with a HEAD file. A block exits 2: a real Kiro 3.7.1 run on
+# 2026-11-28 showed that a Pre Tool Use hook exiting 1 does not stop the write, and exit 2 does.
 head_case() {
   local name="$1" want="$2" content="$3" d rc
   d=$(mktemp -d "$tmp/git.XXXXXX")
@@ -2054,8 +2055,8 @@ head_case() {
   check "block-main: $name" "$want" "$rc"
 }
 
-head_case "main is blocked" 1 "ref: refs/heads/main"
-head_case "detached head is blocked" 1 "0123456789abcdef0123456789abcdef01234567"
+head_case "main is blocked" 2 "ref: refs/heads/main"
+head_case "detached head is blocked" 2 "0123456789abcdef0123456789abcdef01234567"
 head_case "feature branch is allowed" 0 "ref: refs/heads/iac-514-engine-wrapper"
 
 # engine-tests: a project with package.json and an engine file but no test files.
@@ -2101,7 +2102,7 @@ write_event='{"hook_event_name":"PreToolUse","tool_name":"fs_write","tool_input"
 bm_dir=$(mktemp -d "$tmp/git.XXXXXX")
 echo "ref: refs/heads/main" > "$bm_dir/HEAD"
 bm_err=$(printf '%s' "$write_event" | COLDSPOT_GIT_DIR="$bm_dir" bash "$hooks/block-main.sh" 2>&1 >/dev/null)
-check "block-main: a write on main is blocked" 1 "$?"
+check "block-main: a write on main is blocked" 2 "$?"
 case "$bm_err" in *write*) r=0 ;; *) r=1 ;; esac
 check "block-main: the message says the write is blocked" 0 "$r"
 case "$bm_err" in *"feature branch"*) r=0 ;; *) r=1 ;; esac
@@ -2110,7 +2111,7 @@ case "$bm_err" in *"spec task"*) r=1 ;; *) r=0 ;; esac
 check "block-main: the message no longer says only spec tasks" 0 "$r"
 # A missing git folder fails closed.
 printf '%s' "$write_event" | COLDSPOT_GIT_DIR="$tmp/no-such-git" bash "$hooks/block-main.sh" >/dev/null 2>&1
-check "block-main: no git folder is blocked" 1 "$?"
+check "block-main: no git folder is blocked" 2 "$?"
 # A worktree: .git is a file that points at the real git folder.
 bm_wt=$(mktemp -d "$tmp/wt.XXXXXX")
 mkdir -p "$bm_wt/real"
