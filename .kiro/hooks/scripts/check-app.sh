@@ -11,6 +11,8 @@ log_result() {
     # Skip a path that exists but is not a regular file (FIFO, device, folder): `>>` could block.
     if [ -e "$log" ] && [ ! -f "$log" ]; then return 0; fi
     dir=$(dirname "$log")
+    # Never write through a symlinked log folder.
+    [ -L "$dir" ] && return 0
     [ -d "$dir" ] || mkdir -p "$dir" || return 0
     ts=$(date -u +%Y-%m-%dT%H:%M:%SZ) || return 0
     printf '%s\t%s\t%s\t%s\n' "$ts" "check-app" "$1" "$2" >> "$log"
