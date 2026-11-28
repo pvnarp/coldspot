@@ -127,4 +127,8 @@ describe('.kiro/agents/coldspot.json', () => {
     expect(agent['includeMcpJson']).toBe(true);
     expect(agent['tools']).toContain('@playwright');
   });
+
+  it('includes the IDE-installed powers', () => {
+    expect(agent['includePowers']).toBe(true);
+  });
 });
