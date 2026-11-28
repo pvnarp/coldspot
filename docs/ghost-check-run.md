@@ -1,6 +1,6 @@
 # Ghost check run, 2026-11-28
 
-Kiro checked the hero ghost through the coldspot-ghost-check power's ghost-check skill and the playwright MCP server, branch kiro-premerge-review (IAC-517). The date comes from the timestamps in the Playwright snapshot file names (UTC, 05:03). The sample workbooks are invented test material, not real users' sheets.
+Kiro checked the hero ghost through the coldspot-ghost-check power's ghost-check skill and the playwright MCP server, branch kiro-premerge-review (IAC-517). The date comes from the timestamps in the Playwright snapshot file names (UTC, 05:03). The sample workbooks are invented test material, not real users' sheets. The last section, "Run with the final skill wording", is the run with the final skill wording, and the earlier sections used the wording before commit 23edc64.
 
 This is a third run. It happened on branch kiro-premerge-review at commit 29998a8, which has the same power and skill as main 022c868 (PR #74 merged). The power was installed from commit e205374, whose power folder is identical to 29998a8's (Claude Code compared the installed copy with the repo before the run). The previous run (commit 7520660) used an earlier wording of step 1 of the skill. In this run the first navigation loaded the page, so the retry step (wait 5 seconds and navigate again, up to 12 times) was not used and `browser_wait_for` was not called. The playwright server runs in the compose service `mcp`, which has no network, and this agent has only four browser tools: navigate, snapshot, click and wait_for.
 
@@ -122,3 +122,62 @@ Limits:
 - This run covers the refused-connection retry path only, for the AI-built sample. It did not repeat the correct commission sample.
 - The smallest breaking input is the smallest found among the scenarios tried, not a proof.
 - The two values were read by position, not by label.
+
+## Run with the final skill wording
+
+A first attempt at this run, on 2026-11-28, stopped because the agent did not load the deferred playwright browser tools, although Kiro's MCP log showed the playwright server connected and its tools listed.
+
+Install: the power was installed from commit 23edc64, which reworded step 1 of the skill (up to 12 more retries, 13 navigations in all, and only `net::ERR_CONNECTION_REFUSED` retried). Claude Code compared the installed copy with the repo before the run and reported that they match. I did not read anything under `powers/`, and I did not check the install myself. No override was in place, as the task description says. The snapshot file names carry UTC times 05:24:22 to 05:24:35 on 2026-11-28.
+
+Tool calls, in order:
+
+1. `load_resource` with id `plugin::coldspot-ghost-check::skill::ghost-check`. It succeeded.
+2. `read_file` on `docs/ghost-check-run.md`, and `load_resource` for `browser_click`, `browser_snapshot`, `browser_wait_for` and `browser_navigate`, in one batch. All four loaded.
+3. `browser_navigate` to `http://127.0.0.1:4173/`. Result: `await page.goto('http://127.0.0.1:4173/');`, "Page URL: http://127.0.0.1:4173/", "Page Title: Coldspot". It loaded on the first try.
+4. `browser_wait_for`: not called, because the first navigation succeeded.
+5. `browser_snapshot`. It showed the six sample buttons and "There are no rules to check."
+6. `browser_click` on "AI-built commission sheet". Result: `await page.getByRole('button', { name: 'AI-built commission sheet' }).click();`.
+7. `browser_snapshot` with depth 4. The summary heading was `commission-ai-built.xlsx` ("Tracker: 189 formula cells") and a "Check rules" button was present.
+8. `browser_click` on "Check rules". Result: `await page.getByRole('button', { name: 'Check rules' }).click();`.
+9. `browser_snapshot` of the Rules region with depth 8. The rule already showed "Broken".
+10. `browser_click` on "Correct commission sheet" using the ref from step 5. Error: `MCP tool error: ### Error` then `Error: Ref e22 not found in the current page snapshot. Try capturing new snapshot.` The last snapshot had covered only the Rules region. This is not a retry case in the skill, and it was not a navigation.
+11. `browser_snapshot` with depth 3, to refresh the refs.
+12. `browser_click` on "Correct commission sheet". Result: `await page.getByRole('button', { name: 'Correct commission sheet' }).click();`.
+13. `browser_snapshot` with depth 4. The summary heading was `commission-correct.xlsx` ("Tracker: 188 formula cells").
+14. `browser_click` on "Check rules". Result: `await page.getByRole('button', { name: 'Check rules' }).click();`.
+15. `browser_snapshot` of the rules list with depth 5. It showed the held result.
+
+Result for the AI-built commission sheet, as the page showed it:
+
+- Rule: "Tracker!M21 should stay the same when Tracker!B20 refunds an amount and Tracker!B21 rebooks the same amount, with Tracker!B19 as the base."
+- Status: "Broken"
+- Pay cell: "Tracker!M21"
+- Breaking_Input lines: "Tracker!B19 set to 10,000,000.00", "Tracker!B20 set to -5,000,000.00", "Tracker!B21 set to 5,000,000.00"
+- Two values: "6,701.925706" and "10,052.888559". The snapshot shows them as two bare paragraphs with no label. I read them as expected then actual, in the skill's order. The page text does not confirm the labels.
+- Note shown: "This is the smallest breaking input Coldspot found among the scenarios and the range it tried. It is not a proof that nothing smaller breaks."
+
+Result for the correct commission sheet, as the page showed it:
+
+- Rule: the same sentence as above, in the form labelled "Rule 2".
+- Status: "Holds"
+- Text: "Holds. Coldspot tried 78 scenarios and found no break of this rule. This is a test of those scenarios, not a proof. Other inputs were not tried."
+- No pay cell line, breaking input or values were shown.
+
+Comparison with the third run:
+
+- Status Broken on the AI-built sheet: matches.
+- Pay cell "Tracker!M21": matches.
+- Tracker!B19 "10,000,000.00": matches. Tracker!B20 "-5,000,000.00": matches. Tracker!B21 "5,000,000.00": matches.
+- First value "6,701.925706": matches.
+- Second value "10,052.888559": matches.
+- Correct sheet status "Holds": matches.
+- Correct sheet scenarios "78": matches.
+- Summary headings and formula counts (189 and 188): match.
+
+Against the skill's worked example, with the page's six decimals rounded to the cent only for this comparison, 6,701.93 and 10,052.89 match. The page showed six decimals and the quotes above are unrounded.
+
+Retry step: not used. The first navigation loaded the page, so no `browser_wait_for` call was made and the new wording of step 1 (12 more retries, 13 navigations, only `net::ERR_CONNECTION_REFUSED`) was not exercised. This run does not show that the retry step works.
+
+Unclear in the final wording: nothing in step 1 was unclear to me. The "up to 12 more times (13 navigations in all)" count now settles the earlier ambiguity, but I did not need it. Two small gaps remain in other steps. Step 2 does not say that refs go stale when a snapshot covers only part of the page, which caused the one failed click (call 10). Step 4 lists "expected and actual values", but the page shows the two values with no labels, so the order is an assumption.
+
+Limits: one run, one browser. I did not observe the browser type, the server or the build. The smallest breaking input is the smallest found among the scenarios tried, not a proof. A Holds result covers the 78 scenarios tried and nothing else. The samples are invented test material, not real users' sheets. I did not open the saved snapshot files or check cells in the workbook itself.
