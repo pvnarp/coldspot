@@ -1,6 +1,8 @@
 # Ghost check run, 2026-11-28
 
-Kiro checked the hero ghost through the coldspot-ghost-check power's ghost-check skill and the playwright MCP server, branch kiro-mcp-power (IAC-517). The date comes from the timestamps in the Playwright snapshot file names (UTC). The sample workbooks are invented test material, not real users' sheets.
+Kiro checked the hero ghost through the coldspot-ghost-check power's ghost-check skill and the playwright MCP server, branch kiro-mcp-power (IAC-517). The date comes from the timestamps in the Playwright snapshot file names (UTC, 04:14 to 04:15). The sample workbooks are invented test material, not real users' sheets.
+
+This is a second run. The power was installed again from commit 7520660 before this run, and that copy has the retry step in step 1 (wait 5 seconds and navigate again, up to 12 times). The previous run used the copy installed before the retry step was added. In this run the first navigation loaded the page, so the retry step was not needed and `browser_wait_for` was not called. The playwright server now runs in the compose service `mcp`, which has no network, and this agent has only four browser tools: navigate, snapshot, click and wait_for.
 
 ## AI-built commission sheet
 
@@ -47,29 +49,29 @@ No difference was found in the figures. The differences in form are the month wo
 1. `load_resource` with id `plugin::coldspot-ghost-check::skill::ghost-check`. It succeeded.
 2. `read_file` on `docs/ghost-check-run.md`, to see the sections to keep. I read nothing under `powers/`.
 3. `load_resource` for the playwright tools `browser_navigate`, `browser_snapshot`, `browser_click` and `browser_wait_for`, in one batch.
-4. `tool_call` `browser_navigate` to `http://127.0.0.1:4173/`.
-5. `tool_call` `browser_snapshot`.
+4. `tool_call` `browser_navigate` to `http://127.0.0.1:4173/`. The page loaded on the first try.
+5. `tool_call` `browser_snapshot`. It showed the six sample buttons and "There are no rules to check."
 6. `tool_call` `browser_click` on "AI-built commission sheet".
-7. `tool_call` `browser_snapshot`. The summary appeared and the rule read "Not checked yet".
+7. `tool_call` `browser_snapshot`. The summary showed `commission-ai-built.xlsx` and the rule read "Not checked yet".
 8. `tool_call` `browser_click` on "Check rules".
-9. `tool_call` `browser_snapshot` of the Rules region only. The rule already showed Broken, so `browser_wait_for` was never called.
-10. `tool_call` `browser_click` on "Correct commission sheet". It failed with "Ref e22 not found in the current page snapshot", because the previous snapshot covered only the Rules region.
-11. `tool_call` `browser_snapshot` with depth 3, to refresh the refs.
-12. `tool_call` `browser_click` on "Correct commission sheet". It succeeded.
-13. `tool_call` `browser_snapshot` with depth 4. The summary showed `commission-correct.xlsx`.
-14. `tool_call` `browser_snapshot` with depth 5 and `tool_call` `browser_click` on "Check rules", sent in the same batch. The snapshot showed Holds. Because the two calls ran in one batch, I cannot tell from that snapshot whether it was taken before or after the click.
-15. `tool_call` `browser_snapshot` of the Rules region. It showed Holds with the 78-scenario text quoted above. This snapshot came after the click, so the Holds result is confirmed after "Check rules".
+9. `tool_call` `browser_snapshot` of the Rules region. The rule already showed Broken, so `browser_wait_for` was never called.
+10. `tool_call` `browser_snapshot` with depth 3, to refresh the refs.
+11. `tool_call` `browser_click` on "Correct commission sheet".
+12. `tool_call` `browser_snapshot` with depth 4. The summary showed `commission-correct.xlsx`.
+13. `tool_call` `browser_click` on "Check rules".
+14. `tool_call` `browser_snapshot` of the Rules region with depth 4. It showed Holds with the 78-scenario text quoted above.
 
 ## How the skill reached my context
 
-The tool call was `load_resource` with `{"id": "plugin::coldspot-ghost-check::skill::ghost-check"}`. The session catalogue lists that ID under the plugin "coldspot-ghost-check" ("Checks a Coldspot ghost in the browser..."). The result began "**Skill: ghost-check**" and returned the skill's front matter and body: the purpose, the five steps, the worked hero example and the Differences section. I followed that text. This is Kiro's own resource loading for a plugin skill. I did not call any separate power activation tool, and none was listed.
+The tool call was `load_resource` with `{"id": "plugin::coldspot-ghost-check::skill::ghost-check"}`. The session catalogue lists that ID under the plugin "coldspot-ghost-check" ("Checks a Coldspot ghost in the browser..."). The result began "**Skill: ghost-check**" and returned the skill's front matter and body: the purpose, the five steps (step 1 includes the retry instruction), the worked hero example and the Differences section. I followed that text. This is Kiro's own resource loading for a plugin skill. I did not call any separate power activation tool, and none was listed.
 
 ## Limits
 
-- One run, one browser. I did not observe the browser type, the server or the build myself. The skill and the task say the playwright server runs in the dev container against the production build on port 4173.
+- One run, one browser. I did not observe the browser type, the server or the build myself. The skill says the playwright server runs in the compose service `mcp` against the production build on port 4173.
 - The smallest breaking input is the smallest found among the scenarios tried, not a proof.
 - A Holds result covers the 78 scenarios tried and nothing else.
 - `browser_navigate` and `browser_click` returned their snapshots as file paths, not inline. I read the page through separate `browser_snapshot` calls. I did not open those saved files.
-- Snapshots after the "Check rules" clicks covered the Rules region (and, for the correct sheet, a depth-limited whole page), so the workbook summary was not re-read at those moments.
+- Snapshots after the "Check rules" clicks covered the Rules region only, so the workbook summary was not re-read at those moments.
 - The first sample's rule is "Rule 1" and the second sample's is "Rule 2" in the form. I did not compare the two further.
 - I did not check the pay cell or input cells in the workbook itself, only what the panel showed.
+- The retry step was not exercised, because the page loaded on the first navigation. This run does not show that the retry step works.
