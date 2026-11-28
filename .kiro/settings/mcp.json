@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "playwright": {
+      "command": "docker",
+      "args": ["compose", "--progress", "quiet", "run", "--rm", "-T", "mcp"],
+      "timeout": 300000
+    }
+  }
+}

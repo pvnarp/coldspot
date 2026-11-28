@@ -14,7 +14,7 @@ The repo holds a Vite, React and TypeScript app (`package.json`, `src/`, `e2e/`,
 
 ## Rules
 - **Every node, npm or test command runs as `docker compose run --rm dev <command>`** (OrbStack, `compose.yaml`, service `dev`). Never run node, npm, npx or tests on the Mac, and never install anything on the Mac. `node_modules` lives in a named volume. Pin exact versions.
-- Secrets are never committed. Read them at runtime. Neither `.env.example` nor `.kiro/settings/mcp.json` exists yet. When added, `.env.example` lists names with fake values, and the MCP config names environment variables only.
+- Secrets are never committed. Read them at runtime. `.kiro/settings/mcp.json` holds the `playwright` server. It runs in the compose service `mcp`, which has no network. `docker compose run --rm mcp-fetch` fetches the pinned package into the Compose volume `mcp_npm`, so run it again whenever that volume is new. A fresh checkout also needs `docker compose run --rm dev npm ci` before the server can build the app. `.env.example` does not exist yet. When added, it lists names with fake values, and the MCP config names environment variables only.
 - Every non-trivial change has tests. Never edit or delete a test to make it pass; stop and say why it looks wrong.
 - The gate's app check (`check_app` in `local-ci/gate.sh`) runs typecheck, lint, tests, `npm run test:e2e` (the whole `e2e/` folder) and the build.
 
@@ -35,6 +35,7 @@ The repo holds a Vite, React and TypeScript app (`package.json`, `src/`, `e2e/`,
   - `app-checks-after-task.json` runs `check-app.sh`: Post Task Execution. Typecheck, lint, tests in the container.
   - `no-tasks-on-main.json` runs `block-main.sh`: Pre Task Execution. Tells the agent to stop when a spec task starts on `main` or a detached head. Kiro blocks only Pre Tool Use and Prompt Submit hooks on a non-zero exit, so this one warns and does not block.
 - `scripts/test-hooks.sh` feeds sample payloads to the four scripts, runs every case in `scripts/guard-cases.tsv` through the guard on both readers (`scripts/guard-run.sh`), and checks their exit codes. It runs in the container and in the gate. Where the container has no jq, only the no-jq reader runs. `bash scripts/guard-ai-eval.sh` is the owner's on-demand AI eval (Codex), not part of the gate.
+- The power `powers/coldspot-ghost-check/` has a skill that checks a ghost in the browser through the `playwright` server. Install it with `kiro-cli powers install ./powers/coldspot-ghost-check`. Kiro copies the folder, so install it again after the folder changes. The agent may use only four browser tools: `browser_navigate`, `browser_snapshot`, `browser_click` and `browser_wait_for`.
 - `.kiroignore` hides `local/`, env files, keys and build output from Kiro.
 - Host denies for built-in agents live in the owner's Kiro user permissions, outside the repo.
 

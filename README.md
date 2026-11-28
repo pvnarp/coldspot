@@ -26,7 +26,7 @@ Then install the dependencies from the lockfile, inside the container:
     docker compose run --rm dev npm ci
 
 ## Run locally
-Node runs only inside an OrbStack Docker container (`compose.yaml`, service `dev`). Never run node or npm on the Mac. Prefix every command:
+Node runs only inside OrbStack Docker containers (`compose.yaml`: service `dev`, plus `mcp` and `mcp-fetch` for Kiro's Playwright MCP server). Never run node or npm on the Mac. Prefix every command:
     docker compose run --rm dev <command>
 For example `docker compose run --rm dev node -v`. To serve the app, publish the port with `--service-ports` (bound to 127.0.0.1:5173):
     docker compose run --rm --service-ports dev npm run dev -- --host

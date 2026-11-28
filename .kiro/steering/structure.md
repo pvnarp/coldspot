@@ -13,7 +13,8 @@
 | `.kiro/specs/` | `workbook-import-formula-runner` (spec 1) and `rules-check` (spec 2), each with requirements, design and tasks. |
 | `.kiro/agents/` | `coldspot.json` (main agent) and `reviewer.json` (read-only sub-agent). |
 | `.kiro/hooks/` | The four hook definitions made in the Hook editor: `guard-host-shell.json`, `engine-tests-after-edits.json`, `app-checks-after-task.json`, `no-tasks-on-main.json`. Their bash scripts are in `.kiro/hooks/scripts/`. |
-| `scripts/` | `test-hooks.sh` and the guard cases it runs, `guard-ai-eval.sh`, `check-lockfile-integrity.sh`, and `make-samples.ts` with its `samples/` folder. |
+| `scripts/` | `test-hooks.sh` and the guard cases it runs, `guard-ai-eval.sh`, `check-lockfile-integrity.sh`, `mcp-playwright.sh`, and `make-samples.ts` with its `samples/` folder. |
+| `powers/` | `coldspot-ghost-check`, a Kiro power whose skill checks a ghost in the browser. |
 | `public/samples/` | The six invented sample workbooks (.xlsx) the app offers. |
 | `e2e/` | Playwright tests (Chromium only), with the test server and harness. Spec 1 group 25 added most of the spec files; task 2.2 added the smoke test. Spec 2 browser tests are not built. |
 | `src/` | The app. See the next table. |
