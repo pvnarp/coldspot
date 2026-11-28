@@ -2309,6 +2309,21 @@ eng_case "an absolute path under this checkout's src/engine runs" run \
   "{\"hook_event_name\":\"PostToolUse\",\"tool_name\":\"fs_write\",\"tool_input\":{\"path\":\"$proj2/src/engine/a.ts\",\"text\":\"x\"}}"
 eng_case "an event with no tool_input.path is skipped" skip \
   '{"hook_event_name":"PostToolUse","tool_name":"fs_write","note":"src/engine/a.ts"}'
+eng_case "a path written with a space after the colon runs" run \
+  '{"hook_event_name":"PostToolUse","tool_name":"fs_write","tool_input":{"path": "src/engine/a.ts","text":"x"}}'
+
+# A large write (4000 lines, about 250 KB, with escapes) still decides fast. The event holds
+# the whole written text, and Kiro's timeout for this hook is 180 s.
+if command -v timeout >/dev/null 2>&1; then
+  big_body=$(for i in $(seq 1 4000); do printf 'const line%s = \\"quoted\\" and a \\\\ backslash, sixty chars;\\n' "$i"; done)
+  big_event='{"hook_event_name":"PostToolUse","tool_name":"fs_write","tool_input":{"text":"'"$big_body"'","path":"src/engine/a.ts"},"tool_response":"ok"}'
+  al="$tmp/stub-args-big.log"
+  (cd "$proj2" && printf '%s' "$big_event" | PATH="$stub:$PATH" STUB_RC=0 STUB_ARGS_LOG="$al" COLDSPOT_HOOK_LOG="$tmp/hook-results-big.log" timeout 20 bash "$hooks/engine-tests.sh" >/dev/null 2>&1)
+  check "engine-tests: a 4000-line write decides within 20 s, exit 0" 0 "$?"
+  [ -s "$al" ]; check "engine-tests: a 4000-line write under src/engine runs the tests" 0 "$?"
+else
+  echo "SKIP engine-tests: large write timing (timeout is missing)"
+fi
 
 # A symlinked log folder is not written through, in either hook, at the default path or not.
 elsewhere="$tmp/elsewhere"
