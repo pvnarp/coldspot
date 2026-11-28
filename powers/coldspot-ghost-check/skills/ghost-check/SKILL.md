@@ -9,7 +9,7 @@ This skill drives Coldspot's production build with the workspace `playwright` MC
 
 ## Steps
 
-1. Open `http://127.0.0.1:4173/` with the browser navigate tool. The browser can reach no other origin.
+1. Open `http://127.0.0.1:4173/` with the browser navigate tool. The browser can reach no other origin. The server starts before the app build finishes, so if the page does not load, the app is still building: call `browser_wait_for` with a time of 5 seconds and navigate again, up to 12 times.
 2. Take a page snapshot. Find the sample button of the sample you were asked about and press it. Wait until the workbook summary appears.
 3. Press "Check rules". Wait until the rules panel shows a result for each rule (take snapshots until no rule is still running).
 4. Read the result from the page snapshot. For each rule, note:
