@@ -184,19 +184,20 @@ Limits: one run, one browser. I did not observe the browser type, the server or 
 
 ## Kiro IDE run, compared with the CLI
 
-Claude Code wrote this section from the owner's log on IAC-517 (2026-11-28). The owner ran the same check in the Kiro IDE on main 7921937, in a second checkout, in Supervised mode, with the coldspot agent.
+Claude Code wrote this section from the owner's log on IAC-517 (2026-11-28). The owner checked the same hero ghost in the Kiro IDE on main 7921937, in a second checkout, in Supervised mode, with the coldspot agent.
 
 | | Kiro CLI (section above) | Kiro IDE |
 |---|---|---|
 | Commit | 7c2f148, power from 23edc64 | main 7921937 |
-| Mode | headless, with a `--trust-tools` list | Supervised |
-| Playwright server | connected; the agent loaded 4 browser tools | connected, 25 tools listed |
+| Mode | headless (`--no-interactive`); the launch command trusted the four browser tools with `--trust-tools` | Supervised |
+| Playwright server | connected; a first attempt stopped before loading the browser tools, and the rerun loaded the four it uses | connected, 25 tools listed |
 | Power | skill loaded and used | installed, skill loaded and used |
 | Tracker!M21 | Broken | Broken |
 | Breaking input | B19 10,000,000.00, B20 -5,000,000.00, B21 5,000,000.00 | the same |
+| Correct sheet | Holds, 78 scenarios | not in the log |
 | Values | 6,701.925706 and 10,052.888559 on the page | expected 6,701.93, actual 10,052.89 |
 | Cost | not recorded | 1.28 credits, 1m 9s |
 
 The values agree at the cent. The IDE figure of 25 tools is the server's full list; the log does not say whether the IDE agent was limited to the four browser tools the CLI agent uses.
 
-One setup difference: the second checkout had no `mcp_npm` volume of its own, because Compose names volumes after the checkout folder. The playwright server did not connect until `docker compose run --rm mcp-fetch` ran once there, and until then the IDE log only said "Connection closed". The CLI runs used the main checkout, whose volume was already fetched.
+One setup difference: Compose names the `mcp_npm` volume after the checkout folder (the project name), so the second checkout's volume did not hold the fetched package. In this IDE run the playwright server did not connect until `docker compose run --rm mcp-fetch` ran once there, and until then the IDE log only said "Connection closed". The CLI runs used the main checkout, whose volume was already fetched.

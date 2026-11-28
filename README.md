@@ -51,8 +51,8 @@ which has no network. Before the first use, after `npm ci` above:
 
 Run the fetch again whenever the `mcp_npm` volume is new, and the install again after the power
 folder changes, because Kiro installs a copy. Compose names the volume after the checkout folder,
-so a second checkout needs its own fetch; until then the Kiro IDE log only says "Connection
-closed". `docs/ghost-check-run.md` records Kiro's runs in the CLI and the IDE.
+so a second checkout needs its own fetch; in the owner's IDE run the log said only "Connection
+closed" until then. `docs/ghost-check-run.md` records Kiro's runs in the CLI and the IDE.
 
 ## Sample workbooks
 
