@@ -8,6 +8,8 @@ log_result() {
   local log="${COLDSPOT_HOOK_LOG:-local/hook-results.log}" dir ts
   {
     [ -L "$log" ] && return 0
+    # Skip a path that exists but is not a regular file (FIFO, device, folder): `>>` could block.
+    if [ -e "$log" ] && [ ! -f "$log" ]; then return 0; fi
     dir=$(dirname "$log")
     [ -d "$dir" ] || mkdir -p "$dir" || return 0
     ts=$(date -u +%Y-%m-%dT%H:%M:%SZ) || return 0
