@@ -2058,6 +2058,21 @@ head_case() {
 head_case "main is blocked" 2 "ref: refs/heads/main"
 head_case "detached head is blocked" 2 "0123456789abcdef0123456789abcdef01234567"
 head_case "feature branch is allowed" 0 "ref: refs/heads/iac-514-engine-wrapper"
+# Git's reftable backend always writes this placeholder to HEAD; the real branch is in the
+# reftable. With no git able to resolve it (this fake folder has no reftable), it must block.
+head_case "a reftable placeholder HEAD that git cannot resolve is blocked" 2 "ref: refs/heads/.invalid"
+# A real reftable repository, when git can make one: blocked on main, allowed on a branch.
+rt="$tmp/reftable-repo"
+if command -v git >/dev/null 2>&1 && git init -q --ref-format=reftable -b main "$rt" >/dev/null 2>&1; then
+  echo '{}' | COLDSPOT_GIT_DIR="$rt/.git" bash "$hooks/block-main.sh" >/dev/null 2>&1
+  check "block-main: a reftable repository on main is blocked" 2 "$?"
+  git --git-dir="$rt/.git" symbolic-ref HEAD refs/heads/iac-517-x >/dev/null 2>&1
+  echo '{}' | COLDSPOT_GIT_DIR="$rt/.git" bash "$hooks/block-main.sh" >/dev/null 2>&1
+  check "block-main: a reftable repository on a branch is allowed" 0 "$?"
+  git --git-dir="$rt/.git" symbolic-ref HEAD refs/heads/main >/dev/null 2>&1
+else
+  echo "SKIP block-main: real reftable repository (git is missing or has no reftable)"
+fi
 
 # engine-tests: a project with package.json and an engine file but no test files.
 proj="$tmp/proj"
@@ -2084,18 +2099,33 @@ check "check-app: skips when there is no package.json" 0 "$?"
 # output reaches the agent. So "No tasks on main" blocks Kiro's writes before they run,
 # and the two check hooks append each result to a log the owner can read.
 
-# json_has <name> <file> <text>: the file, with spaces and newlines removed, holds the text.
-json_has() {
-  local flat r=1
-  flat=$(tr -d ' \n' < "$2" 2>/dev/null)
-  case "$flat" in *"$3"*) r=0 ;; esac
+# json_eq <name> <file> <field> <JSON value>: the file parses as JSON, holds one hook, and
+# hooks[0].<field> (a dotted path) equals the value exactly. Needs node; skipped without it.
+json_eq() {
+  local r
+  if ! command -v node >/dev/null 2>&1; then echo "SKIP $1 (node is missing)"; return 0; fi
+  node -e '
+    const [f, path, want] = process.argv.slice(1);
+    const j = JSON.parse(require("fs").readFileSync(f, "utf8"));
+    if (!Array.isArray(j.hooks) || j.hooks.length !== 1) process.exit(1);
+    let v = j.hooks[0];
+    for (const k of path.split(".")) v = v == null ? undefined : v[k];
+    process.exit(JSON.stringify(v) === JSON.stringify(JSON.parse(want)) ? 0 : 1);
+  ' "$2" "$3" "$4" >/dev/null 2>&1
+  r=$?
   check "$1" 0 "$r"
 }
-json_has "no-tasks-on-main.json: runs before a tool" "$root/.kiro/hooks/no-tasks-on-main.json" '"trigger":"PreToolUse"'
-json_has "no-tasks-on-main.json: matches Kiro's write tools" "$root/.kiro/hooks/no-tasks-on-main.json" '"matcher":"write"'
-json_has "no-tasks-on-main.json: still runs block-main.sh" "$root/.kiro/hooks/no-tasks-on-main.json" '"command":"bash.kiro/hooks/scripts/block-main.sh"'
-json_has "no-tasks-on-main.json: keeps its name" "$root/.kiro/hooks/no-tasks-on-main.json" '"name":"Notasksonmain"'
-json_has "engine-tests-after-edits.json: sets a 180 s timeout" "$root/.kiro/hooks/engine-tests-after-edits.json" '"timeout":180'
+ntm="$root/.kiro/hooks/no-tasks-on-main.json"
+etj="$root/.kiro/hooks/engine-tests-after-edits.json"
+json_eq "no-tasks-on-main.json: runs before a tool" "$ntm" trigger '"PreToolUse"'
+json_eq "no-tasks-on-main.json: matches Kiro's write tools" "$ntm" matcher '"write"'
+json_eq "no-tasks-on-main.json: still runs block-main.sh" "$ntm" action.command '"bash .kiro/hooks/scripts/block-main.sh"'
+json_eq "no-tasks-on-main.json: is a command hook" "$ntm" action.type '"command"'
+json_eq "no-tasks-on-main.json: keeps its name" "$ntm" name '"No tasks on main"'
+json_eq "no-tasks-on-main.json: is enabled" "$ntm" enabled 'true'
+json_eq "engine-tests-after-edits.json: sets a 180 s timeout" "$etj" timeout '180'
+json_eq "engine-tests-after-edits.json: runs after a write" "$etj" trigger '"PostToolUse"'
+json_eq "engine-tests-after-edits.json: still runs engine-tests.sh" "$etj" action.command '"bash .kiro/hooks/scripts/engine-tests.sh"'
 
 # block-main on a real write event: the message names the write and the way out.
 write_event='{"hook_event_name":"PreToolUse","tool_name":"fs_write","tool_input":{"path":"src/a.ts","text":"x"}}'
@@ -2126,12 +2156,14 @@ check "block-main: a write on a branch is allowed" 0 "$?"
 [ -z "$bm_out" ]; check "block-main: a write on a branch prints nothing" 0 "$?"
 
 # The result log. A stand-in docker on PATH exits with STUB_RC, or 1 when its
-# arguments hold STUB_FAIL_ON. No real docker runs.
+# arguments hold STUB_FAIL_ON, and appends its arguments to STUB_ARGS_LOG when set.
+# No real docker runs.
 stub="$tmp/stubbin"
 mkdir -p "$stub"
 cat > "$stub/docker" <<'STUB'
 #!/bin/bash
 echo "stub docker $*"
+[ -n "${STUB_ARGS_LOG:-}" ] && printf '%s\n' "$*" >> "$STUB_ARGS_LOG"
 if [ -n "${STUB_FAIL_ON:-}" ]; then
   case " $* " in *" $STUB_FAIL_ON "*) exit 1 ;; esac
 fi
@@ -2226,6 +2258,74 @@ for rc in 0 1; do
 done
 n=$(wc -l < "$lg" 2>/dev/null | tr -d ' ')
 [ "$n" = "2" ]; check "hook log: a second run appends" 0 "$?"
+
+# Codex review of PR #77. args_are <name> <file> <lines...>: the stub docker was called
+# exactly these times, with exactly these arguments, in this order.
+args_are() {
+  local name="$1" f="$2" got want r=1
+  shift 2
+  got=""; [ -f "$f" ] && got=$(cat "$f")
+  want=$(printf '%s\n' "$@"); want="${want%$'\n'}"
+  [ "$got" = "$want" ] && r=0
+  check "$name" 0 "$r"
+}
+al="$tmp/stub-args-1.log"
+(cd "$proj2" && echo '{}' | PATH="$stub:$PATH" STUB_RC=0 STUB_ARGS_LOG="$al" COLDSPOT_HOOK_LOG="$tmp/hook-results-7.log" bash "$hooks/check-app.sh" >/dev/null 2>&1)
+args_are "check-app: runs typecheck, lint and test in the dev container, in order" "$al" \
+  "compose run --rm dev npm run typecheck" "compose run --rm dev npm run lint" "compose run --rm dev npm test"
+al="$tmp/stub-args-2.log"
+(cd "$proj2" && echo '{}' | PATH="$stub:$PATH" STUB_RC=0 STUB_FAIL_ON=lint STUB_ARGS_LOG="$al" COLDSPOT_HOOK_LOG="$tmp/hook-results-8.log" bash "$hooks/check-app.sh" >/dev/null 2>&1)
+args_are "check-app: stops after the failed lint step" "$al" \
+  "compose run --rm dev npm run typecheck" "compose run --rm dev npm run lint"
+al="$tmp/stub-args-3.log"
+(cd "$proj2" && printf '%s' "$engine_event" | PATH="$stub:$PATH" STUB_RC=0 STUB_ARGS_LOG="$al" COLDSPOT_HOOK_LOG="$tmp/hook-results-9.log" bash "$hooks/engine-tests.sh" >/dev/null 2>&1)
+args_are "engine-tests: runs the engine tests in the dev container" "$al" \
+  "compose run --rm dev npm test -- --passWithNoTests src/engine"
+
+# engine-tests decides on the written path (tool_input.path), not on text anywhere in the event.
+# eng_case <name> <want: run|skip> <event JSON>
+eng_case() {
+  local name="$1" want="$2" ev="$3" al lg got
+  al=$(mktemp "$tmp/eng-args.XXXXXX"); rm -f "$al"
+  lg=$(mktemp "$tmp/eng-log.XXXXXX"); rm -f "$lg"
+  (cd "$proj2" && printf '%s' "$ev" | PATH="$stub:$PATH" STUB_RC=0 STUB_ARGS_LOG="$al" COLDSPOT_HOOK_LOG="$lg" bash "$hooks/engine-tests.sh" >/dev/null 2>&1)
+  got=skip; [ -s "$al" ] && got=run
+  check "engine-tests: $name" 0 "$([ "$got" = "$want" ] && echo 0 || echo 1)"
+  if [ "$want" = skip ]; then [ ! -e "$lg" ]; check "engine-tests: $name, logs nothing" 0 "$?"; fi
+}
+eng_case "a README write whose text names src/engine/ is skipped" skip \
+  '{"hook_event_name":"PostToolUse","tool_name":"fs_write","tool_input":{"path":"README.md","text":"see src/engine/a.ts"}}'
+eng_case "the text before the path is not read as the path" skip \
+  '{"hook_event_name":"PostToolUse","tool_name":"fs_write","tool_input":{"text":"src/engine/a.ts","path":"README.md"}}'
+eng_case "an escaped path inside the text is not the path" skip \
+  '{"hook_event_name":"PostToolUse","tool_name":"fs_write","tool_input":{"path":"README.md","text":"x \"path\":\"src/engine/a.ts\" y"}}'
+eng_case "a path that only contains src/engine/ further in is skipped" skip \
+  '{"hook_event_name":"PostToolUse","tool_name":"fs_write","tool_input":{"path":"docs/src/engine/notes.md","text":"x"}}'
+eng_case "a write under src/engine runs, with the path after the text" run \
+  '{"hook_event_name":"PostToolUse","tool_name":"fs_write","tool_input":{"text":"x","path":"src/engine/a.ts"}}'
+eng_case "a str_replace under src/engine runs" run \
+  '{"hook_event_name":"PostToolUse","tool_name":"str_replace","tool_input":{"path":"src/engine/a.ts","oldStr":"a","newStr":"b"}}'
+eng_case "an absolute path under this checkout's src/engine runs" run \
+  "{\"hook_event_name\":\"PostToolUse\",\"tool_name\":\"fs_write\",\"tool_input\":{\"path\":\"$proj2/src/engine/a.ts\",\"text\":\"x\"}}"
+eng_case "an event with no tool_input.path is skipped" skip \
+  '{"hook_event_name":"PostToolUse","tool_name":"fs_write","note":"src/engine/a.ts"}'
+
+# A symlinked log folder is not written through, in either hook, at the default path or not.
+elsewhere="$tmp/elsewhere"
+mkdir -p "$elsewhere"
+proj3="$tmp/proj3"
+mkdir -p "$proj3/src/engine"
+echo '{}' > "$proj3/package.json"
+echo 'export {}' > "$proj3/src/engine/a.test.ts"
+ln -s "$elsewhere" "$proj3/local"
+(cd "$proj3" && printf '%s' "$engine_event" | PATH="$stub:$PATH" STUB_RC=0 bash "$hooks/engine-tests.sh" >/dev/null 2>&1)
+check "engine-tests: a symlinked local/ keeps exit 0" 0 "$?"
+(cd "$proj3" && echo '{}' | PATH="$stub:$PATH" STUB_RC=1 bash "$hooks/check-app.sh" >/dev/null 2>&1)
+check "check-app: a symlinked local/ keeps exit 1" 1 "$?"
+ln -s "$elsewhere" "$tmp/linkdir"
+(cd "$proj3" && printf '%s' "$engine_event" | PATH="$stub:$PATH" STUB_RC=0 COLDSPOT_HOOK_LOG="$tmp/linkdir/hook-results.log" bash "$hooks/engine-tests.sh" >/dev/null 2>&1)
+(cd "$proj3" && echo '{}' | PATH="$stub:$PATH" STUB_RC=0 COLDSPOT_HOOK_LOG="$tmp/linkdir/hook-results.log" bash "$hooks/check-app.sh" >/dev/null 2>&1)
+[ -z "$(ls -A "$elsewhere")" ]; check "hook log: nothing is written through a symlinked log folder" 0 "$?"
 
 echo "test-hooks: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]
