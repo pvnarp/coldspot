@@ -118,6 +118,16 @@ describe('ghost-check skill', () => {
     expect(skillText).toMatch(/no network/);
   });
 
+  // Kiro's delayed-start run (docs/ghost-check-run.md) found two unclear points: whether "up to
+  // 12 times" counts the first navigation, and whether a refused connection is a tool error to
+  // report or the retry case.
+  it('counts the retries exactly and names the refused connection as the retry case', () => {
+    expect(skillText).toMatch(/navigate again, up to 12 more times \(13 navigations in all\)/);
+    expect(skillText).toMatch(/Any other error from a browser tool/);
+    // PR #75 Codex round 1: the retry sentence must name the refused connection itself.
+    expect(skillText).toContain('fail with `net::ERR_CONNECTION_REFUSED`. That error is the retry case: call `browser_wait_for`');
+  });
+
   // Round 3: a tool that does not answer is not proof the server closed. Report the last tool
   // error, and say the server closed only when the client reports a disconnect.
   it('reports the last tool error and keeps "closed" for an explicit disconnect', () => {

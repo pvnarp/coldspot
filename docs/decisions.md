@@ -3,6 +3,28 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-27: the pre-merge review script puts its inputs in the prompt (IAC-517)
+
+The first real run of `scripts/kiro-premerge-review.sh` reviewed nothing. The workspace guard
+(2026-11-23) blocked the reviewer's `git log` and `git diff`, and headless Kiro refused its file
+reads without a trust flag. Asked whether to have the script read the log and diff itself, edit
+two of Kiro's tests for it, and trust `fs_read`, the owner's words: "Go with option 1, with one
+change: put the git log and diff directly in the reviewer's prompt so no fs_read trust is needed.
+If kiro-cli refuses a prompt that size, fall back to the temp file with --trust-tools=fs_read and
+note that limit in the README. Write the failing tests first, and edit the two existing tests only
+as far as that needs."
+
+- The guard decision is unchanged. The script, run by the owner and not an agent, reads the log,
+  the diff and, for a spec task, the task entry and its cited requirements from HEAD.
+- The real `kiro-cli` accepted prompts of about 51 KB on 2026-11-27, so the temporary file
+  fallback was not needed. Prompts over 256 KiB are refused.
+- The two edited tests: the stand-in git answers `log`, `diff` and `show`, and the read-only verb
+  list adds those three.
+
+## 2026-11-27: Kiro builds the pre-merge review script (IAC-517)
+
+IAC-517 asks for a local script that runs the requirements analysis and a branch review with Kiro CLI before each merge. After PR #74 no such script was in `scripts/` or `local-ci/`. Owner's words: "Yes, have Kiro CLI build the pre-merge review script as part of IAC-517. Go ahead with steps 2 to 4." Steps 2 to 4 were: rerun Kiro's ghost check with the final skill, run it once with the app build delayed so the skill's retry step is used, and test whether a redirect from port 4173 reaches port 4174 inside the `mcp` container.
+
 ## 2026-11-27: Playwright MCP and a Coldspot power (IAC-517)
 
 A check of IAC-517 against the repo found no MCP configuration and no Kiro power. The owner chose both fixes:

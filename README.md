@@ -41,6 +41,17 @@ The source scan also covers the rules panel, and a unit test checks that a marke
 thrown during a rule check stays out of the log and events. The rules check privacy review, its
 property test and its browser request test are not built yet.
 
+### Kiro's browser check (optional)
+Kiro checks a ghost in the browser through the Playwright MCP server in `.kiro/settings/mcp.json`
+and the power in `powers/coldspot-ghost-check`. Kiro starts the server itself, in the `mcp` service,
+which has no network. Before the first use, after `npm ci` above:
+
+    docker compose run --rm mcp-fetch
+    kiro-cli powers install ./powers/coldspot-ghost-check
+
+Run the fetch again whenever the `mcp_npm` volume is new, and the install again after the power
+folder changes, because Kiro installs a copy. `docs/ghost-check-run.md` records Kiro's runs.
+
 ## Sample workbooks
 
 The six workbooks in `public/samples/` are invented test material. They are not real users' sheets,

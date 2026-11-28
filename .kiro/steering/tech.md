@@ -25,6 +25,7 @@ The repo holds a Vite, React and TypeScript app (`package.json`, `src/`, `e2e/`,
   - Exit 0 pass, 1 check failed, 2 refused (dirty tree, bad argument, no HEAD), 130 or 143 interrupted (a record marked `interrupted` is still written).
   - Checks: dashes, secrets, commits, kiro, hooks, app. The hooks check runs `scripts/test-hooks.sh` in the container. The app check also runs in the container. Both need Docker.
 - Hook tests: `docker compose run --rm dev bash scripts/test-hooks.sh`
+- Pre-merge review (owner, on the Mac, before the gate): `bash scripts/kiro-premerge-review.sh <LINEAR-ID> ["spec task"]`. Two headless `reviewer` sessions, saved to `local/reviews/`.
 
 ## Agents, hooks and ignore file
 - Agents: `coldspot` (main; two shell rules: allow `docker compose run --rm dev *`, deny everything else, so no host command runs, read-only ones and redirects like `cat > file` included) and `reviewer` (read only, returns `VERDICT: PASS` or `VERDICT: NEEDS_CHANGES`). The hook blocks host git, so the reviewer reads files with the file tools and cannot run `git diff`.
