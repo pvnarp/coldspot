@@ -1,10 +1,10 @@
-# Ghost check run, 2026-11-27
+# Ghost check run, 2026-11-28
 
-Kiro checked the hero ghost through the coldspot-ghost-check power and the playwright MCP server on 2026-11-27, branch kiro-mcp-power (IAC-517). The sample workbooks are invented test material, not real users' sheets.
+Kiro checked the hero ghost through the coldspot-ghost-check power's ghost-check skill and the playwright MCP server, branch kiro-mcp-power (IAC-517). The date comes from the timestamps in the Playwright snapshot file names (UTC). The sample workbooks are invented test material, not real users' sheets.
 
 ## AI-built commission sheet
 
-Sample button "AI-built commission sheet". Workbook summary heading: `commission-ai-built.xlsx` ("Tracker: 189 formula cells"). After "Check rules" the page showed one rule.
+Sample button "AI-built commission sheet". Workbook summary heading: `commission-ai-built.xlsx` ("Tracker: 189 formula cells"). Before the check the rule showed "Not checked yet". After "Check rules" the page showed one rule.
 
 - Rule name: "Tracker!M21 should stay the same when Tracker!B20 refunds an amount and Tracker!B21 rebooks the same amount, with Tracker!B19 as the base."
 - Status: "Broken"
@@ -21,7 +21,7 @@ The snapshot lists the two values as two bare paragraphs after the input lines, 
 
 ## Correct commission sheet
 
-Sample button "Correct commission sheet". Workbook summary heading: `commission-correct.xlsx` ("Tracker: 188 formula cells"). After "Check rules" the page showed one rule.
+Sample button "Correct commission sheet". Workbook summary heading: `commission-correct.xlsx` ("Tracker: 188 formula cells"). After "Check rules" the page showed one rule, labelled "Rule 2" in its form.
 
 - Rule name: "Tracker!M21 should stay the same when Tracker!B20 refunds an amount and Tracker!B21 rebooks the same amount, with Tracker!B19 as the base."
 - Status: "Holds"
@@ -32,7 +32,7 @@ Sample button "Correct commission sheet". Workbook summary heading: `commission-
 
 ## Comparison with the skill's worked example
 
-The skill expects Broken on Tracker!M21, with month 1 at 10,000,000, month 2 at -5,000,000, month 3 at 5,000,000, expected 6,701.93 and actual 10,052.89 to the cent, and Holds on the correct sheet. For this comparison only, I rounded the page's six-decimal values to the cent: 6,701.925706 becomes 6,701.93 and 10,052.888559 becomes 10,052.89.
+The skill expects Broken on Tracker!M21, with month 1 at 10,000,000, month 2 at -5,000,000, month 3 at 5,000,000, expected 6,701.93 and actual 10,052.89 to the cent, and Holds on the correct sheet. Only for this comparison, I rounded the page's six-decimal values to the cent: 6,701.925706 becomes 6,701.93 and 10,052.888559 becomes 10,052.89. The page itself shows six decimals and I did not round anything in the quotes above.
 
 - Cell: Tracker!M21 matches.
 - Inputs: Tracker!B19, B20 and B21 show 10,000,000.00, -5,000,000.00 and 5,000,000.00. They match the skill's three amounts. The page labels them by cell (B19, B20, B21), not as months 1, 2 and 3.
@@ -40,32 +40,36 @@ The skill expects Broken on Tracker!M21, with month 1 at 10,000,000, month 2 at 
 - Actual: 10,052.89 after rounding. Matches.
 - Correct sheet: Holds. Matches.
 
-No difference was found in the figures. The one difference in form is the month wording versus the cell labels, and the missing expected and actual labels noted above.
+No difference was found in the figures. The differences in form are the month wording versus the cell labels, and the missing expected and actual labels noted above.
 
 ## Tools called, in order
 
-1. `load_resource` with `skill::ghost-check`. It failed: that ID is not in the catalogue.
-2. `execute_bash` to list the power folder. A hook blocked it before it ran.
-3. `read_file` on `powers/coldspot-ghost-check/POWER.md`. It failed: the file does not exist.
-4. `read_file` on `powers/coldspot-ghost-check/skills/ghost-check/SKILL.md`. It succeeded.
-5. `load_resource` for the playwright tools `browser_snapshot`, `browser_wait_for`, `browser_click` and `browser_navigate`.
-6. `browser_navigate` to `http://127.0.0.1:4173/`.
-7. `browser_snapshot`.
-8. `browser_click` on "AI-built commission sheet".
-9. `browser_snapshot`.
-10. `browser_click` on "Check rules".
-11. `browser_snapshot`. The rule already showed Broken, so `browser_wait_for` was not called.
-12. `browser_click` on "Correct commission sheet".
-13. `browser_snapshot`.
-14. `browser_click` on "Check rules".
-15. `browser_snapshot` of the Rules region only.
+1. `load_resource` with id `plugin::coldspot-ghost-check::skill::ghost-check`. It succeeded.
+2. `read_file` on `docs/ghost-check-run.md`, to see the sections to keep. I read nothing under `powers/`.
+3. `load_resource` for the playwright tools `browser_navigate`, `browser_snapshot`, `browser_click` and `browser_wait_for`, in one batch.
+4. `tool_call` `browser_navigate` to `http://127.0.0.1:4173/`.
+5. `tool_call` `browser_snapshot`.
+6. `tool_call` `browser_click` on "AI-built commission sheet".
+7. `tool_call` `browser_snapshot`. The summary appeared and the rule read "Not checked yet".
+8. `tool_call` `browser_click` on "Check rules".
+9. `tool_call` `browser_snapshot` of the Rules region only. The rule already showed Broken, so `browser_wait_for` was never called.
+10. `tool_call` `browser_click` on "Correct commission sheet". It failed with "Ref e22 not found in the current page snapshot", because the previous snapshot covered only the Rules region.
+11. `tool_call` `browser_snapshot` with depth 3, to refresh the refs.
+12. `tool_call` `browser_click` on "Correct commission sheet". It succeeded.
+13. `tool_call` `browser_snapshot` with depth 4. The summary showed `commission-correct.xlsx`.
+14. `tool_call` `browser_snapshot` with depth 5 and `tool_call` `browser_click` on "Check rules", sent in the same batch. The snapshot showed Holds. Because the two calls ran in one batch, I cannot tell from that snapshot whether it was taken before or after the click.
+15. `tool_call` `browser_snapshot` of the Rules region. It showed Holds with the 78-scenario text quoted above. This snapshot came after the click, so the Holds result is confirmed after "Check rules".
 
-Was the power's skill loaded into my context? Its text is in my context, because I read `SKILL.md` with `read_file` (step 4) and followed its steps. I cannot tell that the power was activated through Kiro's power mechanism: loading it by ID failed, because the catalogue in this session lists no power or ghost-check entry. I did not call any power activation tool.
+## How the skill reached my context
+
+The tool call was `load_resource` with `{"id": "plugin::coldspot-ghost-check::skill::ghost-check"}`. The session catalogue lists that ID under the plugin "coldspot-ghost-check" ("Checks a Coldspot ghost in the browser..."). The result began "**Skill: ghost-check**" and returned the skill's front matter and body: the purpose, the five steps, the worked hero example and the Differences section. I followed that text. This is Kiro's own resource loading for a plugin skill. I did not call any separate power activation tool, and none was listed.
 
 ## Limits
 
-- One run, one browser: Chromium headless shell in the dev container, against the production build served by `e2e/server.ts`. I did not observe the browser type or the server myself. They come from the task statement and the skill.
+- One run, one browser. I did not observe the browser type, the server or the build myself. The skill and the task say the playwright server runs in the dev container against the production build on port 4173.
 - The smallest breaking input is the smallest found among the scenarios tried, not a proof.
 - A Holds result covers the 78 scenarios tried and nothing else.
-- `browser_navigate` and `browser_click` returned their snapshots as file paths, not inline. I read the page through separate `browser_snapshot` calls. After the second "Check rules" click I took a snapshot of the Rules region only, so the workbook summary was not re-read at that point.
-- The second sample's rule is numbered "Rule 2" in the form, and the first sample's is "Rule 1". I did not compare the two further.
+- `browser_navigate` and `browser_click` returned their snapshots as file paths, not inline. I read the page through separate `browser_snapshot` calls. I did not open those saved files.
+- Snapshots after the "Check rules" clicks covered the Rules region (and, for the correct sheet, a depth-limited whole page), so the workbook summary was not re-read at those moments.
+- The first sample's rule is "Rule 1" and the second sample's is "Rule 2" in the form. I did not compare the two further.
+- I did not check the pay cell or input cells in the workbook itself, only what the panel showed.
