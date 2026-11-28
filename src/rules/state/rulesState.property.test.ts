@@ -825,9 +825,16 @@ describe('Property 29: Stale results are never shown (PR #64 review round 1, blo
   });
 
   it('an engine failure after earlier results ends the Check at once, and the app then clears every rule', async () => {
-    const { boundaries, results, total } = await dryRun();
-    const first = boundaries[0] ?? total;
-    expect(first).toBeLessThan(total);
+    // The expected runs and results are worked out here, not taken from a fault-free runCheck
+    // (PR #64 follow-up). Each of the three Direction rules probes A1 (load 5) over 0 to 3 in steps
+    // of 1, so its grid is 0, 1, 2, 3 and 5 (Requirement 7, criterion 6): the Baseline_Run at the
+    // load value and one Probe at each of 0, 1, 2 and 3, five runs. The sheet answers 10 for every
+    // run, so no scenario breaks a rule and each holds with Scenarios_Tried 5 (Requirement 12,
+    // criterion 2). The rules run in order, so rule i has reported after 5 * (i + 1) runs.
+    const RUNS_PER_RULE = 5;
+    const total = RUNS_PER_RULE * SPECS.length;
+    const boundaries = SPECS.map((_, i) => RUNS_PER_RULE * (i + 1));
+    const first = RUNS_PER_RULE;
     await fc.assert(
       fc.asyncProperty(fc.integer({ min: first + 1, max: total }), async (failAt) => {
         const key = {};
@@ -843,7 +850,8 @@ describe('Property 29: Stale results are never shown (PR #64 review round 1, blo
           // A rule that finished before the failing run keeps the result it had without the fault;
           // the failing rule and the rules after it report nothing.
           const done = (boundaries[i] ?? Infinity) < failAt;
-          expect(e.result).toEqual(done ? results[i] : null);
+          const holds: RuleResult = { ruleId: e.rule.id, revision: e.rule.revision, status: 'holds', scenariosTried: RUNS_PER_RULE };
+          expect(e.result).toStrictEqual(done ? holds : null);
         });
         expect(store.state.rules[0]?.result?.status).toBe('holds');
         // The app answers an engine failure by dropping the workbook (Requirement 15, criteria 4
