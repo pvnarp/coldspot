@@ -3,6 +3,10 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-27: Kiro builds the pre-merge review script (IAC-517)
+
+IAC-517 asks for a local script that runs the requirements analysis and a branch review with Kiro CLI before each merge. After PR #74 no such script was in `scripts/` or `local-ci/`. Owner's words: "Yes, have Kiro CLI build the pre-merge review script as part of IAC-517. Go ahead with steps 2 to 4." Steps 2 to 4 were: rerun Kiro's ghost check with the final skill, run it once with the app build delayed so the skill's retry step is used, and test whether a redirect from port 4173 reaches port 4174 inside the `mcp` container.
+
 ## 2026-11-27: Playwright MCP and a Coldspot power (IAC-517)
 
 A check of IAC-517 against the repo found no MCP configuration and no Kiro power. The owner chose both fixes:
