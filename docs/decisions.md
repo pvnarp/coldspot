@@ -6,24 +6,24 @@ Research and the reasoning behind each live in the project's Notion page and Lin
 ## 2026-11-28: Netlify deploy (IAC-519)
 
 The app is live at https://coldspot-app.netlify.app (Netlify project `coldspot-app`, Free plan:
-300 credits a month, about 15 per production deploy, and every site pauses at 0 until the next
-month).
+300 credits a month and about 15 per production deploy; third-party guides say running out pauses
+the team's projects until the next billing cycle or an upgrade).
 
 - **Prebuilt upload.** Owner's choice: "Prebuilt upload". `dist` is built in the dev container
   from a gated `main` commit and uploaded as is. Netlify runs no build and is not linked to the
-  repo, so a merge never deploys and spends no credits. The Netlify connector's deploy only
-  uploads the repo and builds it on Netlify through unpinned `npx @netlify/mcp@latest`, so the
-  owner drags `dist` onto the project's Deploys page instead: "You drag dist in the UI". The first
-  deploy, from `main` b532b7f, replaced a placeholder from 2026-11-23, which stays in the deploy
-  history.
+  repo, so a merge never deploys and spends no credits. For this deploy the Netlify connector
+  offered to upload the repo and build it on Netlify through unpinned `npx @netlify/mcp@latest`,
+  so the owner drags `dist` onto the project's Deploys page instead: "You drag dist in the UI".
+  The first deploy, from `main` b532b7f, replaced a placeholder from 2026-11-23.
 - **Badge off.** On the Free plan Netlify injected `/.netlify/scripts/hud` (its badge and owner
   toolbar) into `index.html`. It ran under `script-src 'self'` and its frame caused 4 CSP errors
-  in the console. The owner turned off "Powered by Netlify badge" in the dashboard. After that the
-  page loads, and the Commission plan sample loads through both workers, with no console errors.
+  in the console. The owner turned off "Powered by Netlify badge" in the dashboard. After that, on
+  deploy 6b0b53be13ceebcf101ffebe, one Chromium run loaded the page and the Commission plan sample
+  through both workers with no console errors.
 - **Referral comment accepted.** Netlify still adds an HTML comment after `<meta charset>` with a
   netlify.new referral link carrying this site's id, so the live `index.html` differs from the
   build. Owner's words: "I accept the Netlify referral comment in the live index.html". It runs no
-  code and makes no request, and the badge setting does not control it.
+  code and makes no request, and turning off the badge did not remove it on this deploy.
 
 ## 2026-11-28: hooks audit (IAC-517)
 
