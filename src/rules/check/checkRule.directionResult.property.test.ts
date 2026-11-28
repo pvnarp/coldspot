@@ -331,9 +331,20 @@ async function rerun(c: Case, value: number): Promise<CellResult | undefined> {
   };
   const answer = await port.run(request);
   if (answer.kind !== 'outcome') throw new Error('the fake port did not answer');
-  // The table and the port agree: the same function answers the same request.
-  expect(answer.outcome.results).toEqual(evalSheetFunction(c.fn, request));
+  // The port answers what the case's table says, read here row by row and not through
+  // `evalSheetFunction`, which the port itself uses (PR #60 follow-up: this compared it with itself).
+  expect(answer.outcome.results).toStrictEqual([tableRowAt(c, value)]);
   return answer.outcome.results[0];
+}
+
+/** The case's table at one A1 value: the first row whose one condition is that value, or `otherwise`. */
+function tableRowAt(c: Case, value: number): CellResult | undefined {
+  for (const row of c.fn.rows) {
+    if (row.when.length !== 1) throw new Error('a case row has more than one condition');
+    const [w] = row.when;
+    if (w?.sheet === SHEET && w.address === 'A1' && w.value === value) return row.then[0];
+  }
+  return c.fn.otherwise[0];
 }
 
 /**
