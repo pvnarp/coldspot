@@ -2191,11 +2191,15 @@ check "engine-tests: a symlinked log keeps exit 0" 0 "$?"
 
 # A log path that is not a regular file (here a FIFO with no reader) is skipped, so the
 # hook neither hangs nor changes its exit code. The 10 s timeout stands in for a hang.
-mkfifo "$tmp/fifo.log"
-(cd "$proj2" && printf '%s' "$engine_event" | PATH="$stub:$PATH" STUB_RC=0 COLDSPOT_HOOK_LOG="$tmp/fifo.log" timeout 10 bash "$hooks/engine-tests.sh" >/dev/null 2>&1)
-check "engine-tests: a FIFO log is skipped, exit 0" 0 "$?"
-(cd "$proj2" && echo '{}' | PATH="$stub:$PATH" STUB_RC=0 COLDSPOT_HOOK_LOG="$tmp/fifo.log" timeout 10 bash "$hooks/check-app.sh" >/dev/null 2>&1)
-check "check-app: a FIFO log is skipped, exit 0" 0 "$?"
+if command -v mkfifo >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
+  mkfifo "$tmp/hook-results-fifo.log"
+  (cd "$proj2" && printf '%s' "$engine_event" | PATH="$stub:$PATH" STUB_RC=0 COLDSPOT_HOOK_LOG="$tmp/hook-results-fifo.log" timeout 10 bash "$hooks/engine-tests.sh" >/dev/null 2>&1)
+  check "engine-tests: a FIFO log is skipped, exit 0" 0 "$?"
+  (cd "$proj2" && echo '{}' | PATH="$stub:$PATH" STUB_RC=0 COLDSPOT_HOOK_LOG="$tmp/hook-results-fifo.log" timeout 10 bash "$hooks/check-app.sh" >/dev/null 2>&1)
+  check "check-app: a FIFO log is skipped, exit 0" 0 "$?"
+else
+  echo "SKIP hook log: FIFO tests (mkfifo or timeout is missing)"
+fi
 
 # check-app: all three steps pass.
 lg="$tmp/hook-results-3.log"
