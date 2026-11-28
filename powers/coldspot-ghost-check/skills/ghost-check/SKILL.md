@@ -5,18 +5,20 @@ description: Checks a Coldspot ghost in the browser. Opens a bundled sample work
 
 # Ghost check
 
-This skill drives Coldspot's production build with the workspace `playwright` MCP server (started by `scripts/mcp-playwright.sh` inside the dev container). It only reads the page. It changes no file. The samples are invented test material, not real users' sheets.
+This skill drives Coldspot's production build with the workspace `playwright` MCP server (the compose service `mcp`, which runs `scripts/mcp-playwright.sh` in a container with no network). It only reads the page, and you change no file while following it. Starting the server rebuilds `dist/` in the checkout; that is the server's doing, not yours. The samples are invented test material, not real users' sheets.
 
 ## Steps
 
-1. Open `http://127.0.0.1:4173/` with the browser navigate tool. The browser can reach no other origin. The server starts before the app build finishes, so if the page does not load, the app is still building: call `browser_wait_for` with a time of 5 seconds and navigate again, up to 12 times.
+1. Open `http://127.0.0.1:4173/` with the browser navigate tool. The browser can reach no other origin. The server starts before the app build finishes, so if the page does not load, the app is still building: call `browser_wait_for` with a time of 5 seconds and navigate again, up to 12 times. If the browser tools stop answering, the server has stopped (the build failed or the test server stopped): report that, and do not keep retrying.
 2. Take a page snapshot. Find the sample button of the sample you were asked about and press it. Wait until the workbook summary appears.
-3. Press "Check rules". Wait until the rules panel shows a result for each rule (take snapshots until no rule is still running).
+3. Press "Check rules". Wait until the rules panel shows a result for each rule (take snapshots until no rule is still running). Some samples come with no rules, so the panel says there are no rules to check and there is no "Check rules" button: report that as shown and stop.
 4. Read the result from the page snapshot. For each rule, note:
    - the status shown (for example Broken or Holds),
    - the pay cell named in the result,
    - each Breaking_Input line (the input cell and its value),
    - the expected and actual values.
+
+   A held rule shows no pay cell line, breaking input or values, only its status and the number of scenarios tried: report what is shown, and do not fill in the rest.
 5. Report these as observed. Quote the shown text. State that this is one run in one browser, and that the smallest breaking input is the smallest found among the scenarios tried.
 
 ## Worked example: the hero case

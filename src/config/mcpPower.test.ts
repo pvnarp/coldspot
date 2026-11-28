@@ -32,10 +32,12 @@ describe('.kiro/settings/mcp.json', () => {
     expect(Object.keys(servers)).toEqual(['playwright']);
   });
 
-  it('starts the launcher script with bash', () => {
+  // Replaced in the PR #74 review fix (owner decision 2026-11-27): Kiro starts Docker itself, so
+  // no repo script runs on the Mac outside the shell guard.
+  it('starts the mcp compose service with docker, with Compose progress kept off stdout', () => {
     const server = parseObject(JSON.stringify(servers['playwright']));
-    expect(server['command']).toBe('bash');
-    expect(server['args']).toEqual(['scripts/mcp-playwright.sh']);
+    expect(server['command']).toBe('docker');
+    expect(server['args']).toEqual(['compose', '--progress', 'quiet', 'run', '--rm', '-T', 'mcp']);
   });
 
   it('holds no env or headers', () => {
@@ -52,8 +54,13 @@ describe('scripts/mcp-playwright.sh', () => {
     expect(scriptText.match(/@playwright\/mcp@\S+/g)).toEqual(['@playwright/mcp@0.0.83']);
   });
 
-  it('runs inside the dev container', () => {
-    expect(scriptText).toContain('exec docker compose run --rm -T dev sh -c');
+  // Replaced in the PR #74 review fix: the script now runs inside the mcp service, which has no
+  // network, and calls no docker itself.
+  it('runs inside the container and calls no docker', () => {
+    // Comments and the fetch hint name docker; no command line runs it.
+    const commands = scriptText.split('\n').filter((line) => !/^\s*#/.test(line) && !/^\s*echo /.test(line));
+    expect(commands.filter((line) => /\bdocker\b/.test(line))).toEqual([]);
+    expect(scriptText.startsWith('#!/bin/sh\n')).toBe(true);
   });
 
   it('allows only the local test server origin', () => {
@@ -125,7 +132,15 @@ describe('.kiro/agents/coldspot.json', () => {
 
   it('uses the workspace MCP server tools', () => {
     expect(agent['includeMcpJson']).toBe(true);
-    expect(agent['tools']).toContain('@playwright');
+    // Replaced in the PR #74 review fix: only the four tools the ghost check needs, not the whole
+    // server (which includes browser_run_code_unsafe).
+    const tools = agent['tools'] as unknown[];
+    expect(tools.filter((tool) => String(tool).startsWith('@playwright'))).toEqual([
+      '@playwright/browser_navigate',
+      '@playwright/browser_snapshot',
+      '@playwright/browser_click',
+      '@playwright/browser_wait_for',
+    ]);
   });
 
   it('includes the IDE-installed powers', () => {

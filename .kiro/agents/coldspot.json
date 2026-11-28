@@ -1,7 +1,7 @@
 {
   "name": "coldspot",
   "description": "Coldspot project agent. Node tooling runs only in the dev container.",
-  "tools": ["read", "write", "shell", "subagent/reviewer", "@playwright"],
+  "tools": ["read", "write", "shell", "subagent/reviewer", "@playwright/browser_navigate", "@playwright/browser_snapshot", "@playwright/browser_click", "@playwright/browser_wait_for"],
   "includeMcpJson": true,
   "includePowers": true,
   "resources": ["file://AGENTS.md", "file://.kiro/steering/**/*.md"],
