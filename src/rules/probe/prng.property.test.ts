@@ -320,6 +320,21 @@ describe('Property 10: the seeded generator is deterministic and in range', () =
     );
   });
 
+  // PR #58 follow-up: no change above tests the kind field alone. No two kinds share their other
+  // fields, so this copy keeps every parameter and names another kind: an object the validator
+  // never gives, used only to show that the kind is part of the seed (Requirement 7, criterion 4).
+  it('gives a different seed when only the kind changes', () => {
+    const KINDS: readonly ResolvedBinding['kind'][] = ['direction', 'bounds', 'totals', 'resort', 'offsetting'];
+    fc.assert(
+      fc.property(arbBinding, fc.integer({ min: 1, max: KINDS.length - 1 }), (binding, step) => {
+        const other = KINDS[(KINDS.indexOf(binding.kind) + step) % KINDS.length]!;
+        const changed = { ...structuredClone(binding), kind: other } as ResolvedBinding;
+        expect(seedFromRule(changed)).not.toEqual(seedFromRule(binding));
+      }),
+      { numRuns: 200 },
+    );
+  });
+
   it('gives the same seed when only workbook values or the letter case of sheet names change', () => {
     fc.assert(
       fc.property(arbBinding, (binding) => {
