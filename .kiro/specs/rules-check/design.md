@@ -365,12 +365,14 @@ export interface InputListEntry { target: RangeInput; probe?: ProbeRangeInput }
 export type RuleSpec =
   | { kind: 'unchanged'; pattern: 'resort'; watched: CellInput; sortBlock: RangeInput }
   | { kind: 'unchanged'; pattern: 'offsettingPair'; watched: CellInput; base: InputSpec;
-      refund: CellInput; rebooking: CellInput; refundAmount?: ProbeRangeInput }
+      refund: CellInput; rebooking: CellInput; refundAmount?: ProbeRangeInput;
+      money?: boolean }   // marks every figure of the rule as money for display; absent means false; display only; see guided-check-ui Requirement 11 (IAC-627)
   | { kind: 'direction'; input: InputSpec; watched: CellInput }
   | { kind: 'bounds'; watched: CellInput; lower: number; upper: number;
       inputs: [InputListEntry, ...InputListEntry[]] }
   | { kind: 'totals'; total: CellInput; rows: [RangeInput, ...RangeInput[]];
-      inputs: [InputListEntry, ...InputListEntry[]] };
+      inputs: [InputListEntry, ...InputListEntry[]];
+      money?: boolean };  // marks every figure of the rule as money for display; absent means false; display only; see guided-check-ui Requirement 11 (IAC-627)
 
 export type RuleId = number;
 export interface Rule { id: RuleId; revision: number; spec: RuleSpec }   // no Expected_Status here

@@ -3,6 +3,53 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-11-30: Kiro CLI runs the PR flow (IAC-518)
+
+Owner's decision on 2026-11-30: the PR flow moves to Kiro CLI. Kiro CLI runs git, `gh` and
+`codex exec -s read-only` (branch, commit, push, pull request, Codex review, merge, Linear updates).
+Claude Code and Codex are reviewers and do not commit, push or open pull requests. This
+supersedes the 2026-11-25 entry "Claude Code writes review fixes" for who commits and opens
+pull requests.
+
+Why: the owner moved the PR flow to Kiro CLI (owner's instruction, paraphrased, not a quote). AGENTS.md
+rule 1 already warns that judges can disqualify an entry for too little Kiro use. The guard
+blocked every host command except the container form, so Kiro CLI could not run the flow until
+this change.
+
+- **Guard change.** `.kiro/hooks/scripts/guard-shell.sh` now also passes a single command that
+  starts with `git `, `gh ` or `codex exec -s read-only `. It blocks the command if it holds any
+  of `;`, `&` (so `&&` and a background `&`), `|` (so `||`), a backtick, any `$`, `>`, `<`, `=(`,
+  `<(`, `>(`, a `(` right after `*`, `?` or `]` (zsh glob qualifiers), and, as before, a newline or
+  carriage return; a tab or other control character is blocked too. It also blocks git `-c`, `--config-env`, `--exec-path`, `--upload-pack`,
+  `--receive-pack`, `--ext-diff`, `rebase --exec` or `-x`, `bisect run`, `submodule foreach`,
+  `filter-branch` and `difftool`, and any git long option shortened to a prefix of one of those
+  long options (`--upl`, `--upload-p`, `--rece`, `--exe`, `--ext-d`, `--config-e`), when its name
+  has 3 or more characters; `--unified`, `--upstream`, `--exclude` and `--exit-code` still pass. It also blocks codex with a second `-s`, `--sandbox`,
+  `--dangerously-bypass-approvals-and-sandbox`, `--full-auto`, `-c` or `--config` after the
+  prefix; `gh api` with `-X`, `--method`, `-f`, `-F`, `--field`, `--raw-field`, `--input` or
+  `graphql`; and `gh alias` and `gh extension` (added by Kiro, not on the owner's list: both can run a shell).
+  Plain `gh api` reads such as the Verified check stay allowed. The `docker compose run --rm dev`
+  rule is unchanged. Cases are in `scripts/guard-cases.tsv` and `scripts/test-hooks.sh`. The first
+  version let `git diff =(printf second-command-ran)` through (Codex review of ab1bff7, P1).
+- **Gate.** The guard also allows exactly `bash local-ci/gate.sh quick` with nothing after it.
+  `gate.sh` has no other mode, so there is no separate full gate command. Other scripts under
+  `local-ci/`, extra arguments and chaining are denied. Any change under `local-ci/` is called out
+  in the PR body (AGENTS.md rule 4).
+- **coldspot.json.** `.kiro/agents/coldspot.json` keeps host git denied on purpose. The PR flow
+  runs from Kiro CLI's default agent. Nothing in the repo shows whether a Crew worker uses this
+  agent, and Crew sessions are outside the repo, so this was not verified. Leaving the deny in
+  place is the safe branch, and `src/config/mcpPower.test.ts` pins those three rules. Git stays
+  out of Crew.
+- **Old tests changed.** Cases and tests that used `git status`, `git commit -F` and similar as
+  their example of a blocked command now expect allow, or use another blocked command (`ls`,
+  `wget`) where git was only a sample. Their old expectation came from the 2026-11-23 rule, which
+  this entry changes for single commands.
+- **Limits.** The guard is a text check. It checks words, not a parse, and aliases or config set
+  outside the command are not looked at. A quoted `;`, `>` or `$` in a commit message or prompt is
+  blocked too. Dangerous pushes and git config changes stay blocked by the owner's
+  Kiro permissions file, which is outside the repo and was not checked here.
+- The 2026-11-23 entries are unchanged.
+
 ## 2026-11-28: Netlify deploy (IAC-519)
 
 The app is live at https://coldspot-app.netlify.app (Netlify project `coldspot-app`, Free plan:

@@ -33,6 +33,11 @@
 # runs exactly one docker command with these words, in bash 3.2 and in zsh.
 # Anything complex goes inside sh -c '...', which runs in the container.
 #
+# Second form (docs/decisions.md, 2026-11-30, IAC-518): a command that starts with
+# "git ", "gh " or "codex exec -s read-only " also passes, as one command only. See
+# check_host_tool for what blocks it. The exact command bash local-ci/gate.sh quick
+# also passes, with nothing after it. The docker form above is unchanged.
+#
 # Removed with the old scanner, because the narrow form makes it unreachable:
 # the comment handling, the ANSI-C $'...' quote handling, the backslash-newline
 # joining, the redirect allowlist (/dev/null and 2>&1), the $( ` <( >( checks,
@@ -140,9 +145,9 @@
 #   that edits compose.yaml could add a host mount.
 # - It is a Kiro hook, so another tool is not covered.
 # - It applies to every agent and chat in this workspace, so the reviewer
-#   sub-agent and IDE sessions cannot run host git commands either. They read
-#   files with the file tools. This is kept on purpose (docs/decisions.md,
-#   2026-11-23).
+#   sub-agent and IDE sessions could not run host git commands. Since 2026-11-30
+#   (docs/decisions.md) single git, gh and codex exec -s read-only commands pass
+#   for every agent; the 2026-11-23 entry is unchanged and still covers the rest.
 # - Normal commands with a pipe, a redirect, ; or && or double quotes are
 #   blocked. Kiro puts them inside sh -c '...' (see .kiro/steering/tech.md).
 # - The fallback reader blocks a command whose JSON form needs a backslash (a
@@ -417,7 +422,7 @@ log_block() {
 }
 
 block() {
-  echo "guard-shell: only docker compose run --rm dev <plain words> runs. No pipes, redirects, ;, &&, double quotes or \$. Put anything complex inside sh -c '...'. ($1)" >&2
+  echo "guard-shell: only docker compose run --rm dev <plain words> runs. No pipes, redirects, ;, &&, double quotes or \$. Put anything complex inside sh -c '...'. One git, gh or codex exec -s read-only command also runs, with nothing chained. ($1)" >&2
   log_block "$1" "$BLOCKED_TEXT" command
   exit 2
 }
@@ -588,13 +593,133 @@ parse_fallback() {
   [ "$CMD_SEEN" = 1 ] || fail_unreadable "no string at tool_input.command"
 }
 
-# check_command <command>: exit 2 unless it is the narrow form.
+# check_host_tool <command>: the command starts with "git ", "gh " or
+# "codex exec -s read-only " (docs/decisions.md, 2026-11-30). It passes only when
+# it holds none of the characters that chain, redirect or expand: ; & | a backtick,
+# any $, > and <, =( <( >( (zsh process substitution), and a ( right after * ? or ]
+# (a zsh glob qualifier, which can run code). It also blocks the options and
+# subcommands that make git, gh or codex run another program: git -c, --config-env,
+# --exec-path, --upload-pack, --receive-pack, --ext-diff, rebase --exec or -x,
+# bisect run, submodule foreach, filter-branch, difftool; codex exec with a second
+# -s, --sandbox, --dangerously-bypass-approvals-and-sandbox, --full-auto, -c or
+# --config; gh api with -X, --method, -f, -F, --field, --raw-field, --input or
+# graphql; gh alias and gh extension. A newline, carriage return, tab or other control
+# character is refused. git long options shortened to a unique prefix of 3 or more
+# characters (--upl, --upload-p, --rece, --exe, --ext-d, --config-e) are refused too,
+# by git_long_option_prefix_check. These are word checks on the text, not a parser.
+# The owner's Kiro permissions file stops dangerous pushes and git config changes.
+check_host_tool() {
+  local c="$1" rest
+  case "$c" in
+    *";"*) block "a ; after a host tool command (nothing may be chained)" ;;
+    *"&"*) block "a & after a host tool command (nothing may be chained)" ;;
+    *"|"*) block "a | after a host tool command (nothing may be chained)" ;;
+    *'`'*) block "a backtick in a host tool command" ;;
+    *'$'*) block "a \$ in a host tool command (no substitution or expansion)" ;;
+    *">"*|*"<"*) block "a redirect in a host tool command" ;;
+    *"=("*|*"<("*|*">("*) block "a zsh process substitution in a host tool command" ;;
+    *"*("*|*"?("*|*"]("*) block "a zsh glob qualifier ( after * ? or ] in a host tool command" ;;
+    *[[:cntrl:]]*) block "a control character (such as a tab) in a host tool command" ;;
+  esac
+  case "$c" in
+    "git "*)
+      git_long_option_prefix_check "$c"
+      hp "$c" -c && block "git -c (runs code through config) in a host tool command"
+      hp "$c" --config-env && block "git --config-env in a host tool command"
+      hp "$c" --exec-path && block "git --exec-path in a host tool command"
+      hp "$c" --upload-pack && block "git --upload-pack in a host tool command"
+      hp "$c" --receive-pack && block "git --receive-pack in a host tool command"
+      hp "$c" --ext-diff && block "git --ext-diff in a host tool command"
+      if hw "$c" rebase; then
+        hp "$c" --exec && block "git rebase --exec in a host tool command"
+        hp "$c" -x && block "git rebase -x in a host tool command"
+      fi
+      if hw "$c" bisect && hw "$c" run; then block "git bisect run in a host tool command"; fi
+      if hw "$c" submodule && hw "$c" foreach; then block "git submodule foreach in a host tool command"; fi
+      hw "$c" filter-branch && block "git filter-branch in a host tool command"
+      hw "$c" difftool && block "git difftool in a host tool command"
+      ;;
+    "gh api "*)
+      hp "$c" -X && block "gh api -X in a host tool command"
+      hp "$c" --method && block "gh api --method in a host tool command"
+      hp "$c" -f && block "gh api -f in a host tool command"
+      hp "$c" -F && block "gh api -F in a host tool command"
+      hp "$c" --field && block "gh api --field in a host tool command"
+      hp "$c" --raw-field && block "gh api --raw-field in a host tool command"
+      hp "$c" --input && block "gh api --input in a host tool command"
+      hw "$c" graphql && block "gh api graphql (a POST) in a host tool command"
+      ;;
+    "gh alias"*|"gh extension"*)
+      block "gh alias or gh extension (can run a shell) in a host tool command"
+      ;;
+    "codex exec -s read-only "*)
+      rest="${c#codex exec -s read-only }"
+      hp "$rest" -s && block "a second -s after codex exec -s read-only"
+      hp "$rest" --sandbox && block "codex --sandbox after codex exec -s read-only"
+      hp "$rest" --dangerously-bypass-approvals-and-sandbox && block "codex --dangerously-bypass-approvals-and-sandbox"
+      hp "$rest" --full-auto && block "codex --full-auto"
+      hp "$rest" -c && block "codex -c after codex exec -s read-only"
+      hp "$rest" --config && block "codex --config after codex exec -s read-only"
+      ;;
+  esac
+}
+
+# git_long_option_prefix_check <command>: git takes a long option shortened to any
+# unique prefix, so --upload-p=x runs the same program as --upload-pack=x. Blocks any
+# word that starts with -- whose name (the text before the first =) has at least 3
+# characters and is a prefix of one of the blocked long options. A full name that only
+# starts the same way (--unified, --upstream, --exclude, --exit-code) is not a prefix of
+# a blocked option, so it passes. Words are split on spaces only; check_host_tool has
+# already refused tabs and other control characters.
+git_long_option_prefix_check() {
+  local rest="$1" w n d
+  while [ -n "$rest" ]; do
+    w="${rest%% *}"
+    if [ "$w" = "$rest" ]; then rest=""; else rest="${rest#* }"; fi
+    case "$w" in
+      --*)
+        n="${w#--}"
+        n="${n%%=*}"
+        [ "${#n}" -ge 3 ] || continue
+        for d in config-env exec-path upload-pack receive-pack ext-diff exec; do
+          case "$d" in
+            "$n"*) block "a git long option that is a prefix of --$d in a host tool command" ;;
+          esac
+        done
+        ;;
+    esac
+  done
+}
+
+# hw <text> <word>: succeeds when the word is one of the space-separated words of the text.
+# hp <text> <prefix>: succeeds when some word of the text starts with the prefix.
+hw() {
+  case " $1 " in *" $2 "*) return 0 ;; esac
+  return 1
+}
+hp() {
+  case " $1 " in *" $2"*) return 0 ;; esac
+  return 1
+}
+
+# check_command <command>: exit 2 unless it is the narrow form or a host tool command.
 check_command() {
   local c="$1" t pre="docker compose run --rm dev" rest s plain="" eqplain="" content q="'" quotes before asg_re
   case "$c" in
     *"$nl"*|*"$cr"*) block "a newline or carriage return in the command" ;;
   esac
   t="${c%"${c##*[! ]}"}"
+  # Host tools for the PR flow (IAC-518): one git, gh or codex exec -s read-only
+  # command, with nothing chained after it. The gate is the one exact command below.
+  case "$t" in
+    "bash local-ci/gate.sh quick") return 0 ;;
+  esac
+  case "$t" in
+    "git "*|"gh "*|"codex exec -s read-only "*)
+      check_host_tool "$t"
+      return 0
+      ;;
+  esac
   case "$t" in
     "$pre "*) ;;
     "$pre") block "nothing after dev" ;;

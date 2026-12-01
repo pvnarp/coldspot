@@ -75,7 +75,21 @@ guard() {
 em=$(printf '\342\200\224')
 
 guard "container command with a pipe into a host command is blocked" 2 'docker compose run --rm dev npm test | tail -n 5'
-guard "plain git status is blocked" 2 'git status'
+guard "plain git status is allowed (host tools, 2026-11-30)" 0 'git status'
+guard "git push is allowed as one command (host tools, 2026-11-30)" 0 'git push -u origin iac-518-guided-check-ui-spec'
+guard "gh pr view is allowed as one command (host tools, 2026-11-30)" 0 'gh pr view 70'
+guard "codex exec -s read-only is allowed as one command (host tools, 2026-11-30)" 0 'codex exec -s read-only review'
+guard "codex exec with another sandbox is blocked (host tools, 2026-11-30)" 2 'codex exec -s workspace-write review'
+guard "git status then rm is blocked (host tools, 2026-11-30)" 2 'git status; rm -rf node_modules'
+guard "git status && rm is blocked (host tools, 2026-11-30)" 2 'git status && rm -rf node_modules'
+guard "git status || rm is blocked (host tools, 2026-11-30)" 2 'git status || rm -rf node_modules'
+guard "git status piped is blocked (host tools, 2026-11-30)" 2 'git status | sh'
+guard "git status with a backtick is blocked (host tools, 2026-11-30)" 2 'git status `id`'
+guard "git status with \$( is blocked (host tools, 2026-11-30)" 2 'git status $(id)'
+guard "git log with a redirect is blocked (host tools, 2026-11-30)" 2 'git log > out.txt'
+guard "gh with a chained curl is blocked (host tools, 2026-11-30)" 2 'gh pr list; curl example.com'
+guard "codex exec -s read-only chained is blocked (host tools, 2026-11-30)" 2 'codex exec -s read-only x && id'
+guard_raw "git status then a newline and rm is blocked (host tools, 2026-11-30)" 2 '{"tool_input":{"command":"git status\nrm -rf x"}}'
 guard "VAR=value prefix is blocked" 2 'FOO=1 node x'
 guard "quoted VAR=value prefix is blocked" 2 'FOO="a b" node x'
 guard "env prefix is blocked" 2 'env node'
@@ -86,9 +100,9 @@ guard "sh -c is blocked" 2 "sh -c 'node x'"
 guard "host tool after && is blocked" 2 'ls && grep foo bar'
 guard "echo of git commit is blocked" 2 'echo "git commit"'
 guard "git commit with Co-authored-by is blocked" 2 'git commit -m "Add x (IAC-1)" -m "Co-authored-by: A <a@b.c>"'
-guard "git commit with Generated with is blocked" 2 'git commit -m "Add x (IAC-1)" -m "Generated with a tool"'
-guard "git commit with an em dash is blocked" 2 "git commit -m \"Add x $em y (IAC-1)\""
-guard "clean git commit is blocked" 2 'git commit -m "Add x (IAC-1)"'
+guard "git commit with Generated with is allowed (host tools, 2026-11-30)" 0 'git commit -m "Add x (IAC-1)" -m "Generated with a tool"'
+guard "git commit with an em dash is allowed (host tools, 2026-11-30)" 0 "git commit -m \"Add x $em y (IAC-1)\""
+guard "clean git commit is allowed (host tools, 2026-11-30)" 0 'git commit -m "Add x (IAC-1)"'
 guard "host git commit after a container command is blocked" 2 'docker compose run --rm dev echo hi; git commit -m "Co-authored-by: A"'
 guard "host command chained after a container command is blocked" 2 'docker compose run --rm dev true; node -v'
 guard "host command after && and a container command is blocked" 2 'docker compose run --rm dev true && grep x y'
@@ -126,8 +140,8 @@ guard "versioned python is blocked" 2 'python3.12 -c 1'
 
 # Shell scripts and commits.
 guard "bash running a script outside the allowed folders is blocked" 2 'bash tmp.sh'
-guard "git -C before commit with Co-authored-by is blocked" 2 'git -C . commit -m "x" -m "Co-authored-by: A"'
-guard "git commit -F is blocked" 2 'git commit -F msg.txt'
+guard "git -C before commit with Co-authored-by is allowed (host tools, 2026-11-30)" 0 'git -C . commit -m "x" -m "Co-authored-by: A"'
+guard "git commit -F is allowed (host tools, 2026-11-30)" 0 'git commit -F msg.txt'
 
 # Second review: direct script runs, stdin shells, eval, macOS wrappers, Homebrew tools.
 guard "./t.sh is blocked" 2 './t.sh'
@@ -154,7 +168,7 @@ guard "/bin/ls -la is blocked" 2 '/bin/ls -la'
 guard "bash running the guard script is blocked" 2 'bash .kiro/hooks/scripts/guard-shell.sh'
 guard "command -v jq is blocked" 2 'command -v jq'
 guard "find -exec ls is blocked" 2 'find . -name x -exec ls {} \;'
-guard "git commit -am is blocked" 2 'git commit -am "Add x (IAC-1)"'
+guard "git commit -am is allowed (host tools, 2026-11-30)" 0 'git commit -am "Add x (IAC-1)"'
 
 # Leading redirects.
 guard "leading >/dev/null before node is blocked" 2 '>/dev/null node -v'
@@ -194,8 +208,17 @@ check "no pipefail: tail hides the failing first command (why the old example wa
 # More blocked host commands.
 guard "cd then a container command is blocked" 2 'cd src && docker compose run --rm dev npm test'
 guard "ls -la is blocked" 2 'ls -la'
-guard "git -C . status is blocked" 2 'git -C . status'
-guard "bash running the gate is blocked" 2 'bash local-ci/gate.sh quick'
+guard "git -C . status is allowed (host tools, 2026-11-30)" 0 'git -C . status'
+guard "bash running the gate is allowed (exact command, 2026-11-30)" 0 'bash local-ci/gate.sh quick'
+guard "bash running the gate with an extra argument is blocked (2026-11-30)" 2 'bash local-ci/gate.sh quick extra'
+guard "bash running another script under local-ci is blocked (2026-11-30)" 2 'bash local-ci/gate.test.sh'
+guard "bash running the gate then another command is blocked (2026-11-30)" 2 'bash local-ci/gate.sh quick && id'
+guard "git diff with =( is blocked (Codex review of ab1bff7)" 2 'git diff =(printf second-command-ran)'
+guard "git -c is blocked (2026-11-30)" 2 'git -c core.sshCommand=id fetch'
+guard "git rebase --exec is blocked (2026-11-30)" 2 'git rebase --exec id main'
+guard "gh api -X is blocked (2026-11-30)" 2 'gh api -X POST repos/o/r/issues'
+guard "gh api plain GET is allowed (2026-11-30)" 0 'gh api repos/o/r/commits/abc'
+guard "codex exec -s read-only with a second -s is blocked (2026-11-30)" 2 'codex exec -s read-only -s workspace-write x'
 guard "for loop with echo is blocked" 2 'for f in a b; do echo "$f"; done'
 
 # Container only rule (IAC-517).
@@ -206,7 +229,7 @@ guard "python3 -c is blocked" 2 'python3 -c "print(1)"'
 guard "sh -c echo is blocked" 2 'sh -c "echo hi"'
 guard "bash -c true is blocked" 2 'bash -c "true"'
 guard "ls is blocked" 2 'ls'
-guard "git status (container-only rule) is blocked" 2 'git status'
+guard "git status (container-only rule) is allowed (host tools, 2026-11-30)" 0 'git status'
 guard "container npm test piped to a host tail is blocked" 2 'docker compose run --rm dev npm test | tail -n 5'
 guard "container npm test redirected to a file is blocked" 2 'docker compose run --rm dev npm test > out.txt'
 guard "dollar-paren substitution in a container command is blocked" 2 'docker compose run --rm dev echo $(cat > /tmp/x)'
@@ -478,7 +501,7 @@ guard_raw "a literal DEL in another JSON member is allowed" 0 "{\"note\":\"a${de
 guard_raw "a form feed inside a single-quoted run is still blocked as unreadable (control character)" 2 "{\"tool_input\":{\"command\":\"docker compose run --rm dev echo 'a"$'\f'"b'\"}}"
 
 # Block message: names the narrow form and the fix.
-msg=$(printf '%s' "$(payload 'git status')" | bash "$hooks/guard-shell.sh" 2>&1 >/dev/null)
+msg=$(printf '%s' "$(payload 'ls status')" | bash "$hooks/guard-shell.sh" 2>&1 >/dev/null)
 rc=$?
 check "guard-shell: a blocked command exits 2 with a message" 2 "$rc"
 case "$msg" in
@@ -722,12 +745,12 @@ while IFS= read -r _; do lines=$((lines + 1)); done < "$log1"
 check "block log: one line per block" 1 "$lines"
 
 log2="$tmp/log-two.log"
-log_case "$log2" "git status"
+log_case "$log2" "ls status"
 COLDSPOT_GUARD_LOG="$log2" PATH="$STUB_DIR" STUB_CMD="touch /tmp/p" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
 lines=0
 while IFS= read -r _; do lines=$((lines + 1)); done < "$log2"
 check "block log: a second block appends a second line" 2 "$lines"
-expect_log_file "block log: both lines hold the exact reason and only the first word (git, then touch)" "$log2" "git status touch /tmp/p" "$R_START" git "$R_START" touch
+expect_log_file "block log: both lines hold the exact reason and only the first word (ls, then touch)" "$log2" "ls status touch /tmp/p" "$R_START" ls "$R_START" touch
 
 log3="$tmp/log-allowed.log"
 log_case "$log3" "docker compose run --rm dev npm test"
@@ -747,7 +770,7 @@ expect_not_in "block log: unreadable input does not log the raw input (was: logg
 
 # A failed write never changes the result: the log path sits under a regular file.
 : > "$tmp/not-a-folder"
-printf '%s' "$(payload 'git status')" | COLDSPOT_GUARD_LOG="$tmp/not-a-folder/x.log" bash "$hooks/guard-shell.sh" >/dev/null 2>&1
+printf '%s' "$(payload 'ls status')" | COLDSPOT_GUARD_LOG="$tmp/not-a-folder/x.log" bash "$hooks/guard-shell.sh" >/dev/null 2>&1
 check "block log: a log write that fails still exits 2" 2 "$?"
 printf '%s' "$(payload 'docker compose run --rm dev npm test')" | COLDSPOT_GUARD_LOG="$tmp/not-a-folder/x.log" bash "$hooks/guard-shell.sh" >/dev/null 2>&1
 check "block log: a log write that would fail does not block an allowed command" 0 "$?"
@@ -821,13 +844,13 @@ redact_form "--user=user:pass" 'curl --user=alice:sample-pass https://example.co
 redact_form "Authorization Basic" 'curl -H "Authorization: Basic dTpw" x' 'Authorization:' 'dTpw'
 redact_form "Authorization with another scheme" 'curl -H "authorization: Digest resp0nse9" x' 'x' 'resp0nse9'
 redact_form "Authorization Bearer" 'curl -H "Authorization: Bearer tok3n9" x' 'Bearer [redacted]' 'tok3n9'
-redact_form "URL userinfo" 'git clone https://user:pass@example.com/r' 'example.com/r' 'user:pass'
-redact_form "URL userinfo with a short password" 'git clone https://u:p@example.com/r' 'example.com/r' 'u:p'
-redact_form "URL userinfo with an @ in the password" 'git clone https://user:p@ss@example.com/r' 'example.com/r' 'p@ss'
+redact_form "URL userinfo" 'wget https://user:pass@example.com/r' 'example.com/r' 'user:pass'
+redact_form "URL userinfo with a short password" 'wget https://u:p@example.com/r' 'example.com/r' 'u:p'
+redact_form "URL userinfo with an @ in the password" 'wget https://user:p@ss@example.com/r' 'example.com/r' 'p@ss'
 redact_form "_authToken=value" 'npm config set //registry.example.com/:_authToken=abc12345' 'registry.example.com' 'abc12345'
-log_case "$tmp/log-redact3.log" 'git clone https://example.com/r --depth 1'
+log_case "$tmp/log-redact3.log" 'wget https://example.com/r --depth 1'
 expect_not_in "block log redaction: a URL without userinfo is not written (was: is kept)" "$LOG_LINE" 'https://example.com/r --depth 1'
-expect_log_file "block log redaction: a URL without userinfo logs the exact reason and only the first word" "$tmp/log-redact3.log" "$LOG_CMD" "$R_START" 'git'
+expect_log_file "block log redaction: a URL without userinfo logs the exact reason and only the first word" "$tmp/log-redact3.log" "$LOG_CMD" "$R_START" 'wget'
 
 # A JSON key in the raw event, logged when the reader fails (no tool_input.command).
 log5="$tmp/log-json-secret.log"
@@ -876,7 +899,7 @@ redact_parts "NAME= with a single-quoted value" "env DB_PASSWORD='blue sky' run"
 redact_parts "NAME: with a double-quoted value" 'tool secret:"blue sky" run' 'run' 'blue' 'sky'
 redact_parts "a double-quoted value holding an escaped quote" 'tool --token="blue \"sky\" moon" run' 'run' 'blue' 'sky' 'moon'
 redact_parts "Authorization in a JSON header with a quoted value" 'curl --json {"Authorization":"Basic blue sky"} x' 'x' 'blue' 'sky' 'Basic'
-redact_parts "URL userinfo in quotes with a space in the password" "git clone 'https://demo:blue sky@example.test/r'" 'example.test/r' 'blue' 'sky'
+redact_parts "URL userinfo in quotes with a space in the password" "wget 'https://demo:blue sky@example.test/r'" 'example.test/r' 'blue' 'sky'
 redact_parts "a piped echo into --password-stdin" 'echo hunter5 | docker login -u demo --password-stdin' 'docker login -u demo --password-stdin' 'hunter5'
 redact_parts "a piped echo with a quoted secret into --password-stdin" "echo 'blue sky' | docker login -u demo --password-stdin" 'docker login -u demo --password-stdin' 'blue' 'sky'
 redact_parts "a piped printf into --password-stdin" "printf '%s' hunter5 | docker login -u demo --password-stdin" 'docker login -u demo --password-stdin' 'hunter5'
@@ -926,7 +949,7 @@ raw_event_case "a raw event with a bare number" '{"tool_input":{"cmd":"x"},"apiK
 raw_event_case "a raw event with a piped password" '{"tool_input":{"cmd":"echo hunter5 | docker login --password-stdin"},"note":"ok"}' '"note":"ok"' 'hunter5'
 
 # Block log path safety (IAC-517, round 3). The guard still exits 2 every time.
-blocked_payload=$(payload 'git status')
+blocked_payload=$(payload 'ls status')
 symlog_target="$tmp/symlink-target.log"
 printf 'keep\n' > "$symlog_target"
 ln -s "$symlog_target" "$tmp/symlink.log"
@@ -970,7 +993,7 @@ check "block log: a symlink to a folder at the rotation target still exits 2" 2 
 check "block log: a symlink to a folder at the rotation target is left in place" 0 "$([ -L "$rl.1" ] && echo 0 || echo 1)"
 check "block log: nothing is moved into the folder behind a rotation target symlink" 0 "$([ -z "$(ls -A "$tmp/rot-link-dir")" ] && echo 0 || echo 1)"
 check "block log: with a symlink at the rotation target the log is not moved" 0 "$([ -f "$rl" ] && [ "$(wc -c < "$rl")" -gt 1048576 ] && echo 0 || echo 1)"
-check "block log: with a symlink at the rotation target the line is still logged (was: grep 'git status'; now the first word git)" 0 "$(grep -q "${tab}git${tab}" "$rl" && echo 0 || echo 1)"
+check "block log: with a symlink at the rotation target the line is still logged (was: grep 'git status'; now the first word ls)" 0 "$(grep -q "${tab}ls${tab}" "$rl" && echo 0 || echo 1)"
 # A symlink to a regular file at <log>.1: that file is not replaced.
 rl2="$tmp/rot-link2.log"
 printf 'keep\n' > "$tmp/rot-link2-target"
@@ -987,7 +1010,7 @@ rot_big "$rl3"
 run_log "$rl3"
 check "block log: a folder at the rotation target still exits 2" 2 "$?"
 check "block log: nothing is moved into a folder at the rotation target" 0 "$([ -z "$(ls -A "$rl3.1")" ] && echo 0 || echo 1)"
-check "block log: with a folder at the rotation target the line is still logged (was: grep 'git status'; now the first word git)" 0 "$(grep -q "${tab}git${tab}" "$rl3" && echo 0 || echo 1)"
+check "block log: with a folder at the rotation target the line is still logged (was: grep 'git status'; now the first word ls)" 0 "$(grep -q "${tab}ls${tab}" "$rl3" && echo 0 || echo 1)"
 # A symlinked folder higher in the path is resolved once and the log is written there.
 mkdir -p "$tmp/anc-real"
 ln -s "$tmp/anc-real" "$tmp/anc-link"
@@ -1153,7 +1176,7 @@ big="$tmp/log-big.log"
 rm -f "$big" "$big.1"
 head -c 1100000 /dev/zero | tr '\0' 'x' > "$big"
 printf '\n' >> "$big"
-STUB_CMD="git status" COLDSPOT_GUARD_LOG="$big" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
+STUB_CMD="ls status" COLDSPOT_GUARD_LOG="$big" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
 check "block log: a block over the size cap still exits 2" 2 "$?"
 check "block log: the old log over 1 MiB moved to .1" 0 "$([ -f "$big.1" ] && [ "$(wc -c < "$big.1")" -gt 1048576 ] && echo 0 || echo 1)"
 big_lines=0
@@ -1161,12 +1184,12 @@ while IFS= read -r _; do big_lines=$((big_lines + 1)); done < "$big"
 check "block log: a new log starts with the one new line" 1 "$big_lines"
 printf 'older\n' > "$big.1"
 head -c 1100000 /dev/zero | tr '\0' 'x' > "$big"
-STUB_CMD="git status" COLDSPOT_GUARD_LOG="$big" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
+STUB_CMD="ls status" COLDSPOT_GUARD_LOG="$big" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
 check "block log: a second rotation replaces the older .1" 0 "$([ "$(wc -c < "$big.1")" -gt 1048576 ] && echo 0 || echo 1)"
 small="$tmp/log-small.log"
 printf 'one\n' > "$small"
 rm -f "$small.1"
-STUB_CMD="git status" COLDSPOT_GUARD_LOG="$small" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
+STUB_CMD="ls status" COLDSPOT_GUARD_LOG="$small" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
 check "block log: a small log is not rotated" 0 "$([ -e "$small.1" ] && echo 1 || echo 0)"
 
 # Codex review of 6c279de, should fix 4: GNU ls reports sizes in other units when
@@ -1183,7 +1206,7 @@ for lsvar in LS_BLOCK_SIZE BLOCK_SIZE BLOCKSIZE; do
   rm -f "$lsb" "$lsb.1"
   head -c 2097152 /dev/zero | tr '\0' 'x' > "$lsb"
   printf '\n' >> "$lsb"
-  env "$lsvar=1024" STUB_CMD="git status" COLDSPOT_GUARD_LOG="$lsb" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
+  env "$lsvar=1024" STUB_CMD="ls status" COLDSPOT_GUARD_LOG="$lsb" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
   check "block log: with $lsvar=1024 set, a 2 MiB log still exits 2$lsnote" 2 "$?"
   check "block log: with $lsvar=1024 set, a 2 MiB log still rotates to .1$lsnote" 0 "$([ -f "$lsb.1" ] && [ "$(wc -c < "$lsb.1")" -gt 2000000 ] && echo 0 || echo 1)"
   check "block log: with $lsvar=1024 set, the new log holds the one new line$lsnote" 0 "$([ "$(wc -l < "$lsb")" -eq 1 ] && echo 0 || echo 1)"
@@ -1248,7 +1271,7 @@ deadline_case() {
     big) rot_big "$lf" ;;
   esac
   start=$SECONDS
-  STUB_CMD="git status" COLDSPOT_GUARD_LOG="$lf" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
+  STUB_CMD="ls status" COLDSPOT_GUARD_LOG="$lf" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
   rc=$?
   elapsed=$((SECONDS - start))
   check "block log deadline: $name: the guard still exits 2" 2 "$rc"
@@ -1277,7 +1300,7 @@ race_start=$SECONDS
 (
   kill() { builtin kill "$@"; local krc=$?; command sleep 0.3; return "$krc"; }
   export -f kill
-  STUB_CMD="git status" COLDSPOT_GUARD_LOG="$race_log" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
+  STUB_CMD="ls status" COLDSPOT_GUARD_LOG="$race_log" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
 )
 race_rc=$?
 race_elapsed=$((SECONDS - race_start))
@@ -1309,7 +1332,7 @@ rm -f "$STUB_DIR/ls"
   echo "exec \"$real_ls\" \"\$@\""
 } > "$STUB_DIR/ls"
 chmod +x "$STUB_DIR/ls"
-TMPDIR="$leak_tmp" STUB_CMD="git status" COLDSPOT_GUARD_LOG="$leak_log" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
+TMPDIR="$leak_tmp" STUB_CMD="ls status" COLDSPOT_GUARD_LOG="$leak_log" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
 check "block log hash file: a hash tool that echoes its input and fails: the guard still exits 2" 2 "$?"
 check "block log hash file: the hash tool's output file is gone before the next step (a leak would hold the command text)" 0 "$([ -e "$leak_file" ] && echo 1 || echo 0)"
 check "block log hash file: the stub ls ran after the hash step (so the test looked)" 0 "$([ -f "$leak_log" ] && [ "$(wc -l < "$leak_log")" -eq 2 ] && echo 0 || echo 1)"
@@ -1326,7 +1349,7 @@ printf '#!/bin/bash\necho $$ >> "%s"\nexec "%s" "$@"\n' "$sl_pids" "$real_sleep"
 chmod +x "$STUB_DIR/sleep"
 speed_start=$SECONDS
 for speed_i in 1 2 3; do
-  STUB_CMD="git status" COLDSPOT_GUARD_LOG="$tmp/log-speed.log" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
+  STUB_CMD="ls status" COLDSPOT_GUARD_LOG="$tmp/log-speed.log" PATH="$STUB_DIR" "$STUB_DIR/bash" "$hooks/guard-shell.sh" <<< "$good_json" >/dev/null 2>&1
   check "block log deadline: a normal block ($speed_i of 3) exits 2" 2 "$?"
 done
 speed_elapsed=$((SECONDS - speed_start))

@@ -95,7 +95,7 @@ Terms of spec 1 are used with the meaning given in its glossary. The ones this s
 - **Rules_Panel**: The part of the Coldspot_App that lists the Rules of the loaded workbook, starts a Check and shows the Rule_Results. It is separate from the Findings_Panel.
 - **Cell_Number_Format**: The number format that the workbook stores for a cell, as format code text. A cell with no number format, or with the General format, has none.
 - **Plain_Number**: A number written by the rules of Requirement 2, criteria 9 to 11: grouped in thousands, with two to six decimals, and with no prefix and no suffix.
-- **Display_Number**: A number written in the Cell_Number_Format of the cell it belongs to, or as a Plain_Number when that cell has none or when the Coldspot_App cannot apply the format.
+- **Display_Number**: A number written in the Cell_Number_Format of the cell it belongs to, or as a Plain_Number when that cell has none or when the Coldspot_App cannot apply the format. The guided-check-ui spec adds a display-only money flag that writes the figures of a flagged Rule as dollars and cents instead (guided-check-ui Requirement 11, IAC-627).
 - **Bundled_Rule**: A Rule shipped inside the Coldspot_App's own bundle and tied to the manifest id of one Sample_Workbook.
 - **Expected_Status**: The Rule_Status that a Bundled_Rule carries so that tests can assert it. It is not shown to the user and does not influence any result.
 - **Source_Plan**: The public commission plan that the AI-built commission sheet and the correct commission sheet follow, as docs/research.md section 3 names it: Exhibit 10.7, "2008 Sales Commission Plan" (document type EX-10.7), filed on 2008-05-09 with a Form 10-Q (accession number 0001193125-08-109389), and read on 2026-11-13 from sec.gov.
@@ -156,7 +156,7 @@ Terms of spec 1 are used with the meaning given in its glossary. The ones this s
 1. WHEN a workbook is loaded, THE Rules_Panel SHALL let the user add a Rule by choosing a kind and supplying the parameters of that kind.
 2. THE Rules_Panel SHALL let the user change the parameters of a Rule and remove a Rule, both for rules the user added and for Bundled_Rules.
 3. THE Coldspot_App SHALL keep Rules in memory for the loaded workbook only, and SHALL write no Rule to browser storage, to a file, to a server or to any other place outside the page.
-4. WHEN a new workbook is loaded and replaces the loaded workbook, THE Coldspot_App SHALL discard every Rule and every Rule_Result of the previous workbook, as spec 1 criterion 1.5 replaces its Findings.
+4. WHEN a new workbook is loaded and replaces the loaded workbook, THE Coldspot_App SHALL discard every Rule and every Rule_Result of the previous workbook, as spec 1 criterion 1.5 replaces its Findings. The guided-check-ui spec changes this for the recheck row only (guided-check-ui Requirement 12, criterion 8).
 5. WHEN a Sample_Workbook is loaded, THE Coldspot_App SHALL start the Rules of that workbook with its Bundled_Rules as Requirement 5 states, and WHEN a user-supplied file is loaded, THE Coldspot_App SHALL start with no Rule.
 6. IF an opened file is rejected or loads only in part (spec 1 criteria 3.8, 3.9 and 1.6), THEN THE Coldspot_App SHALL keep the Rules and Rule_Results of the loaded workbook unchanged.
 7. IF the Engine_Worker fails or gives no answer in 10 seconds and the Coldspot_App discards the loaded workbook (spec 1 criteria 13.1, 13.3 and 13.6), THEN THE Coldspot_App SHALL discard every Rule and every Rule_Result of that workbook.
@@ -219,7 +219,7 @@ Terms of spec 1 are used with the meaning given in its glossary. The ones this s
 5. WHILE a Check is running, THE Rules_Panel SHALL show that a Check is running, the number of Rules finished and the number of Rules in the Check.
 6. WHILE a Check is running, THE Coldspot_App SHALL give control back to the page at least every 100 ms, so that the page stays responsive to user input.
 7. WHILE a Check is running, THE Rules_Panel SHALL accept no second start of a Check.
-8. THE Coldspot_App SHALL start a Check only when the user presses the "Check rules" button, and SHALL NOT start a Check when a workbook loads, when a Rule is added or when a Rule is changed.
+8. THE Coldspot_App SHALL start a Check only when the user presses the "Check rules" button, and SHALL NOT start a Check when a workbook loads, when a Rule is added or when a Rule is changed. The guided-check-ui spec changes this for the "Run the sample" button only (guided-check-ui Requirement 5, criteria 1 and 2).
 9. WHEN a Rule's result is Not_Run, Can't_Test or Broken, THE Coldspot_App SHALL go on to check the next Rule, so that the result of one Rule never stops the check of another.
 10. THE Coldspot_App SHALL offer no way to stop a Check that is running (Drafting assumption 11).
 
