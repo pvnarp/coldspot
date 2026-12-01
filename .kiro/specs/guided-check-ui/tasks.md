@@ -96,7 +96,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 16.5, 16.16**
     - Property-based test: Kiro runs property-based tests only in the IDE. This is an exhaustive check over the finite list of text and background token pairs, with no generator. The test reads `tokens.css`, resolves each `var(--name)`, and computes the WCAG contrast ratio with a function written in the test: at least 4.5 to 1 for body and chip text, at least 3 to 1 for large text, control boundaries and the focus ring (Requirement 16, criterion 6). It checks token values only, not painted colour.
 
-- [x] 4. Navigation state and Step_Track (`src/app/guided`, pure)
+- [ ] 4. Navigation state and Step_Track (`src/app/guided`, pure)
   - [ ] 4.1 Implement `NavState`, `navReducer` and `screenFor` (`src/app/guided/navState.ts`, `src/app/guided/screenTypes.ts`)
     - Create `screenTypes.ts` with `Screen` (the ten Screen names), `Problem` and `Verdict`. Create `navState.ts` with `View`, `NavState`, `NavEvent`, `FixDraft`, `INITIAL_NAV`, `navReducer` and `screenFor` as the design's "NavState and Screen" gives them, with `screenFor` testing the ten rows of "Three inputs, one Screen" in order, first match wins. A recheck that is loading stays on the Results_View. The "no Formula_Cell" test sums `summary.sheets[].formulaCellCount`. `checkEnded` sets the view to the Overview and `seenCheckEnd`, and a second dispatch for the same id changes nothing. `stepChosen` touches `view` only. No React import, and types only from `src/client` and `src/rules/state`.
     - Nothing is mounted yet. `App` is unchanged.
@@ -125,7 +125,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 1.3, 1.4, 1.5, 1.6, 8.7**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: as Property 8. Oracle: the Step_Track table rewritten in the test, and a deep-equal of `WorkbookState` and `RulesState` before and after a `stepChosen` event. Asserts exactly one current Step, equal to the Step of `screenFor`.
 
-- [x] 5. Page frame and shared parts (`src/app/parts`, `src/app/screens`)
+- [ ] 5. Page frame and shared parts (`src/app/parts`, `src/app/screens`)
   - [ ] 5.1 Build the shared parts and the Toast
     - Create in `src/app/parts/`: `HeatButton` (marked `data-heat`, no logic), `TintedCard` (a `section` with class `tint-{tint}`), `Disclosure` (a native button with `aria-expanded` and `aria-controls`, starts collapsed), `VerdictChip` (text label plus one inline SVG shape per verdict: cross in a diamond, tick in a circle, slash in a square, bar in a triangle, empty circle), `GhostMarker` (inline SVG with `role="img"` and an `aria-label`). Create `src/app/screens/Toast.tsx` with `TOAST_TEXT`, `ToastText`, `TOAST_MS` (6000), `ToastState`, `role="status"`, one message at a time, and a timer effect keyed on the toast id.
     - Nothing is mounted in `App` yet.
