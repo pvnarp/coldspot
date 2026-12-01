@@ -1,0 +1,60 @@
+/* Design_Tokens: every colour, size, space and radius is defined here once. */
+:root {
+  color-scheme: light;
+
+  /* Page and text */
+  --color-page: #faf8f5;
+  --color-surface: #ffffff;
+  --color-text: #1f2328;
+  --color-text-muted: #4a5260;
+  --color-border: #6b7280;
+  --color-link: #1a4fb8;
+  --color-focus: #1a4fb8;
+
+  /* Heat_Button */
+  --color-heat: #b3261e;
+  --color-on-heat: #ffffff;
+
+  /* Tints: one for each verdict, one neutral */
+  --tint-neutral: #f3f4f6;
+  --tint-broken: #fdecea;
+  --tint-holds: #e8f5e9;
+  --tint-cant-test: #fff4d6;
+  --tint-needs-fix: #e8eefc;
+
+  /* Tile colours for the Workbook_Map */
+  --tile-broken: #c0392b;
+  --tile-holds: #2e7d32;
+  --tile-cant-test: #8a6d00;
+  --tile-needs-fix: #3b5bb5;
+  --tile-neutral: #6b7280;
+
+  /* Space */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+
+  /* Size */
+  --size-text: 1rem;
+  --size-small: 0.875rem;
+  --size-large: 1.25rem;
+  --size-title: 1.75rem;
+  --size-page-width: 72rem;
+  --size-tap: 2.75rem;
+
+  /* Radius */
+  --radius-1: 0.25rem;
+  --radius-2: 0.5rem;
+  --radius-3: 1rem;
+
+  /* Fonts: system fallback lists. The font files are added by a later task. */
+  --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Focus ring */
+  --focus-ring: 3px solid var(--color-focus);
+}
