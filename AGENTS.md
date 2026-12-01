@@ -18,11 +18,12 @@ are in `docs/rules.md`; owner decisions are in `docs/decisions.md`. Read both be
 3. **Runs in a container.** Every node, npm and test command runs as
    `docker compose run --rm dev <command>` (OrbStack, `compose.yaml`), never on the Mac. Nothing is
    installed on the Mac. Pin exact versions.
-4. **Gate every landing on main.** Commit on a branch, then run `bash local-ci/gate.sh quick` on
-   the clean committed head and act on its exit code. Wire the app's tests into `check_app` in
+4. **Gate every landing on main.** Kiro CLI commits on a branch, then runs `bash local-ci/gate.sh quick` on
+   the clean committed head and acts on its exit code (the guard allows exactly that command; the
+   gate has no other mode). Any change under `local-ci/` is called out in the PR body. Wire the app's tests into `check_app` in
    the same change that adds the first app code. See `local-ci/README.md`.
 5. **Git.** Kiro CLI runs git, `gh` and `codex exec -s read-only` on the host, one command per
-   call (the guard in `.kiro/hooks/scripts/guard-shell.sh` denies chained ones). One Linear issue, one branch, one pull request, merged before the next starts. Never
+   call (the guard in `.kiro/hooks/scripts/guard-shell.sh` denies chained ones). The PR flow runs from Kiro CLI's default agent. `.kiro/agents/coldspot.json` keeps host git denied on purpose, because git stays out of Crew. One Linear issue, one branch, one pull request, merged before the next starts. Never
    run Kiro's "Run all" tasks. Stage by explicit path and never force push. Every commit is
    authored as Pavan Aripakula with `36963345+pvnarp@users.noreply.github.com`. No Co-authored-by,
    "Generated with" or other tool trailers: `.githooks/commit-msg` refuses them. Subjects are

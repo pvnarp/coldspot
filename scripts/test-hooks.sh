@@ -209,7 +209,16 @@ check "no pipefail: tail hides the failing first command (why the old example wa
 guard "cd then a container command is blocked" 2 'cd src && docker compose run --rm dev npm test'
 guard "ls -la is blocked" 2 'ls -la'
 guard "git -C . status is allowed (host tools, 2026-11-30)" 0 'git -C . status'
-guard "bash running the gate is blocked" 2 'bash local-ci/gate.sh quick'
+guard "bash running the gate is allowed (exact command, 2026-11-30)" 0 'bash local-ci/gate.sh quick'
+guard "bash running the gate with an extra argument is blocked (2026-11-30)" 2 'bash local-ci/gate.sh quick extra'
+guard "bash running another script under local-ci is blocked (2026-11-30)" 2 'bash local-ci/gate.test.sh'
+guard "bash running the gate then another command is blocked (2026-11-30)" 2 'bash local-ci/gate.sh quick && id'
+guard "git diff with =( is blocked (Codex review of ab1bff7)" 2 'git diff =(printf second-command-ran)'
+guard "git -c is blocked (2026-11-30)" 2 'git -c core.sshCommand=id fetch'
+guard "git rebase --exec is blocked (2026-11-30)" 2 'git rebase --exec id main'
+guard "gh api -X is blocked (2026-11-30)" 2 'gh api -X POST repos/o/r/issues'
+guard "gh api plain GET is allowed (2026-11-30)" 0 'gh api repos/o/r/commits/abc'
+guard "codex exec -s read-only with a second -s is blocked (2026-11-30)" 2 'codex exec -s read-only -s workspace-write x'
 guard "for loop with echo is blocked" 2 'for f in a b; do echo "$f"; done'
 
 # Container only rule (IAC-517).

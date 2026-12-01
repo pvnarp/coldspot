@@ -327,8 +327,8 @@ allow	test-hooks	docker compose run --rm dev sh -c 'npm test 2>&1 | tail -n 30'
 # Commands the owner runs in a terminal. Kiro does not run these, and the guard blocks them.
 block	tech.md, owner-run	docker compose run --rm --service-ports dev npm run dev -- --host
 block	README.md, owner-run	docker compose run --rm --service-ports dev npm run dev -- --host
-block	AGENTS.md, owner-run	bash local-ci/gate.sh quick
-block	tech.md, owner-run	bash local-ci/gate.sh quick
+allow	AGENTS.md, 2026-11-30 gate, owner-run	bash local-ci/gate.sh quick
+allow	tech.md, 2026-11-30 gate, owner-run	bash local-ci/gate.sh quick
 block	local-ci/README.md, owner-run	bash local-ci/gate.test.sh
 block	local-ci/README.md, owner-run	docker compose run --rm -T dev bash scripts/test-hooks.sh
 allow	tech.md, 2026-11-30 host tools, owner-run	git config core.hooksPath .githooks
@@ -421,3 +421,64 @@ block	2026-11-30 host tools	echo git status
 block	2026-11-30 host tools	git
 block	2026-11-30 host tools	docker compose run --rm dev echo ok; git status
 allow	2026-11-30 host tools	docker compose run --rm dev echo git status
+#
+# 2026-11-30 (IAC-518), Codex review of ab1bff7 and the owner's list: more host tool denials.
+block	codex review of ab1bff7	git diff =(printf second-command-ran)
+block	2026-11-30 host tools	git diff <(id)
+block	2026-11-30 host tools	git diff >(id)
+block	2026-11-30 host tools	git add *(e:id:)
+block	2026-11-30 host tools	git add ?(e:id:)
+block	2026-11-30 host tools	git add [a](e:id:)
+block	2026-11-30 host tools	git status $HOME
+block	2026-11-30 host tools	git commit -m "$HOME"
+block	2026-11-30 host tools	git -c core.sshCommand=id fetch
+block	2026-11-30 host tools	git --config-env=core.pager=X status
+block	2026-11-30 host tools	git --exec-path=/tmp status
+block	2026-11-30 host tools	git fetch --upload-pack=id origin
+block	2026-11-30 host tools	git push --receive-pack=id origin x
+block	2026-11-30 host tools	git diff --ext-diff
+block	2026-11-30 host tools	git rebase --exec id main
+block	2026-11-30 host tools	git rebase --exec=id main
+block	2026-11-30 host tools	git rebase -x id main
+block	2026-11-30 host tools	git rebase -xid main
+block	2026-11-30 host tools	git bisect run id
+block	2026-11-30 host tools	git submodule foreach id
+block	2026-11-30 host tools	git filter-branch --tree-filter id
+block	2026-11-30 host tools	git difftool
+block	2026-11-30 host tools	codex exec -s read-only -s workspace-write 'x'
+block	2026-11-30 host tools	codex exec -s read-only --sandbox workspace-write 'x'
+block	2026-11-30 host tools	codex exec -s read-only --dangerously-bypass-approvals-and-sandbox 'x'
+block	2026-11-30 host tools	codex exec -s read-only --full-auto 'x'
+block	2026-11-30 host tools	codex exec -s read-only -c sandbox_mode=danger-full-access 'x'
+block	2026-11-30 host tools	codex exec -s read-only --config sandbox_mode=danger-full-access 'x'
+block	2026-11-30 host tools	codex exec -s read-only 'x' -c sandbox_mode=danger-full-access
+block	2026-11-30 host tools	gh api -X POST repos/o/r/issues
+block	2026-11-30 host tools	gh api repos/o/r/issues -XPOST
+block	2026-11-30 host tools	gh api --method DELETE repos/o/r
+block	2026-11-30 host tools	gh api repos/o/r/issues -f title=x
+block	2026-11-30 host tools	gh api repos/o/r/issues -F title=x
+block	2026-11-30 host tools	gh api repos/o/r/issues --field title=x
+block	2026-11-30 host tools	gh api repos/o/r/issues --raw-field title=x
+block	2026-11-30 host tools	gh api repos/o/r/issues --input body.json
+block	2026-11-30 host tools	gh api graphql
+block	2026-11-30 host tools	gh alias set x '!id'
+block	2026-11-30 host tools	gh extension install o/r
+allow	2026-11-30 host tools	gh api repos/pvnarp/coldspot/commits/abc --jq .commit.verification.verified
+allow	2026-11-30 host tools	git commit -m "Add the guided check UI spec (IAC-518)"
+allow	2026-11-30 host tools	git log -1 --format=%H
+#
+# 2026-11-30 (IAC-518): the gate is one exact command and nothing else on the host.
+allow	2026-11-30 gate	bash local-ci/gate.sh quick
+block	2026-11-30 gate	bash local-ci/gate.sh quick extra
+block	2026-11-30 gate	bash local-ci/gate.sh quick; id
+block	2026-11-30 gate	bash local-ci/gate.sh quick && id
+block	2026-11-30 gate	bash local-ci/gate.sh quick | cat
+block	2026-11-30 gate	bash local-ci/gate.sh quick > out.txt
+block	2026-11-30 gate	bash local-ci/gate.sh
+block	2026-11-30 gate	bash local-ci/gate.sh full
+block	2026-11-30 gate	bash local-ci/gate.test.sh
+block	2026-11-30 gate	bash local-ci/other.sh
+block	2026-11-30 gate	bash local-ci/../scripts/x.sh
+block	2026-11-30 gate	sh local-ci/gate.sh quick
+block	2026-11-30 gate	bash -x local-ci/gate.sh quick
+block	2026-11-30 gate	bash local-ci/gate.sh quick\nid

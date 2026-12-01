@@ -18,16 +18,34 @@ this change.
 
 - **Guard change.** `.kiro/hooks/scripts/guard-shell.sh` now also passes a single command that
   starts with `git `, `gh ` or `codex exec -s read-only `. It blocks the command if it holds any
-  of `;`, `&` (so `&&` and a background `&`), `|` (so `||`), a backtick, `$(`, `${`, `>` or `<`,
-  and, as before, a newline or carriage return. The `docker compose run --rm dev` rule is
-  unchanged. Cases are in `scripts/guard-cases.tsv` and `scripts/test-hooks.sh`.
+  of `;`, `&` (so `&&` and a background `&`), `|` (so `||`), a backtick, any `$`, `>`, `<`, `=(`,
+  `<(`, `>(`, a `(` right after `*`, `?` or `]` (zsh glob qualifiers), and, as before, a newline or
+  carriage return. It also blocks git `-c`, `--config-env`, `--exec-path`, `--upload-pack`,
+  `--receive-pack`, `--ext-diff`, `rebase --exec` or `-x`, `bisect run`, `submodule foreach`,
+  `filter-branch` and `difftool`; codex with a second `-s`, `--sandbox`,
+  `--dangerously-bypass-approvals-and-sandbox`, `--full-auto`, `-c` or `--config` after the
+  prefix; `gh api` with `-X`, `--method`, `-f`, `-F`, `--field`, `--raw-field`, `--input` or
+  `graphql`; and `gh alias` and `gh extension` (added by Kiro, not on the owner's list: both can run a shell).
+  Plain `gh api` reads such as the Verified check stay allowed. The `docker compose run --rm dev`
+  rule is unchanged. Cases are in `scripts/guard-cases.tsv` and `scripts/test-hooks.sh`. The first
+  version let `git diff =(printf second-command-ran)` through (Codex review of ab1bff7, P1).
+- **Gate.** The guard also allows exactly `bash local-ci/gate.sh quick` with nothing after it.
+  `gate.sh` has no other mode, so there is no separate full gate command. Other scripts under
+  `local-ci/`, extra arguments and chaining are denied. Any change under `local-ci/` is called out
+  in the PR body (AGENTS.md rule 4).
+- **coldspot.json.** `.kiro/agents/coldspot.json` keeps host git denied on purpose. The PR flow
+  runs from Kiro CLI's default agent. Nothing in the repo shows whether a Crew worker uses this
+  agent, and Crew sessions are outside the repo, so this was not verified. Leaving the deny in
+  place is the safe branch, and `src/config/mcpPower.test.ts` pins those three rules. Git stays
+  out of Crew.
 - **Old tests changed.** Cases and tests that used `git status`, `git commit -F` and similar as
   their example of a blocked command now expect allow, or use another blocked command (`ls`,
   `wget`) where git was only a sample. Their old expectation came from the 2026-11-23 rule, which
   this entry changes for single commands.
-- **Limits.** The guard is a text check. It does not read what git, gh or codex are told to run
-  (`git -c`, aliases, `--upload-pack`, `gh alias`), and a quoted `;` or `>` in a commit message
-  or prompt is blocked too. Dangerous pushes and git config changes stay blocked by the owner's
+- **Limits.** The guard is a text check. It checks words, not a parse: a long option written as a
+  shorter unique prefix (`--upload-p`) is not caught, and aliases or config set outside the
+  command are not looked at. A quoted `;`, `>` or `$` in a commit message or prompt is blocked
+  too. Dangerous pushes and git config changes stay blocked by the owner's
   Kiro permissions file, which is outside the repo and was not checked here.
 - The 2026-11-23 entries are unchanged.
 
