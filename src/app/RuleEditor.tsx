@@ -326,6 +326,14 @@ export interface RuleEditorProps {
 export function RuleEditor({ hasWorkbook, rule, onAdd, onChange, onRemove }: RuleEditorProps): React.JSX.Element {
   const [draft, setDraft] = useState<Draft>(() => (rule === undefined ? blankDraft() : draftOf(rule.spec)));
   const patch = (changes: Partial<Draft>): void => setDraft((d) => ({ ...d, ...changes }));
+  // A change of kind drops the money flag: it belongs to the rule being edited, and the other
+  // kinds (a generic Totals_Rule included) are unflagged (guided-check-ui Requirement 11, criterion 1).
+  const changeKind = (kind: Kind): void =>
+    setDraft((d) => {
+      const next: Draft = { ...d, kind };
+      delete next.money;
+      return next;
+    });
 
   const submit = (event: FormEvent): void => {
     event.preventDefault();
@@ -361,7 +369,7 @@ export function RuleEditor({ hasWorkbook, rule, onAdd, onChange, onRemove }: Rul
     <form onSubmit={submit} aria-label={rule === undefined ? 'New rule' : `Rule ${rule.id}`}>
       <label>
         Kind{' '}
-        <select value={draft.kind} onChange={(e) => patch({ kind: e.target.value as Kind })}>
+        <select value={draft.kind} onChange={(e) => changeKind(e.target.value as Kind)}>
           <option value="unchanged">Unchanged</option>
           <option value="direction">Direction</option>
           <option value="bounds">Bounds</option>
