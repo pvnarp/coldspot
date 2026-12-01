@@ -6,7 +6,10 @@
 // `url(...)`) do not split a statement. It fails on:
 //   - `prefers-color-scheme` anywhere, and a `color-scheme` value that names dark;
 //   - a `transition`, `animation` or `@keyframes` outside `@media (prefers-reduced-motion: no-preference)`;
-//   - a time above 200 ms in a transition or animation declaration;
+//   - a time above 200 ms in a transition or animation declaration, including one written as
+//     `var(--name)`, which is read from the token's value (in the same file or in tokens.css), and a
+//     duration it cannot resolve (an unknown token, a fallback only, `calc()`, `min()`, `max()`,
+//     `clamp()` or a loop of tokens), which fails on purpose;
 //   - a `url(` that is not a `/fonts/` path or a same-document `#fragment`;
 //   - an `@import` of another origin;
 //   - a colour outside `tokens.css` that is not a plain `var(--name)`: hex, colour functions and a
@@ -53,6 +56,36 @@ function stripComments(css: string): string {
 function toMs(amount: string, unit: string): number {
   const n = Number(amount);
   return unit === 's' ? n * 1000 : n;
+}
+
+// Every custom property declared in the given sources (comments removed), the last one winning.
+function tokenMap(...sources: string[]): Map<string, string> {
+  const tokens = new Map<string, string>();
+  for (const source of sources) {
+    for (const m of stripComments(source).matchAll(/(--[\w-]+)\s*:\s*([^;{}]+)/g)) {
+      tokens.set(m[1] ?? '', (m[2] ?? '').trim());
+    }
+  }
+  return tokens;
+}
+
+// Replaces each `var(--name)` by the token's value, again for values that hold a `var(`. A name
+// with no declaration is listed as unresolved, and its fallback value is not trusted.
+function resolveVars(value: string, tokens: ReadonlyMap<string, string>): { text: string; unresolved: string[] } {
+  const unresolved: string[] = [];
+  let text = value;
+  for (let pass = 0; pass < 8 && /var\(/i.test(text); pass += 1) {
+    text = text.replace(/var\(\s*(--[\w-]+)\s*(?:,[^)]*)?\)/gi, (_match, name: string) => {
+      const known = tokens.get(name);
+      if (known === undefined) {
+        unresolved.push(name);
+        return '';
+      }
+      return known;
+    });
+  }
+  if (/var\(/i.test(text)) unresolved.push('(nested too deeply)');
+  return { text, unresolved };
 }
 
 function checkUrls(text: string, out: Violation[]): void {
@@ -108,6 +141,7 @@ function inspectDeclaration(
   isTokensFile: boolean,
   out: Violation[],
   state: { light: boolean },
+  tokens: ReadonlyMap<string, string>,
 ): void {
   const colon = statement.indexOf(':');
   if (colon < 0) return;
@@ -122,7 +156,16 @@ function inspectDeclaration(
   }
   if (/^(?:-webkit-)?(?:transition|animation)(?:-|$)/.test(prop)) {
     if (!motionAllowed) out.push({ rule: 'motion-outside-gate', detail: `${prop}: ${value}` });
-    for (const m of value.matchAll(/(-?\d*\.?\d+)(ms|s)\b/gi)) {
+    // A duration written as var(--name) is read from the token's value. One that cannot be read
+    // (no such token, a fallback only, calc() or min()/max()/clamp()) fails, so it cannot hide.
+    const resolved = resolveVars(value, tokens);
+    for (const name of resolved.unresolved) {
+      out.push({ rule: 'duration-unresolved', detail: `${prop}: ${value} (${name})` });
+    }
+    if (/\b(?:calc|min|max|clamp)\(/i.test(resolved.text)) {
+      out.push({ rule: 'duration-unresolved', detail: `${prop}: ${value} (a function)` });
+    }
+    for (const m of resolved.text.matchAll(/(-?\d*\.?\d+)(ms|s)\b/gi)) {
       if (toMs(m[1] ?? '0', (m[2] ?? '').toLowerCase()) > MAX_MS) {
         out.push({ rule: 'duration', detail: `${prop}: ${value}` });
       }
@@ -132,10 +175,11 @@ function inspectDeclaration(
   if (!isTokensFile) checkColours(prop, value, out);
 }
 
-export function scanCss(source: string, isTokensFile: boolean): ScanResult {
+export function scanCss(source: string, isTokensFile: boolean, tokenSource = ''): ScanResult {
   const css = stripComments(source);
   const out: Violation[] = [];
   const state = { light: false };
+  const tokens = tokenMap(source, tokenSource);
   if (/prefers-color-scheme/i.test(css)) {
     out.push({ rule: 'prefers-color-scheme', detail: 'found' });
   }
@@ -154,7 +198,7 @@ export function scanCss(source: string, isTokensFile: boolean): ScanResult {
       checkUrls(statement, out);
       return;
     }
-    inspectDeclaration(statement, frames, isTokensFile, out, state);
+    inspectDeclaration(statement, frames, isTokensFile, out, state, tokens);
   };
   for (const ch of css) {
     if (quote !== '') {
@@ -195,8 +239,8 @@ export function scanCss(source: string, isTokensFile: boolean): ScanResult {
   return { violations: out, declaresLightScheme: state.light };
 }
 
-const rulesOf = (css: string, tokens = false): string[] =>
-  scanCss(css, tokens).violations.map((v) => v.rule);
+const rulesOf = (css: string, tokens = false, tokenSource = ''): string[] =>
+  scanCss(css, tokens, tokenSource).violations.map((v) => v.rule);
 
 describe('CSS scan, planted snippets', () => {
   it('passes a clean snippet', () => {
@@ -241,6 +285,43 @@ describe('CSS scan, planted snippets', () => {
     expect(rulesOf(gate('transition: color 200ms;'))).toEqual([]);
   });
 
+  it('reads a duration written as var(--name) from the token value (Codex review of PR 83)', () => {
+    const gate = (decl: string): string =>
+      `@media (prefers-reduced-motion: no-preference) { .a { ${decl} } }`;
+    const withToken = (value: string): string =>
+      `:root { --motion-duration: ${value}; } ${gate('transition: color var(--motion-duration);')}`;
+    expect(rulesOf(withToken('300ms'))).toContain('duration');
+    expect(rulesOf(withToken('0.3s'))).toContain('duration');
+    expect(rulesOf(withToken('150ms'))).toEqual([]);
+    // The token sits in another file, as tokens.css does for screens.css.
+    expect(
+      rulesOf(gate('transition: color var(--motion-duration);'), false, ':root { --motion-duration: 300ms; }'),
+    ).toContain('duration');
+    expect(
+      rulesOf(gate('transition: color var(--motion-duration);'), false, ':root { --motion-duration: 150ms; }'),
+    ).toEqual([]);
+    // A token that points at another token, and the longhand properties.
+    expect(
+      rulesOf(`:root { --a: var(--b); --b: 300ms; } ${gate('transition-duration: var(--a);')}`),
+    ).toContain('duration');
+    expect(
+      rulesOf(`:root { --d: 300ms; } ${gate('animation-duration: var(--d);')}`),
+    ).toContain('duration');
+  });
+
+  it('fails on a duration it cannot resolve', () => {
+    const gate = (decl: string): string =>
+      `@media (prefers-reduced-motion: no-preference) { .a { ${decl} } }`;
+    expect(rulesOf(gate('transition: color var(--missing);'))).toContain('duration-unresolved');
+    // A fallback is not trusted: the token may be defined later with a longer value.
+    expect(rulesOf(gate('transition: color var(--missing, 100ms);'))).toContain('duration-unresolved');
+    expect(rulesOf(gate('transition: color calc(100ms * 3);'))).toContain('duration-unresolved');
+    expect(rulesOf(gate('transition: color clamp(50ms, 1vw, 400ms);'))).toContain('duration-unresolved');
+    expect(rulesOf(`:root { --a: var(--a); } ${gate('transition: color var(--a);')}`)).toContain(
+      'duration-unresolved',
+    );
+  });
+
   it('fails on a url that is not a fonts path or a fragment', () => {
     expect(rulesOf('.a { background: url(data:image/png;base64,AAAA); }')).toContain('url');
     expect(rulesOf('.a { background: url("https://example.test/a.png"); }')).toContain('url');
@@ -275,6 +356,7 @@ describe('CSS scan, planted snippets', () => {
 });
 
 const STYLES_DIR = fileURLToPath(new URL('./', import.meta.url));
+const TOKENS_SOURCE = readFileSync(`${STYLES_DIR}tokens.css`, 'utf8');
 const cssFiles = readdirSync(STYLES_DIR)
   .filter((name) => name.endsWith('.css'))
   .sort();
@@ -289,7 +371,7 @@ describe('stylesheets in src/app/styles', () => {
   for (const name of ['tokens.css', 'layout.css', 'screens.css']) {
     it(`${name} has no scan violation`, () => {
       const source = readFileSync(`${STYLES_DIR}${name}`, 'utf8');
-      expect(scanCss(source, name === 'tokens.css').violations).toEqual([]);
+      expect(scanCss(source, name === 'tokens.css', TOKENS_SOURCE).violations).toEqual([]);
     });
   }
 
