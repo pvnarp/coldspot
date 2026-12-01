@@ -26,6 +26,7 @@ export const OFFSET_RULE = (c: AiBuiltCells): RuleSpec => ({
   refund: c.month2,
   rebooking: c.month3,
   refundAmount: REFUND_PROBE,
+  money: true,
 });
 
 export const PLANTED_RULE: RuleSpec = {

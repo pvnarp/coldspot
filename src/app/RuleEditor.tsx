@@ -52,6 +52,8 @@ interface Draft {
   total: CellDraft;
   rows: RangeDraft[];
   inputs: InputDraft[];
+  /** Carried from the rule being edited, for the two variants that have the field. */
+  money?: boolean;
 }
 
 const blankCell = (): CellDraft => ({ sheet: '', address: '' });
@@ -108,6 +110,7 @@ function draftOf(spec: RuleSpec): Draft {
         draft.refund = cellDraft(spec.refund);
         draft.rebooking = cellDraft(spec.rebooking);
         draft.refundAmount = probeDraft(spec.refundAmount);
+        if (spec.money !== undefined) draft.money = spec.money;
       }
       return draft;
     case 'direction':
@@ -128,6 +131,7 @@ function draftOf(spec: RuleSpec): Draft {
       draft.total = cellDraft(spec.total);
       draft.rows = spec.rows.map(rangeDraft);
       draft.inputs = spec.inputs.map(inputDraft);
+      if (spec.money !== undefined) draft.money = spec.money;
       return draft;
   }
 }
@@ -173,6 +177,7 @@ function specOf(d: Draft): RuleSpec {
         refund: { ...d.refund },
         rebooking: { ...d.rebooking },
         ...(refundAmount === undefined ? {} : { refundAmount }),
+        ...(d.money === undefined ? {} : { money: d.money }),
       };
     }
     case 'direction': {
@@ -201,6 +206,7 @@ function specOf(d: Draft): RuleSpec {
           { sheet: '', range: '' },
         ),
         inputs: nonEmpty(d.inputs.map(entryOf), { target: { sheet: '', range: '' } }),
+        ...(d.money === undefined ? {} : { money: d.money }),
       };
   }
 }
@@ -320,6 +326,14 @@ export interface RuleEditorProps {
 export function RuleEditor({ hasWorkbook, rule, onAdd, onChange, onRemove }: RuleEditorProps): React.JSX.Element {
   const [draft, setDraft] = useState<Draft>(() => (rule === undefined ? blankDraft() : draftOf(rule.spec)));
   const patch = (changes: Partial<Draft>): void => setDraft((d) => ({ ...d, ...changes }));
+  // A change of kind drops the money flag: it belongs to the rule being edited, and the other
+  // kinds (a generic Totals_Rule included) are unflagged (guided-check-ui Requirement 11, criterion 1).
+  const changeKind = (kind: Kind): void =>
+    setDraft((d) => {
+      const next: Draft = { ...d, kind };
+      delete next.money;
+      return next;
+    });
 
   const submit = (event: FormEvent): void => {
     event.preventDefault();
@@ -355,7 +369,7 @@ export function RuleEditor({ hasWorkbook, rule, onAdd, onChange, onRemove }: Rul
     <form onSubmit={submit} aria-label={rule === undefined ? 'New rule' : `Rule ${rule.id}`}>
       <label>
         Kind{' '}
-        <select value={draft.kind} onChange={(e) => patch({ kind: e.target.value as Kind })}>
+        <select value={draft.kind} onChange={(e) => changeKind(e.target.value as Kind)}>
           <option value="unchanged">Unchanged</option>
           <option value="direction">Direction</option>
           <option value="bounds">Bounds</option>

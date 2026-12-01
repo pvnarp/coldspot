@@ -50,6 +50,8 @@ export type RuleSpec =
       refund: CellInput;
       rebooking: CellInput;
       refundAmount?: ProbeRangeInput;
+      /** Display only: write the figures of this rule as money. Absent means false. */
+      money?: boolean;
     }
   | { kind: 'direction'; input: InputSpec; watched: CellInput }
   | {
@@ -64,6 +66,8 @@ export type RuleSpec =
       total: CellInput;
       rows: [RangeInput, ...RangeInput[]];
       inputs: [InputListEntry, ...InputListEntry[]];
+      /** Display only: write the figures of this rule as money. Absent means false. */
+      money?: boolean;
     };
 
 export type RuleId = number;

@@ -23,11 +23,15 @@ import { roundDecimalString } from '../src/rules/number/plain';
 // - no request was observed from the moment the context went offline to the end of the Check, and
 //   the Check still finished offline;
 // - the rule is Broken on the pay cell Tracker!M21, with exactly three shown Breaking_Input lines
-//   in month order: month 1 (Tracker!B19, the Base_Cell) at 10,000,000, month 2 (Tracker!B20, the
-//   Refund_Cell) at -5,000,000 and month 3 (Tracker!B21, the Rebooking_Cell) at 5,000,000;
-// - the expected value is 6,701.93 and the actual value 10,052.89, each to the cent as criterion 19
-//   reads them. The panel shows the values to six decimal places (6,701.925706 and 10,052.888559
-//   today), so the test rounds the shown text to the cent, half away from zero, on the text.
+//   in month order: month 1 (Tracker!B19, the Base_Cell) at $10,000,000.00, month 2 (Tracker!B20,
+//   the Refund_Cell) at -$5,000,000.00 and month 3 (Tracker!B21, the Rebooking_Cell) at
+//   $5,000,000.00 (the rule carries the money flag, so the page writes Money_Numbers, with the
+//   minus sign before the dollar sign: guided-check-ui Requirement 11, criterion 5);
+// - the expected value is $6,701.93 and the actual value $10,052.89, each to the cent as criterion
+//   19 reads them. Before the money flag the panel showed six decimal places (6,701.925706 and
+//   10,052.888559) and this test rounded the shown text to the cent, half away from zero, on the
+//   text. The page now rounds the same way itself, so the test reads the shown cents. The
+//   `toCent` helper and its own test stay as they were;
 //
 // The correct commission sheet's Holds result is covered by `rules-click-through.spec.ts`.
 //
@@ -121,13 +125,13 @@ test('the refund and rebooking rule breaks the AI-built sheet offline, with the 
   await expect(cell).toHaveText(PAY_CELL);
   const inputs = broken.locator('.rule-breaking-input li');
   await expect(inputs).toHaveCount(3);
-  await expect(inputs.nth(0)).toHaveText(/^Tracker!B19 set to 10,?000,?000(\.0+)?$/);
-  await expect(inputs.nth(1)).toHaveText(/^Tracker!B20 set to -5,?000,?000(\.0+)?$/);
-  await expect(inputs.nth(2)).toHaveText(/^Tracker!B21 set to 5,?000,?000(\.0+)?$/);
+  await expect(inputs.nth(0)).toHaveText('Tracker!B19 set to $10,000,000.00');
+  await expect(inputs.nth(1)).toHaveText('Tracker!B20 set to -$5,000,000.00');
+  await expect(inputs.nth(2)).toHaveText('Tracker!B21 set to $5,000,000.00');
   const expected = broken.locator('.rule-expected');
   const actual = broken.locator('.rule-actual');
-  expect(toCent(await expected.innerText()), 'expected value to the cent').toBe(6701.93);
-  expect(toCent(await actual.innerText()), 'actual value to the cent').toBe(10052.89);
+  await expect(expected).toHaveText('$6,701.93');
+  await expect(actual).toHaveText('$10,052.89');
   for (const detail of [label, broken, cell, inputs.nth(0), inputs.nth(1), inputs.nth(2), expected, actual]) {
     await expect(detail).toBeVisible();
   }

@@ -9,11 +9,13 @@ import { parseCellAddress } from '../../model/address';
 import { describeRejection } from '../../model/rejections';
 import { sheetKey } from '../cellIndex';
 import { describeBindingIssue } from '../binding/reasons';
-import { displayNumber, displayValue } from '../number/format';
+import { displayNumber, displayValue, parseNumberFormat } from '../number/format';
+import { moneyNumber } from '../number/money';
 import type { NumberFormatSource } from '../number/source';
 import { cellLabel } from '../sentence/cellLabel';
 import { ruleSentence } from '../sentence/ruleSentence';
 import {
+  type Observed,
   NOT_NARROWED_TEXT,
   type BrokenDetail,
   type ExpectedValue,
@@ -83,53 +85,80 @@ function formatOfCell(fmt: NumberFormatSource, cell: ResolvedCell): string | und
   return fmt.formatOf(cell.sheet, cell.address);
 }
 
-function slotText(value: Slot, code: string | undefined): string {
-  if (typeof value === 'number') return displayNumber(value, code);
+/**
+ * True only for a flagged `offsettingPair` or `totals` spec (guided-check-ui, Requirement 11,
+ * criterion 1). The other variants have no `money` field, so they are never money.
+ */
+export function isMoney(spec: RuleSpec): boolean {
+  if (spec.kind === 'unchanged') {
+    return spec.pattern === 'offsettingPair' && spec.money === true;
+  }
+  return spec.kind === 'totals' && spec.money === true;
+}
+
+/**
+ * Write one number. A supported Cell_Number_Format wins (Requirement 11, criterion 7), else a
+ * Money_Number when the rule is flagged, else the Plain_Number as spec 2 writes it.
+ */
+function show(n: number, code: string | undefined, money: boolean): string {
+  if (parseNumberFormat(code) === undefined && money) {
+    return moneyNumber(n);
+  }
+  return displayNumber(n, code);
+}
+
+/** As `displayValue`, with a number written through `show`. Other kinds are written as before. */
+function showValue(observed: Observed, code: string | undefined, money: boolean): string {
+  return observed.kind === 'number' ? show(observed.value, code, money) : displayValue(observed, code);
+}
+
+function slotText(value: Slot, code: string | undefined, money: boolean): string {
+  if (typeof value === 'number') return show(value, code, money);
   if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
   return value;
 }
 
-function inputLines(detail: BrokenDetail, fmt: NumberFormatSource): string[] {
+function inputLines(detail: BrokenDetail, fmt: NumberFormatSource, money: boolean): string[] {
   const { pair } = detail;
   if (pair !== undefined) {
     const first = detail.inputs[0];
     if (first !== undefined) {
       const code = formatOfCell(fmt, first.cell);
       return [
-        `${cellLabel(first.cell)} raised to ${displayNumber(pair.raised, code)} (from ${displayNumber(pair.from, code)})`,
+        `${cellLabel(first.cell)} raised to ${show(pair.raised, code, money)} (from ${show(pair.from, code, money)})`,
       ];
     }
   }
   return detail.inputs.map(
     (input) =>
-      `${cellLabel(input.cell)} set to ${slotText(input.value, formatOfCell(fmt, input.cell))}`,
+      `${cellLabel(input.cell)} set to ${slotText(input.value, formatOfCell(fmt, input.cell), money)}`,
   );
 }
 
-function expectedText(expected: ExpectedValue, code: string | undefined): string {
+function expectedText(expected: ExpectedValue, code: string | undefined, money: boolean): string {
   switch (expected.kind) {
     case 'observed':
-      return displayValue(expected.value, code);
+      return showValue(expected.value, code, money);
     case 'notBelow':
-      return `not below ${displayNumber(expected.value, code)}`;
+      return `not below ${show(expected.value, code, money)}`;
     case 'aNumber':
       return 'a number';
     case 'between':
-      return `between ${displayNumber(expected.lower, code)} and ${displayNumber(expected.upper, code)}`;
+      return `between ${show(expected.lower, code, money)} and ${show(expected.upper, code, money)}`;
     case 'sum':
-      return displayNumber(expected.value, code);
+      return show(expected.value, code, money);
     case 'notCalculable':
-      return `not calculable because ${cellLabel(expected.cell)} gives ${displayValue(expected.got, code)}`;
+      return `not calculable because ${cellLabel(expected.cell)} gives ${showValue(expected.got, code, money)}`;
   }
 }
 
-function brokenView(detail: BrokenDetail, fmt: NumberFormatSource): BrokenView {
+function brokenView(detail: BrokenDetail, fmt: NumberFormatSource, money: boolean): BrokenView {
   const code = formatOfCell(fmt, detail.cell);
   return {
     cell: cellLabel(detail.cell),
-    inputs: inputLines(detail, fmt),
-    expected: expectedText(detail.expected, code),
-    actual: displayValue(detail.actual, code),
+    inputs: inputLines(detail, fmt, money),
+    expected: expectedText(detail.expected, code, money),
+    actual: showValue(detail.actual, code, money),
     notAProof: NOT_PROOF_SENTENCE,
     narrowingNote: detail.note === undefined ? null : NOT_NARROWED_TEXT[detail.note],
   };
@@ -297,7 +326,7 @@ export function buildRuleView(
           ...base,
           status: 'broken',
           statusLabel: 'Broken',
-          broken: brokenView(result.broken, fmt),
+          broken: brokenView(result.broken, fmt, isMoney(rule.spec)),
           notes,
         };
       }

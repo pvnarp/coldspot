@@ -213,6 +213,53 @@ describe('RuleEditor add', () => {
 });
 
 describe('RuleEditor change and remove', () => {
+  const flaggedOffsetting: Rule = {
+    id: 9,
+    revision: 0,
+    spec: {
+      kind: 'unchanged',
+      pattern: 'offsettingPair',
+      watched: { sheet: 'S', address: 'M21' },
+      base: { cell: { sheet: 'S', address: 'B19' }, probe: { min: 0, max: 10, resolution: 1 } },
+      refund: { sheet: 'S', address: 'B20' },
+      rebooking: { sheet: 'S', address: 'B21' },
+      refundAmount: { min: 0, max: 5, resolution: 1 },
+      money: true,
+    },
+  };
+
+  it('keeps the money flag of a flagged offsetting rule when only a field is edited', () => {
+    const { onChange } = setup({ rule: flaggedOffsetting });
+    type('Base cell cell', 'B18');
+    fireEvent.click(screen.getByText('Change rule'));
+    const spec = onChange.mock.calls[0]?.[1];
+    expect(spec?.kind === 'unchanged' && spec.pattern === 'offsettingPair' && spec.money).toBe(true);
+  });
+
+  it('submits no money flag when a flagged offsetting rule is switched to Totals (guided Requirement 11.1)', () => {
+    const { onChange } = setup({ rule: flaggedOffsetting });
+    pick('Kind', 'totals');
+    type('Total cell sheet', 'S');
+    type('Total cell cell', 'D1');
+    type('Row 1 sheet', 'S');
+    type('Row 1 cells', 'A1:C1');
+    fireEvent.click(screen.getByText('Change rule'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const spec = onChange.mock.calls[0]?.[1];
+    expect(spec?.kind).toBe('totals');
+    expect(spec !== undefined && 'money' in spec).toBe(false);
+  });
+
+  it('does not bring the flag back when the kind is switched away and back', () => {
+    const { onChange } = setup({ rule: flaggedOffsetting });
+    pick('Kind', 'direction');
+    pick('Kind', 'unchanged');
+    pick('Pattern', 'offsettingPair');
+    fireEvent.click(screen.getByText('Change rule'));
+    const spec = onChange.mock.calls[0]?.[1];
+    expect(spec !== undefined && 'money' in spec).toBe(false);
+  });
+
   const rule: Rule = {
     id: 7,
     revision: 0,
