@@ -482,3 +482,28 @@ block	2026-11-30 gate	bash local-ci/../scripts/x.sh
 block	2026-11-30 gate	sh local-ci/gate.sh quick
 block	2026-11-30 gate	bash -x local-ci/gate.sh quick
 block	2026-11-30 gate	bash local-ci/gate.sh quick\nid
+#
+# 2026-11-30 (IAC-518): git takes a long option shortened to any unique prefix. A word that starts
+# with -- and whose name (before =) has 3 or more characters and is a prefix of a blocked long
+# option is blocked. Full names that are not such a prefix still pass.
+block	2026-11-30 host tools, shortened option	git fetch --upl=id origin
+block	2026-11-30 host tools, shortened option	git fetch --upload-p=id origin
+block	2026-11-30 host tools, shortened option	git fetch --upload-pac id origin
+block	2026-11-30 host tools, shortened option	git push --rece=id origin x
+block	2026-11-30 host tools, shortened option	git push --receive-p=id origin x
+block	2026-11-30 host tools, shortened option	git --exe=/tmp status
+block	2026-11-30 host tools, shortened option	git --exec-p=/tmp status
+block	2026-11-30 host tools, shortened option	git rebase --exe id main
+block	2026-11-30 host tools, shortened option	git diff --ext
+block	2026-11-30 host tools, shortened option	git diff --ext-d
+block	2026-11-30 host tools, shortened option	git --config-e=core.pager=X status
+block	2026-11-30 host tools, shortened option	git --con=core.pager=X status
+block	2026-11-30 host tools, control character	git status\t-c core.pager=id
+block	2026-11-30 host tools, control character	git status\x7f
+allow	2026-11-30 host tools, shortened option	git diff --unified=0
+allow	2026-11-30 host tools, shortened option	git branch --set-upstream-to=origin/main
+allow	2026-11-30 host tools, shortened option	git log --upstream
+allow	2026-11-30 host tools, shortened option	git ls-files --exclude=x
+allow	2026-11-30 host tools, shortened option	git diff --exit-code
+allow	2026-11-30 host tools, shortened option	git rebase --continue
+allow	2026-11-30 host tools, shortened option	git fetch --up

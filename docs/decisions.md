@@ -20,9 +20,11 @@ this change.
   starts with `git `, `gh ` or `codex exec -s read-only `. It blocks the command if it holds any
   of `;`, `&` (so `&&` and a background `&`), `|` (so `||`), a backtick, any `$`, `>`, `<`, `=(`,
   `<(`, `>(`, a `(` right after `*`, `?` or `]` (zsh glob qualifiers), and, as before, a newline or
-  carriage return. It also blocks git `-c`, `--config-env`, `--exec-path`, `--upload-pack`,
+  carriage return; a tab or other control character is blocked too. It also blocks git `-c`, `--config-env`, `--exec-path`, `--upload-pack`,
   `--receive-pack`, `--ext-diff`, `rebase --exec` or `-x`, `bisect run`, `submodule foreach`,
-  `filter-branch` and `difftool`; codex with a second `-s`, `--sandbox`,
+  `filter-branch` and `difftool`, and any git long option shortened to a prefix of one of those
+  long options (`--upl`, `--upload-p`, `--rece`, `--exe`, `--ext-d`, `--config-e`), when its name
+  has 3 or more characters; `--unified`, `--upstream`, `--exclude` and `--exit-code` still pass. It also blocks codex with a second `-s`, `--sandbox`,
   `--dangerously-bypass-approvals-and-sandbox`, `--full-auto`, `-c` or `--config` after the
   prefix; `gh api` with `-X`, `--method`, `-f`, `-F`, `--field`, `--raw-field`, `--input` or
   `graphql`; and `gh alias` and `gh extension` (added by Kiro, not on the owner's list: both can run a shell).
@@ -42,10 +44,9 @@ this change.
   their example of a blocked command now expect allow, or use another blocked command (`ls`,
   `wget`) where git was only a sample. Their old expectation came from the 2026-11-23 rule, which
   this entry changes for single commands.
-- **Limits.** The guard is a text check. It checks words, not a parse: a long option written as a
-  shorter unique prefix (`--upload-p`) is not caught, and aliases or config set outside the
-  command are not looked at. A quoted `;`, `>` or `$` in a commit message or prompt is blocked
-  too. Dangerous pushes and git config changes stay blocked by the owner's
+- **Limits.** The guard is a text check. It checks words, not a parse, and aliases or config set
+  outside the command are not looked at. A quoted `;`, `>` or `$` in a commit message or prompt is
+  blocked too. Dangerous pushes and git config changes stay blocked by the owner's
   Kiro permissions file, which is outside the repo and was not checked here.
 - The 2026-11-23 entries are unchanged.
 
