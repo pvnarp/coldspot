@@ -287,7 +287,7 @@ sequenceDiagram
 
 Adding, changing and removing Rules uses the existing `add`, `change` and `remove` of `useRules`, which dispatch `ruleAdded`, `ruleChanged` and `ruleRemoved`. Nothing about them changes.
 
-- **Add from a Rule_Template.** The Say_Screen builds a `RuleSpec` from the slots (with `money` copied from the template into the spec only when the template builds an `offsettingPair` or a `totals` spec; the other variants get no `money` key, Requirement 11, criterion 1) and calls `validateBinding(spec, buildCellIndex(model))` before it adds. Pass: `add(spec)`, clear the template, Toast "Rule added" (Requirement 6, criterion 9). Fail: no add, and `navReducer` gets `{ type: 'fixNeeded', draft, issues }`, which sets `view` to `{ step: 2, fix }` (Requirement 6, criterion 10). The issues are spec 2's `BindingIssue[]`; the Fix_Screen adds no rule of its own (Requirement 7, criterion 12). This check before the add is new behaviour on the page: spec 2's `RuleEditor` adds without checking and shows Not_Run after a Check. Spec 2's validation is the same function in both places.
+- **Add from a Rule_Template.** The Say_Screen builds a `RuleSpec` from the slots (with `money` copied from the template into the spec only when the template builds an `offsettingPair` spec; the other variants, including the generic `totals` spec, get no `money` key, Requirement 11, criterion 1) and calls `validateBinding(spec, buildCellIndex(model))` before it adds. Pass: `add(spec)`, clear the template, Toast "Rule added" (Requirement 6, criterion 9). Fail: no add, and `navReducer` gets `{ type: 'fixNeeded', draft, issues }`, which sets `view` to `{ step: 2, fix }` (Requirement 6, criterion 10). The issues are spec 2's `BindingIssue[]`; the Fix_Screen adds no rule of its own (Requirement 7, criterion 12). This check before the add is new behaviour on the page: spec 2's `RuleEditor` adds without checking and shows Not_Run after a Check. Spec 2's validation is the same function in both places.
 - **Edit on the Fix_Screen.** Each change of a slot runs `validateBinding` again and drops the hints that are gone (Requirement 7, criterion 10). A pass followed by "Add rule" adds and returns to the Say_Screen.
 - **"Change" on a listed Rule and "Fix this rule".** Both open `{ step: 2, fix: null }` with the Rule's spec in the template form; "Add rule" on it calls `change(id, spec)` instead of `add`. Part 2 defines the form state.
 - **During a Check.** Spec 2 Requirement 15 applies unchanged: `ruleChanged` and `ruleRemoved` drop that Rule from the running Check in `rulesReducer`.
@@ -424,13 +424,13 @@ Labels as in the Overview: **[R]** requirement, **[S2]** spec 2, **[D]** design 
 
 `money?: boolean` appears only on the `offsettingPair` variant and the `totals` variant of `RuleSpec` in `src/rules/types.ts`, as spec 2's `RuleSpec` block declares it [R 11.1]. The `direction`, `bounds` and `resort` variants have no `money` field, and a rule of those kinds is displayed as a Plain_Number. On the two variants that have the field, absent means false. Requirement 11, criterion 1 says "false or absent" for the other templates, and for them the field does not exist, which is the absent case. The spec 2 reducer, `validateBinding`, `runCheck` and the probe code never read it, so a Check gives the same results with or without it [R 11.4, 11.15].
 
-The `TemplateDef` data of the Screens carries a `money` value for every template [R 11.1], and the `RuleSpec` builder of a template copies it into the spec only for the two variants that have the field. A test checks that a built `direction`, `bounds` or `resort` spec has no `money` key.
+The `TemplateDef` data of the Screens carries a `money` value for every template except the generic Totals_Rule, which has none [R 11.1], and the `RuleSpec` builder of a template copies it into the spec only for the `offsettingPair` variant. A test checks that a built `direction`, `bounds`, `resort` or generic `totals` spec has no `money` key.
 
 | Where | Value [D] |
 | --- | --- |
 | `TemplateDef` for the Unchanged_Rule with `offsettingPair` | `money: true`, copied into the `offsettingPair` spec |
 | `TemplateDef` for Direction_Rule, Bounds_Rule, Unchanged_Rule with `resort` | `money: false` on the template, never copied: the spec has no `money` field |
-| `TemplateDef` for the generic Totals_Rule | `money: false`, copied into the `totals` spec as false (the field exists on that variant) |
+| `TemplateDef` for the generic Totals_Rule | no `money` key, on the template or on the built `totals` spec (Requirement 11, criterion 1: absent); a test asserts the key is absent |
 | `OFFSET_RULE` in `src/rules/bundled/bundledRules.ts` | `money: true` (covers `commission-ai-built` and `commission-correct`, which both build it from `OFFSET_RULE`) |
 | `PLANTED_RULE` and the Bundled_Totals rule, if any | A direction, bounds or resort rule gets no field. A `totals` rule gets `money: true` only if its cells are money, else the field is left unset; the task reads the file and decides per rule, as Question 16 says |
 
@@ -492,7 +492,7 @@ export function mapView(model: WorkbookModel, findings: readonly Finding[], entr
 
 - Position: row and column come from the cell address, shifted so the top-left of the sheet's used range (min row, min col over non-empty cells) is 0,0 [R 10.7]. Empty cells get no tile.
 - Class: first match of broken (Watched_Cell, or Total_Cell, of a Rule whose result status is `broken`), input (any cell a Rule's resolved binding names as Input_Cell, Base_Cell, Refund_Cell, Rebooking_Cell or a Sort_Block cell), cannotTest (formula cell in the marked set), testable (other formula cell), typed (constant). Bindings come from `validateBinding(spec, buildCellIndex(model))`; a Rule whose binding does not resolve contributes no input cell and no broken cell [D].
-- Mode: `cells` when used-range rows times cols is at most `TILE_LIMIT`, else `blocks`. In blocks mode the grid is cut into square blocks of side `ceil(sqrt(rowsXcols / TILE_LIMIT))` cells [D], each block takes the first class among its cells, a block holding a broken cell carries the marker, and `range` names the block as text such as `B10:F14` [R 10.13]. The block side is chosen so the number of blocks never exceeds the limit.
+- Mode: `cells` when used-range rows times cols is at most `TILE_LIMIT`, else `blocks`. In blocks mode the grid is cut into at most 50 by 50 blocks [D]: a block is `blockRows` rows by `blockCols` columns, with `blockRows = ceil(rows / min(rows, 50))` and `blockCols = ceil(cols / min(cols, 50))`, so a 1 by 10,000 sheet gives 1 by 50 blocks and a 10,000 by 1 sheet gives 50 by 1. Each block takes the first class among its cells, a block holding a broken cell carries the marker, and `range` names the block as text such as `B10:F14` [R 10.13]. The grid is capped per axis, so the number of blocks never exceeds the limit (50 times 50 is 2,500), whatever the shape of the sheet.
 - `summary` is "{sheet}: {n} formula cells, {t} can be tested, {r} cells used by rules" with `r` the count of `input` and `broken` cells on the sheet [R 10.12].
 - `broken` lists "Broken: {Cell_Label}" targets in Rule order [R 10.10]. A Broken Rule whose cell is on a sheet with no tile (cannot happen for a resolved binding) is still listed.
 
@@ -598,7 +598,7 @@ The owner copies in `favicon.ico`, `favicon.svg`, `apple-touch-icon.png` (180 by
 1. **Bundled Totals rule money flag.** `OFFSET_RULE` is set. The task must read the other bundled specs and set `money` per cell meaning; the design makes no call for a Totals rule whose cells may or may not be money.
 2. **`CellRef` match key.** `testableCount` and `mapView` must key cells the way `cellIndex.ts` does (sheet name case rules). Confirm in the task, with a test on a sheet whose name differs only in case.
 3. **Pattern fill in an external stylesheet** (above) is untested until a browser run.
-4. **Blocks mode block side** is a design choice; a sheet with a very sparse used range still gets large blocks. Acceptable for the sample sheets, which fit the 2,500 limit.
+4. **Blocks mode block size** is a design choice; a sheet with a very sparse used range still gets large blocks. Acceptable for the sample sheets, which fit the 2,500 limit.
 5. **Scan folders.** The new scan lists `src/app/parts`, which part 1's table did not name. Part 3 adds it to the task list.
 
 ## Correctness Properties
@@ -709,7 +709,7 @@ FOR ANY workbook model with a sheet whose used range has more than 2,500 cells, 
 
 **Validates: Requirements 10.13**
 
-Generator: sparse models with a few cells far apart (used ranges from 2,501 to 200,000 cells) and a Broken rule on a random cell. Oracle: the block of a cell recomputed from the block side in the test, and the class rule of Property 12 applied over the block. Runs on the model only, so the size costs no DOM.
+Generator: sparse models with a few cells far apart (used ranges from 2,501 to 200,000 cells) and a Broken rule on a random cell. Oracle: the block of a cell recomputed in the test from the block rows and columns of the grid capped at 50 by 50 blocks, and the class rule of Property 12 applied over the block. Fixed cases beside the generated ones: populated 1 by 10,000 and 10,000 by 1 sheets. Runs on the model only, so the size costs no DOM.
 
 ### Property 14: Copy_Text round trip
 
