@@ -1,0 +1,46 @@
+/* Tint classes: one for each verdict, one neutral. The class is `tint-{tint}` for the Tint values
+   of the design ('neutral', 'broken', 'holds', 'cant_test', 'needs_fix'), so the last two keep
+   their underscore. The tokens keep hyphens: --tint-cant-test and --tint-needs-fix. */
+.tint-neutral {
+  background: var(--tint-neutral);
+  color: var(--color-text);
+}
+
+.tint-broken {
+  background: var(--tint-broken);
+  color: var(--color-text);
+}
+
+.tint-holds {
+  background: var(--tint-holds);
+  color: var(--color-text);
+}
+
+.tint-cant_test {
+  background: var(--tint-cant-test);
+  color: var(--color-text);
+}
+
+.tint-needs_fix {
+  background: var(--tint-needs-fix);
+  color: var(--color-text);
+}
+
+/* Focus ring on every control the keyboard can reach. */
+:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Motion: only when the visitor has not asked for less. Every duration is 200 ms or less. */
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  a,
+  .tint-neutral,
+  .tint-broken,
+  .tint-holds,
+  .tint-cant_test,
+  .tint-needs_fix {
+    transition: background-color 150ms ease-out, color 150ms ease-out;
+  }
+}

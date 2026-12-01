@@ -1,0 +1,26 @@
+/* Page frame and grid. The phone layout blocks are added by later tasks. */
+body {
+  margin: 0;
+  background: var(--color-page);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--size-text);
+  line-height: 1.5;
+}
+
+.page-frame {
+  box-sizing: border-box;
+  max-width: var(--size-page-width);
+  margin: 0 auto;
+  padding: var(--space-4);
+}
+
+.page-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}

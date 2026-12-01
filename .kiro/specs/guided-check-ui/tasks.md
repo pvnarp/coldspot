@@ -84,14 +84,14 @@ Conventions that apply to every task:
     - IF a spec 1 or spec 2 browser test in `e2e/` fails because of a new font request, THEN stop and report it. Do not edit that test.
     - _Requirements: 16.7, 16.8_
 
-  - [ ] 3.2 Add the Design_Tokens and the base stylesheets (`tokens.css`, `layout.css`, `screens.css`)
+  - [x] 3.2 Add the Design_Tokens and the base stylesheets (`tokens.css`, `layout.css`, `screens.css`)
     - Create `src/app/styles/tokens.css` with `:root { color-scheme: light; ... }` and every colour, size, space, radius, the five Tints (`--tint-neutral`, `--tint-broken`, `--tint-holds`, `--tint-cant-test`, `--tint-needs-fix`), the five tile colours, `--font-body` and `--font-mono` with system fallback lists, and `--focus-ring`. Create `layout.css` (page frame and grid, with no phone block yet) and `screens.css` (tint classes, the focus ring, and transitions only inside `@media (prefers-reduced-motion: no-preference)` at 200 ms or less). No `prefers-color-scheme` rule. Import all three from `src/main.tsx`, so Vite writes them as files under `style-src 'self'`.
     - The old page keeps rendering. The new classes are used by later tasks.
     - Unit tests (CSS scan, `src/app/styles/styles.test.ts`, with `node:fs` and no CSS parser): fails on `prefers-color-scheme`, on any `transition` or `animation` outside `@media (prefers-reduced-motion: no-preference)`, on a duration above 200 ms, on a `url(` that is not a `/fonts/` path or a fragment, on `@import` of another origin, and on any colour outside `tokens.css` that is not a `var(--...)`; checks that `color-scheme: light` is declared; fails on an `@media` block it cannot classify. A negative test feeds the scan a planted snippet for each rule. Name the shapes the scan handles and its limits in the test file header.
     - _Requirements: 1.9, 16.1, 16.2, 16.6, 16.10, 16.11, 15.11_
     - _Properties implemented: 23 (tested in task 3.3)_
 
-  - [ ] 3.3 Write property test for token contrast
+  - [x] 3.3 Write property test for token contrast
     - **Property 23: Every text and background pair of the tokens has enough contrast**
     - **Validates: Requirements 16.5, 16.16**
     - Property-based test: Kiro runs property-based tests only in the IDE. This is an exhaustive check over the finite list of text and background token pairs, with no generator. The test reads `tokens.css`, resolves each `var(--name)`, and computes the WCAG contrast ratio with a function written in the test: at least 4.5 to 1 for body and chip text, at least 3 to 1 for large text, control boundaries and the focus ring (Requirement 16, criterion 6). It checks token values only, not painted colour.

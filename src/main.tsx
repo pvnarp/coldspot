@@ -1,6 +1,9 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
+import './app/styles/tokens.css';
+import './app/styles/layout.css';
+import './app/styles/screens.css';
 
 const container = document.getElementById('root');
 if (container === null) {
