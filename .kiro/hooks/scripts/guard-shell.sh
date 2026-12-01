@@ -33,6 +33,10 @@
 # runs exactly one docker command with these words, in bash 3.2 and in zsh.
 # Anything complex goes inside sh -c '...', which runs in the container.
 #
+# Second form (docs/decisions.md, 2026-11-30, IAC-518): a command that starts with
+# "git ", "gh " or "codex exec -s read-only " also passes, as one command only. See
+# check_host_tool for the characters that block it. The docker form above is unchanged.
+#
 # Removed with the old scanner, because the narrow form makes it unreachable:
 # the comment handling, the ANSI-C $'...' quote handling, the backslash-newline
 # joining, the redirect allowlist (/dev/null and 2>&1), the $( ` <( >( checks,
@@ -140,9 +144,9 @@
 #   that edits compose.yaml could add a host mount.
 # - It is a Kiro hook, so another tool is not covered.
 # - It applies to every agent and chat in this workspace, so the reviewer
-#   sub-agent and IDE sessions cannot run host git commands either. They read
-#   files with the file tools. This is kept on purpose (docs/decisions.md,
-#   2026-11-23).
+#   sub-agent and IDE sessions could not run host git commands. Since 2026-11-30
+#   (docs/decisions.md) single git, gh and codex exec -s read-only commands pass
+#   for every agent; the 2026-11-23 entry is unchanged and still covers the rest.
 # - Normal commands with a pipe, a redirect, ; or && or double quotes are
 #   blocked. Kiro puts them inside sh -c '...' (see .kiro/steering/tech.md).
 # - The fallback reader blocks a command whose JSON form needs a backslash (a
@@ -417,7 +421,7 @@ log_block() {
 }
 
 block() {
-  echo "guard-shell: only docker compose run --rm dev <plain words> runs. No pipes, redirects, ;, &&, double quotes or \$. Put anything complex inside sh -c '...'. ($1)" >&2
+  echo "guard-shell: only docker compose run --rm dev <plain words> runs. No pipes, redirects, ;, &&, double quotes or \$. Put anything complex inside sh -c '...'. One git, gh or codex exec -s read-only command also runs, with nothing chained. ($1)" >&2
   log_block "$1" "$BLOCKED_TEXT" command
   exit 2
 }
@@ -588,13 +592,40 @@ parse_fallback() {
   [ "$CMD_SEEN" = 1 ] || fail_unreadable "no string at tool_input.command"
 }
 
-# check_command <command>: exit 2 unless it is the narrow form.
+# check_host_tool <command>: the command starts with "git ", "gh " or
+# "codex exec -s read-only " (docs/decisions.md, 2026-11-30). It passes only when
+# it holds none of the characters that chain or redirect: ; & (so also && and a
+# background &) | (so also ||) a backtick, $( and ${ (substitution), > and <
+# (redirects). A newline or carriage return was already refused by check_command.
+# This is a text check, not a parser: it does not look at what git, gh or codex
+# are told to run (git -c, aliases, --upload-pack). Dangerous pushes and git
+# config changes are stopped by the owner's Kiro permissions file, outside the repo.
+check_host_tool() {
+  case "$1" in
+    *";"*) block "a ; after a host tool command (nothing may be chained)" ;;
+    *"&"*) block "a & after a host tool command (nothing may be chained)" ;;
+    *"|"*) block "a | after a host tool command (nothing may be chained)" ;;
+    *'`'*) block "a backtick in a host tool command" ;;
+    *'$('*|*'${'*) block "a \$( or \${ in a host tool command" ;;
+    *">"*|*"<"*) block "a redirect in a host tool command" ;;
+  esac
+}
+
+# check_command <command>: exit 2 unless it is the narrow form or a host tool command.
 check_command() {
   local c="$1" t pre="docker compose run --rm dev" rest s plain="" eqplain="" content q="'" quotes before asg_re
   case "$c" in
     *"$nl"*|*"$cr"*) block "a newline or carriage return in the command" ;;
   esac
   t="${c%"${c##*[! ]}"}"
+  # Host tools for the PR flow (IAC-518): one git, gh or codex exec -s read-only
+  # command, with nothing chained after it.
+  case "$t" in
+    "git "*|"gh "*|"codex exec -s read-only "*)
+      check_host_tool "$t"
+      return 0
+      ;;
+  esac
   case "$t" in
     "$pre "*) ;;
     "$pre") block "nothing after dev" ;;

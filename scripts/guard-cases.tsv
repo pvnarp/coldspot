@@ -169,7 +169,7 @@ block	kiro-cli log	git log --oneline -3 origin/kiro-steering; git ls-tree -r --n
 block	kiro-cli log	git status --short; ls .kiro/steering; grep -n "Mac\\|dev container" .kiro/steering/*.md AGENTS.md docs/decisions.md | head -20; sed -n 1,12p docs/decisions.md
 block	kiro-cli log	sed -n 15,19p AGENTS.md | awk '{print length": "$0}'; awk 'length>100' AGENTS.md | wc -l
 block	kiro-cli log	awk 'length>100{print NR": "length}' AGENTS.md; sed -n 15,19p AGENTS.md
-block	kiro-cli log	git diff AGENTS.md
+allow	kiro-cli log, 2026-11-30 host tools	git diff AGENTS.md
 block	kiro-cli log	jq . .kiro/agents/coldspot.json >/dev/null && echo valid; git status --short; grep -c '[DASHES]' .kiro/agents/coldspot.json
 block	kiro-cli log	jq -e '.permissions.rules[2].match|length' .kiro/agents/coldspot.json; git status --short 2>/dev/null
 block	kiro-cli log	node --version
@@ -179,7 +179,7 @@ block	kiro-cli log	git status --short 2>&1 | grep -v 'unable to access'; echo --
 block	kiro-cli log	git diff docs/decisions.md 2>/dev/null | grep '^+' | grep -c '[DASHES]'; grep -rniE "sandbox" AGENTS.md README.md CLAUDE.md .kiro/steering | wc -l
 block	kiro-cli log	cd .kiro/steering && ls; for f in typescript.md testing.md; do echo "== $f"; cat "$f" 2>&1; done; grep -c '[DASHES]' typescript.md testing.md
 block	kiro-cli log	ls -la .kiro .kiro/specs 2>&1; find . -path ./node_modules -prune -o -path ./.git -prune -o \\( -name '*.xlsx' -o -name '*.xls' -o -name '*.ods' \\) -print; grep -n -i "sample\\|fixture" docs/*.md | head
-block	kiro-cli log	git status --short
+allow	kiro-cli log, 2026-11-30 host tools	git status --short
 block	kiro-cli log	F=.kiro/specs/workbook-import-formula-runner/design.md; wc -l $F; ls -la .kiro/specs/workbook-import-formula-runner/; git status --short; echo ---; sed -n '1640,1700p' $F | cut -c1-200
 block	kiro-cli log	cd ~/Library/Application\\ Support 2>/dev/null && ls; for d in Kiro Code; do [ -d "$d/User/History" ] && echo "has $d/User/History"; done; grep -rl "workbook-import-formula-runner/design.md" Kiro/User/History/*/entries.json 2>/dev/null | head
 block	kiro-cli log	cd ~/Library/Application\\ Support/Kiro/User/History/-0000example && ls -la --time-style=full-iso 2>/dev/null | head -30 || ls -la; echo ---; cat entries.json | head -c 1500
@@ -331,7 +331,7 @@ block	AGENTS.md, owner-run	bash local-ci/gate.sh quick
 block	tech.md, owner-run	bash local-ci/gate.sh quick
 block	local-ci/README.md, owner-run	bash local-ci/gate.test.sh
 block	local-ci/README.md, owner-run	docker compose run --rm -T dev bash scripts/test-hooks.sh
-block	tech.md, owner-run	git config core.hooksPath .githooks
+allow	tech.md, 2026-11-30 host tools, owner-run	git config core.hooksPath .githooks
 block	guard-ai-eval, owner-run	bash scripts/guard-ai-eval.sh
 #
 # Round 3 (Codex review of the narrow form, IAC-517). A command passes only if it starts
@@ -383,3 +383,41 @@ block	codex review of e19f485	docker compose run --rm dev echo a ''=sh
 allow	codex review of e19f485	docker compose run --rm dev echo ''
 allow	codex review of e19f485	docker compose run --rm dev echo '' a
 allow	codex review of e19f485	docker compose run --rm dev echo '='sh
+#
+# 2026-11-30 (IAC-518): Kiro CLI runs git, gh and codex exec -s read-only on the host as one
+# command. A ; & | backtick $( ${ > or < anywhere in such a command blocks it.
+allow	2026-11-30 host tools	git status
+allow	2026-11-30 host tools	git log --oneline -3
+allow	2026-11-30 host tools	git push -u origin iac-518-guided-check-ui-spec
+allow	2026-11-30 host tools	git add .kiro/specs/guided-check-ui/tasks.md
+allow	2026-11-30 host tools	gh pr view 70 --json state
+allow	2026-11-30 host tools	gh pr create --title 'Add the guided check UI spec (IAC-518)' --body-file local/pr-body.md
+allow	2026-11-30 host tools	codex exec -s read-only 'Review the diff of PR 70'
+block	2026-11-30 host tools	git status; rm -rf node_modules
+block	2026-11-30 host tools	git status && rm -rf node_modules
+block	2026-11-30 host tools	git status || rm -rf node_modules
+block	2026-11-30 host tools	git status | sh
+block	2026-11-30 host tools	git status & rm -rf node_modules
+block	2026-11-30 host tools	git status `rm -rf node_modules`
+block	2026-11-30 host tools	git status $(rm -rf node_modules)
+block	2026-11-30 host tools	git commit -m ${IFS}x
+block	2026-11-30 host tools	git log > local/out.txt
+block	2026-11-30 host tools	git log >> local/out.txt
+block	2026-11-30 host tools	git apply < local/x.patch
+block	2026-11-30 host tools	git status\nrm -rf node_modules
+block	2026-11-30 host tools	git status\rrm -rf node_modules
+block	2026-11-30 host tools	gh pr list; curl https://example.com
+block	2026-11-30 host tools	gh pr list | sh
+block	2026-11-30 host tools	codex exec -s read-only 'x' && rm -rf node_modules
+block	2026-11-30 host tools	codex exec -s read-only 'x' > local/out.txt
+block	2026-11-30 host tools	codex exec -s workspace-write 'x'
+block	2026-11-30 host tools	codex exec 'x'
+block	2026-11-30 host tools	codex exec -s read-onlyx 'x'
+block	2026-11-30 host tools	codex login
+block	2026-11-30 host tools	 git status
+block	2026-11-30 host tools	gitx status
+block	2026-11-30 host tools	ghx pr list
+block	2026-11-30 host tools	echo git status
+block	2026-11-30 host tools	git
+block	2026-11-30 host tools	docker compose run --rm dev echo ok; git status
+allow	2026-11-30 host tools	docker compose run --rm dev echo git status

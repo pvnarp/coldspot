@@ -6,10 +6,12 @@ as a ghost on the cell. Owner: Pavan Aripakula (pvnarp). Contest rules and the c
 are in `docs/rules.md`; owner decisions are in `docs/decisions.md`. Read both before substantial work.
 
 1. **Kiro builds.** Kiro (IDE and CLI) builds every spec task and writes all spec text, steering,
-   hooks and custom agents. Claude Code writes review fixes, carried items, gate fixes and small
-   follow-ups (owner decision 2026-11-25), and otherwise researches and reviews. The Kiro writeup
-   names where each tool was used. Judges can disqualify an entry for too little Kiro use, so
-   planning and bug causes live in Kiro specs, not in chat.
+   hooks and custom agents. Kiro CLI also owns git, the gate and the whole PR flow: branch, commit,
+   push, `gh pr create`, the Codex review run, review fixes, merge and the Linear updates (owner
+   decision 2026-11-30, `docs/decisions.md`). Claude Code and Codex are reviewers: they read and
+   report, and do not commit, push or open pull requests. The Kiro writeup names where each tool
+   was used. Judges can disqualify an entry for too little Kiro use, so planning and bug causes
+   live in Kiro specs, not in chat.
 2. **`.kiro/` is always committed.** Never add `.kiro` or any folder under it to `.gitignore`; that
    alone can disqualify the entry. MCP config in `.kiro/settings/mcp.json` names environment
    variables only, never a credential.
@@ -19,7 +21,8 @@ are in `docs/rules.md`; owner decisions are in `docs/decisions.md`. Read both be
 4. **Gate every landing on main.** Commit on a branch, then run `bash local-ci/gate.sh quick` on
    the clean committed head and act on its exit code. Wire the app's tests into `check_app` in
    the same change that adds the first app code. See `local-ci/README.md`.
-5. **Git.** One Linear issue, one branch, one pull request, merged before the next starts. Never
+5. **Git.** Kiro CLI runs git, `gh` and `codex exec -s read-only` on the host, one command per
+   call (the guard in `.kiro/hooks/scripts/guard-shell.sh` denies chained ones). One Linear issue, one branch, one pull request, merged before the next starts. Never
    run Kiro's "Run all" tasks. Stage by explicit path and never force push. Every commit is
    authored as Pavan Aripakula with `36963345+pvnarp@users.noreply.github.com`. No Co-authored-by,
    "Generated with" or other tool trailers: `.githooks/commit-msg` refuses them. Subjects are
