@@ -20,7 +20,9 @@
 // Limits: no CSS parser, so it does not expand nesting, `@supports`, `@layer` or `@container`
 // (those count as unclassified and fail on purpose). The colour-name list is short, not the full
 // CSS list. It reads the files on disk, not the painted page, and it does not read the built CSS.
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
@@ -361,6 +363,21 @@ const cssFiles = readdirSync(STYLES_DIR)
   .filter((name) => name.endsWith('.css'))
   .sort();
 
+// Scans every .css file of a folder, tokens.css as the token file and its values as the token
+// source for the others. A stylesheet added to the folder (for example fonts.css) is scanned
+// without any change to this list.
+function scanDirectory(dir: string): Record<string, readonly Violation[]> {
+  const names = readdirSync(dir)
+    .filter((name) => name.endsWith('.css'))
+    .sort();
+  const tokenSource = names.includes('tokens.css') ? readFileSync(join(dir, 'tokens.css'), 'utf8') : '';
+  const found: Record<string, readonly Violation[]> = {};
+  for (const name of names) {
+    found[name] = scanCss(readFileSync(join(dir, name), 'utf8'), name === 'tokens.css', tokenSource).violations;
+  }
+  return found;
+}
+
 describe('stylesheets in src/app/styles', () => {
   it('holds tokens.css, layout.css and screens.css', () => {
     for (const name of ['tokens.css', 'layout.css', 'screens.css']) {
@@ -368,12 +385,38 @@ describe('stylesheets in src/app/styles', () => {
     }
   });
 
-  for (const name of ['tokens.css', 'layout.css', 'screens.css']) {
+  for (const name of cssFiles) {
     it(`${name} has no scan violation`, () => {
       const source = readFileSync(`${STYLES_DIR}${name}`, 'utf8');
       expect(scanCss(source, name === 'tokens.css', TOKENS_SOURCE).violations).toEqual([]);
     });
   }
+
+  it('scans every stylesheet of the folder, whatever its name', () => {
+    const found = scanDirectory(STYLES_DIR);
+    expect(Object.keys(found)).toEqual(cssFiles);
+    for (const [name, violations] of Object.entries(found)) expect(violations, name).toEqual([]);
+  });
+
+  it('scans an extra stylesheet such as fonts.css (Codex review of PR 83)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'coldspot-styles-'));
+    try {
+      writeFileSync(join(dir, 'tokens.css'), ':root { color-scheme: light; --motion-duration: 300ms; }');
+      writeFileSync(join(dir, 'layout.css'), '.a { margin: 0; }');
+      writeFileSync(join(dir, 'fonts.css'), '.f { color: #fff; background: url(https://example.test/f.png); }');
+      writeFileSync(
+        join(dir, 'extra.css'),
+        '@media (prefers-reduced-motion: no-preference) { .e { transition: color var(--motion-duration); } }',
+      );
+      const found = scanDirectory(dir);
+      expect(Object.keys(found)).toEqual(['extra.css', 'fonts.css', 'layout.css', 'tokens.css']);
+      expect(found['layout.css']).toEqual([]);
+      expect(found['fonts.css']?.map((v) => v.rule).sort()).toEqual(['colour-outside-tokens', 'url']);
+      expect(found['extra.css']?.map((v) => v.rule)).toEqual(['duration']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
   it('tokens.css declares color-scheme: light on :root', () => {
     const source = readFileSync(`${STYLES_DIR}tokens.css`, 'utf8');
