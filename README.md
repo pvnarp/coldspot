@@ -1,6 +1,6 @@
 # Coldspot
 
-AI writes the sheet, Coldspot proves it. Drop in a spreadsheet, and Coldspot runs thousands of
+AI writes the sheet, Coldspot tests it. Drop in a spreadsheet, and Coldspot runs thousands of
 generated inputs through its real formulas, checks them against rules written in plain English,
 and shows the smallest breaking input it found within the scenarios it tried. Showing each broken rule
 as a ghost on the cell is planned and not built yet.
