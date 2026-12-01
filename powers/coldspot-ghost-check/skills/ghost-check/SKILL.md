@@ -25,7 +25,7 @@ This skill drives Coldspot's production build with the workspace `playwright` MC
 
 Sample: the AI-built commission workbook (`/samples/commission-ai-built.xlsx`). The refund rule should show Broken on `Tracker!M21`:
 
-- month 1 at 10,000,000, month 2 at -5,000,000, month 3 at 5,000,000,
+- month 1 at $10,000,000.00, month 2 at -$5,000,000.00, month 3 at $5,000,000.00,
 - expected 6,701.93 and actual 10,052.89 to the cent (the panel shows six decimals).
 
 The correct commission sample (`commission-correct`) should show the same rule as Holds.
