@@ -23,21 +23,21 @@ Conventions that apply to every task:
 
 ## Tasks
 
-- [ ] 1. Reopened spec 2 work: the money flag (spec 2 tasks 1.2, 19.1 and 20.4, Linear IAC-627)
+- [x] 1. Reopened spec 2 work: the money flag (spec 2 tasks 1.2, 19.1 and 20.4, Linear IAC-627)
   - This group is the reopened spec 2 work. Each sub-task that carries a spec 2 task number is ticked in `.kiro/specs/rules-check/tasks.md` too when it is done, and spec 2 groups 1, 19 and 20 stay open until then. No other spec 2 task is reopened, and no spec 2 spec text is edited.
-  - [ ] 1.1 Add the money field to `RuleSpec` (spec 2 task 1.2)
+  - [x] 1.1 Add the money field to `RuleSpec` (spec 2 task 1.2)
     - In `src/rules/types.ts`, add the optional field `money?: boolean` to the `offsettingPair` variant and the `totals` variant of `RuleSpec`, and to no other variant. Absent means false on those two variants. Change nothing else in the file.
     - Confirm by reading, and report, that `rulesReducer`, `validateBinding`, `runCheck` and the probe code never read the field.
     - Unit tests: type tests with `@ts-expect-error` lines show that a `direction`, `bounds` or `resort` spec with a `money` key does not compile, and that an `offsettingPair` or `totals` spec with and without it does. A spec with `money: true` passes `isPlainData`. Every existing spec 2 test stays and passes unchanged.
     - _Requirements: 11.1, 11.4_
     - _Properties implemented: 5 (tested in task 1.8)_
 
-  - [ ] 1.2 Set the money flag on the bundled rules (spec 2 task 19.1)
+  - [x] 1.2 Set the money flag on the bundled rules (spec 2 task 19.1)
     - In `src/rules/bundled/bundledRules.ts`, set `money: true` on `OFFSET_RULE`, which both `commission-ai-built` and `commission-correct` build from. Read `PLANTED_RULE` and every other bundled spec one by one: a `direction`, `bounds` or `resort` rule gets no field, and a `totals` rule gets `money: true` only where its cells are money, else the field is left unset. Report the decision for each bundled rule.
     - Unit tests: `OFFSET_RULE` has `money: true`; each other bundled rule has the value reported above; the existing Property 33 test (spec 2 task 19.2) and the bundled-rule tests stay and pass unchanged.
     - _Requirements: 11.1_
 
-  - [ ] 1.3 Implement Money_Number and Precise_Text (`src/rules/number/money.ts`, `src/rules/number/precise.ts`)
+  - [x] 1.3 Implement Money_Number and Precise_Text (`src/rules/number/money.ts`, `src/rules/number/precise.ts`)
     - Create `moneyNumber(n: number): string`: "$" after the sign, exactly two decimals, thousands grouping, built from `roundDecimalString(text, 2)` and `groupThousands` of `plain.ts` with no float arithmetic, a hyphen-minus first only when the rounded magnitude is not all zeros, and `String(n)` for a non-finite number as `formatPlainNumber` does.
     - Create `preciseText(n: number, money?: boolean): string`: the shortest decimal text, grouped, with no rounding, and "$" after the sign when `money` is true.
     - Do not edit `plain.ts` or `format.ts`.
@@ -45,29 +45,29 @@ Conventions that apply to every task:
     - _Requirements: 11.2, 11.5, 11.8, 11.9_
     - _Properties implemented: 1 (task 1.4), 2 (task 1.5), 4 (task 16.6)_
 
-  - [ ] 1.4 Write property test for Money_Number against a reference
+  - [x] 1.4 Write property test for Money_Number against a reference
     - **Property 1: Money_Number matches a decimal reference**
     - **Validates: Requirements 11.5, 11.13**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: doubles, numbers built from digit strings (exponent forms, ties at the third decimal such as 0.005 and 1.005, negatives that round to zero such as -0.004), and the figures of Requirement 11, criterion 5. Oracle: a `bigint` formatter written in the test that scales the shortest decimal text by 100 and divides half up on the magnitude, not imported from `src/rules/number`. Also checks that `moneyNumber` of the number its own text reads as gives the same text. Shrinks to the smallest magnitude that differs.
 
-  - [ ] 1.5 Write property test for the Money_Number bound
+  - [x] 1.5 Write property test for the Money_Number bound
     - **Property 2: Money_Number is within half a cent of its number**
     - **Validates: Requirements 11.14**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: doubles and decimal strings below 2^40, both signs. Oracle: the text parsed back with a reader written in the test, and the spacing of doubles at n from a helper written in the test. Asserts the difference is at most 0.005 plus that spacing.
 
-  - [ ] 1.6 Write Money_Numbers in `buildRuleView` for flagged rules (spec 2 task 20.4)
+  - [x] 1.6 Write Money_Numbers in `buildRuleView` for flagged rules (spec 2 task 20.4)
     - In `src/rules/view/ruleView.ts`, add and export `isMoney(spec: RuleSpec): boolean`, true only for `kind === 'unchanged' && pattern === 'offsettingPair' && money === true` or `kind === 'totals' && money === true`. Route the figures that today call `displayNumber(n, code)` and `displayValue(observed, code)` through one wrapper `show(n, code, money)` called with `isMoney(rule.spec)`: a supported Cell_Number_Format wins (`parseNumberFormat(code) !== undefined`), else a Money_Number when money is true, else the Plain_Number as today. Text, booleans, "empty", error codes and the Scenarios_Tried count do not go through `show`. The signature of `buildRuleView` does not change.
     - This is the only change to spec 2 view code besides the type field. The Precise_Text tie rule (Requirement 11, criterion 8) is applied later in `detailView` (task 16.5), not here.
     - Unit tests: a flagged offsetting rule writes its expected, actual and input figures as Money_Numbers; a flagged totals rule writes its sum as a Money_Number; a `direction`, `bounds` or `resort` spec gives `isMoney` false and Plain_Numbers; an `offsettingPair` or `totals` spec with `money` absent or false gives Plain_Numbers; the planted pair reads 9,000.00 and 0.12; a flagged rule whose cell has a supported format shows that format; the existing `ruleView` tests and the Property 28 test (spec 2 task 20.5) stay and pass unchanged.
     - _Requirements: 11.2, 11.3, 11.6, 11.7_
     - _Properties implemented: 3 (tested in task 1.7)_
 
-  - [ ] 1.7 Write property test for unflagged rules
+  - [x] 1.7 Write property test for unflagged rules
     - **Property 3: Unflagged rules are written as spec 2 writes them**
     - **Validates: Requirements 11.3, 11.5, 11.6, 11.7**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: numbers, number format codes from spec 2's grammar plus near misses, observed values of every kind, rules of every kind, and both flag values on the two variants that have the field. Oracle: spec 2's `displayNumber` and `displayValue` for the unflagged side, and a separate dispatch table written in the test for the flagged side. Example cases pin 9000 as 9,000.00, 0.12 as 0.12 and 0.00067019 as 0.00067.
 
-  - [ ] 1.8 Write property test that the flag never changes a Check
+  - [x] 1.8 Write property test that the flag never changes a Check
     - **Property 5: How numbers are written never changes a Check**
     - **Validates: Requirements 11.4, 11.15**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: `arbRule` and `arbSheetFunction` from spec 2 with `money` drawn from true, false and absent on `offsettingPair` and `totals` rules only (the other kinds get no `money` key), and random Probe_Budgets, run through spec 2's `FakeScenarioPort`. Oracle: the result of the same Check with the flag stripped. Asserts equal statuses, Scenarios_Tried, Breaking_Inputs and Observed values. Extends spec 2 Property 5.
@@ -96,7 +96,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 16.5, 16.16**
     - Property-based test: Kiro runs property-based tests only in the IDE. This is an exhaustive check over the finite list of text and background token pairs, with no generator. The test reads `tokens.css`, resolves each `var(--name)`, and computes the WCAG contrast ratio with a function written in the test: at least 4.5 to 1 for body and chip text, at least 3 to 1 for large text, control boundaries and the focus ring (Requirement 16, criterion 6). It checks token values only, not painted colour.
 
-- [ ] 4. Navigation state and Step_Track (`src/app/guided`, pure)
+- [x] 4. Navigation state and Step_Track (`src/app/guided`, pure)
   - [ ] 4.1 Implement `NavState`, `navReducer` and `screenFor` (`src/app/guided/navState.ts`, `src/app/guided/screenTypes.ts`)
     - Create `screenTypes.ts` with `Screen` (the ten Screen names), `Problem` and `Verdict`. Create `navState.ts` with `View`, `NavState`, `NavEvent`, `FixDraft`, `INITIAL_NAV`, `navReducer` and `screenFor` as the design's "NavState and Screen" gives them, with `screenFor` testing the ten rows of "Three inputs, one Screen" in order, first match wins. A recheck that is loading stays on the Results_View. The "no Formula_Cell" test sums `summary.sheets[].formulaCellCount`. `checkEnded` sets the view to the Overview and `seenCheckEnd`, and a second dispatch for the same id changes nothing. `stepChosen` touches `view` only. No React import, and types only from `src/client` and `src/rules/state`.
     - Nothing is mounted yet. `App` is unchanged.
@@ -125,7 +125,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 1.3, 1.4, 1.5, 1.6, 8.7**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: as Property 8. Oracle: the Step_Track table rewritten in the test, and a deep-equal of `WorkbookState` and `RulesState` before and after a `stepChosen` event. Asserts exactly one current Step, equal to the Step of `screenFor`.
 
-- [ ] 5. Page frame and shared parts (`src/app/parts`, `src/app/screens`)
+- [x] 5. Page frame and shared parts (`src/app/parts`, `src/app/screens`)
   - [ ] 5.1 Build the shared parts and the Toast
     - Create in `src/app/parts/`: `HeatButton` (marked `data-heat`, no logic), `TintedCard` (a `section` with class `tint-{tint}`), `Disclosure` (a native button with `aria-expanded` and `aria-controls`, starts collapsed), `VerdictChip` (text label plus one inline SVG shape per verdict: cross in a diamond, tick in a circle, slash in a square, bar in a triangle, empty circle), `GhostMarker` (inline SVG with `role="img"` and an `aria-label`). Create `src/app/screens/Toast.tsx` with `TOAST_TEXT`, `ToastText`, `TOAST_MS` (6000), `ToastState`, `role="status"`, one message at a time, and a timer effect keyed on the toast id.
     - Nothing is mounted in `App` yet.

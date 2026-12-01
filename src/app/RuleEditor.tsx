@@ -52,6 +52,8 @@ interface Draft {
   total: CellDraft;
   rows: RangeDraft[];
   inputs: InputDraft[];
+  /** Carried from the rule being edited, for the two variants that have the field. */
+  money?: boolean;
 }
 
 const blankCell = (): CellDraft => ({ sheet: '', address: '' });
@@ -108,6 +110,7 @@ function draftOf(spec: RuleSpec): Draft {
         draft.refund = cellDraft(spec.refund);
         draft.rebooking = cellDraft(spec.rebooking);
         draft.refundAmount = probeDraft(spec.refundAmount);
+        if (spec.money !== undefined) draft.money = spec.money;
       }
       return draft;
     case 'direction':
@@ -128,6 +131,7 @@ function draftOf(spec: RuleSpec): Draft {
       draft.total = cellDraft(spec.total);
       draft.rows = spec.rows.map(rangeDraft);
       draft.inputs = spec.inputs.map(inputDraft);
+      if (spec.money !== undefined) draft.money = spec.money;
       return draft;
   }
 }
@@ -173,6 +177,7 @@ function specOf(d: Draft): RuleSpec {
         refund: { ...d.refund },
         rebooking: { ...d.rebooking },
         ...(refundAmount === undefined ? {} : { refundAmount }),
+        ...(d.money === undefined ? {} : { money: d.money }),
       };
     }
     case 'direction': {
@@ -201,6 +206,7 @@ function specOf(d: Draft): RuleSpec {
           { sheet: '', range: '' },
         ),
         inputs: nonEmpty(d.inputs.map(entryOf), { target: { sheet: '', range: '' } }),
+        ...(d.money === undefined ? {} : { money: d.money }),
       };
   }
 }
