@@ -1,4 +1,6 @@
-/* Tint classes: one for each verdict, one neutral. */
+/* Tint classes: one for each verdict, one neutral. The class is `tint-{tint}` for the Tint values
+   of the design ('neutral', 'broken', 'holds', 'cant_test', 'needs_fix'), so the last two keep
+   their underscore. The tokens keep hyphens: --tint-cant-test and --tint-needs-fix. */
 .tint-neutral {
   background: var(--tint-neutral);
   color: var(--color-text);
@@ -14,12 +16,12 @@
   color: var(--color-text);
 }
 
-.tint-cant-test {
+.tint-cant_test {
   background: var(--tint-cant-test);
   color: var(--color-text);
 }
 
-.tint-needs-fix {
+.tint-needs_fix {
   background: var(--tint-needs-fix);
   color: var(--color-text);
 }
@@ -37,8 +39,8 @@
   .tint-neutral,
   .tint-broken,
   .tint-holds,
-  .tint-cant-test,
-  .tint-needs-fix {
+  .tint-cant_test,
+  .tint-needs_fix {
     transition: background-color 150ms ease-out, color 150ms ease-out;
   }
 }
