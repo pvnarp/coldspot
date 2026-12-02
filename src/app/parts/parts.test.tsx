@@ -191,4 +191,21 @@ describe('GhostMarker', () => {
     rerender(<GhostMarker name="Broken cell" size="inline" />);
     expect(container.querySelector('svg')?.getAttribute('class')).toContain('ghost-inline');
   });
+
+  it('the tile form is the marker box holding one ghost icon, so `.ghost-tile .ghost-icon` matches (task 13.11)', () => {
+    const { container } = render(<GhostMarker name="Broken cell" size="tile" />);
+    const box = screen.getByRole('img', { name: 'Broken cell' });
+    expect(box.getAttribute('class')).toContain('ghost-tile');
+    expect(box.getAttribute('focusable')).toBe('false');
+    expect(box.hasAttribute('xmlns')).toBe(false);
+    expect(box.querySelectorAll('.ghost-tile .ghost-icon, .ghost-icon')).toHaveLength(1);
+    expect(container.querySelectorAll('.ghost-tile .ghost-icon')).toHaveLength(1);
+    expect(container.querySelectorAll('[style], [href], [xlink\\:href]')).toHaveLength(0);
+  });
+
+  it('the inline form is one ghost drawing with no ghost-icon box (design.md: the icon itself)', () => {
+    const { container } = render(<GhostMarker name="Broken cell" size="inline" />);
+    expect(container.querySelectorAll('.ghost-icon')).toHaveLength(0);
+    expect(container.querySelectorAll('svg')).toHaveLength(1);
+  });
 });

@@ -250,6 +250,15 @@ function itemsOf(region: HTMLElement): PanelItem[] {
   });
 }
 
+// Task 13.10: the items of the Overview's rule list, in the shape of `itemsOf`.
+function overviewItemsOf(list: HTMLElement): PanelItem[] {
+  return [...list.querySelectorAll(':scope > li')].map((item) => ({
+    sentence: item.querySelector('.overview-rule-sentence')?.textContent ?? null,
+    status: (item.querySelector('.verdict-text')?.textContent ?? '').split(',')[0] ?? null,
+    text: item.textContent ?? '',
+  }));
+}
+
 async function runPanelCase(input: PanelCase): Promise<PanelObserved> {
   resetSinks();
   const counter = { runs: 0 };
@@ -266,9 +275,10 @@ async function runPanelCase(input: PanelCase): Promise<PanelObserved> {
     fireEvent.click(screen.getByRole('button', { name: 'Back to the rules' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Check rules' }));
     if (input.fault === 'none') {
-      // The Check has ended when the button is back and no rule shows as not checked yet.
+      // Task 13.10 (Requirements 10.1, 10.4): the Check has ended when the Overview shows, and no rule
+      // shows as not checked yet. This was the "Check rules" button coming back on the bridge.
       await waitFor(() => {
-        expect(screen.getByRole('button', { name: 'Check rules' })).toBeTruthy();
+        expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/);
         expect(screen.queryByText('Not checked yet')).toBeNull();
       });
     } else {
@@ -281,10 +291,14 @@ async function runPanelCase(input: PanelCase): Promise<PanelObserved> {
     // After a failure the Landing has no Rules region (task 7.1), which is the same as an empty panel:
     // no rule and no text. The no-leak checks on the sinks and the console are unchanged. On the clean
     // path the region must exist, so a vanished Rules region still fails the case.
+    // Task 13.10: on the clean path the rules list is the Overview's list (`.overview-rules`), which
+    // replaces the bridge's Rules region. The status is the chip's first word ("Holds, 2,000 scenarios
+    // tried" is read as "Holds"), so the oracle below is unchanged. A vanished list still fails the case.
     const region = screen.queryByRole('region', { name: 'Rules' });
+    const list = document.querySelector<HTMLElement>('.overview-rules');
     if (input.fault === 'none') {
-      if (region === null) throw new Error('the Rules region is missing after a clean Check');
-      return { panelText: region.textContent ?? '', items: itemsOf(region), runs: counter.runs, fixText };
+      if (list === null) throw new Error('the Overview rules list is missing after a clean Check');
+      return { panelText: list.textContent ?? '', items: overviewItemsOf(list), runs: counter.runs, fixText };
     }
     if (region === null) return { panelText: '', items: [], runs: counter.runs, fixText };
     return { panelText: region.textContent ?? '', items: itemsOf(region), runs: counter.runs, fixText };

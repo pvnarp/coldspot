@@ -286,8 +286,12 @@ describe('The Run_Sample_Button and the Guided_Run in the App (task 7.3, Require
     await waitFor(() => expect((screen.getByRole('button', { name: 'Run the sample' }) as HTMLButtonElement).disabled).toBe(true));
     expect(screen.getByText('Opening the sample')).toBeTruthy();
     r.release();
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    // Task 13.10 (Requirement 10.1): after a load the Check shows the Checking_Screen and then the
+    // Overview, so the bridge's "Workbook summary" region is gone. The load has ended when the title
+    // is no longer the Landing's, and the Check has ended when the Overview shows.
+    await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Checking|Overview|All clear)$/));
     await waitFor(() => expect(r.runRequests()).toBeGreaterThan(0));
+    await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/));
     await waitFor(() => expect(screen.queryByText('Not checked yet')).toBeNull());
     expect(r.sources).toEqual([{ kind: 'sample', id: HERO_SAMPLE_ID }]);
   });
@@ -309,20 +313,21 @@ describe('The Run_Sample_Button and the Guided_Run in the App (task 7.3, Require
     const r = rig(heroModel());
     render(<App createService={r.createService} />);
     fireEvent.click(screen.getByRole('button', { name: 'Run the sample' }));
-    await screen.findByRole('region', { name: 'Workbook summary' });
-    // "Not checked yet" clears when the first rule finishes, while the status line ("N of M rules.
-    // Checking: ...") is still shown. The line goes away when the whole Check ends, so wait for that.
-    await waitFor(() => {
-      const panel = within(screen.getByRole('region', { name: 'Rules' }));
-      expect(panel.queryByRole('status')).toBeNull();
-      expect(panel.queryByText('Not checked yet')).toBeNull();
-      expect(panel.getByRole('button', { name: 'Check rules' })).toBeTruthy();
-    });
-    expect(screen.queryByText('Not checked yet')).toBeNull();
-    const before = screen.getByRole('region', { name: 'Rules' }).textContent;
+    // Task 13.10 (Requirement 10.1): the Guided_Run ends on the Overview, which has no "Workbook
+    // summary" region, no old Rules region and no Drop_Zone. The case keeps what it protects: a
+    // rejected file leaves the workbook, its Rules and their results in place. The statuses are read
+    // from the Overview's chips before, and from the bridge's Rules region after, and must agree; the
+    // drop goes through Step 1, where the Drop_Zone is.
+    await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/));
+    await waitFor(() => expect(screen.queryByText('Not checked yet')).toBeNull());
+    const before = [...document.querySelectorAll('.overview-rule .verdict-text')].map((e) => (e.textContent ?? '').split(',')[0]);
+    expect(before.length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: /1 Open a sheet/ }));
     drop('notes.txt');
     await screen.findByRole('alert');
     expect(screen.getByRole('region', { name: 'Workbook summary' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Rules' }).textContent).toBe(before);
+    const after = screen.getByRole('region', { name: 'Rules' }).textContent ?? '';
+    for (const status of before) expect(after).toContain(status ?? '');
+    expect(screen.queryByText('Not checked yet')).toBeNull();
   });
 });

@@ -127,7 +127,8 @@ describe('the Say_Screen in the App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check rules' }));
     await waitFor(() => expect(r.runs()).toBeGreaterThan(0));
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Say what should hold' })).toBeNull());
-    await screen.findByText('Holds');
+    // Task 13.10 (Requirements 10.4, 10.5): the Overview shows "Holds, N scenarios tried" for the rule.
+    await screen.findByText(/^Holds, [\d,]+ scenarios? tried$/);
   });
 
   it('Remove takes the rule off the list', async () => {

@@ -193,11 +193,14 @@ describe('RulesPanel in the App', () => {
     expect(screen.getByText('Not checked yet')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Check rules' }));
 
-    const holds = await screen.findByText('Holds');
-    const panel = screen.getByRole('region', { name: 'Rules' });
-    expect(panel.contains(holds)).toBe(true);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Check rules' })).toBeTruthy());
+    // Task 13.10 (Requirements 10.4, 10.5; the Overview replaces the bridge after a Check): the result
+    // shows in the Overview's rule list as "Holds, N scenarios tried", not in the old Rules panel. The
+    // Check has ended when the Overview shows, which is what the "Check rules" button coming back said.
+    // Unchanged: no Finding row and no "Holds" in the Findings panel (the no-findings text).
+    const holds = await screen.findByText(/^Holds, [\d,]+ scenarios? tried$/);
+    expect(document.querySelector('.overview-rules')?.contains(holds)).toBe(true);
+    await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/));
     expect(screen.queryAllByTestId('finding-row')).toHaveLength(0);
-    expect(screen.getByTestId('no-findings').textContent).not.toContain('Holds');
+    expect(screen.queryByTestId('no-findings')).toBeNull();
   });
 });
