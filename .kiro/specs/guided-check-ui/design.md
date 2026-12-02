@@ -517,7 +517,7 @@ export type NavEvent =
   | { type: 'fixNeeded'; draft: FixDraft; issues: BindingIssue[] }
   | { type: 'fixCleared' }
   | { type: 'openStarted'; kind: 'file' | 'sample' | 'guided' | 'recheck' }
-  | { type: 'openEnded'; result: 'loaded' | 'rejected' }
+  | { type: 'openEnded'; result: 'loaded' | 'rejected' | 'no_formulas' }
   | { type: 'checkEnded'; id: number };
 export interface FixDraft { templateId: TemplateId; slots: Record<string, string>; editing: RuleId | null }
 export const INITIAL_NAV: NavState = { view: { step: 1 }, seenCheckEnd: null, pendingOpen: null };
