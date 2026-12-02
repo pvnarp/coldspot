@@ -123,8 +123,13 @@ const NUMBER_PARAMETERS: ReadonlySet<string> = new Set(['lower', 'upper']);
 
 const FALLBACK = { hint: 'This rule needs a fix.', fix: 'Check each cell and number of the rule.' } as const;
 
+function slotName(parameter: string, names: Readonly<Record<string, string>>): string {
+  // Own properties only: "toString" and "__proto__" are parameters, not inherited members of `names`.
+  return Object.prototype.hasOwnProperty.call(names, parameter) ? (names[parameter] ?? parameter) : parameter;
+}
+
 function slotFor(issue: BindingIssue, code: BindingReasonCode, names: Readonly<Record<string, string>>): string {
-  const slot = names[issue.parameter] ?? issue.parameter;
+  const slot = slotName(issue.parameter, names);
   const onRange = RANGE_REASONS.has(code) || (code === 'non_finite_number' && !NUMBER_PARAMETERS.has(issue.parameter));
   return onRange ? `${slot}.range` : slot;
 }
@@ -149,7 +154,7 @@ export function hintsFor(
       // Only runCheck.ts may import safeLog inside src/rules (spec 2 import rule), so the caller writes the
       // record: `hintsForLogged` in src/app/fixHintsLogged.ts does, and the Fix_Screen calls it.
       onMissing();
-      return { slotId: names[issue.parameter] ?? issue.parameter, ...FALLBACK };
+      return { slotId: slotName(issue.parameter, names), ...FALLBACK };
     }
     return { slotId: slotFor(issue, code, names), hint: entry.hint(issue.subject), fix: entry.fix };
   });
