@@ -256,7 +256,15 @@ describe('The Run_Sample_Button and the Guided_Run in the App (task 7.3, Require
     render(<App createService={r.createService} />);
     fireEvent.click(screen.getByRole('button', { name: 'Run the sample' }));
     await screen.findByRole('region', { name: 'Workbook summary' });
-    await waitFor(() => expect(screen.queryByText('Not checked yet')).toBeNull());
+    // "Not checked yet" clears when the first rule finishes, while the status line ("N of M rules.
+    // Checking: ...") is still shown. The line goes away when the whole Check ends, so wait for that.
+    await waitFor(() => {
+      const panel = within(screen.getByRole('region', { name: 'Rules' }));
+      expect(panel.queryByRole('status')).toBeNull();
+      expect(panel.queryByText('Not checked yet')).toBeNull();
+      expect(panel.getByRole('button', { name: 'Check rules' })).toBeTruthy();
+    });
+    expect(screen.queryByText('Not checked yet')).toBeNull();
     const before = screen.getByRole('region', { name: 'Rules' }).textContent;
     drop('notes.txt');
     await screen.findByRole('alert');
