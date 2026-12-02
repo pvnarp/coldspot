@@ -12,9 +12,12 @@
  */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { preciseText } from '../number/precise';
 import { noNumberFormats } from '../number/source';
+import type { NumberFormatSource } from '../number/source';
 import type { Rule, RuleResult } from '../types';
 import { detailView } from './detailView';
+import { whyLine } from './whyLine';
 
 const at = (address: string): { sheet: string; address: string } => ({ sheet: 'T', address });
 const probe = { min: 0, max: 10, resolution: 1 };
@@ -146,5 +149,122 @@ describe('Feature: guided-check-ui, Property 4 (fixed case): the three branches 
       noNumberFormats,
     );
     expect(v?.expected.replace(/^not below /, '')).not.toBe(v?.actual);
+  });
+});
+
+// Round 3, findings 1 and 2: real formatting collisions. The cell format is 0.00, and the expected
+// and actual figures differ by a part of a cent, so they print alike at that format.
+const twoDecimals: NumberFormatSource = { formatOf: (): string | undefined => '0.00' };
+const arbWhole = fc.integer({ min: 100, max: 100000 });
+const arbPart = fc.integer({ min: 1, max: 40 });
+
+describe('Feature: guided-check-ui, Property 4 (round 3, finding 1): a Bounds figure that ties with its violated bound is written as Precise_Text', () => {
+  it('between 10.0049 and 15.0049 with 9.9951 at format 0.00 names the figures apart', () => {
+    const result = broken({
+      cell: at('M1'),
+      inputs: [{ cell: at('B1'), value: 3 }],
+      expected: { kind: 'between', lower: 10.0049, upper: 15.0049 },
+      actual: num(9.9951),
+    });
+    const v = detailView(bounds, result, undefined, twoDecimals);
+    expect(v?.actual).toBe('9.9951');
+    expect(v?.expected).toBe('between 10.0049 and 15.0049');
+    expect(v?.why).toBe('T!M1 was 9.9951, outside 10.0049 to 15.0049.');
+    expect(whyLine(bounds, result, undefined, twoDecimals)).toBe(v?.why);
+  });
+});
+
+describe('Feature: guided-check-ui, Property 4 (round 3, finding 2): real formatting collisions fall back to Precise_Text (notBelow, between, sum)', () => {
+  it('notBelow: figures that print alike at 0.00 are written apart', () => {
+    let collisions = 0;
+    let runs = 0;
+    fc.assert(
+      fc.property(arbWhole, arbPart, arbPart, (cents, a, b) => {
+        const from = cents / 100 + a / 10000;
+        const actual = cents / 100 - b / 10000;
+        runs += 1;
+        if (from.toFixed(2) === actual.toFixed(2) && from !== actual) collisions += 1;
+        const v = detailView(
+          direction,
+          broken({
+            cell: at('M1'),
+            inputs: [{ cell: at('B1'), value: 6 }],
+            pair: { from: 5, raised: 6 },
+            expected: { kind: 'notBelow', value: from },
+            actual: num(actual),
+          }),
+          undefined,
+          twoDecimals,
+        );
+        expect(v?.expected).toBe(`not below ${preciseText(from)}`);
+        expect(v?.actual).toBe(preciseText(actual));
+        expect(parse(v?.offBy ?? null)).not.toBe(0);
+        expect(v?.why).toContain(`from ${preciseText(from)} to ${preciseText(actual)} when`);
+      }),
+      { numRuns: 200 },
+    );
+    expect(collisions).toBe(runs);
+  });
+
+  it('between: a figure that prints like the violated bound at 0.00 is written apart', () => {
+    let collisions = 0;
+    let runs = 0;
+    fc.assert(
+      fc.property(arbWhole, arbPart, arbPart, fc.boolean(), (cents, a, b, above) => {
+        const edge = above ? cents / 100 - a / 10000 : cents / 100 + a / 10000;
+        const lower = above ? edge - 5 : edge;
+        const upper = above ? edge : edge + 5;
+        const actual = above ? cents / 100 + b / 10000 : cents / 100 - b / 10000;
+        runs += 1;
+        if (edge.toFixed(2) === actual.toFixed(2) && edge !== actual) collisions += 1;
+        const v = detailView(
+          bounds,
+          broken({
+            cell: at('M1'),
+            inputs: [{ cell: at('B1'), value: 3 }],
+            expected: { kind: 'between', lower, upper },
+            actual: num(actual),
+          }),
+          undefined,
+          twoDecimals,
+        );
+        expect(v?.expected).toBe(`between ${preciseText(lower)} and ${preciseText(upper)}`);
+        expect(v?.actual).toBe(preciseText(actual));
+        expect(parse(v?.offBy ?? null)).not.toBe(0);
+        expect(v?.why).toBe(`T!M1 was ${preciseText(actual)}, outside ${preciseText(lower)} to ${preciseText(upper)}.`);
+      }),
+      { numRuns: 200 },
+    );
+    expect(collisions).toBe(runs);
+  });
+
+  it('sum: a total that prints like its rows at 0.00 is written apart', () => {
+    let collisions = 0;
+    let runs = 0;
+    fc.assert(
+      fc.property(arbWhole, arbPart, arbPart, (cents, a, b) => {
+        const sum = cents / 100 + a / 10000;
+        const actual = cents / 100 - b / 10000;
+        runs += 1;
+        if (sum.toFixed(2) === actual.toFixed(2) && sum !== actual) collisions += 1;
+        const v = detailView(
+          totals,
+          broken({
+            cell: at('M1'),
+            inputs: [{ cell: at('B1'), value: 3 }],
+            expected: { kind: 'sum', value: sum },
+            actual: num(actual),
+          }),
+          undefined,
+          twoDecimals,
+        );
+        expect(v?.expected).toBe(preciseText(sum));
+        expect(v?.actual).toBe(preciseText(actual));
+        expect(parse(v?.offBy ?? null)).not.toBe(0);
+        expect(v?.why).toBe(`T!M1 was ${preciseText(actual)}, but its rows add up to ${preciseText(sum)}.`);
+      }),
+      { numRuns: 200 },
+    );
+    expect(collisions).toBe(runs);
   });
 });

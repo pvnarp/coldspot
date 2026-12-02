@@ -221,7 +221,7 @@ describe('Feature: guided-check-ui, Property 12: one tile and one class per non-
         fc.pre(cells.length > 1200);
         verifyMap(cells, rules);
       }),
-      { numRuns: 12 },
+      { numRuns: 100 },
     );
   });
 

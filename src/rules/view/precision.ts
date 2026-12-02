@@ -13,6 +13,15 @@ export function expectedNumber(detail: BrokenDetail): number | null {
   return null;
 }
 
+/** The bound a numeric actual of a `between` expectation falls outside of, or null. */
+function violatedBound(detail: BrokenDetail): number | null {
+  const { expected, actual } = detail;
+  if (expected.kind !== 'between' || actual.kind !== 'number') return null;
+  if (actual.value < expected.lower) return expected.lower;
+  if (actual.value > expected.upper) return expected.upper;
+  return null;
+}
+
 /**
  * True when two numbers that differ read the same, or when a nonzero Off_By reads as zero. Only
  * numeric figures can tie, so a text or error actual never does.
@@ -20,7 +29,7 @@ export function expectedNumber(detail: BrokenDetail): number | null {
 export function needsPrecise(detail: BrokenDetail, offByValue: number | null, code: string | undefined, money: boolean): boolean {
   if (detail.actual.kind !== 'number') return false;
   const actual = detail.actual.value;
-  const expected = expectedNumber(detail);
+  const expected = expectedNumber(detail) ?? violatedBound(detail);
   if (expected !== null && expected !== actual && show(expected, code, money) === show(actual, code, money)) return true;
   return offByValue !== null && offByValue !== 0 && show(offByValue, code, money) === show(0, code, money);
 }
