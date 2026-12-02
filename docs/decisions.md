@@ -3,6 +3,46 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-12-02: Add a shipper agent (IAC-715)
+
+Owner's words: "The builder can't ship, the shipper can't build." Kiro CLI now has three custom
+agents. The `coldspot` agent writes code, tests, specs and docs and runs commands only through the
+dev container. The `reviewer` agent reads and runs only read-only git. The new `shipper` agent
+(`.kiro/agents/shipper.json`) commits, runs the gate, pushes, opens and merges pull requests and
+updates Linear, and writes only `.kiro-pr-body.tmp.md`. This narrows the 2026-11-30 entry below:
+the PR flow no longer runs from the default agent, and the Codex review is run by the maintainer
+in a plain terminal, outside every Kiro agent.
+
+Why the split: an agent that can both change code and land it can ship work nobody reviewed. With
+the split, a change reaches main only after one agent wrote it and another, which cannot edit it,
+committed it, gated it and opened the pull request. When the gate or a review fails, the shipper
+reports it and the coldspot agent makes the fix.
+
+- **Allow list, not a deny list.** The first version allowed every git command and denied a few.
+  The PR #88 Codex review showed git can still rewrite tracked files (`git checkout <ref> -- <path>`,
+  `git restore`, `git stash pop`) and start other programs (`-c core.pager`, `--upload-pack`,
+  `GIT_PAGER=`). A deny list has to name every such form and misses new ones. The shipper now
+  allows only the exact git forms the PR flow uses, listed in AGENTS.md rule 5, plus `gh` and
+  `bash local-ci/gate.sh quick`, and denies every other command. Named denies stay on top for the
+  rewrite commands, the program-starting options, force, amend and no-verify forms, and any
+  command with a redirect, pipe or chain. `src/config/agentPermissions.test.ts` pins the rules.
+- **`git merge main` still changes files.** `git merge main`, `git merge origin/main` and
+  `git pull origin main` are allowed because the flow needs to bring a branch up to date with main.
+  They change the working tree, but they bring in only main, which reached main through a reviewed
+  and gated pull request. They cannot bring in unreviewed work from another branch.
+- **The pull request body file** is git-ignored, so the gate's clean-tree check does not see it.
+- **Limits.** The test judges the rules with a model of Kiro's permission evaluation written from
+  the Kiro docs, not with Kiro itself. Git config set outside a command (for example in
+  `.git/config`) is not seen by any rule.
+- **gh narrowed and the reviewer closed (round 2 of the PR #88 review).** The shipper's `gh` is
+  now an allow list too: `gh pr create`, `gh pr edit`, `gh pr view`, `gh pr checks`,
+  `gh pr merge`, `gh pr list` and `gh api` reads under `repos/pvnarp/coldspot`. `gh api` with a
+  method, a field or an input file is denied, as are `gh pr checkout`, `gh alias`, `gh extension`,
+  `gh repo`, `gh auth`, `gh config`, `gh secret`, `gh workflow` and the `--web` and `--editor`
+  options, which open another program. The reviewer's `git diff`, `git log` and `git show` now
+  deny `--output`, which writes a file, and `--ext-diff` and `--textconv`, which can run one. The
+  reviewer keeps `git status`.
+
 ## 2026-11-30: Kiro CLI runs the PR flow (IAC-518)
 
 Owner's decision on 2026-11-30: the PR flow moves to Kiro CLI. Kiro CLI runs git, `gh` and
