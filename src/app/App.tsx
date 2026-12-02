@@ -4,7 +4,7 @@ import type { WorkbookState } from '../client/workbookState';
 import { buildCellIndex } from '../rules/cellIndex';
 import type { SampleId } from '../samples/manifest';
 import { hintsForLogged } from './fixHintsLogged';
-import { PARAMETER_SLOTS, issuesOfDraft } from './guided/fixCheck';
+import { PARAMETER_SLOTS, issuesOfDraft, presentedIssues, rangeFaultsOf } from './guided/fixCheck';
 import { INITIAL_NAV, navReducer, screenFor } from './guided/navState';
 import type { FixDraft, OpenResult } from './guided/navState';
 import { keepListEntries } from './guided/templates';
@@ -97,8 +97,19 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   useEffect(() => {
     if (nav.pendingOpen === null || loading) return;
     if (startState.current !== null && state === startState.current) return;
+    const before = startState.current;
+    const pending = nav.pendingOpen;
     startState.current = null;
     dispatch({ type: 'openEnded', result: resultOf(state) });
+    // The Fix_Screen holds the page through an open that leaves the workbook model as it was (a
+    // rejection or a partial replacement): put Step 2 and the draft back, so Back and Add rule
+    // keep working and the draft is not lost (PR #92 findings 1 and 2).
+    const kept =
+      before !== null && before.current !== null && state.current !== null && before.current.model === state.current.model;
+    const draft = lastFix.current;
+    if (kept && pending !== 'recheck' && state.engineFailure === null && fixBefore.current && draft !== null) {
+      dispatch({ type: 'fixNeeded', draft, issues: [] });
+    }
   }, [nav.pendingOpen, loading, state]);
 
   const onOpenFiles = useCallback(
@@ -184,19 +195,27 @@ export function App({ createService = createDefaultService }: AppProps): React.J
     () => (fixDraft !== null && cellIndex !== null ? issuesOfDraft(fixDraft, fixOriginal, cellIndex) : []),
     [fixDraft, fixOriginal, cellIndex],
   );
-  const fixHints = useMemo(() => hintsForLogged(fixIssues, PARAMETER_SLOTS), [fixIssues]);
+  const fixHints = useMemo(
+    () => hintsForLogged(presentedIssues(fixIssues, fixDraft === null ? {} : fixDraft.slots), PARAMETER_SLOTS),
+    [fixIssues, fixDraft],
+  );
+  const fixFields = useMemo(
+    () => rangeFaultsOf(fixIssues, fixDraft === null ? {} : fixDraft.slots),
+    [fixIssues, fixDraft],
+  );
   // What the Say_Screen shows on its next mount after the Fix_Screen: the draft's template, with the
   // text kept on Back and cleared after an add, and the Toast after an add.
   const [back, setBack] = useState<{ draft: FixDraft; added: boolean } | null>(null);
   useEffect(() => {
     if (screen === 'say' && back !== null) setBack(null);
   }, [screen, back]);
-  const sayScreen = fixHost && fixDraft !== null && state.current !== null ? (
+  const guidedBody = fixHost && fixDraft !== null && state.current !== null ? (
     <FixScreen
       key={generation.current.count}
       draft={fixDraft}
       sheets={sheetNames}
       hints={fixHints}
+      fields={fixFields}
       onEdit={(draft) =>
         dispatch({ type: 'fixNeeded', draft, issues: cellIndex === null ? [] : issuesOfDraft(draft, fixOriginal, cellIndex) })
       }
@@ -205,11 +224,12 @@ export function App({ createService = createDefaultService }: AppProps): React.J
         if (fixDraft.editing !== null && fixOriginal !== undefined) rules.change(fixDraft.editing, whole);
         else rules.add(whole);
         setBack({ draft: { templateId: fixDraft.templateId, slots: {}, editing: null }, added: true });
-        dispatch({ type: 'fixCleared' });
+        // `stepChosen` 2, not `fixCleared`: after a rejected open the view is Step 1, which `fixCleared` ignores.
+        dispatch({ type: 'stepChosen', step: 2 });
       }}
       onBack={() => {
         setBack({ draft: fixDraft, added: false });
-        dispatch({ type: 'fixCleared' });
+        dispatch({ type: 'stepChosen', step: 2 });
       }}
     />
   ) : sayHost && state.current !== null ? (
@@ -265,7 +285,7 @@ export function App({ createService = createDefaultService }: AppProps): React.J
         problem={bridgeProblem}
         macros={state.current === null ? null : macrosNotice(state.current.findings)}
         rules={rules}
-        {...(sayScreen === undefined ? {} : { say: sayScreen })}
+        {...(guidedBody === undefined ? {} : { say: guidedBody })}
         onOpenFiles={onOpenFiles}
         onOpenSample={onOpenSample}
       />

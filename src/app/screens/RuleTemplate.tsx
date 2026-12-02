@@ -26,6 +26,11 @@ import type { RangeField } from '../parts/RangeFields';
  */
 export interface FixMode {
   describedBy: Readonly<Record<string, string>>;
+  /**
+   * For a `{id}.range` slot in `describedBy`, the fields of the line that are at fault. Only those
+   * get `aria-invalid` (Requirement 7, criterion 9). A slot with no entry here has all three marked.
+   */
+  fields?: Readonly<Record<string, readonly RangeField[]>>;
   onEdit(slots: Record<string, string>): void;
 }
 
@@ -120,7 +125,9 @@ export function RuleTemplate({ template, sheets, index, shown, initialSlots, fix
             from={typed[`${probe.id}.min`] ?? ''}
             to={typed[`${probe.id}.max`] ?? ''}
             step={typed[`${probe.id}.step`] ?? ''}
-            {...(fault(`${probe.id}.range`).invalid ? { invalid: ['from', 'to', 'step'] as RangeField[] } : {})}
+            {...(fault(`${probe.id}.range`).invalid
+              ? { invalid: [...(fix?.fields?.[`${probe.id}.range`] ?? (['from', 'to', 'step'] as RangeField[]))] }
+              : {})}
             {...(fault(`${probe.id}.range`).hintId === undefined ? {} : { hintId: fault(`${probe.id}.range`).hintId })}
             onChange={(patch) => {
               if (patch.from !== undefined) set(`${probe.id}.min`, patch.from);

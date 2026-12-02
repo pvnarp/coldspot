@@ -8,6 +8,7 @@ import { validateBinding } from '../../rules/binding/validate';
 import type { BindingIssue } from '../../rules/binding/validate';
 import type { CellIndex } from '../../rules/cellIndex';
 import type { RuleSpec } from '../../rules/types';
+import type { RangeField } from '../parts/RangeFields';
 import type { FixDraft } from './navState';
 import { buildSpec, isTemplateId, keepListEntries } from './templates';
 
@@ -22,6 +23,80 @@ export function specOfDraft(draft: FixDraft, original: RuleSpec | undefined): Ru
   if (!isTemplateId(draft.templateId)) return null;
   const built = buildSpec(draft.templateId, draft.slots);
   return original === undefined ? built : keepListEntries(original, built);
+}
+
+const BOUND_SLOTS: ReadonlySet<string> = new Set(['lower', 'upper']);
+const RANGE_KEYS: ReadonlyArray<readonly [RangeField, string]> = [
+  ['from', 'min'],
+  ['to', 'max'],
+  ['step', 'step'],
+];
+const BLANK_NUMBER = 'The value left blank';
+
+// The same reading of a number as `buildSpec`: blank is not a number, anything else goes through Number.
+const isUsableNumber = (text: string): boolean => text.trim() !== '' && Number.isFinite(Number(text));
+
+const slotIdOf = (parameter: string): string =>
+  Object.prototype.hasOwnProperty.call(PARAMETER_SLOTS, parameter) ? (PARAMETER_SLOTS[parameter] ?? parameter) : parameter;
+
+/**
+ * The issues with each subject that came from a number put back to the text as typed (Requirement 7,
+ * criterion 2). `buildSpec` turns text into a number before spec 2 checks it, so a Bounds number that
+ * is not a number reaches the check as NaN, and a Probe_Range field names its cell. The reasons and
+ * the order are spec 2's and are not touched.
+ */
+export function presentedIssues(issues: BindingIssue[], slots: Readonly<Record<string, string>>): BindingIssue[] {
+  return issues.map((issue) => {
+    const first = issue.reasons[0];
+    const slotId = slotIdOf(issue.parameter);
+    if (BOUND_SLOTS.has(issue.parameter) && (first === 'non_finite_number' || first === 'lower_above_upper')) {
+      const typed = (slots[issue.parameter] ?? '').trim();
+      return { ...issue, subject: typed === '' ? BLANK_NUMBER : typed };
+    }
+    if (first === 'non_finite_number' && !BOUND_SLOTS.has(issue.parameter)) {
+      for (const [, key] of RANGE_KEYS) {
+        const typed = (slots[`${slotId}.${key}`] ?? '').trim();
+        if (typed !== '' && !isUsableNumber(typed)) return { ...issue, subject: typed };
+      }
+    }
+    return issue;
+  });
+}
+
+const FAULT_FIELDS: Readonly<Partial<Record<BindingIssue['reasons'][number], readonly RangeField[]>>> = {
+  min_above_max: ['from', 'to'],
+  resolution_not_positive: ['step'],
+  negative_refund_amount: ['from'],
+  probe_range_missing: ['from', 'to', 'step'],
+};
+
+/**
+ * For each range slot (`{id}.range`) with an issue, the from, to and step fields the issue names
+ * (Requirement 7, criterion 9), so only those are marked. A non finite number names the fields whose
+ * text is not a number. Spec 2 judged the issue: this only says where it sits on the line.
+ */
+export function rangeFaultsOf(
+  issues: readonly BindingIssue[],
+  slots: Readonly<Record<string, string>>,
+): Record<string, RangeField[]> {
+  const out: Record<string, RangeField[]> = {};
+  for (const issue of issues) {
+    const slotId = slotIdOf(issue.parameter);
+    const found = new Set<RangeField>(out[`${slotId}.range`] ?? []);
+    let onRange = false;
+    for (const reason of issue.reasons) {
+      const fixed = FAULT_FIELDS[reason];
+      if (fixed !== undefined) {
+        onRange = true;
+        fixed.forEach((f) => found.add(f));
+      } else if (reason === 'non_finite_number' && !BOUND_SLOTS.has(issue.parameter)) {
+        onRange = true;
+        for (const [field, key] of RANGE_KEYS) if (!isUsableNumber(slots[`${slotId}.${key}`] ?? '')) found.add(field);
+      }
+    }
+    if (onRange) out[`${slotId}.range`] = RANGE_KEYS.map(([f]) => f).filter((f) => found.has(f));
+  }
+  return out;
 }
 
 /** The problems spec 2 finds in the draft as it stands. None for an id that names no template. */

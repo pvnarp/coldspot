@@ -96,10 +96,23 @@ describe('focus, aria-invalid and aria-describedby (7.9)', () => {
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
   });
 
-  it('sets aria-invalid on each slot at fault and on no other', () => {
-    render(<FixScreen {...props()} />);
+  // Corrected in PR #92 round 1: the old test expected all three fields of the range line to be marked
+  // whenever the line was at fault. Requirement 7, criterion 9 says "each slot or field at fault", and
+  // H_RANGE is a step problem, so only the step is marked and gets the focus.
+  it('sets aria-invalid on each slot at fault and on no other, and on only the range field named', () => {
+    render(<FixScreen {...props({ fields: { 'input.range': ['step'] } })} />);
     expect(watched().getAttribute('aria-invalid')).toBe('true');
     expect(input().getAttribute('aria-invalid')).toBeNull();
+    expect(screen.getAllByRole('spinbutton').map((n) => n.getAttribute('aria-invalid'))).toEqual([null, null, 'true']);
+  });
+
+  it('moves the focus to the faulty step, not the first range field', () => {
+    render(<FixScreen {...props({ hints: [H_RANGE], fields: { 'input.range': ['step'] } })} />);
+    expect(document.activeElement).toBe(screen.getAllByRole('spinbutton')[2]);
+  });
+
+  it('marks all three range fields when the caller gives no field information', () => {
+    render(<FixScreen {...props()} />);
     for (const n of screen.getAllByRole('spinbutton')) expect(n.getAttribute('aria-invalid')).toBe('true');
   });
 

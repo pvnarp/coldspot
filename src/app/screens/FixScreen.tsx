@@ -11,12 +11,15 @@ import type { FixHint } from '../../rules/view/fixHints';
 import type { FixDraft } from '../guided/navState';
 import { buildSpec, isTemplateId, templateOf } from '../guided/templates';
 import { HeatButton } from '../parts/HeatButton';
+import type { RangeField } from '../parts/RangeFields';
 import { RuleTemplate } from './RuleTemplate';
 
 export interface FixScreenProps {
   draft: FixDraft;
   sheets: string[];
   hints: FixHint[];
+  /** The fields of each `{id}.range` slot at fault. Without it, a range slot at fault marks all three fields. */
+  fields?: Readonly<Record<string, readonly RangeField[]>>;
   onEdit(draft: FixDraft): void;
   onAdd(spec: RuleSpec): void;
   onBack(): void;
@@ -24,7 +27,7 @@ export interface FixScreenProps {
 
 const hintId = (i: number): string => `fix-hint-${i}`;
 
-export function FixScreen({ draft, sheets, hints, onEdit, onAdd, onBack }: FixScreenProps): React.JSX.Element {
+export function FixScreen({ draft, sheets, hints, fields, onEdit, onAdd, onBack }: FixScreenProps): React.JSX.Element {
   const root = useRef<HTMLDivElement>(null);
 
   // The focus goes to the first slot or field at fault when the Screen is shown (Requirement 7,
@@ -59,7 +62,7 @@ export function FixScreen({ draft, sheets, hints, onEdit, onAdd, onBack }: FixSc
           sheets={sheets}
           shown
           initialSlots={draft.slots}
-          fix={{ describedBy, onEdit: (slots) => onEdit({ ...draft, slots }) }}
+          fix={{ describedBy, ...(fields === undefined ? {} : { fields }), onEdit: (slots) => onEdit({ ...draft, slots }) }}
           onSubmit={() => undefined}
         />
       ) : null}

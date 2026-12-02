@@ -181,7 +181,10 @@ describe('the Fix_Screen keeps its draft through a rejected open', () => {
     fillDirection('not a cell', 'B1');
     fireEvent.click(direction().getByRole('button', { name: 'Add rule' }));
     drop('notes.txt');
-    await waitFor(() => expect(document.title).toBe('Coldspot: File problem'));
+    // PR #92 round 1 (finding 1): the page stays on the Fix_Screen at Step 2, so the title is the
+    // Fix_Screen's. It used to be 'File problem', the title of the Step 1 state that made Back dead.
+    await waitFor(() => expect(document.querySelector('.file-problem')).not.toBeNull());
+    await waitFor(() => expect(document.title).toBe('Coldspot: Rule needs a fix'));
     expect((screen.getByLabelText('Input cell') as HTMLInputElement).value).toBe('not a cell');
     expect(document.querySelectorAll('.fix-hint')).toHaveLength(1);
   });
