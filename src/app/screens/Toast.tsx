@@ -21,14 +21,14 @@ export interface ToastState {
 }
 
 /**
- * The design's props are `{ message, onDismiss(): void }`. The optional `id` is the id of the
- * owner's `ToastState`: the design keys the timer on it, so a repeat of the same text still gets a
- * full 6 seconds. Without an id, the timer restarts when the message changes.
+ * The design's props are `{ message, onDismiss(): void }`. The `id` is the id of the owner's
+ * `ToastState` and is required: the design keys the timer on it, so a repeat of the same text gets
+ * its own full 6 seconds. A host with no toast passes any number with a null message.
  */
 export interface ToastProps {
   message: ToastText | null;
+  id: number;
   onDismiss(): void;
-  id?: number;
 }
 
 export function Toast({ message, onDismiss, id }: ToastProps): React.JSX.Element {

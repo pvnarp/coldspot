@@ -126,6 +126,12 @@ describe('Disclosure', () => {
     expect(button.tabIndex).toBe(0);
     expect(button.hasAttribute('onkeydown')).toBe(false);
   });
+  // Enter and Space: `@testing-library/user-event` is not in package.json and no dependency is added
+  // here, and jsdom does not turn a key press on a button into a click. The first task that mounts
+  // a Disclosure on a Screen is task 6.3 (the Landing's "Other sample sheets"). The Playwright test
+  // that presses Enter and Space on it is written in task 24.5 (`e2e-guided/motion-keyboard.spec.ts`,
+  // the keyboard path from the Landing). Until that has run, the key presses are not tested.
+  it.todo('Enter and Space expand the Disclosure and show its panel (task 6.3 mounts it on the Landing; the Playwright test is in task 24.5)');
 });
 
 describe('VerdictChip', () => {

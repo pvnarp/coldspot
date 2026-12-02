@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TOAST_MS, TOAST_TEXT, Toast, type ToastState } from './Toast';
 
 // Task 5.1. Limit: jsdom component tests with fake timers. The Toast is not mounted in App yet.
-// Props follow the design's Toast row: `{ message, onDismiss(): void }`, plus the optional `id` of
+// Props follow the design's Toast row: `{ message, onDismiss(): void }`, plus the required `id` of
 // the owner's ToastState (design, "Site config, toast and Copy_Text": the timer keys on the id).
 
 beforeEach(() => {
@@ -27,7 +27,7 @@ function Host({ push }: { push: { current: (text: ToastState['text']) => void } 
     setToast({ text, id: nextId });
     setNextId(nextId + 1);
   };
-  return <Toast message={toast === null ? null : toast.text} id={toast === null ? undefined : toast.id} onDismiss={() => setToast(null)} />;
+  return <Toast message={toast === null ? null : toast.text} id={toast === null ? 0 : toast.id} onDismiss={() => setToast(null)} />;
 }
 
 describe('TOAST_TEXT', () => {
@@ -41,7 +41,7 @@ describe('TOAST_TEXT', () => {
 
 describe('Toast', () => {
   it('keeps an empty status region and no dismiss button when there is no message', () => {
-    const { container } = render(<Toast message={null} onDismiss={() => undefined} />);
+    const { container } = render(<Toast message={null} id={0} onDismiss={() => undefined} />);
     expect(screen.getByRole('status').textContent).toBe('');
     expect(screen.queryByRole('button')).toBeNull();
     expect(container.querySelectorAll('[style]')).toHaveLength(0);
@@ -72,7 +72,7 @@ describe('Toast', () => {
     const { rerender } = render(<Toast message={TOAST_TEXT.copied} id={1} onDismiss={onDismiss} />);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(onDismiss).toHaveBeenCalledTimes(1);
-    rerender(<Toast message={null} onDismiss={onDismiss} />);
+    rerender(<Toast message={null} id={0} onDismiss={onDismiss} />);
     act(() => {
       vi.advanceTimersByTime(TOAST_MS * 2);
     });
@@ -118,7 +118,7 @@ describe('Toast', () => {
     expect(screen.getByRole('status').textContent).toBe('');
   });
 
-  it('a repeat of the same text gets its own full 6 seconds, because the timer keys on the id', () => {
+  it('the same message shown again 4 seconds later stays up a full 6 seconds from its own start (R 13.12)', () => {
     const push = { current: noPush };
     render(<Host push={push} />);
     act(() => push.current(TOAST_TEXT.copied));
@@ -126,14 +126,38 @@ describe('Toast', () => {
       vi.advanceTimersByTime(4000);
     });
     act(() => push.current(TOAST_TEXT.copied));
+    // 2 seconds after the second start the first toast's 6 seconds are over. The second is still up.
     act(() => {
-      vi.advanceTimersByTime(3000);
+      vi.advanceTimersByTime(2000);
     });
     expect(screen.getByRole('status').textContent).toBe('Copied the breaking input');
+    // One millisecond before the second toast's own 6 seconds: still up.
     act(() => {
-      vi.advanceTimersByTime(3000);
+      vi.advanceTimersByTime(TOAST_MS - 2000 - 1);
+    });
+    expect(screen.getByRole('status').textContent).toBe('Copied the breaking input');
+    // At its own 6 seconds: gone.
+    act(() => {
+      vi.advanceTimersByTime(1);
     });
     expect(screen.getByRole('status').textContent).toBe('');
+  });
+
+  it('the timer restarts when only the id changes, for the same message', () => {
+    const onDismiss = vi.fn();
+    const { rerender } = render(<Toast message={TOAST_TEXT.copied} id={1} onDismiss={onDismiss} />);
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    rerender(<Toast message={TOAST_TEXT.copied} id={2} onDismiss={onDismiss} />);
+    act(() => {
+      vi.advanceTimersByTime(TOAST_MS - 1);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
   it('shows only text that is one of TOAST_TEXT', () => {
