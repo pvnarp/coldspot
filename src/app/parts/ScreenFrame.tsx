@@ -82,6 +82,8 @@ export function ScreenFrame({ screen, children, boundaryKey }: ScreenFrameProps)
     // no new heading to announce. Moving focus then would take it from wherever the user is while
     // the load runs. The Screen that ends the load takes the focus.
     if (screen === 'loading') return;
+    // The Fix_Screen moves the focus to the first slot at fault itself (Requirement 7, criterion 9).
+    if (screen === 'fix') return;
     const heading = main.current?.querySelector<HTMLElement>('h1');
     if (heading === null || heading === undefined) return;
     if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
