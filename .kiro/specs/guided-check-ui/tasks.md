@@ -97,30 +97,30 @@ Conventions that apply to every task:
     - Property-based test: Kiro runs property-based tests only in the IDE. This is an exhaustive check over the finite list of text and background token pairs, with no generator. The test reads `tokens.css`, resolves each `var(--name)`, and computes the WCAG contrast ratio with a function written in the test: at least 4.5 to 1 for body and chip text, at least 3 to 1 for large text, control boundaries and the focus ring (Requirement 16, criterion 6). It checks token values only, not painted colour.
 
 - [ ] 4. Navigation state and Step_Track (`src/app/guided`, pure)
-  - [ ] 4.1 Implement `NavState`, `navReducer` and `screenFor` (`src/app/guided/navState.ts`, `src/app/guided/screenTypes.ts`)
+  - [x] 4.1 Implement `NavState`, `navReducer` and `screenFor` (`src/app/guided/navState.ts`, `src/app/guided/screenTypes.ts`)
     - Create `screenTypes.ts` with `Screen` (the ten Screen names), `Problem` and `Verdict`. Create `navState.ts` with `View`, `NavState`, `NavEvent`, `FixDraft`, `INITIAL_NAV`, `navReducer` and `screenFor` as the design's "NavState and Screen" gives them, with `screenFor` testing the ten rows of "Three inputs, one Screen" in order, first match wins. A recheck that is loading stays on the Results_View. The "no Formula_Cell" test sums `summary.sheets[].formulaCellCount`. `checkEnded` sets the view to the Overview and `seenCheckEnd`, and a second dispatch for the same id changes nothing. `stepChosen` touches `view` only. No React import, and types only from `src/client` and `src/rules/state`.
     - Nothing is mounted yet. `App` is unchanged.
     - Unit tests: `screenFor` row by row, including the Engine_Failure winning over every other state, a rejection with a loaded workbook, a workbook with no Formula_Cell, a recheck that is loading, and a `{ detail }` view whose rule is no longer Broken; `navReducer` one case per event.
     - _Requirements: 1.6, 1.10, 1.11, 1.12, 4.4, 4.6, 5.8, 8.6, 10.17, 12.13, 13.16_
     - _Properties implemented: 8 (task 4.2), 9 (task 4.3)_
 
-  - [ ] 4.2 Write property test for one Screen per state
+  - [x] 4.2 Write property test for one Screen per state
     - **Property 8: Every state shows exactly one Screen**
     - **Validates: Requirements 1.11, 1.12, 5.5, 8.5**
     - Property-based test: Kiro runs property-based tests only in the IDE. Add `arbWorkbookState` (empty, loading, ready with and without Formula_Cells, a rejection, an engine failure, a partial load), `arbRulesState` (no check, a running check, results of every status) and `arbNavState` (every View, every `pendingOpen`) to `src/testing/`. Oracle: membership in the Screen union, equality of two calls with the same arguments, and the row order of the design table rewritten as a list in the test. No DOM is mounted.
 
-  - [ ] 4.3 Write property test for the Overview after every Check
+  - [x] 4.3 Write property test for the Overview after every Check
     - **Property 9: The Overview follows every ended Check**
     - **Validates: Requirements 5.4, 5.8, 8.6, 10.17**
     - Property-based test: Kiro runs property-based tests only in the IDE. Add `arbNavEvent` to `src/testing/`. Generator: event sequences with check ids that repeat and with workbook replacements. Oracle: a model of the reducer written in the test that tracks the last seen id. Asserts that after a `checkEnded` the Screen is the Overview, the All_Clear_State or the Checking_Screen of a newer Check, that a repeat of the same id changes nothing, and that a dropped Check does not move the view. The `App` effect that raises `checkEnded` is covered by a component test in task 12.1.
 
-  - [ ] 4.4 Implement `stepsFor` (`src/app/guided/stepTrack.ts`)
+  - [x] 4.4 Implement `stepsFor` (`src/app/guided/stepTrack.ts`)
     - Create `stepsFor(work, rules, nav)` returning three entries `{ step, label, available, current, done }` with the labels "1 Open a sheet", "2 Say what should hold" and "3 See what breaks", availability and "done" as the design's "The Step_Track" table states, and `current` taken from the Step of the Screen that `screenFor` returns. Pure.
     - Unit tests: no workbook (Steps 2 and 3 unavailable); a workbook with no Formula_Cell (Step 2 unavailable); a running Check (Step 3 available, Steps 1 and 2 still available); results present; "done" for each Step.
     - _Requirements: 1.2, 1.3, 1.4, 1.5, 4.4, 8.7_
     - _Properties implemented: 10 (tested in task 4.5)_
 
-  - [ ] 4.5 Write property test for Step_Track availability
+  - [x] 4.5 Write property test for Step_Track availability
     - **Property 10: Step_Track availability follows the state**
     - **Validates: Requirements 1.3, 1.4, 1.5, 1.6, 8.7**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: as Property 8. Oracle: the Step_Track table rewritten in the test, and a deep-equal of `WorkbookState` and `RulesState` before and after a `stepChosen` event. Asserts exactly one current Step, equal to the Step of `screenFor`.
