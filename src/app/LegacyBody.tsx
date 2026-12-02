@@ -8,6 +8,7 @@ import { DropZone } from './DropZone';
 import { FindingsPanel } from './FindingsPanel';
 import { MessageBanner } from './MessageBanner';
 import { RulesPanel } from './RulesPanel';
+import { busyTextFor } from './screens/Landing';
 import { SampleList } from './SampleList';
 import type { RulesBinding } from './useRules';
 import { WorkbookSummary } from './WorkbookSummary';
@@ -15,16 +16,18 @@ import { WorkbookSummary } from './WorkbookSummary';
 export interface LegacyBodyProps {
   state: WorkbookState;
   loading: boolean;
+  /** The kind of open in flight, for the busy text; null when none. */
+  busy: 'file' | 'sample' | null;
   rules: RulesBinding;
   onOpenFiles(files: File[]): void;
   onOpenSample(id: SampleId): void;
 }
 
-export function LegacyBody({ state, loading, rules, onOpenFiles, onOpenSample }: LegacyBodyProps): React.JSX.Element {
+export function LegacyBody({ state, loading, busy, rules, onOpenFiles, onOpenSample }: LegacyBodyProps): React.JSX.Element {
   return (
     <div className="legacy-body">
       <h1>Coldspot</h1>
-      <DropZone onOpen={onOpenFiles} disabled={loading} busyText={null} />
+      <DropZone onOpen={onOpenFiles} disabled={loading} busyText={busyTextFor(busy)} />
       <SampleList onOpenSample={onOpenSample} disabled={loading} />
       <MessageBanner rejection={state.rejection} engineFailure={state.engineFailure} />
       {state.current === null ? null : <WorkbookSummary summary={state.current.summary} />}

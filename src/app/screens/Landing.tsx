@@ -38,7 +38,7 @@ export interface LandingProps {
   onOpenSample(id: SampleId): void;
 }
 
-function busyText(busy: LandingProps['busy']): BusyText | null {
+export function busyTextFor(busy: 'file' | 'sample' | null): BusyText | null {
   if (busy === 'file') return 'Reading your sheet';
   if (busy === 'sample') return 'Opening the sample';
   return null;
@@ -59,7 +59,7 @@ export function Landing({ busy, config, onOpenFiles, onOpenSample }: LandingProp
         <p>{LANDING_TEXT.shows}</p>
         <p>{LANDING_TEXT.notProof}</p>
       </TintedCard>
-      <DropZone onOpen={onOpenFiles} disabled={busy !== null} busyText={busyText(busy)} variant="landing" />
+      <DropZone onOpen={onOpenFiles} disabled={busy !== null} busyText={busyTextFor(busy)} variant="landing" />
       <Disclosure label={LANDING_TEXT.samples}>
         <SampleList onOpenSample={onOpenSample} disabled={busy !== null} exclude={HERO_SAMPLE_ID} />
       </Disclosure>

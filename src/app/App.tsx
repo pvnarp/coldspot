@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { WorkbookService } from '../client/WorkbookService';
 import type { WorkbookState } from '../client/workbookState';
 import type { SampleId } from '../samples/manifest';
@@ -47,6 +47,9 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   // The service state when the open started. The open has ended once the service is idle and the
   // state is a newer object than this one.
   const startState = useRef<WorkbookState | null>(null);
+  // Whether a workbook was loaded when the pending open started. It decides the screen for every
+  // outcome of that open, so a rejected or partial retry never passes through the Landing.
+  const [hadWorkbook, setHadWorkbook] = useState(false);
 
   const screen = screenFor(state, rules.rules, nav);
 
@@ -70,6 +73,7 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   const onOpenFiles = useCallback(
     (files: File[]): void => {
       startState.current = readState();
+      setHadWorkbook(startState.current.current !== null);
       dispatch({ type: 'openStarted', kind: 'file' });
       openFiles(files);
     },
@@ -78,6 +82,7 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   const onOpenSample = useCallback(
     (id: SampleId): void => {
       startState.current = readState();
+      setHadWorkbook(startState.current.current !== null);
       dispatch({ type: 'openStarted', kind: 'sample' });
       openSample(id);
     },
@@ -87,10 +92,14 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   const steps = stepsFor(state, rules.rules, nav);
   // A load that replaces a loaded workbook keeps the bridge on screen, so the rule editors keep
   // their unfinished drafts if the open is rejected (PR #53 decision). The first load shows the Landing.
-  const onLanding = screen === 'landing' || (screen === 'loading' && state.current === null);
+  // The screen is decided by whether a workbook was loaded before the open: while an open is pending
+  // over a loaded workbook, every outcome (rejected, partial, loaded) keeps the bridge mounted.
+  const replacing = nav.pendingOpen !== null && hadWorkbook;
+  const onLanding = !replacing && (screen === 'landing' || (screen === 'loading' && state.current === null));
+  const openKind: 'file' | 'sample' = nav.pendingOpen === 'sample' ? 'sample' : 'file';
   let body: React.JSX.Element;
   if (onLanding) {
-    const busy = screen === 'loading' ? (nav.pendingOpen === 'sample' ? 'sample' : 'file') : null;
+    const busy = screen === 'loading' ? openKind : null;
     body = (
       <>
         <Landing problem={null} busy={busy} config={SITE_CONFIG} onOpenFiles={onOpenFiles} onOpenSample={onOpenSample} />
@@ -99,7 +108,16 @@ export function App({ createService = createDefaultService }: AppProps): React.J
       </>
     );
   } else {
-    body = <LegacyBody state={state} loading={loading} rules={rules} onOpenFiles={onOpenFiles} onOpenSample={onOpenSample} />;
+    body = (
+      <LegacyBody
+        state={state}
+        loading={loading}
+        busy={loading ? openKind : null}
+        rules={rules}
+        onOpenFiles={onOpenFiles}
+        onOpenSample={onOpenSample}
+      />
+    );
   }
 
   return (
