@@ -11,7 +11,7 @@
 | `.github/` | Pull request template. |
 | `.kiro/` | Kiro specs, steering, agents and hooks. Always committed. |
 | `.kiro/specs/` | `workbook-import-formula-runner` (spec 1) and `rules-check` (spec 2), each with requirements, design and tasks. |
-| `.kiro/agents/` | `coldspot.json` (main agent) and `reviewer.json` (read-only sub-agent). |
+| `.kiro/agents/` | `coldspot.json` (builds: code, tests, specs, docs, review fixes, the container suite), `shipper.json` (ships: git, gh, the gate, pull requests, Linear) and `reviewer.json` (read-only sub-agent). |
 | `.kiro/hooks/` | The four hook definitions made in the Hook editor: `guard-host-shell.json`, `engine-tests-after-edits.json`, `app-checks-after-task.json`, `no-tasks-on-main.json`. Their bash scripts are in `.kiro/hooks/scripts/`. |
 | `scripts/` | `test-hooks.sh` and the guard cases it runs, `guard-ai-eval.sh`, `check-lockfile-integrity.sh`, `mcp-playwright.sh`, and `make-samples.ts` with its `samples/` folder. |
 | `powers/` | `coldspot-ghost-check`, a Kiro power whose skill checks a ghost in the browser. |
@@ -43,9 +43,9 @@ Config files (`vite.config.ts`, `vitest.config.ts`, `playwright.config.ts`, `esl
 
 ## Conventions
 - Kiro (IDE and CLI) writes all spec text, steering, hooks and custom agents. Kiro CLI builds every spec task. Planning and bug causes live in Kiro specs (`.kiro/specs/`), not chat.
-- Kiro CLI runs git, the gate and pull requests, and fixes review findings. Claude Code and Codex review and report; they do not commit, push or open pull requests, and Claude Code never edits `.kiro/specs` (`docs/decisions.md`, "2026-11-30: Kiro CLI runs the PR flow", which supersedes the "2026-11-25: Claude Code writes review fixes" split; the spec 2 standing go-ahead entry is unchanged, and Kiro writes any spec text). The hard stops in that go-ahead entry still apply: spend, a new dependency, anything installed on the host, a force push or history rewrite, a main commit that is not Verified, and a secret anywhere.
+- Kiro CLI runs git, the gate and pull requests through the `shipper` agent, and the `coldspot` agent writes code and review fixes and runs the container suite. Neither agent does the other's job. Claude Code and Codex review and report; they do not commit, push or open pull requests, and Claude Code never edits `.kiro/specs` (`docs/decisions.md`, "2026-11-30: Kiro CLI runs the PR flow", which supersedes the "2026-11-25: Claude Code writes review fixes" split; the spec 2 standing go-ahead entry is unchanged, and Kiro writes any spec text). The hard stops in that go-ahead entry still apply: spend, a new dependency, anything installed on the host, a force push or history rewrite, a main commit that is not Verified, and a secret anywhere.
 - Never add `.kiro` or anything under it to `.gitignore`. That can disqualify the entry (the gate checks it).
-- Agents: `coldspot` does the work. `reviewer` is read only and is configured as a sub-agent for review after each spec task and before a pull request.
+- Agents: `coldspot` builds: code, tests, specs, docs and review fixes, and the container suite. `shipper` ships: git, gh, the gate, pull requests and Linear, and writes no code. `reviewer` is read only and is configured as a sub-agent for review after each spec task and before a pull request.
 - Host denies for built-in agents live in the owner's Kiro user permissions, outside the repo.
 - Open work is tracked in the Linear project "Coldspot (Kiroween 2026)".
 
