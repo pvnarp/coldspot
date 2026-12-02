@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // Task 9.4 in the real App (Requirement 6, criteria 1, 9 to 11 and 13; Requirement 4, criterion 3; Requirement 1,
 // criterion 8; Requirement 16, criterion 3). Limits: jsdom, fake workers and a fake byte reader; no real
-// sample file is fetched and no layout is measured. The Fix_Screen is task 10.3: until then a draft whose
-// binding fails is kept as a rule on the Say_Screen, as the retired editor did, and these tests say so.
+// sample file is fetched and no layout is measured. A draft whose binding fails goes to the Fix_Screen
+// (task 10.3; its cases are in App.fix.test.tsx).
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { WorkerHandlers, WorkerLike } from '../client/channel';
@@ -149,24 +149,29 @@ describe('the Say_Screen in the App', () => {
     fireEvent.click(direction().getByRole('button', { name: 'Add rule' }));
     fireEvent.click(screen.getByRole('button', { name: /^Change/ }));
     expect((direction().getByLabelText('Input cell') as HTMLInputElement).value).toBe('A1');
-    fireEvent.change(direction().getByLabelText('Watched cell'), { target: { value: 'A1' } });
+    // Changed in task 10.3 (Requirement 6, criterion 10; rule of task 6.4). Old edit: the watched cell was
+    // set to A1, the same cell as the input, which fails the binding check; the interim path kept it
+    // anyway. Now that edit goes to the Fix_Screen (App.fix.test.tsx), so this case edits a field that
+    // still binds: the largest value to try. What it protects is unchanged: Change fills the card with
+    // the rule and "Add rule" changes that rule, not a second one.
+    fireEvent.change(direction().getByLabelText('Try values for A1 largest'), { target: { value: '4' } });
     fireEvent.click(direction().getByRole('button', { name: 'Add rule' }));
     expect(document.querySelectorAll('.say-rule')).toHaveLength(1);
   });
 
-  // Interim before task 10.3 (design, "Rule edit"): the binding check runs in the Say_Screen, and a
-  // failing draft is kept as a rule on the same Screen, as the retired editor did. The Fix_Screen
-  // replaces this in task 10.3.
-  it('keeps a draft whose binding fails as a rule on the Say_Screen, with no Fix_Screen yet', async () => {
+  // Changed in task 10.3 (Requirement 6, criterion 10; Requirement 16, criterion 3; rule of task 6.4).
+  // Old expectation: a draft whose binding fails was kept as a rule "Rule 1" on the Say_Screen, with no
+  // Fix_Screen. New expectation: no rule is added and the Fix_Screen shows. What it protects is kept:
+  // one Heat_Button over the whole document. The fix flow is in App.fix.test.tsx.
+  it('sends a draft whose binding fails to the Fix_Screen and adds no rule', async () => {
     render(<App createService={rig().createService} />);
     drop();
     await screen.findByRole('heading', { name: 'Say what should hold' });
     fillDirection('not a cell');
     fireEvent.click(direction().getByRole('button', { name: 'Add rule' }));
-    expect(screen.getByRole('heading', { name: 'Say what should hold' })).toBeTruthy();
-    const items = document.querySelectorAll('.say-rule');
-    expect(items).toHaveLength(1);
-    expect(items[0]?.textContent).toContain('Rule 1');
+    expect(screen.getByRole('heading', { name: 'This rule needs a fix' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Say what should hold' })).toBeNull();
+    expect(document.querySelectorAll('.say-rule')).toHaveLength(0);
     expect(heat()).toBe(1);
   });
 });

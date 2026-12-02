@@ -202,9 +202,12 @@ function serviceFor(input: PanelCase, counter: { runs: number }): () => Workbook
 // Task 9.4 (Requirements 6.2, 6.9, 6.10): rules are typed into the Say_Screen card "Never goes down"
 // instead of the retired New rule form. The workbook has one sheet, so there is no sheet choice and the
 // marker-bearing "missing" rule is made by typing a marker-bearing text that is no cell address into
-// the Input cell. Spec 2 reads it as an invalid address, so the rule shows Not run after the Check
-// (until task 10.3 the page keeps such a rule, as the old editor did). The marker still goes into
-// typed rule text, and every no-leak check on the sinks and the console is unchanged.
+// the Input cell. Task 10.3 (Requirements 6.10, 7.1): spec 2 reads that text as an invalid address, so
+// the page now shows the Fix_Screen with the typed text and adds no rule, where it used to keep the
+// rule and show Not run after the Check. The case goes Back to the rules and checks the one rule that
+// binds. The marker still goes into typed rule text and onto the page, and every no-leak check on the
+// sinks and the console is unchanged. The Not run result with a missing sheet named stays covered by
+// the bridge case below.
 function addDirectionRule(inputCell: string): void {
   const card = within(screen.getByRole('group', { name: 'Never goes down' }));
   const typeIn = (label: string, value: string): void => {
@@ -229,6 +232,8 @@ interface PanelObserved {
   readonly panelText: string;
   readonly items: readonly PanelItem[];
   readonly runs: number;
+  /** The text of the Fix_Screen that the marker-bearing draft opened (task 10.3), or '' when none opened. */
+  readonly fixText: string;
 }
 
 // The top-level list items of the Rules region, one per rule (src/app/RulesPanel.tsx), read from
@@ -255,7 +260,11 @@ async function runPanelCase(input: PanelCase): Promise<PanelObserved> {
     await screen.findByRole('region', { name: 'Workbook summary' });
     addDirectionRule('A1');
     addDirectionRule(`${sheet}_missing`);
-    fireEvent.click(screen.getByRole('button', { name: 'Check rules' }));
+    // Task 10.3: the marker-bearing draft opens the Fix_Screen, which shows the typed text and adds no rule.
+    const fixPage = await screen.findByRole('heading', { name: 'This rule needs a fix' });
+    const fixText = fixPage.parentElement?.textContent ?? '';
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the rules' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Check rules' }));
     if (input.fault === 'none') {
       // The Check has ended when the button is back and no rule shows as not checked yet.
       await waitFor(() => {
@@ -275,10 +284,10 @@ async function runPanelCase(input: PanelCase): Promise<PanelObserved> {
     const region = screen.queryByRole('region', { name: 'Rules' });
     if (input.fault === 'none') {
       if (region === null) throw new Error('the Rules region is missing after a clean Check');
-      return { panelText: region.textContent ?? '', items: itemsOf(region), runs: counter.runs };
+      return { panelText: region.textContent ?? '', items: itemsOf(region), runs: counter.runs, fixText };
     }
-    if (region === null) return { panelText: '', items: [], runs: counter.runs };
-    return { panelText: region.textContent ?? '', items: itemsOf(region), runs: counter.runs };
+    if (region === null) return { panelText: '', items: [], runs: counter.runs, fixText };
+    return { panelText: region.textContent ?? '', items: itemsOf(region), runs: counter.runs, fixText };
   } finally {
     cleanup();
   }
@@ -310,16 +319,22 @@ function expectNoLeak(input: PanelCase, observed: PanelObserved): void {
   expect(observed.runs).toBeGreaterThan(0);
 }
 
-// On the clean path each rule's own list item shows its own result: the valid rule its sentence on
-// the marker sheet and Holds, the rule with marker text that is no address Not run with that text
+// On the clean path each rule's own list item shows its own result. Panel case (task 10.3): one rule,
+// the valid one, on the marker sheet and Holds; the marker-bearing draft is on the Fix_Screen text
+// (it was a second item with Not run before task 10.3). Bridge case: both rules, the second Not run
 // (PR #66 review round 2, should fix 2).
-function expectRuleItems(input: PanelCase, observed: PanelObserved): void {
+function expectRuleItems(input: PanelCase, observed: PanelObserved, withMissing = true): void {
   const sheet = sheetOf(input.tag);
-  expect(observed.items).toHaveLength(2);
   const [valid, missing] = observed.items;
   expect(valid?.sentence).toContain(sheet);
   expect(valid?.sentence).not.toContain(`${sheet}_missing`);
   expect(valid?.status).toBe('Holds');
+  if (!withMissing) {
+    expect(observed.items).toHaveLength(1);
+    expect(observed.fixText).toContain(`${sheet}_missing`);
+    return;
+  }
+  expect(observed.items).toHaveLength(2);
   expect(missing?.status).toBe('Not run');
   expect(missing?.text).toContain(`${sheet}_missing`);
 }
@@ -384,7 +399,7 @@ async function runBridgeCase(input: PanelCase): Promise<PanelObserved> {
       expect(screen.queryByText('Not checked yet')).toBeNull();
     });
     const region = screen.getByRole('region', { name: 'Rules' });
-    return { panelText: region.textContent ?? '', items: itemsOf(region), runs: counter.runs };
+    return { panelText: region.textContent ?? '', items: itemsOf(region), runs: counter.runs, fixText: '' };
   } finally {
     cleanup();
   }
@@ -413,7 +428,7 @@ describe(TITLE, () => {
       fc.asyncProperty(arbPanelCase, async (input) => {
         const observed = await runPanelCase(input);
         expectNoLeak(input, observed);
-        if (input.fault === 'none') expectRuleItems(input, observed);
+        if (input.fault === 'none') expectRuleItems(input, observed, false);
       }),
       {
         // The tasks.md minimum of 100 runs (PR #66 review round 2, blocking 1).
@@ -426,11 +441,11 @@ describe(TITLE, () => {
   it('a clean case shows the marker and a Holds result on the page and still writes to no sink', async () => {
     const input: PanelCase = { tag: 'abc123', fault: 'none', a1: 3 };
     const observed = await runPanelCase(input);
-    // Not vacuous: the marker sheet reaches the page through both rules, and the valid rule ran.
+    // Not vacuous: the marker sheet reaches the page through the rule and the Fix_Screen, and the valid rule ran.
     expect(observed.panelText).toContain(sheetOf(input.tag));
-    expect(observed.panelText).toContain(`${sheetOf(input.tag)}_missing`);
+    expect(observed.fixText).toContain(`${sheetOf(input.tag)}_missing`);
     expect(observed.panelText).toContain('Holds');
-    expectRuleItems(input, observed);
+    expectRuleItems(input, observed, false);
     expectNoLeak(input, observed);
   });
 

@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { WorkbookService } from '../client/WorkbookService';
 import type { WorkbookState } from '../client/workbookState';
+import { buildCellIndex } from '../rules/cellIndex';
 import type { SampleId } from '../samples/manifest';
+import { hintsForLogged } from './fixHintsLogged';
+import { PARAMETER_SLOTS, issuesOfDraft, presentedIssues, rangeFaultsOf } from './guided/fixCheck';
 import { INITIAL_NAV, navReducer, screenFor } from './guided/navState';
 import type { FixDraft, OpenResult } from './guided/navState';
-import { buildSpec, isTemplateId, keepListEntries } from './guided/templates';
+import { keepListEntries } from './guided/templates';
 import { macrosNotice, problemFor } from './guided/problems';
 import type { Problem } from './guided/screenTypes';
 import { SITE_CONFIG } from './guided/siteConfig';
@@ -14,6 +17,7 @@ import { FindingsPanel } from './FindingsPanel';
 import { LegacyBody } from './LegacyBody';
 import { MacrosWarning } from './parts/MacrosWarning';
 import { ScreenFrame } from './parts/ScreenFrame';
+import { FixScreen } from './screens/FixScreen';
 import { FooterCredit } from './screens/FooterCredit';
 import { Landing } from './screens/Landing';
 import { SayScreen } from './screens/SayScreen';
@@ -72,8 +76,11 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   // Whether a workbook was loaded when the pending open started. It decides the screen for every
   // outcome of that open, so a rejected or partial retry never passes through the Landing.
   const [hadWorkbook, setHadWorkbook] = useState(false);
-  // Whether the last settled Screen was the Say_Screen (task 9.4); see `sayHost`.
+  // Whether the last settled Screen was the Say_Screen or the Fix_Screen (tasks 9.4 and 10.3); see `sayHost`.
   const sayBefore = useRef(false);
+  const fixBefore = useRef(false);
+  // The draft the Fix_Screen last showed, kept while a rejected or partial open leaves `nav` on Step 1.
+  const lastFix = useRef<FixDraft | null>(null);
 
   const screen = screenFor(state, rules.rules, nav);
 
@@ -90,8 +97,19 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   useEffect(() => {
     if (nav.pendingOpen === null || loading) return;
     if (startState.current !== null && state === startState.current) return;
+    const before = startState.current;
+    const pending = nav.pendingOpen;
     startState.current = null;
     dispatch({ type: 'openEnded', result: resultOf(state) });
+    // The Fix_Screen holds the page through an open that leaves the workbook model as it was (a
+    // rejection or a partial replacement): put Step 2 and the draft back, so Back and Add rule
+    // keep working and the draft is not lost (PR #92 findings 1 and 2).
+    const kept =
+      before !== null && before.current !== null && state.current !== null && before.current.model === state.current.model;
+    const draft = lastFix.current;
+    if (kept && pending !== 'recheck' && state.engineFailure === null && fixBefore.current && draft !== null) {
+      dispatch({ type: 'fixNeeded', draft, issues: [] });
+    }
   }, [nav.pendingOpen, loading, state]);
 
   const onOpenFiles = useCallback(
@@ -148,50 +166,92 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   // rejection that keeps the workbook, so unfinished rule drafts survive (PR #53, PR #89), and its
   // state is keyed by the workbook model, so a new workbook starts it afresh.
   const sayHost = !onLanding && state.current !== null && formulaCellTotal(state) > 0 && (screen === 'say' || ((replacing || keptByRejection) && sayBefore.current));
+  // Task 10.3: the Fix_Screen is held the same way, so its typed text survives a rejected or partial open.
+  const fixHost = !onLanding && state.current !== null && formulaCellTotal(state) > 0 && (screen === 'fix' || ((replacing || keptByRejection) && fixBefore.current));
+  const fixNow = nav.view.step === 2 ? nav.view.fix : null;
+  if (fixNow !== null) lastFix.current = fixNow;
+  const fixDraft = fixHost ? (fixNow ?? lastFix.current) : null;
   useEffect(() => {
-    // Remember whether the page was on the Say_Screen. A load or a File_Problem in between keeps it.
+    // Remember whether the page was on the Say_Screen or the Fix_Screen. A load or a File_Problem in between keeps it.
     if (screen === 'say') sayBefore.current = true;
     else if (screen !== 'loading' && screen !== 'file_problem') sayBefore.current = false;
+    if (screen === 'fix') fixBefore.current = true;
+    else if (screen !== 'loading' && screen !== 'file_problem') fixBefore.current = false;
   }, [screen]);
   const model = state.current === null ? null : state.current.model;
   const generation = useRef<{ model: object | null; count: number }>({ model, count: 0 });
   if (generation.current.model !== model) generation.current = { model, count: generation.current.count + 1 };
   // Until the rules store holds this workbook, no Rules of the one before are shown.
   const syncing = rules.rules.workbookKey !== model;
-  // Interim before task 10.3 builds the Fix_Screen: a draft whose binding fails is kept as a rule on
-  // the Say_Screen, as the retired editor did, so it shows "Needs a fix" after a Check. The binding
-  // check itself runs in the Say_Screen with spec 2's `validateBinding`.
-  const keepFailedDraft = (draft: FixDraft): boolean => {
-    if (!isTemplateId(draft.templateId)) return false;
-    const spec = buildSpec(draft.templateId, draft.slots);
-    if (draft.editing === null) rules.add(spec);
-    else {
-      // The card shows the first entry of each list only; the rest of the rule's binding is kept.
-      const original = rules.rules.rules.find((e) => e.rule.id === draft.editing);
-      rules.change(draft.editing, original === undefined ? spec : keepListEntries(original.rule.spec, spec));
-    }
-    return true;
-  };
-  const sayScreen =
-    sayHost && state.current !== null ? (
-      <SayScreen
-        key={generation.current.count}
-        model={state.current.model}
-        entries={syncing ? NO_ENTRIES : rules.rules.rules}
-        findings={state.current.findings}
-        checking={rules.rules.check !== null}
-        macros={macrosNotice(state.current.findings)}
-        draft={null}
-        onAdd={rules.add}
-        onChange={rules.change}
-        onRemove={rules.remove}
-        onCheck={() => {
-          rules.start();
-          dispatch({ type: 'stepChosen', step: 3 });
-        }}
-        onFix={(draft) => keepFailedDraft(draft)}
-      />
-    ) : undefined;
+  const cellIndex = useMemo(() => (model === null ? null : buildCellIndex(model)), [model]);
+  const sheetNames = useMemo(() => (model === null ? [] : model.sheets.map((s) => s.name)), [model]);
+  // The Fix_Screen's hints come from spec 2's `validateBinding`, run again for the draft as it stands
+  // (Requirement 7, criteria 10 and 12). A rule being changed keeps its list entries, merged before the check.
+  const fixOriginal =
+    fixDraft === null || fixDraft.editing === null || syncing
+      ? undefined
+      : rules.rules.rules.find((e) => e.rule.id === fixDraft.editing)?.rule.spec;
+  const fixIssues = useMemo(
+    () => (fixDraft !== null && cellIndex !== null ? issuesOfDraft(fixDraft, fixOriginal, cellIndex) : []),
+    [fixDraft, fixOriginal, cellIndex],
+  );
+  const fixHints = useMemo(
+    () => hintsForLogged(presentedIssues(fixIssues, fixDraft === null ? {} : fixDraft.slots), PARAMETER_SLOTS),
+    [fixIssues, fixDraft],
+  );
+  const fixFields = useMemo(
+    () => rangeFaultsOf(fixIssues, fixDraft === null ? {} : fixDraft.slots),
+    [fixIssues, fixDraft],
+  );
+  // What the Say_Screen shows on its next mount after the Fix_Screen: the draft's template, with the
+  // text kept on Back and cleared after an add, and the Toast after an add.
+  const [back, setBack] = useState<{ draft: FixDraft; added: boolean } | null>(null);
+  useEffect(() => {
+    if (screen === 'say' && back !== null) setBack(null);
+  }, [screen, back]);
+  const guidedBody = fixHost && fixDraft !== null && state.current !== null ? (
+    <FixScreen
+      key={generation.current.count}
+      draft={fixDraft}
+      sheets={sheetNames}
+      hints={fixHints}
+      fields={fixFields}
+      onEdit={(draft) =>
+        dispatch({ type: 'fixNeeded', draft, issues: cellIndex === null ? [] : issuesOfDraft(draft, fixOriginal, cellIndex) })
+      }
+      onAdd={(spec) => {
+        const whole = fixOriginal === undefined ? spec : keepListEntries(fixOriginal, spec);
+        if (fixDraft.editing !== null && fixOriginal !== undefined) rules.change(fixDraft.editing, whole);
+        else rules.add(whole);
+        setBack({ draft: { templateId: fixDraft.templateId, slots: {}, editing: null }, added: true });
+        // `stepChosen` 2, not `fixCleared`: after a rejected open the view is Step 1, which `fixCleared` ignores.
+        dispatch({ type: 'stepChosen', step: 2 });
+      }}
+      onBack={() => {
+        setBack({ draft: fixDraft, added: false });
+        dispatch({ type: 'stepChosen', step: 2 });
+      }}
+    />
+  ) : sayHost && state.current !== null ? (
+    <SayScreen
+      key={generation.current.count}
+      model={state.current.model}
+      entries={syncing ? NO_ENTRIES : rules.rules.rules}
+      findings={state.current.findings}
+      checking={rules.rules.check !== null}
+      macros={macrosNotice(state.current.findings)}
+      draft={back === null ? null : back.draft}
+      justAdded={back !== null && back.added}
+      onAdd={rules.add}
+      onChange={rules.change}
+      onRemove={rules.remove}
+      onCheck={() => {
+        rules.start();
+        dispatch({ type: 'stepChosen', step: 3 });
+      }}
+      onFix={(draft, issues) => dispatch({ type: 'fixNeeded', draft, issues })}
+    />
+  ) : undefined;
   if (onLanding) {
     const busy = screen === 'loading' ? openKind : null;
     body = (
@@ -225,7 +285,7 @@ export function App({ createService = createDefaultService }: AppProps): React.J
         problem={bridgeProblem}
         macros={state.current === null ? null : macrosNotice(state.current.findings)}
         rules={rules}
-        {...(sayScreen === undefined ? {} : { say: sayScreen })}
+        {...(guidedBody === undefined ? {} : { say: guidedBody })}
         onOpenFiles={onOpenFiles}
         onOpenSample={onOpenSample}
       />

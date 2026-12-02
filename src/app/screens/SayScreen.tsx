@@ -5,9 +5,8 @@
 // text to `onFix`. Rules live in the caller's store, in memory for the visit only (Requirement 6,
 // criterion 12): this file touches no storage.
 // Differences from the design's props: `findings` (for `buildRuleView`), `draft` (the text to show
-// again on a return from the Fix_Screen), and the Toast is held here, not by the caller.
-// Interim before task 10.3: `onFix` may answer `true`, meaning the caller kept the rule anyway (the
-// behaviour of the retired editor, which added without checking). The card then clears with no Toast.
+// again on a return from the Fix_Screen), `justAdded` (the Toast after a pass on the Fix_Screen), and
+// the Toast is held here, not by the caller.
 
 import { useMemo, useState } from 'react';
 import type { Finding } from '../../model/findings';
@@ -40,11 +39,13 @@ export interface SayScreenProps {
   macros: string | null;
   /** The failed template, when the page returns from the Fix_Screen. */
   draft: FixDraft | null;
+  /** True on the return from a pass on the Fix_Screen: the Toast "Rule added" shows at once (Requirement 6, criterion 9). */
+  justAdded?: boolean;
   onAdd(spec: RuleSpec): void;
   onChange(id: RuleId, spec: RuleSpec): void;
   onRemove(id: RuleId): void;
   onCheck(): void;
-  onFix(draft: FixDraft, issues: BindingIssue[]): boolean | void;
+  onFix(draft: FixDraft, issues: BindingIssue[]): void;
 }
 
 const FIRST: TemplateId = 'offsetting_pair';
@@ -68,6 +69,7 @@ export function SayScreen({
   checking,
   macros,
   draft,
+  justAdded = false,
   onAdd,
   onChange,
   onRemove,
@@ -86,7 +88,7 @@ export function SayScreen({
   const [seeds, setSeeds] = useState<Partial<Record<TemplateId, Seed>>>(() =>
     draft !== null && isTemplateId(draft.templateId) ? { [draft.templateId]: { key: 0, slots: draft.slots } } : {},
   );
-  const [toast, setToast] = useState<ToastState | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(() => (justAdded ? { text: TOAST_TEXT.ruleAdded, id: 1 } : null));
 
   const restart = (id: TemplateId, slots?: Record<string, string>): void =>
     setSeeds((now) => ({ ...now, [id]: { key: (now[id]?.key ?? 0) + 1, ...(slots === undefined ? {} : { slots }) } }));
@@ -99,10 +101,7 @@ export function SayScreen({
     const spec = original === undefined ? built : keepListEntries(original.rule.spec, built);
     const result = validateBinding(spec, index);
     if (!result.ok) {
-      if (onFix({ templateId, slots, editing: editingHere }, result.issues) === true) {
-        setEditing(null);
-        restart(templateId);
-      }
+      onFix({ templateId, slots, editing: editingHere }, result.issues);
       return;
     }
     if (editingHere !== null) {

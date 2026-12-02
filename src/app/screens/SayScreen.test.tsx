@@ -192,16 +192,22 @@ describe('Add rule (6.9, 6.10)', () => {
     expect((within(card(DIRECTION)).getByRole('textbox', { name: 'Input cell' }) as HTMLInputElement).value).toBe('not a cell');
   });
 
-  // Interim until task 10.3 builds the Fix_Screen: when `onFix` answers true the caller kept the
-  // rule as the old editor did, so the card clears (no second press adds it twice) and no Toast shows.
-  it('clears the card without a Toast when onFix answers true (interim before task 10.3)', () => {
+  // Changed in task 10.3 (Requirement 6, criterion 10; rule of task 6.4). It asserted the interim
+  // path of group 9: `onFix` answering true meant the caller kept the failing rule, so the card
+  // cleared. Now a failing add always goes to the Fix_Screen and `onFix` has no answer that clears
+  // the card. What the case protects is unchanged: no Toast, and no second press adds the rule
+  // twice. The card keeps its text, as the Fix_Screen draft is the typed text.
+  it('keeps the card and shows no Toast whatever onFix returns (task 10.3)', () => {
+    const onAdd = vi.fn();
+    // An old caller's `true` answer must not clear the card any more.
     const onFix = vi.fn(() => true);
-    render(<SayScreen {...props({ onFix })} />);
+    render(<SayScreen {...props({ onAdd, onFix })} />);
     fillDirection(false);
     fireEvent.click(within(card(DIRECTION)).getByRole('button', { name: 'Add rule' }));
     expect(onFix).toHaveBeenCalledTimes(1);
+    expect(onAdd).not.toHaveBeenCalled();
     expect(screen.queryByText('Rule added')).toBeNull();
-    expect((within(card(DIRECTION)).getByRole('textbox', { name: 'Input cell' }) as HTMLInputElement).value).toBe('');
+    expect((within(card(DIRECTION)).getByRole('textbox', { name: 'Input cell' }) as HTMLInputElement).value).toBe('not a cell');
   });
 
   it('the Toast goes after 6 seconds', () => {
