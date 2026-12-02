@@ -48,7 +48,7 @@ const BOUNDS: RuleSpec = {
   inputs: [
     { target: { sheet: S, range: 'B2' }, probe: { min: 0, max: 5, resolution: 1 } },
     { target: { sheet: S, range: 'B3' }, probe: { min: 1, max: 2, resolution: 1 } },
-    { target: { sheet: S, range: 'B4' } },
+    { target: { sheet: S, range: 'B4' }, probe: { min: 0, max: 3, resolution: 1 } },
   ],
 };
 const TOTALS: RuleSpec = {
@@ -136,12 +136,13 @@ describe('Change keeps every list entry (finding 1)', () => {
     render(<SayScreen {...props({ entries: [entry(5, TOTALS)], onChange })} />);
     pressChange();
     const c = within(card('Equals the sum of rows'));
-    fireEvent.change(c.getByRole('textbox', { name: 'Row cells' }), { target: { value: 'B2:B4' } });
+    // B2 does not overlap the kept second entry B4. (B2:B4 would, and is refused: see below.)
+    fireEvent.change(c.getByRole('textbox', { name: 'Row cells' }), { target: { value: 'B2' } });
     fireEvent.click(c.getByRole('button', { name: 'Add rule' }));
     const got = onChange.mock.calls[0]?.[1] as RuleSpec;
     expect(got.kind).toBe('totals');
     if (got.kind !== 'totals' || TOTALS.kind !== 'totals') return;
-    expect(got.rows).toEqual([{ sheet: S, range: 'B2:B4' }, ...TOTALS.rows.slice(1)]);
+    expect(got.rows).toEqual([{ sheet: S, range: 'B2' }, ...TOTALS.rows.slice(1)]);
     expect(got.inputs).toEqual(TOTALS.inputs);
   });
 
@@ -165,6 +166,35 @@ describe('Change keeps every list entry (finding 1)', () => {
     expect(onAdd).toHaveBeenCalledTimes(1);
     const added = onAdd.mock.calls[0]?.[0] as RuleSpec;
     expect(added.kind === 'bounds' ? added.inputs : []).toHaveLength(1);
+  });
+});
+
+describe('Change validates the whole rule (round 2)', () => {
+  it('Totals rows edited to overlap the kept row B4 are refused: no change, no Toast, sent to onFix', () => {
+    const onChange = vi.fn();
+    const onFix = vi.fn();
+    render(<SayScreen {...props({ entries: [entry(5, TOTALS)], onChange, onFix })} />);
+    pressChange();
+    const c = within(card('Equals the sum of rows'));
+    fireEvent.change(c.getByRole('textbox', { name: 'Row cells' }), { target: { value: 'B2:B4' } });
+    fireEvent.click(c.getByRole('button', { name: 'Add rule' }));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onFix).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Rule added')).toBeNull();
+  });
+
+  it('an input list edited to repeat a kept cell is refused: no change, no Toast, sent to onFix', () => {
+    const onChange = vi.fn();
+    const onFix = vi.fn();
+    render(<SayScreen {...props({ entries: [entry(4, BOUNDS)], onChange, onFix })} />);
+    pressChange();
+    const c = within(card('Stays between two numbers'));
+    // The kept second entry is B3; the first entry becomes B3 as well.
+    fireEvent.change(c.getByRole('textbox', { name: 'Input cells' }), { target: { value: 'B3' } });
+    fireEvent.click(c.getByRole('button', { name: 'Add rule' }));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onFix).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Rule added')).toBeNull();
   });
 });
 

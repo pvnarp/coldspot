@@ -91,8 +91,12 @@ export function SayScreen({
   const restart = (id: TemplateId, slots?: Record<string, string>): void =>
     setSeeds((now) => ({ ...now, [id]: { key: (now[id]?.key ?? 0) + 1, ...(slots === undefined ? {} : { slots }) } }));
 
-  const submit = (templateId: TemplateId, spec: RuleSpec, slots: Record<string, string>): void => {
+  const submit = (templateId: TemplateId, built: RuleSpec, slots: Record<string, string>): void => {
     const editingHere = editing !== null && editing.templateId === templateId ? editing.id : null;
+    // The card shows the first entry of each list only; the rest of the rule's binding is kept. The
+    // kept entries are merged before the check, so the binding check sees the whole rule.
+    const original = editingHere === null ? undefined : entries.find((e) => e.rule.id === editingHere);
+    const spec = original === undefined ? built : keepListEntries(original.rule.spec, built);
     const result = validateBinding(spec, index);
     if (!result.ok) {
       if (onFix({ templateId, slots, editing: editingHere }, result.issues) === true) {
@@ -102,9 +106,7 @@ export function SayScreen({
       return;
     }
     if (editingHere !== null) {
-      // The card shows the first entry of each list only; the rest of the rule's binding is kept.
-      const original = entries.find((e) => e.rule.id === editingHere);
-      onChange(editingHere, original === undefined ? spec : keepListEntries(original.rule.spec, spec));
+      onChange(editingHere, spec);
       setEditing(null);
     } else {
       onAdd(spec);
