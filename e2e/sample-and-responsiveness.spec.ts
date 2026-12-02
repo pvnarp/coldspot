@@ -186,8 +186,10 @@ test.describe('sample request', () => {
     const watcher = watchSampleRequests(page, context);
 
     await openSampleButton(page).click();
-    const banner = page.getByTestId('message-banner');
-    await expect(banner).toHaveText(FETCH_FAILED_TEXT);
+    // Task 7.1, Requirement 4.5 and 4.6: the failed fetch is a File_Problem (role alert) on the Landing. Its
+    // paragraph is spec 1's text unchanged and then the fixed Suggested_Fix, not the old message banner.
+    const banner = page.getByRole('alert');
+    await expect(banner.locator('.file-problem-text')).toHaveText(`${FETCH_FAILED_TEXT} Check your connection and choose the sample again.`);
     await expect(banner).toContainText('fetching the sample');
     await expect(summaryRegion(page)).toHaveCount(0);
     expect(calls).toBe(1);

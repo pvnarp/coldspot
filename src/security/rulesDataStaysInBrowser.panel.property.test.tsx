@@ -254,9 +254,20 @@ async function runPanelCase(input: PanelCase): Promise<PanelObserved> {
       });
     } else {
       // A worker error stops the engine: the App drops the workbook and its rules.
-      await screen.findByText('The engine stopped because of an internal fault. Open the file again.');
+      // Task 7.1, Requirement 4.5 and 4.6: the failure is a File_Problem (role alert) on the Landing, with spec 1's
+      // text unchanged and a fixed Suggested_Fix after it.
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toContain('The engine stopped because of an internal fault. Open the file again.');
     }
-    const region = screen.getByRole('region', { name: 'Rules' });
+    // After a failure the Landing has no Rules region (task 7.1), which is the same as an empty panel:
+    // no rule and no text. The no-leak checks on the sinks and the console are unchanged. On the clean
+    // path the region must exist, so a vanished Rules region still fails the case.
+    const region = screen.queryByRole('region', { name: 'Rules' });
+    if (input.fault === 'none') {
+      if (region === null) throw new Error('the Rules region is missing after a clean Check');
+      return { panelText: region.textContent ?? '', items: itemsOf(region), runs: counter.runs };
+    }
+    if (region === null) return { panelText: '', items: [], runs: counter.runs };
     return { panelText: region.textContent ?? '', items: itemsOf(region), runs: counter.runs };
   } finally {
     cleanup();

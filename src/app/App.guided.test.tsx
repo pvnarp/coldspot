@@ -115,14 +115,17 @@ describe('App on the guided frame', () => {
   it('a file with no formula goes back to Step 1', async () => {
     render(<App createService={serviceFor(NO_FORMULA)} />);
     drop('b.xlsx');
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    // Task 7.1, Requirement 4.4 and 4.6: the No_Formulas File_Problem shows on the Landing, which has no
+    // workbook summary, so the wait is for the alert. The title assertion is unchanged.
+    await screen.findByRole('alert');
     await waitFor(() => expect(document.title).toBe('Coldspot: File problem'));
   });
 
   it('a rejected file goes to Step 1 and shows the rejection', async () => {
     render(<App createService={serviceFor(WITH_FORMULA)} />);
     drop('notes.txt');
-    await screen.findByTestId('message-banner');
+    // Task 7.1, Requirement 4.6: the rejection shows as a File_Problem (role alert), not the old banner.
+    await screen.findByRole('alert');
     await waitFor(() => expect(document.title).toBe('Coldspot: File problem'));
   });
 
