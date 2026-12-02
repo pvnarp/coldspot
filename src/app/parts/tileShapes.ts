@@ -11,6 +11,24 @@ export const CELL = 14;
 /** In the order of Requirement 10, criterion 8. */
 export const TILE_ORDER: readonly TileClass[] = ['broken', 'input', 'cannotTest', 'testable', 'typed'];
 
+/** The marker box on a Broken tile, in tile units: the 20 by 18 token size of `tokens.css`. */
+export const MARKER_WIDTH = 20;
+export const MARKER_HEIGHT = 18;
+
+/**
+ * Where the marker box goes for the tile at `row` and `col` of a sheet drawn `cols` by `rows` tiles:
+ * centred on the tile, then clamped so it stays inside the viewBox. A sheet narrower than the marker
+ * puts it at 0, so the marker can still reach past the right or bottom edge there.
+ */
+export function markerOrigin(row: number, col: number, cols: number, rows: number): { x: number; y: number } {
+  const x = col * CELL + (CELL - MARKER_WIDTH) / 2;
+  const y = row * CELL + (CELL - MARKER_HEIGHT) / 2;
+  return {
+    x: Math.max(0, Math.min(x, cols * CELL - MARKER_WIDTH)),
+    y: Math.max(0, Math.min(y, rows * CELL - MARKER_HEIGHT)),
+  };
+}
+
 export interface TileShape {
   name: string;
   /** The id of a `pattern` element in the Map_Key's `defs`, or null for a solid fill. */

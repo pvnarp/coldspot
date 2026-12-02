@@ -12,7 +12,8 @@ export interface GhostMarkerProps {
 
 const GHOST_PATH = 'M3 14 V7 A5 5 0 0 1 13 7 V14 L11 12.5 L9.5 14 L8 12.5 L6.5 14 L5 12.5 Z';
 
-function GhostDrawing(): React.JSX.Element {
+/** The ghost shape alone, in a 16 by 16 box. The Map_Key's Broken swatch draws it as the map does. */
+export function GhostDrawing(): React.JSX.Element {
   return (
     <>
       <path d={GHOST_PATH} fill="currentColor" />

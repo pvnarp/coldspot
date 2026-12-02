@@ -111,8 +111,12 @@
   fill: var(--color-surface);
 }
 
-/* The marker on a Map_Tile, with the ghost icon inside it. */
+/* The marker on a Map_Tile, with the ghost icon inside it. The tile is filled with --tile-broken, so the
+   marker has its own backing (--color-surface) and a body in --color-text. Both pairs are in the token
+   contrast test at 3 to 1 or more (Requirement 16.5). */
 .ghost-tile {
+  background: var(--color-surface);
+  color: var(--color-text);
   width: var(--ghost-tile-width);
   height: var(--ghost-tile-height);
   border-radius: var(--ghost-tile-radius);
@@ -121,6 +125,15 @@
 .ghost-tile .ghost-icon {
   width: var(--ghost-tile-icon-size);
   height: var(--ghost-tile-icon-size);
+}
+
+/* The ghost on the Broken swatch of the Map_Key sits directly on the --tile-broken fill. */
+.map-key-swatch .ghost-icon {
+  color: var(--color-surface);
+}
+
+.map-key-swatch .ghost-eye {
+  fill: var(--tile-broken);
 }
 
 /* The ghost beside a Cell_Label or a value, with a gap before the value. */

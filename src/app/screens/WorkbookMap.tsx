@@ -8,7 +8,7 @@ import type { KeyboardEvent } from 'react';
 import type { MapSheet, MapTileView, MapView } from '../../rules/view/mapTiles';
 import type { RuleId } from '../../rules/types';
 import { GhostMarker } from '../parts/GhostMarker';
-import { CELL } from '../parts/tileShapes';
+import { CELL, markerOrigin } from '../parts/tileShapes';
 
 export interface WorkbookMapProps {
   map: MapView;
@@ -28,7 +28,17 @@ function Tile({ tile }: { tile: MapTileView }): React.JSX.Element {
   );
 }
 
-function BrokenTile({ tile, onOpen }: { tile: MapTileView; onOpen(id: RuleId): void }): React.JSX.Element {
+function BrokenTile({
+  tile,
+  cols,
+  rows,
+  onOpen,
+}: {
+  tile: MapTileView;
+  cols: number;
+  rows: number;
+  onOpen(id: RuleId): void;
+}): React.JSX.Element {
   const id = tile.ruleId;
   const open = (): void => {
     if (id !== undefined) onOpen(id);
@@ -41,6 +51,7 @@ function BrokenTile({ tile, onOpen }: { tile: MapTileView; onOpen(id: RuleId): v
   };
   const x = tile.col * CELL;
   const y = tile.row * CELL;
+  const marker = markerOrigin(tile.row, tile.col, cols, rows);
   return (
     <g
       className="map-broken-tile"
@@ -51,7 +62,7 @@ function BrokenTile({ tile, onOpen }: { tile: MapTileView; onOpen(id: RuleId): v
       onKeyDown={onKeyDown}
     >
       <rect className={`tile tile-${tile.cls}`} x={x} y={y} width={CELL} height={CELL} />
-      <g transform={`translate(${x} ${y})`}>
+      <g transform={`translate(${marker.x} ${marker.y})`}>
         <GhostMarker name="Broken cell" size="tile" />
       </g>
     </g>
@@ -70,7 +81,7 @@ function SheetMap({ sheet, onOpen }: { sheet: MapSheet; onOpen(id: RuleId): void
         <svg className="map-svg" viewBox={`0 0 ${width} ${height}`} width={width} height={height}>
           {sheet.tiles.map((tile) =>
             tile.cls === 'broken' ? (
-              <BrokenTile key={`${tile.row},${tile.col}`} tile={tile} onOpen={onOpen} />
+              <BrokenTile key={`${tile.row},${tile.col}`} tile={tile} cols={sheet.cols} rows={sheet.rows} onOpen={onOpen} />
             ) : (
               <Tile key={`${tile.row},${tile.col}`} tile={tile} />
             ),

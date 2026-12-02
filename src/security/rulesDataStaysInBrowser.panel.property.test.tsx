@@ -296,9 +296,12 @@ async function runPanelCase(input: PanelCase): Promise<PanelObserved> {
     // tried" is read as "Holds"), so the oracle below is unchanged. A vanished list still fails the case.
     const region = screen.queryByRole('region', { name: 'Rules' });
     const list = document.querySelector<HTMLElement>('.overview-rules');
+    // Item 7 of the PR #94 fix round 1: the text read on the clean path is the whole Overview root
+    // (counts, map, broken list and Rules list), so sheet names and labels outside the list are in it.
+    const root = document.querySelector<HTMLElement>('.screen-overview');
     if (input.fault === 'none') {
-      if (list === null) throw new Error('the Overview rules list is missing after a clean Check');
-      return { panelText: list.textContent ?? '', items: overviewItemsOf(list), runs: counter.runs, fixText };
+      if (list === null || root === null) throw new Error('the Overview is missing after a clean Check');
+      return { panelText: root.textContent ?? '', items: overviewItemsOf(list), runs: counter.runs, fixText };
     }
     if (region === null) return { panelText: '', items: [], runs: counter.runs, fixText };
     return { panelText: region.textContent ?? '', items: itemsOf(region), runs: counter.runs, fixText };
@@ -459,6 +462,8 @@ describe(TITLE, () => {
     expect(observed.panelText).toContain(sheetOf(input.tag));
     expect(observed.fixText).toContain(`${sheetOf(input.tag)}_missing`);
     expect(observed.panelText).toContain('Holds');
+    // The scanned text is the whole Overview root, not only the rules list: the counts line is outside it.
+    expect(observed.panelText).toMatch(/formula cells? can be tested/);
     expectRuleItems(input, observed, false);
     expectNoLeak(input, observed);
   });

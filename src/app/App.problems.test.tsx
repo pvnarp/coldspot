@@ -315,19 +315,26 @@ describe('The Run_Sample_Button and the Guided_Run in the App (task 7.3, Require
     fireEvent.click(screen.getByRole('button', { name: 'Run the sample' }));
     // Task 13.10 (Requirement 10.1): the Guided_Run ends on the Overview, which has no "Workbook
     // summary" region, no old Rules region and no Drop_Zone. The case keeps what it protects: a
-    // rejected file leaves the workbook, its Rules and their results in place. The statuses are read
-    // from the Overview's chips before, and from the bridge's Rules region after, and must agree; the
-    // drop goes through Step 1, where the Drop_Zone is.
+    // rejected file leaves the workbook, its Rules and their results in place.
+    // Task 6.4 rule: the Drop_Zone is on Step 1 only, so the drop goes through Step 1. The old check
+    // was whole-text equality of the Rules region across the rejection. It is restored on the same
+    // Step: the Overview's rules list is captured at Step 3 before the drop and, after the rejection,
+    // Step 3 is chosen again and the list must be identical, character for character.
     await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/));
     await waitFor(() => expect(screen.queryByText('Not checked yet')).toBeNull());
-    const before = [...document.querySelectorAll('.overview-rule .verdict-text')].map((e) => (e.textContent ?? '').split(',')[0]);
-    expect(before.length).toBeGreaterThan(0);
+    const chips = [...document.querySelectorAll('.overview-rule .verdict-text')].map((e) => (e.textContent ?? '').split(',')[0]);
+    expect(chips.length).toBeGreaterThan(0);
+    const before = document.querySelector('.overview-rules')?.textContent ?? '';
+    expect(before).not.toBe('');
     fireEvent.click(screen.getByRole('button', { name: /1 Open a sheet/ }));
     drop('notes.txt');
     await screen.findByRole('alert');
     expect(screen.getByRole('region', { name: 'Workbook summary' })).toBeTruthy();
-    const after = screen.getByRole('region', { name: 'Rules' }).textContent ?? '';
-    for (const status of before) expect(after).toContain(status ?? '');
+    const bridge = screen.getByRole('region', { name: 'Rules' }).textContent ?? '';
+    for (const status of chips) expect(bridge).toContain(status ?? '');
+    fireEvent.click(screen.getByRole('button', { name: /3 See what breaks/ }));
+    await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/));
+    expect(document.querySelector('.overview-rules')?.textContent).toBe(before);
     expect(screen.queryByText('Not checked yet')).toBeNull();
   });
 });

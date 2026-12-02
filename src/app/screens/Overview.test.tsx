@@ -184,9 +184,12 @@ describe('Overview rule rows (10.4, 10.5)', () => {
     expect(screen.getByText('Not checked: S!C1 cannot be tested.')).toBeTruthy();
   });
 
-  it('shows a Not_Run rule with "Fix this rule" that calls onFix', () => {
+  it('shows a Not_Run rule with the chip "Needs a fix", not "Not run", and "Fix this rule" that calls onFix', () => {
     const onFix = vi.fn();
-    render(<Overview {...props(ENTRIES, { onFix })} />);
+    const { container } = render(<Overview {...props(ENTRIES, { onFix })} />);
+    const row = container.querySelector('.overview-rule-needs-fix') as HTMLElement;
+    expect(row.querySelector('.verdict-text')?.textContent).toBe('Needs a fix');
+    expect(screen.queryByText('Not run')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Fix this rule' }));
     expect(onFix).toHaveBeenCalledWith(4);
   });

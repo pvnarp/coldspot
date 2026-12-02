@@ -11,7 +11,8 @@ import { hintsForLogged } from './fixHintsLogged';
 import { PARAMETER_SLOTS, issuesOfDraft, presentedIssues, rangeFaultsOf } from './guided/fixCheck';
 import { INITIAL_NAV, navReducer, screenFor } from './guided/navState';
 import type { FixDraft, OpenResult } from './guided/navState';
-import { keepListEntries, slotsFromSpec } from './guided/templates';
+import { draftForRule } from './guided/fixSlots';
+import { keepListEntries } from './guided/templates';
 import { macrosNotice, problemFor } from './guided/problems';
 import type { Problem } from './guided/screenTypes';
 import { SITE_CONFIG } from './guided/siteConfig';
@@ -246,11 +247,7 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   const openRuleToFix = (id: number): void => {
     const entry = rules.rules.rules.find((e) => e.rule.id === id);
     if (entry !== undefined) {
-      const { templateId, slots: all } = slotsFromSpec(entry.rule.spec);
-      const slots = Object.fromEntries(
-        Object.entries(all).filter(([key, value]) => !key.endsWith('.sheet') || sheetNames.includes(value)),
-      );
-      setBack({ draft: { templateId, slots, editing: id }, added: false });
+      setBack({ draft: draftForRule(entry.rule.spec, id, sheetNames), added: false });
     }
     dispatch({ type: 'stepChosen', step: 2 });
   };

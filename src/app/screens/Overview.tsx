@@ -76,6 +76,7 @@ function verdictOf(view: RuleView): Verdict {
 
 function chipText(view: RuleView, scenarios: number): string {
   if (view.status === 'holds') return `Holds, ${groupThousands(String(scenarios))} ${scenarios === 1 ? 'scenario' : 'scenarios'} tried`;
+  if (view.status === 'notRun') return 'Needs a fix';
   return view.statusLabel;
 }
 

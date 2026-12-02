@@ -3,6 +3,7 @@
 // fills point to by same-document fragment (design, "Part 2a open question 1 answered"). No `xmlns`
 // attribute, no `style` attribute and no external reference.
 
+import { GhostDrawing } from './GhostMarker';
 import { CELL, TILE_ORDER, TILE_SHAPES } from './tileShapes';
 
 export function MapKey(): React.JSX.Element {
@@ -33,6 +34,12 @@ export function MapKey(): React.JSX.Element {
           <li key={cls} className="map-key-item">
             <svg className="map-key-swatch" viewBox={`0 0 ${CELL} ${CELL}`} aria-hidden="true" focusable="false">
               <rect className={`tile tile-${cls}`} x={0} y={0} width={CELL} height={CELL} />
+              {cls === 'broken' ? (
+                // The shape that sets Broken apart from the solid Testable swatch: the ghost of the map.
+                <svg className="ghost-icon" x={1} y={1} width={CELL - 2} height={CELL - 2} viewBox="0 0 16 16">
+                  <GhostDrawing />
+                </svg>
+              ) : null}
             </svg>
             {TILE_SHAPES[cls].name}
           </li>
