@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { WorkbookService } from '../client/WorkbookService';
 import type { WorkbookState } from '../client/workbookState';
+import { validateBinding } from '../rules/binding/validate';
 import { buildCellIndex } from '../rules/cellIndex';
+import { noNumberFormats } from '../rules/number/source';
+import { defaultCheckConfig } from '../rules/types';
+import { buildRuleView } from '../rules/view/ruleView';
 import type { SampleId } from '../samples/manifest';
 import { hintsForLogged } from './fixHintsLogged';
 import { PARAMETER_SLOTS, issuesOfDraft, presentedIssues, rangeFaultsOf } from './guided/fixCheck';
@@ -11,12 +15,14 @@ import { keepListEntries } from './guided/templates';
 import { macrosNotice, problemFor } from './guided/problems';
 import type { Problem } from './guided/screenTypes';
 import { SITE_CONFIG } from './guided/siteConfig';
+import { useReducedMotion } from './guided/reducedMotion';
 import { stepsFor } from './guided/stepTrack';
 import { useGuidedRun } from './guided/useGuidedRun';
 import { FindingsPanel } from './FindingsPanel';
 import { LegacyBody } from './LegacyBody';
 import { MacrosWarning } from './parts/MacrosWarning';
 import { ScreenFrame } from './parts/ScreenFrame';
+import { CheckingScreen } from './screens/CheckingScreen';
 import { FixScreen } from './screens/FixScreen';
 import { FooterCredit } from './screens/FooterCredit';
 import { Landing } from './screens/Landing';
@@ -83,6 +89,28 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   const lastFix = useRef<FixDraft | null>(null);
 
   const screen = screenFor(state, rules.rules, nav);
+  const reduced = useReducedMotion();
+
+  // The "Overview first" effect (task 12.1; Requirement 8, criterion 6; design "Overview first after
+  // every run"). It remembers the running Check and its workbook key. When the Check is gone it says
+  // `checkEnded` once for that id, unless the workbook was replaced, which drops the Check without
+  // an end. The ref is cleared on the first run, so React StrictMode's repeated effects add no second
+  // dispatch, and the reducer ignores a repeated id anyway.
+  const runningCheck = useRef<{ id: number; key: object | null } | null>(null);
+  useEffect(() => {
+    const check = rules.rules.check;
+    if (check !== null) {
+      runningCheck.current = { id: check.id, key: rules.rules.workbookKey };
+      return;
+    }
+    const seen = runningCheck.current;
+    if (seen === null) return;
+    runningCheck.current = null;
+    // A replaced workbook can end the Check through spec 2's stale-check guard before the rules
+    // store sees `workbookChanged`, so the live model is compared as well.
+    const live = state.current === null ? null : state.current.model;
+    if (seen.key === rules.rules.workbookKey && seen.key === live) dispatch({ type: 'checkEnded', id: seen.id });
+  }, [rules.rules, state]);
 
   // The page ignores a drop anywhere, including on body and html below the page element.
   useEffect(() => {
@@ -252,6 +280,28 @@ export function App({ createService = createDefaultService }: AppProps): React.J
       onFix={(draft, issues) => dispatch({ type: 'fixNeeded', draft, issues })}
     />
   ) : undefined;
+  // The Checking_Screen (task 12.1) leaves the bridge. Its running line is the Rule_Sentence, or
+  // "Rule {id}" when the binding does not resolve, as `RulesPanel` shows it. No result is read.
+  const check = rules.rules.check;
+  let checkingScreen: React.ReactNode = null;
+  if (screen === 'checking' && check !== null && cellIndex !== null && !syncing) {
+    const entry = check.running === null ? undefined : rules.rules.rules.find((e) => e.rule.id === check.running);
+    let runningSentence: string | null = null;
+    if (entry !== undefined) {
+      const resolved = validateBinding(entry.rule.spec, cellIndex);
+      const view = buildRuleView(entry.rule, null, resolved.ok ? resolved.binding : undefined, [], noNumberFormats);
+      runningSentence = view.sentence ?? `Rule ${entry.rule.id}`;
+    }
+    checkingScreen = (
+      <CheckingScreen
+        finished={check.finished}
+        total={check.ruleIds.length}
+        runningSentence={runningSentence}
+        budget={defaultCheckConfig.probeBudget}
+        reduced={reduced}
+      />
+    );
+  }
   if (onLanding) {
     const busy = screen === 'loading' ? openKind : null;
     body = (
@@ -276,6 +326,8 @@ export function App({ createService = createDefaultService }: AppProps): React.J
         )}
       </>
     );
+  } else if (checkingScreen !== null) {
+    body = <>{checkingScreen}</>;
   } else {
     body = (
       <LegacyBody
