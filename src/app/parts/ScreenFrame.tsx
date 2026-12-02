@@ -61,9 +61,11 @@ class ScreenBoundary extends Component<BoundaryProps, BoundaryState> {
 export interface ScreenFrameProps {
   screen: Screen;
   children?: ReactNode;
+  /** Screens that share one key keep their content mounted across a change. Defaults to the Screen, and Loading shares the Landing's key. */
+  boundaryKey?: string;
 }
 
-export function ScreenFrame({ screen, children }: ScreenFrameProps): React.JSX.Element {
+export function ScreenFrame({ screen, children, boundaryKey }: ScreenFrameProps): React.JSX.Element {
   const main = useRef<HTMLElement>(null);
   const shown = useRef<Screen | null>(null);
 
@@ -88,7 +90,7 @@ export function ScreenFrame({ screen, children }: ScreenFrameProps): React.JSX.E
 
   return (
     <main ref={main} className="screen-frame">
-      <ScreenBoundary key={screen}>{children}</ScreenBoundary>
+      <ScreenBoundary key={boundaryKey ?? (screen === 'loading' ? 'landing' : screen)}>{children}</ScreenBoundary>
     </main>
   );
 }

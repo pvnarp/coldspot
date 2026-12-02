@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
-import type { DragEvent } from 'react';
 import type { WorkbookService } from '../client/WorkbookService';
 import type { WorkbookState } from '../client/workbookState';
 import type { SampleId } from '../samples/manifest';
@@ -7,6 +6,7 @@ import { INITIAL_NAV, navReducer, screenFor } from './guided/navState';
 import type { OpenResult } from './guided/navState';
 import { SITE_CONFIG } from './guided/siteConfig';
 import { stepsFor } from './guided/stepTrack';
+import { FindingsPanel } from './FindingsPanel';
 import { LegacyBody } from './LegacyBody';
 import { ScreenFrame } from './parts/ScreenFrame';
 import { FooterCredit } from './screens/FooterCredit';
@@ -32,7 +32,7 @@ function resultOf(state: WorkbookState): OpenResult {
 }
 
 // A drop outside the Drop_Zone is ignored: the browser would otherwise open the file in the tab.
-function ignoreDrop(event: DragEvent<HTMLDivElement>): void {
+function ignoreDrop(event: Event): void {
   event.preventDefault();
 }
 
@@ -49,6 +49,16 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   const startState = useRef<WorkbookState | null>(null);
 
   const screen = screenFor(state, rules.rules, nav);
+
+  // The page ignores a drop anywhere, including on body and html below the page element.
+  useEffect(() => {
+    window.addEventListener('dragover', ignoreDrop);
+    window.addEventListener('drop', ignoreDrop);
+    return () => {
+      window.removeEventListener('dragover', ignoreDrop);
+      window.removeEventListener('drop', ignoreDrop);
+    };
+  }, []);
 
   useEffect(() => {
     if (nav.pendingOpen === null || loading) return;
@@ -75,20 +85,29 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   );
 
   const steps = stepsFor(state, rules.rules, nav);
+  // A load that replaces a loaded workbook keeps the bridge on screen, so the rule editors keep
+  // their unfinished drafts if the open is rejected (PR #53 decision). The first load shows the Landing.
+  const onLanding = screen === 'landing' || (screen === 'loading' && state.current === null);
   let body: React.JSX.Element;
-  if (screen === 'landing' || screen === 'loading') {
+  if (onLanding) {
     const busy = screen === 'loading' ? (nav.pendingOpen === 'sample' ? 'sample' : 'file') : null;
     body = (
-      <Landing problem={null} busy={busy} config={SITE_CONFIG} onOpenFiles={onOpenFiles} onOpenSample={onOpenSample} />
+      <>
+        <Landing problem={null} busy={busy} config={SITE_CONFIG} onOpenFiles={onOpenFiles} onOpenSample={onOpenSample} />
+        {/* A partial first load leaves no workbook, so the Landing shows its entry (spec 1, 3.9 and 14.6). */}
+        {state.partialLoad === null ? null : <FindingsPanel findings={null} partialLoad={state.partialLoad} />}
+      </>
     );
   } else {
     body = <LegacyBody state={state} loading={loading} rules={rules} onOpenFiles={onOpenFiles} onOpenSample={onOpenSample} />;
   }
 
   return (
-    <div className="app-page" onDrop={ignoreDrop} onDragOver={ignoreDrop}>
+    <div className="app-page">
       <TopBand steps={steps} onStep={(step) => dispatch({ type: 'stepChosen', step })} />
-      <ScreenFrame screen={screen}>{body}</ScreenFrame>
+      <ScreenFrame screen={screen} boundaryKey={onLanding ? 'landing' : 'bridge'}>
+        {body}
+      </ScreenFrame>
       <FooterCredit />
     </div>
   );

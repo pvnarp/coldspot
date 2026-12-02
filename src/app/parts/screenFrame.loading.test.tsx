@@ -26,6 +26,7 @@ describe('ScreenFrame and the Loading Screen', () => {
       </ScreenFrame>,
     );
     expect(screen.getByRole('heading', { name: 'Landing' })).not.toBe(document.activeElement);
+    expect(document.activeElement).toBe(elsewhere);
   });
 
   it('moves focus to the heading of the Screen that ends the load', () => {
