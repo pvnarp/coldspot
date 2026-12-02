@@ -2,13 +2,18 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import type { MockInstance } from 'vitest';
 import { App } from '../app/App';
+import { RulesPanel } from '../app/RulesPanel';
+import { useRules } from '../app/useRules';
+import { useWorkbookService } from '../app/useWorkbookService';
 import type { WorkerHandlers, WorkerLike } from '../client/channel';
 import { EngineClient } from '../client/EngineClient';
 import { ImportClient } from '../client/ImportClient';
 import { WorkbookService } from '../client/WorkbookService';
 import type { CellModel, WorkbookModel } from '../model/workbook';
+import type { RuleSpec } from '../rules/types';
 import { CONSOLE_WRITERS } from '../testing/consoleWriters';
 import type { FakeAction } from '../testing/fakeWorker';
 import { FakeWorker } from '../testing/fakeWorker';
@@ -18,8 +23,10 @@ import { FakeWorker } from '../testing/fakeWorker';
 // What it drives: the real App, with a real WorkbookService, the real import and engine clients,
 // and fake workers (the engine host runs in process, as in `src/app/RulesPanel.test.tsx`). Each
 // case loads a workbook whose sheet name and text cells hold a unique marker, types rules into the
-// real RuleEditor with that marker in their sheet fields (one valid Direction rule and one rule on a
-// missing marker sheet), adds them, presses Check rules and waits for the panel to show the results.
+// real Say_Screen "Never goes down" card with marker text in their cell fields (one valid Direction
+// rule and one rule whose Input cell is marker text that is no address), adds them, presses Check
+// rules and waits for the panel to show the results. A second case (see "unknown sheet" below)
+// puts a rule on a sheet the workbook does not have through the rules store and the Step 3 bridge.
 // The fault case makes the engine worker emit an error event on every run request.
 //
 // Oracle: spies on `fetch`, `XMLHttpRequest`, `WebSocket`, `navigator.sendBeacon`, every console
@@ -192,20 +199,23 @@ function serviceFor(input: PanelCase, counter: { runs: number }): () => Workbook
     });
 }
 
-// The New rule form: each added rule shows its own editor with the same field labels.
-function type(label: string, value: string): void {
-  fireEvent.change(within(screen.getByRole('form', { name: 'New rule' })).getByLabelText(label), { target: { value } });
-}
-
-function addDirectionRule(inputSheet: string, watchedSheet: string): void {
-  type('Input cell sheet', inputSheet);
-  type('Input cell cell', 'A1');
-  type('Input cell probe min', '0');
-  type('Input cell probe max', '3');
-  type('Input cell probe resolution', '1');
-  type('Watched cell sheet', watchedSheet);
-  type('Watched cell cell', 'B1');
-  fireEvent.click(within(screen.getByRole('form', { name: 'New rule' })).getByRole('button', { name: 'Add rule' }));
+// Task 9.4 (Requirements 6.2, 6.9, 6.10): rules are typed into the Say_Screen card "Never goes down"
+// instead of the retired New rule form. The workbook has one sheet, so there is no sheet choice and the
+// marker-bearing "missing" rule is made by typing a marker-bearing text that is no cell address into
+// the Input cell. Spec 2 reads it as an invalid address, so the rule shows Not run after the Check
+// (until task 10.3 the page keeps such a rule, as the old editor did). The marker still goes into
+// typed rule text, and every no-leak check on the sinks and the console is unchanged.
+function addDirectionRule(inputCell: string): void {
+  const card = within(screen.getByRole('group', { name: 'Never goes down' }));
+  const typeIn = (label: string, value: string): void => {
+    fireEvent.change(card.getByLabelText(label), { target: { value } });
+  };
+  typeIn('Input cell', inputCell);
+  typeIn(`Try values for ${inputCell} smallest`, '0');
+  typeIn(`Try values for ${inputCell} largest`, '3');
+  typeIn(`Try values for ${inputCell} step`, '1');
+  typeIn('Watched cell', 'B1');
+  fireEvent.click(card.getByRole('button', { name: 'Add rule' }));
 }
 
 // One rule's list item in the panel: its result view's sentence, status label and whole text.
@@ -243,8 +253,8 @@ async function runPanelCase(input: PanelCase): Promise<PanelObserved> {
     render(<App createService={serviceFor(input, counter)} />);
     fireEvent.drop(screen.getByTestId('drop-zone'), { dataTransfer: { files: [new File(['x'], `${markerOf(input.tag)}.xlsx`)] } });
     await screen.findByRole('region', { name: 'Workbook summary' });
-    addDirectionRule(sheet, sheet);
-    addDirectionRule(`${sheet}_missing`, sheet);
+    addDirectionRule('A1');
+    addDirectionRule(`${sheet}_missing`);
     fireEvent.click(screen.getByRole('button', { name: 'Check rules' }));
     if (input.fault === 'none') {
       // The Check has ended when the button is back and no rule shows as not checked yet.
@@ -301,7 +311,7 @@ function expectNoLeak(input: PanelCase, observed: PanelObserved): void {
 }
 
 // On the clean path each rule's own list item shows its own result: the valid rule its sentence on
-// the marker sheet and Holds, the missing-sheet rule Not run with that sheet named
+// the marker sheet and Holds, the rule with marker text that is no address Not run with that text
 // (PR #66 review round 2, should fix 2).
 function expectRuleItems(input: PanelCase, observed: PanelObserved): void {
   const sheet = sheetOf(input.tag);
@@ -313,6 +323,89 @@ function expectRuleItems(input: PanelCase, observed: PanelObserved): void {
   expect(missing?.status).toBe('Not run');
   expect(missing?.text).toContain(`${sheet}_missing`);
 }
+
+// ---- The unknown-sheet reason, through the rules store and the Step 3 bridge ----
+// PR #91 fix round 1, finding 4. The Say_Screen card cannot name a sheet the workbook lacks (its sheet
+// choice lists only real sheets), so the unknown-sheet reason is driven here: a Direction spec whose
+// Input cell is on `${sheet}_missing` is added with `rules.add`, and the bridge's Rules_Panel runs the
+// same Check. Same sinks, same console spies, same no-leak oracle as the cases above.
+
+const SPEC_GOOD = (sheet: string): RuleSpec => ({
+  kind: 'direction',
+  input: { cell: { sheet, address: 'A1' }, probe: { min: 0, max: 3, resolution: 1 } },
+  watched: { sheet, address: 'B1' },
+});
+const SPEC_MISSING = (sheet: string): RuleSpec => ({
+  kind: 'direction',
+  input: { cell: { sheet: `${sheet}_missing`, address: 'A1' }, probe: { min: 0, max: 3, resolution: 1 } },
+  watched: { sheet, address: 'B1' },
+});
+
+function BridgeHost({ input, counter }: { input: PanelCase; counter: { runs: number } }): React.JSX.Element {
+  const [create] = useState(() => serviceFor(input, counter));
+  const binding = useWorkbookService(create);
+  const rules = useRules(binding);
+  const model = binding.state.current === null ? null : binding.state.current.model;
+  const sheet = sheetOf(input.tag);
+  return (
+    <div>
+      <button type="button" onClick={() => binding.openFiles([new File(['x'], `${markerOf(input.tag)}.xlsx`)])}>
+        open
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          rules.add(SPEC_GOOD(sheet));
+          rules.add(SPEC_MISSING(sheet));
+        }}
+      >
+        add both
+      </button>
+      <p data-testid="loaded">{model === null ? 'no workbook' : 'workbook loaded'}</p>
+      <RulesPanel rules={rules} model={model} />
+    </div>
+  );
+}
+
+async function runBridgeCase(input: PanelCase): Promise<PanelObserved> {
+  resetSinks();
+  const counter = { runs: 0 };
+  try {
+    render(<BridgeHost input={input} counter={counter} />);
+    fireEvent.click(screen.getByRole('button', { name: 'open' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('loaded').textContent).toBe('workbook loaded');
+      expect(screen.getByText('There are no rules to check.')).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'add both' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check rules' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Check rules' })).toBeTruthy();
+      expect(screen.queryByText('Not checked yet')).toBeNull();
+    });
+    const region = screen.getByRole('region', { name: 'Rules' });
+    return { panelText: region.textContent ?? '', items: itemsOf(region), runs: counter.runs };
+  } finally {
+    cleanup();
+  }
+}
+
+describe('Property 31, the unknown-sheet reason through the rules store and the bridge panel', () => {
+  it('a Direction rule on a sheet the workbook lacks shows Not run with that sheet named, and leaks nothing', async () => {
+    await fc.assert(
+      fc.asyncProperty(arbPanelCase, async (generated) => {
+        const input: PanelCase = { ...generated, fault: 'none' };
+        const observed = await runBridgeCase(input);
+        expectNoLeak(input, observed);
+        expectRuleItems(input, observed);
+        // The unknown sheet is named, and it is the sheet that is missing, not typed no-address text.
+        expect(observed.items[1]?.text).toContain(`${sheetOf(input.tag)}_missing`);
+        expect(observed.items[1]?.status).toBe('Not run');
+      }),
+      { numRuns: 25, examples: [[{ tag: 'abc123', fault: 'none', a1: 3 }]] },
+    );
+  });
+});
 
 describe(TITLE, () => {
   it('Feature: rules-check, ' + TITLE, async () => {

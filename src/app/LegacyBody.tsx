@@ -28,6 +28,11 @@ export interface LegacyBodyProps {
   /** The spec 1 macros notice of the loaded workbook, or null. */
   macros: string | null;
   rules: RulesBinding;
+  /**
+   * Task 9.4: the Say_Screen, mounted by `App`. When given, the bridge shows it instead of the
+   * RulesPanel, and the summary and Findings follow it (until the Results_View's Sheet notes, task 14).
+   */
+  say?: React.ReactNode;
   onOpenFiles(files: File[]): void;
   onOpenSample(id: SampleId): void;
 }
@@ -39,9 +44,26 @@ export function LegacyBody({
   problem,
   macros,
   rules,
+  say,
   onOpenFiles,
   onOpenSample,
 }: LegacyBodyProps): React.JSX.Element {
+  if (say !== undefined) {
+    // The same child positions on every render, so the Say_Screen keeps its state (its drafts)
+    // when a rejected open adds or removes the top part (PR #53 and PR #89 behaviour).
+    // The Drop_Zone and sample list stay above the Say_Screen for now, as they were in the bridge, so a
+    // workbook can still be replaced from Step 2 and a rejection keeps its drafts (PR #53, PR #89).
+    return (
+      <div className="legacy-body">
+        <DropZone onOpen={onOpenFiles} disabled={loading} busyText={busyTextFor(busy)} />
+        <SampleList onOpenSample={onOpenSample} disabled={loading} />
+        {problem === null ? null : <FileProblem problem={problem} onChoose={() => undefined} embedded />}
+        {say}
+        {state.current === null ? null : <WorkbookSummary summary={state.current.summary} />}
+        <FindingsPanel findings={state.current === null ? null : state.current.findings} partialLoad={state.partialLoad} />
+      </div>
+    );
+  }
   return (
     <div className="legacy-body">
       <h1>Coldspot</h1>

@@ -101,7 +101,10 @@ describe('App on the guided frame', () => {
     drop('b.xlsx');
     await screen.findByRole('region', { name: 'Workbook summary' });
     await waitFor(() => expect(document.title).toBe('Coldspot: Say what should hold'));
-    expect(screen.getByRole('button', { name: 'Add rule' })).toBeTruthy();
+    // Task 9.4 (Requirement 6.1, 6.2): the Say_Screen shows its heading and five cards, so "Add rule"
+    // is no longer one button: the first three cards show theirs, and the other two sit in the collapsed panel.
+    expect(screen.getByRole('heading', { name: 'Say what should hold' })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Add rule" })).toHaveLength(3);
   });
 
   it('a sample chosen from the list moves to Step 2', async () => {

@@ -164,27 +164,30 @@ function createService(): WorkbookService {
   });
 }
 
-function type(label: string, value: string): void {
-  fireEvent.change(screen.getByLabelText(label), { target: { value } });
-}
-
 describe('RulesPanel in the App', () => {
   it('runs a Check only on the button and shows the result in the Rules panel, not the Findings panel', async () => {
     render(<App createService={createService} />);
     fireEvent.drop(screen.getByTestId('drop-zone'), { dataTransfer: { files: [new File(['x'], 'rules.xlsx')] } });
     await screen.findByRole('region', { name: 'Workbook summary' });
-    expect(screen.getByText('There are no rules to check.')).toBeTruthy();
+    // Task 9.4 (Requirements 6.1, 6.9, 6.11, 6.13): the Say_Screen replaces the bridge's RulesPanel for
+    // adding. Its empty list replaces the text "There are no rules to check.", and the rule is added
+    // through the "Never goes down" card instead of the old editor's labelled fields. Every other
+    // assertion (no Check from a load or an add, a Check only on the button, the result in the Rules
+    // panel and not in the Findings panel) is unchanged. New tests: SayScreen.test.tsx, App.say.test.tsx.
+    expect(document.querySelectorAll('.say-rule')).toHaveLength(0);
     // A load adds no rule and starts no Check.
     expect(screen.queryByRole('button', { name: 'Check rules' })).toBeNull();
 
-    type('Input cell sheet', 'Sheet1');
-    type('Input cell cell', 'A1');
-    type('Input cell probe min', '0');
-    type('Input cell probe max', '3');
-    type('Input cell probe resolution', '1');
-    type('Watched cell sheet', 'Sheet1');
-    type('Watched cell cell', 'B1');
-    fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    const card = within(screen.getByRole('group', { name: 'Never goes down' }));
+    const typeIn = (label: string, value: string): void => {
+      fireEvent.change(card.getByLabelText(label), { target: { value } });
+    };
+    typeIn('Input cell', 'A1');
+    typeIn('Try values for A1 smallest', '0');
+    typeIn('Try values for A1 largest', '3');
+    typeIn('Try values for A1 step', '1');
+    typeIn('Watched cell', 'B1');
+    fireEvent.click(card.getByRole('button', { name: 'Add rule' }));
 
     // Adding a rule starts no Check: the rule shows as not checked yet.
     expect(screen.getByText('Not checked yet')).toBeTruthy();
