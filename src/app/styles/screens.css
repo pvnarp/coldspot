@@ -48,4 +48,36 @@
   .tint-needs_fix {
     transition: background-color 150ms ease-out, color 150ms ease-out;
   }
+
+  /* The Checking_Screen spinner (task 12.1). The markup has no spinner at all under reduced motion.
+     Every duration stays at 200 ms or less (Requirement 16, criterion 10), so it pulses. */
+  .checking-spinner {
+    animation: checking-pulse 200ms ease-in-out infinite alternate;
+  }
+
+  @keyframes checking-pulse {
+    from {
+      opacity: 1;
+    }
+
+    to {
+      opacity: 0.35;
+    }
+  }
+}
+
+/* The Checking_Screen (task 12.1). */
+.checking-spinner {
+  display: inline-block;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 3px solid var(--color-text);
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+
+.checking-bar {
+  display: block;
+  width: 100%;
+  max-width: 28rem;
 }
