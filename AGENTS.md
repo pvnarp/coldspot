@@ -22,8 +22,16 @@ are in `docs/rules.md`; owner decisions are in `docs/decisions.md`. Read both be
    the clean committed head and acts on its exit code (the guard allows exactly that command; the
    gate has no other mode). Any change under `local-ci/` is called out in the PR body. Wire the app's tests into `check_app` in
    the same change that adds the first app code. See `local-ci/README.md`.
-5. **Git.** Kiro CLI runs git, `gh` and `codex exec -s read-only` on the host, one command per
-   call (the guard in `.kiro/hooks/scripts/guard-shell.sh` denies chained ones). The PR flow runs from Kiro CLI's default agent. `.kiro/agents/coldspot.json` keeps host git denied on purpose, because git stays out of Crew. One Linear issue, one branch, one pull request, merged before the next starts. Never
+5. **Git and the two agents.** The builder can't ship, and the shipper can't build. The `coldspot`
+   agent (`.kiro/agents/coldspot.json`) writes code, tests, specs and docs, writes review fixes, and
+   runs the container suite through `docker compose run --rm dev <command>`. It runs no host
+   command, so it never runs git. The `shipper` agent (`.kiro/agents/shipper.json`) runs git, `gh`,
+   `bash local-ci/gate.sh quick` and the Linear updates: it commits, runs the gate, pushes, opens
+   and merges pull requests. It reads files but writes only `.kiro-pr-body.tmp.md`, and runs no
+   docker, npm, node or other script. Neither agent does the other's job: when the gate or a review
+   fails, the shipper reports it and the coldspot agent makes the fix. Host commands run one per
+   call (the guard in `.kiro/hooks/scripts/guard-shell.sh` denies chained ones). One Linear issue,
+   one branch, one pull request, merged before the next starts. Never
    run Kiro's "Run all" tasks. Stage by explicit path and never force push. Every commit is
    authored as Pavan Aripakula with `36963345+pvnarp@users.noreply.github.com`. No Co-authored-by,
    "Generated with" or other tool trailers: `.githooks/commit-msg` refuses them. Subjects are
