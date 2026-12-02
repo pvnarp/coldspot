@@ -7,8 +7,10 @@ are in `docs/rules.md`; owner decisions are in `docs/decisions.md`. Read both be
 
 1. **Kiro builds.** Kiro (IDE and CLI) builds every spec task and writes all spec text, steering,
    hooks and custom agents. Kiro CLI also owns git, the gate and the whole PR flow: branch, commit,
-   push, `gh pr create`, the Codex review run, review fixes, merge and the Linear updates (owner
-   decision 2026-11-30, `docs/decisions.md`). Claude Code and Codex are reviewers: they read and
+   push, `gh pr create`, review fixes, merge and the Linear updates (owner decision 2026-11-30,
+   `docs/decisions.md`), split between the agents of rule 5. The Codex review is run by the
+   maintainer in a plain terminal, outside every Kiro agent, and no Kiro agent gets a codex allow
+   rule. Claude Code and Codex are reviewers: they read and
    report, and do not commit, push or open pull requests. The Kiro writeup names where each tool
    was used. Judges can disqualify an entry for too little Kiro use, so planning and bug causes
    live in Kiro specs, not in chat.
@@ -22,8 +24,26 @@ are in `docs/rules.md`; owner decisions are in `docs/decisions.md`. Read both be
    the clean committed head and acts on its exit code (the guard allows exactly that command; the
    gate has no other mode). Any change under `local-ci/` is called out in the PR body. Wire the app's tests into `check_app` in
    the same change that adds the first app code. See `local-ci/README.md`.
-5. **Git.** Kiro CLI runs git, `gh` and `codex exec -s read-only` on the host, one command per
-   call (the guard in `.kiro/hooks/scripts/guard-shell.sh` denies chained ones). The PR flow runs from Kiro CLI's default agent. `.kiro/agents/coldspot.json` keeps host git denied on purpose, because git stays out of Crew. One Linear issue, one branch, one pull request, merged before the next starts. Never
+5. **Git and the three agents.** The builder can't ship, and the shipper can't build. The
+   `coldspot` agent writes code, tests, specs and docs and runs commands only through
+   `docker compose run --rm dev <command>`. It also writes review fixes, runs the container suite,
+   and never runs git (`.kiro/agents/coldspot.json`). The `reviewer` agent reads files and may run
+   only the read-only host commands `git status`, `git diff`, `git show` and `git log`. Its file is
+   `.kiro/agents/reviewer.json`. The `shipper` agent runs only the allowed git forms, `gh` and
+   `bash local-ci/gate.sh quick`, and writes only `.kiro-pr-body.tmp.md`. The allowed git forms
+   are `git status`, `git diff`, `git log`, `git show`, `git fetch origin`, `git switch main`,
+   `git switch iac-*`, `git switch --create iac-*`, `git add` with named files, `git commit`,
+   `git push origin iac-*`, `git push -u origin iac-*`, `git merge main`, `git merge origin/main`,
+   `git pull origin main`, `git rev-parse` and `git branch --show-current`. The allowed gh forms
+   are `gh pr create`, `gh pr edit`, `gh pr view`, `gh pr checks`, `gh pr merge`, `gh pr list` and
+   `gh api` reads under `repos/pvnarp/coldspot`. It commits, runs the
+   gate, pushes, opens and merges pull requests and updates Linear (`.kiro/agents/shipper.json`).
+   The Codex review is run by the maintainer in a plain terminal, outside every Kiro agent, and no
+   Kiro agent gets a codex allow rule. Neither the coldspot agent nor the shipper does the other's
+   job: when the gate or a review fails, the shipper reports it and the coldspot agent makes the
+   fix. Host commands run one per
+   call (the guard in `.kiro/hooks/scripts/guard-shell.sh` denies chained ones). One Linear issue,
+   one branch, one pull request, merged before the next starts. Never
    run Kiro's "Run all" tasks. Stage by explicit path and never force push. Every commit is
    authored as Pavan Aripakula with `36963345+pvnarp@users.noreply.github.com`. No Co-authored-by,
    "Generated with" or other tool trailers: `.githooks/commit-msg` refuses them. Subjects are
