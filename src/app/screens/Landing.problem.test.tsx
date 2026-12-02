@@ -30,14 +30,18 @@ describe('Landing with a File_Problem', () => {
   it('"Choose another file" opens the picker, and a chosen file goes to onOpenFiles unchanged', () => {
     const onOpenFiles = vi.fn();
     const { container } = render(<Landing {...base} onOpenFiles={onOpenFiles} problem={PROBLEM} />);
-    const inputs = container.querySelectorAll<HTMLInputElement>('input[type="file"]');
     const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
     fireEvent.click(screen.getByRole('button', { name: 'Choose another file' }));
     expect(click).toHaveBeenCalledTimes(1);
+    const clicked: unknown = click.mock.contexts[0];
     click.mockRestore();
+    if (!(clicked instanceof HTMLInputElement)) throw new Error('the button clicked no file input');
+    const picker = clicked;
+    // The input the button clicked is the File_Problem's hidden one, not the Drop_Zone's.
+    expect(picker.hidden).toBe(true);
+    expect(screen.getByTestId('drop-zone').contains(picker)).toBe(false);
+    expect(container.contains(picker)).toBe(true);
     const file = new File(['x'], 'a.xlsx');
-    const picker = inputs[inputs.length - 1];
-    if (picker === undefined) throw new Error('no file input');
     fireEvent.change(picker, { target: { files: [file] } });
     expect(onOpenFiles).toHaveBeenCalledWith([file]);
   });

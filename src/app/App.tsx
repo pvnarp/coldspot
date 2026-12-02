@@ -11,6 +11,7 @@ import { stepsFor } from './guided/stepTrack';
 import { useGuidedRun } from './guided/useGuidedRun';
 import { FindingsPanel } from './FindingsPanel';
 import { LegacyBody } from './LegacyBody';
+import { MacrosWarning } from './parts/MacrosWarning';
 import { ScreenFrame } from './parts/ScreenFrame';
 import { FooterCredit } from './screens/FooterCredit';
 import { Landing } from './screens/Landing';
@@ -135,6 +136,7 @@ export function App({ createService = createDefaultService }: AppProps): React.J
         ? problemFor(state.rejection)
         : null;
   let body: React.JSX.Element;
+  const landingMacros = state.current === null ? null : macrosNotice(state.current.findings);
   if (onLanding) {
     const busy = screen === 'loading' ? openKind : null;
     body = (
@@ -146,8 +148,17 @@ export function App({ createService = createDefaultService }: AppProps): React.J
           onOpenFiles={onOpenFiles}
           onOpenSample={onOpenSample}
         />
-        {/* A partial first load leaves no workbook, so the Landing shows its entry (spec 1, 3.9 and 14.6). */}
-        {state.partialLoad === null ? null : <FindingsPanel findings={null} partialLoad={state.partialLoad} />}
+        {/* A partial first load leaves no workbook, so the Landing shows its entry (spec 1, 3.9 and 14.6).
+            A loaded workbook with no formulas keeps its Macros_Warning and Findings under the File_Problem
+            (spec 3, 4.3 and 4.4; spec 1, 14.1), because Steps 2 and 3 are locked for it. */}
+        {screen === 'file_problem' && state.current !== null ? (
+          <>
+            {landingMacros === null ? null : <MacrosWarning text={landingMacros} />}
+            <FindingsPanel findings={state.current.findings} partialLoad={state.partialLoad} />
+          </>
+        ) : state.partialLoad === null ? null : (
+          <FindingsPanel findings={null} partialLoad={state.partialLoad} />
+        )}
       </>
     );
   } else {
@@ -170,7 +181,9 @@ export function App({ createService = createDefaultService }: AppProps): React.J
       <TopBand
         steps={steps}
         onStep={(step) => dispatch({ type: 'stepChosen', step })}
-        {...(onLanding ? { runSample: { onRun: onRunSample, disabled: guided.disabled } } : {})}
+        {...(onLanding
+          ? { runSample: { onRun: onRunSample, disabled: guided.disabled, heat: screen !== 'file_problem' } }
+          : {})}
       />
       <ScreenFrame screen={screen} boundaryKey={onLanding ? 'landing' : 'bridge'}>
         {body}

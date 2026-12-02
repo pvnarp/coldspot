@@ -7,6 +7,7 @@ import { EngineClient, EngineFailureError } from '../client/EngineClient';
 import { ImportClient } from '../client/ImportClient';
 import { WorkbookService } from '../client/WorkbookService';
 import { errorValueFinding } from '../model/findings';
+import { describeImportRejection } from '../model/rejections';
 import { describePartialLoad } from '../model/summary';
 import type { CellModel, SheetModel, WorkbookModel } from '../model/workbook';
 import { CONSOLE_WRITERS } from '../testing/consoleWriters';
@@ -205,18 +206,28 @@ describe('should fix 2 and 4: the partial-load entry in the mounted app', () => 
 
 describe('should fix 3: no pass wording anywhere in the mounted app', () => {
   it('after a clean load, a partial load and a rejection', async () => {
-    const r = rig([THIRD, NEW_PARTIAL]);
+    const r = rig([OLD, NEW_PARTIAL]);
     const { container } = render(<App createService={r.createService} />);
     expect(container.textContent).not.toMatch(PASS_WORDING);
-    drop('third.xlsx');
-    // Task 7.1, Requirement 4.4 and 4.6: third.xlsx has no formula, so it shows the No_Formulas File_Problem
-    // on the Landing, which has no workbook summary. The wait is for that alert; the wording scan is unchanged.
-    await screen.findByRole('alert');
+    drop('old.xlsx');
+    // The first file has a formula, so the scan covers a loaded workbook with its summary and Findings.
+    await screen.findByRole('region', { name: 'Workbook summary' });
+    expect(screen.getByRole('region', { name: 'Findings' })).toBeTruthy();
     expect(container.textContent).not.toMatch(PASS_WORDING);
     drop('new.xlsx');
     await screen.findByRole('status');
     expect(container.textContent).not.toMatch(PASS_WORDING);
     drop('notes.txt');
+    // Wait for this rejection's own text, so the scan cannot read an earlier alert (task 7.1, fix round 1).
+    const rejection = describeImportRejection({ code: 'bad_extension', received: '.txt', accepted: ['.xlsx', '.xlsm'] });
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(rejection));
+    expect(container.textContent).not.toMatch(PASS_WORDING);
+  });
+
+  it('after a file with no formula (the No_Formulas File_Problem on the Landing)', async () => {
+    const r = rig([THIRD]);
+    const { container } = render(<App createService={r.createService} />);
+    drop('third.xlsx');
     await screen.findByRole('alert');
     expect(container.textContent).not.toMatch(PASS_WORDING);
   });

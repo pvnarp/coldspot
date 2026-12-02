@@ -72,11 +72,13 @@ export function useGuidedRun(input: GuidedRunInput): GuidedRun {
       pending.current = null;
       return;
     }
-    if (
-      rulesState.workbookKey === state.current.model &&
-      rulesState.rules.length > 0 &&
-      rulesState.check === null
-    ) {
+    if (rulesState.workbookKey !== state.current.model) return;
+    // The store holds this workbook with no Rules: the run ends here, so a later load starts no Check.
+    if (rulesState.rules.length === 0) {
+      pending.current = null;
+      return;
+    }
+    if (rulesState.check === null) {
       pending.current = null;
       latest.current.rules.start();
     }

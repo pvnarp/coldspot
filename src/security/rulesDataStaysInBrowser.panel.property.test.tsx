@@ -260,8 +260,13 @@ async function runPanelCase(input: PanelCase): Promise<PanelObserved> {
       expect(alert.textContent).toContain('The engine stopped because of an internal fault. Open the file again.');
     }
     // After a failure the Landing has no Rules region (task 7.1), which is the same as an empty panel:
-    // no rule and no text. The no-leak checks on the sinks and the console are unchanged.
+    // no rule and no text. The no-leak checks on the sinks and the console are unchanged. On the clean
+    // path the region must exist, so a vanished Rules region still fails the case.
     const region = screen.queryByRole('region', { name: 'Rules' });
+    if (input.fault === 'none') {
+      if (region === null) throw new Error('the Rules region is missing after a clean Check');
+      return { panelText: region.textContent ?? '', items: itemsOf(region), runs: counter.runs };
+    }
     if (region === null) return { panelText: '', items: [], runs: counter.runs };
     return { panelText: region.textContent ?? '', items: itemsOf(region), runs: counter.runs };
   } finally {

@@ -3,7 +3,7 @@
 // Guided_Run, Requirement 5) in the real App. Limits: jsdom, fake workers and a fake byte reader; no
 // real sample file is fetched and no layout is measured.
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkerHandlers, WorkerLike } from '../client/channel';
 import type { BytesOutcome, BytesSource } from '../client/boundedBytes';
 import { EngineClient } from '../client/EngineClient';
@@ -131,8 +131,24 @@ function drop(name: string, size = 8): void {
   fireEvent.drop(screen.getByTestId('drop-zone'), { dataTransfer: { types: ['Files'], files: [file] } });
 }
 
+// Counts in the whole app, header included (Requirement 16.3 covers the Top_Band's button too).
 function heatButtonsInPage(): number {
-  return screen.getByRole('main').querySelectorAll('[data-heat]').length;
+  return document.querySelectorAll('[data-heat]').length;
+}
+
+// The file input that "Choose another file" clicks: the click is spied on and the target recorded.
+function pickerClickedBy(buttonName: string): HTMLInputElement {
+  const spy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
+  let clicked: unknown;
+  try {
+    fireEvent.click(screen.getByRole('button', { name: buttonName }));
+    expect(spy).toHaveBeenCalledTimes(1);
+    clicked = spy.mock.contexts[0];
+  } finally {
+    spy.mockRestore();
+  }
+  if (!(clicked instanceof HTMLInputElement)) throw new Error('the button clicked no file input');
+  return clicked;
 }
 
 // The problem's own paragraph, without the button label.
@@ -194,15 +210,53 @@ describe('File_Problems on the Landing (task 7.1, Requirement 4)', () => {
 
   it('"Choose another file" opens the picker and its file goes to the open path', async () => {
     const r = rig(WITH_FORMULA);
-    const { container } = render(<App createService={r.createService} />);
+    render(<App createService={r.createService} />);
     drop('notes.txt');
     await screen.findByRole('alert');
-    const inputs = container.querySelectorAll<HTMLInputElement>('input[type="file"]');
-    const picker = inputs[inputs.length - 1];
-    if (picker === undefined) throw new Error('no file input');
+    const picker = pickerClickedBy('Choose another file');
+    expect(picker.hidden).toBe(true);
+    expect(screen.getByTestId('drop-zone').contains(picker)).toBe(false);
     fireEvent.change(picker, { target: { files: [new File(['x'], 'good.xlsx')] } });
     await screen.findByRole('region', { name: 'Workbook summary' });
     expect(r.sources.some((s) => s.kind === 'file' && s.file.name === 'good.xlsx')).toBe(true);
+  });
+
+  it('a workbook with no formulas and with macros keeps the Macros_Warning and the Findings visible', async () => {
+    render(<App createService={rig(NO_FORMULA, { notices: [macrosFinding()] }).createService} />);
+    drop('b.xlsm');
+    const alert = await screen.findByRole('alert');
+    expect(problemText(alert)).toBe(`${NO_FORMULAS_TEXT} ${NO_FORMULAS_FIX}`);
+    // Requirements 4.3 and 4.4, spec 1 criterion 14.1: the notices stay visible under the problem.
+    expect(screen.getByText(`${MACROS_MESSAGE} Results cover the formulas only.`)).toBeTruthy();
+    const findings = screen.getByRole('region', { name: 'Findings' });
+    expect(within(findings).getByTestId('findings-group-outOfScope').textContent).toContain(MACROS_MESSAGE);
+    expect(screen.queryByRole('button', { name: /^2 Say what should hold/ })).toBeNull();
+  });
+
+  it('a no-formula workbook without notices still shows no Macros_Warning', async () => {
+    render(<App createService={rig(NO_FORMULA).createService} />);
+    drop('b.xlsx');
+    await screen.findByRole('alert');
+    expect(screen.queryByText(/Results cover the formulas only/)).toBeNull();
+  });
+
+  it.each([
+    ['a rejection', 'notes.txt', WITH_FORMULA],
+    ['no formulas', 'b.xlsx', NO_FORMULA],
+  ])('%s: the one Heat_Button of the whole app is the problem\'s "Choose another file"', async (_name, file, model) => {
+    render(<App createService={rig(model).createService} />);
+    drop(file);
+    const alert = await screen.findByRole('alert');
+    expect(heatButtonsInPage()).toBe(1);
+    expect(within(alert).getByRole('button', { name: 'Choose another file' }).getAttribute('data-heat')).toBe('true');
+    const sample = screen.getByRole('button', { name: 'Run the sample' });
+    expect(sample.hasAttribute('data-heat')).toBe(false);
+  });
+
+  it('the Run_Sample_Button is the one Heat_Button again on the clean Landing', () => {
+    render(<App createService={rig(WITH_FORMULA).createService} />);
+    expect(heatButtonsInPage()).toBe(1);
+    expect(screen.getByRole('button', { name: 'Run the sample' }).getAttribute('data-heat')).toBe('true');
   });
 
   it('a workbook with macros loads, shows the Macros_Warning and no alert', async () => {

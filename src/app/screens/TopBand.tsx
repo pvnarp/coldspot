@@ -9,7 +9,8 @@ import { StepTrack } from './StepTrack';
 export interface TopBandProps {
   steps: StepInfo[];
   onStep(step: StepNumber): void;
-  runSample?: { onRun(): void; disabled: boolean };
+  /** `heat` false makes it a plain button, when the Screen's one Heat_Button is elsewhere (Requirement 16.3). */
+  runSample?: { onRun(): void; disabled: boolean; heat?: boolean };
 }
 
 export function TopBand({ steps, onStep, runSample }: TopBandProps): React.JSX.Element {
@@ -20,7 +21,11 @@ export function TopBand({ steps, onStep, runSample }: TopBandProps): React.JSX.E
         <span className="top-band-name">Coldspot</span>
       </div>
       <StepTrack steps={steps} onStep={onStep} />
-      {runSample === undefined ? null : (
+      {runSample === undefined ? null : runSample.heat === false ? (
+        <button type="button" className="run-sample-plain" onClick={runSample.onRun} disabled={runSample.disabled}>
+          Run the sample
+        </button>
+      ) : (
         <HeatButton label="Run the sample" onClick={runSample.onRun} disabled={runSample.disabled} />
       )}
     </header>
