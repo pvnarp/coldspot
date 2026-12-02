@@ -72,7 +72,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 11.4, 11.15**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: `arbRule` and `arbSheetFunction` from spec 2 with `money` drawn from true, false and absent on `offsettingPair` and `totals` rules only (the other kinds get no `money` key), and random Probe_Budgets, run through spec 2's `FakeScenarioPort`. Oracle: the result of the same Check with the flag stripped. Asserts equal statuses, Scenarios_Tried, Breaking_Inputs and Observed values. Extends spec 2 Property 5.
 
-- [ ] 2. Checkpoint - Money flag
+- [x] 2. Checkpoint - Money flag
   - Run `docker compose run --rm dev npm run typecheck`, `lint`, `test`, `build` and `test:e2e`. State that spec 2 tasks 1.2, 19.1 and 20.4 are ticked in `.kiro/specs/rules-check/tasks.md`, and that no other spec 2 test was changed.
   - Ensure all tests pass, ask the user if questions arise.
 
@@ -96,7 +96,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 16.5, 16.16**
     - Property-based test: Kiro runs property-based tests only in the IDE. This is an exhaustive check over the finite list of text and background token pairs, with no generator. The test reads `tokens.css`, resolves each `var(--name)`, and computes the WCAG contrast ratio with a function written in the test: at least 4.5 to 1 for body and chip text, at least 3 to 1 for large text, control boundaries and the focus ring (Requirement 16, criterion 6). It checks token values only, not painted colour.
 
-- [ ] 4. Navigation state and Step_Track (`src/app/guided`, pure)
+- [x] 4. Navigation state and Step_Track (`src/app/guided`, pure)
   - [x] 4.1 Implement `NavState`, `navReducer` and `screenFor` (`src/app/guided/navState.ts`, `src/app/guided/screenTypes.ts`)
     - Create `screenTypes.ts` with `Screen` (the ten Screen names), `Problem` and `Verdict`. Create `navState.ts` with `View`, `NavState`, `NavEvent`, `FixDraft`, `INITIAL_NAV`, `navReducer` and `screenFor` as the design's "NavState and Screen" gives them, with `screenFor` testing the ten rows of "Three inputs, one Screen" in order, first match wins. A recheck that is loading stays on the Results_View. The "no Formula_Cell" test sums `summary.sheets[].formulaCellCount`. `checkEnded` sets the view to the Overview and `seenCheckEnd`, and a second dispatch for the same id changes nothing. `stepChosen` touches `view` only. No React import, and types only from `src/client` and `src/rules/state`.
     - Nothing is mounted yet. `App` is unchanged.
@@ -125,7 +125,7 @@ Conventions that apply to every task:
     - **Validates: Requirements 1.3, 1.4, 1.5, 1.6, 8.7**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: as Property 8. Oracle: the Step_Track table rewritten in the test, and a deep-equal of `WorkbookState` and `RulesState` before and after a `stepChosen` event. Asserts exactly one current Step, equal to the Step of `screenFor`.
 
-- [ ] 5. Page frame and shared parts (`src/app/parts`, `src/app/screens`)
+- [x] 5. Page frame and shared parts (`src/app/parts`, `src/app/screens`)
   - [x] 5.1 Build the shared parts and the Toast
     - Create in `src/app/parts/`: `HeatButton` (marked `data-heat`, no logic), `TintedCard` (a `section` with class `tint-{tint}`), `Disclosure` (a native button with `aria-expanded` and `aria-controls`, starts collapsed), `VerdictChip` (text label plus one inline SVG shape per verdict: cross in a diamond, tick in a circle, slash in a square, bar in a triangle, empty circle), `GhostMarker` (inline SVG with `role="img"` and an `aria-label`). Create `src/app/screens/Toast.tsx` with `TOAST_TEXT`, `ToastText`, `TOAST_MS` (6000), `ToastState`, `role="status"`, one message at a time, and a timer effect keyed on the toast id.
     - Nothing is mounted in `App` yet.
@@ -219,13 +219,14 @@ Conventions that apply to every task:
     - Property-based test: Kiro runs property-based tests only in the IDE. Add `FakeStorage` to `src/testing/` (records writes to `localStorage`, `sessionStorage`, IndexedDB, `document.cookie`, `history.pushState`, `history.replaceState` and the location hash). Generator: `arbEventSequence` over `useRules` calls and `navReducer` events, run in a test host component with the fakes installed on `window`. Oracle: every fake recorded zero calls, and a fresh mount starts on the Landing with no workbook and no Rule.
 
 - [ ] 10. Step 2: Fix_Screen
-  - [ ] 10.1 Implement the Fix_Hints (`src/rules/view/fixHints.ts`)
+  - [x] 10.1 Implement the Fix_Hints (`src/rules/view/fixHints.ts`)
     - Create `hintsFor(issues: BindingIssue[], names)` returning one `FixHint` (`slotId`, `hint`, `fix`) per issue in the order of `BINDING_REASON_ORDER`, from a total, distinct table over `BindingReasonCode` with the four fixed sentence pairs of Requirement 7, criteria 4 to 7 and one fixed pair for each other reason of criterion 3. The hint names the sheet, cell or text as typed; no hint holds a reason code or the words "binding", "Probe_Range" or "Scenario_Rejection"; no Suggested_Fix names a cell. A code outside the union gives "This rule needs a fix." and "Check each cell and number of the rule." and one `safeLog` record with the category `fix_hint_missing`. No DOM or React.
     - Unit tests: one case per reason code; the four exact sentence pairs; order; the guard path.
+    - PR #87 fix round 1: the guard record is `logFixHintMissing` in `src/log/safeLog.ts` (one fixed record, `{ category: 'fix_hint_missing', code: 'rules_exception' }`, because `FAULT_CATEGORIES` and `LOG_CODES` are pinned by their own tests). `hintsForLogged` in `src/app/fixHintsLogged.ts` wires it, once per call, and tests read the console record. A reason that is an inherited name such as `toString` takes the same guard path. Task 10.3 calls `hintsForLogged`, not `hintsFor`.
     - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.12_
     - _Properties implemented: 16 (tested in task 10.2)_
 
-  - [ ] 10.2 Write property test for the Fix_Hints
+  - [x] 10.2 Write property test for the Fix_Hints
     - **Property 16: Every binding problem gets one fixed hint and fix**
     - **Validates: Requirements 7.1, 7.2, 7.3, 7.8, 7.10, 7.13**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: every `BindingReasonCode` with random sheet names, addresses and text, and issue lists of 0 to 6 entries. Oracle: a table written in the test for the four fixed sentences, set checks for totality and distinctness over `BINDING_REASON_ORDER`, and a check that the hints of a draft with some problems fixed are the old list minus the fixed ones.
@@ -247,45 +248,45 @@ Conventions that apply to every task:
     - _Requirements: 6.13, 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8, 5.3, 5.4, 16.9_
 
 - [ ] 13. Step 3: Overview, Workbook_Map and the ghost
-  - [ ] 13.1 Implement the Testable_Count (`src/rules/view/testableCount.ts`)
+  - [x] 13.1 Implement the Testable_Count (`src/rules/view/testableCount.ts`)
     - Create `Pair`, `SheetCount`, `TestableCount` and `testableCount(model, findings)` as the design's "Testable_Count" states: `n` counts cells with `kind === 'formula'` (an array formula once, as its anchor), hidden sheets included in model order, `t = n` minus the formula cells with at least one `cannotTest` Finding by sheet and address, other Finding kinds do not lower `t`, and `total` is the sum over sheets. Read the `CellRef` fields and the key helper in `src/rules/cellIndex.ts` first and key cells the same way (design open question 2 of part 3). No DOM or React.
     - Unit tests: a model with constants, a marked formula, a formula with two marks, an array formula and a hidden sheet; a sheet name that differs only in case; an error-value Finding does not lower `t`.
     - _Requirements: 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8_
     - _Properties implemented: 6 (task 13.2), 7 (task 13.3)_
 
-  - [ ] 13.2 Write property test for the Testable_Count sums
+  - [x] 13.2 Write property test for the Testable_Count sums
     - **Property 6: Testable_Count adds up and matches a separate count**
     - **Validates: Requirements 9.1, 9.2, 9.3, 9.4, 9.6, 9.7, 9.12, 9.13**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: models with constants, formulas, empties, array ranges, hidden sheets and sheet names that differ only in case, with Findings of every kind on random cells (including cells with several marks). Oracle: a counter written in the test with its own sheet-and-address string key.
 
-  - [ ] 13.3 Write property test that marks only lower the count
+  - [x] 13.3 Write property test that marks only lower the count
     - **Property 7: Marks only lower the testable number**
     - **Validates: Requirements 9.2, 9.3, 9.5**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: as Property 6 plus one extra Finding. Oracle: the two counts before and after. A cannot-test Finding on a Formula_Cell leaves `n` unchanged and does not raise `t`; a Finding of any other kind changes neither.
 
-  - [ ] 13.4 Implement the Why_Line and the result groups (`src/rules/view/whyLine.ts`, `src/rules/view/resultGroups.ts`)
+  - [x] 13.4 Implement the Why_Line and the result groups (`src/rules/view/whyLine.ts`, `src/rules/view/resultGroups.ts`)
     - Create `whyLine(rule, result, binding, fmt)` with one fixed template per kind (Requirement 13, criterion 2), figures written through the `show` rule of task 1.6 with `isMoney(rule.spec)`, and the refund names "pay before the refund" and "pay after the refund and rebooking" from one constant pair for every `offsettingPair` rule. Create `resultGroups(entries)` returning `ResultGroupView[]` in the order Broken, Holds, Can't test, Needs a fix (Not_Run), each rule in exactly one group, empty groups left out, and the Findings list read only. Both are placed here because the Overview's rule rows and summary line need them first; the Results_View reuses them. No DOM or React.
     - Unit tests: one Why_Line per kind and the not-calculable Totals form; the refund names; no text holds "should pay"; group order, counts and empty groups left out; a "not checked yet" rule is in no group.
     - _Requirements: 10.2, 10.5, 11.10, 11.11, 12.2, 13.2_
     - _Properties implemented: 17 (tested in task 13.5)_
 
-  - [ ] 13.5 Write property test for the result groups
+  - [x] 13.5 Write property test for the result groups
     - **Property 17: Each rule is in exactly one result group**
     - **Validates: Requirements 12.2, 12.15, 12.16**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: `arbRuleEntries` with results of any status or none, and a deep-frozen Findings list. Oracle: a bucket count written in the test, the group order, the counts summing to the number of rules with a status, and a deep-equal of the frozen Findings.
 
-  - [ ] 13.6 Implement the map model (`src/rules/view/mapTiles.ts`)
+  - [x] 13.6 Implement the map model (`src/rules/view/mapTiles.ts`)
     - Create `TileClass`, `TILE_LIMIT` (2500), `MapTileView`, `MapSheet`, `MapView` and `mapView(model, findings, entries, count)` as the design's "Workbook map model" states: positions shifted to the used range, no tile for an empty cell, the class by first match (broken, input, cannotTest, testable, typed) with bindings from `validateBinding(spec, buildCellIndex(model))`, `cells` mode up to `TILE_LIMIT` and `blocks` mode above it as a grid of at most 50 by 50 blocks, each block `blockRows` rows by `blockCols` columns with `blockRows = ceil(rows / min(rows, 50))` and `blockCols = ceil(cols / min(cols, 50))`, the block holding a broken cell marked and named by its `range`, the per-sheet `summary` "{sheet}: {n} formula cells, {t} can be tested, {r} cells used by rules", and `broken` in Rule order. No DOM or React.
     - Unit tests: a small sheet with one cell of each class; an unresolved binding contributes no input and no broken cell; a hidden sheet; a large sparse sheet in blocks mode with the broken block named.
     - _Requirements: 10.6, 10.7, 10.9, 10.10, 10.12, 10.13, 10.14_
     - _Properties implemented: 12 (task 13.7), 13 (task 13.8)_
 
-  - [ ] 13.7 Write property test for map tiles and the ghost
+  - [x] 13.7 Write property test for map tiles and the ghost
     - **Property 12: Every non-empty cell has one tile with one class, and the ghost marks the broken cells**
     - **Validates: Requirements 10.7, 10.9, 10.10, 10.18, 10.19**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: models of up to 2,500 cells with constants, formulas, empties and array ranges, rules of all four kinds whose bindings resolve or do not, and results of every status. Oracle: a classifier written in the test as a function of one cell and the sets of marked, input and broken cells, and per-class counts made separately. Shrinks to the smallest sheet.
 
-  - [ ] 13.8 Write property test for blocks mode
+  - [x] 13.8 Write property test for blocks mode
     - **Property 13: A large sheet is drawn as blocks that still hold the broken cell**
     - **Validates: Requirements 10.13**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: sparse models with a few cells far apart (used ranges from 2,501 to 200,000 cells) and a Broken rule on a random cell. Oracle: the block of a cell recomputed in the test from `blockRows` and `blockCols` of the grid capped at 50 by 50 blocks, and the class rule of Property 12 applied over the block. Fixed cases, beside the generated ones: a populated 1 by 10,000 sheet (`blockRows` 1, `blockCols` 200, 50 blocks) and a populated 10,000 by 1 sheet (`blockRows` 200, `blockCols` 1, 50 blocks), each with a Broken cell in the first, a middle and the last position, asserting at most 2,500 blocks, the ghost on the broken block and the cell still listed in `broken`. Asserts at most 2,500 blocks, each non-empty cell in one block, the ghost on the broken block, its `range` text, and the cell still listed in `broken`. Runs on the model only.
@@ -304,15 +305,15 @@ Conventions that apply to every task:
   - [ ] 13.11 Style the heat button and ghost markers (`src/app/styles/screens.css`)
     - Added after PR #85 (Codex finding 2): `HeatButton` and `GhostMarker` (task 5.1) emit the classes `heat-button`, `ghost-tile` and `ghost-inline`, and no stylesheet has a rule for any of them, so the heat button looks like an ordinary button and a ghost with no size rule draws at the browser default of 320 by 320. Serves Requirement 16, criterion 3 (the Heat_Button is the one strongest-coloured button), Requirement 10, criterion 10 (the Ghost_Marker on the Map_Tile) and Requirement 13, criterion 1 (the Ghost_Marker beside the Cell_Label), with criteria 16.1, 16.5, 16.6 and 16.11 for tokens, contrast, focus ring and no `style` attribute. Design: "Shared pieces (`parts/`)", the `HeatButton` and `GhostMarker` rows, and "Workbook map", the Drawing paragraph (`CELL = 14`).
     - Write the three rules in `screens.css`, with every colour and size as a `var(--...)` Design_Token and no `style` attribute or literal colour. `.heat-button` takes its background from `--color-heat` and its text from `--color-on-heat`, which `tokens.css` already holds. `.ghost-tile` and `.ghost-inline` each set an explicit `width` and `height`.
-    - `design.md` gives no size for either ghost class and no pixel size for the tile. The sizes come from the owner's approved mock. IF the owner has not supplied them, THEN stop and report, and do not invent a size. Add any new size as a token in `tokens.css`.
+    - The sizes come from the owner's approved mock and are in `design.md` ("Shared pieces" and "Workbook map model", the Drawing paragraph). `tokens.css` does not define any of the six yet, so this task creates the six definitions in `tokens.css` before any rule uses them: `--ghost-tile-width` 20px, `--ghost-tile-height` 18px, `--ghost-tile-radius` 4px, `--ghost-tile-icon-size` 12px, `--ghost-inline-size` 14px and `--ghost-inline-gap` 6px. The Crew run for this task must use these tokens in `screens.css` as `var(--...)` and must not write the pixel values as literals in a rule or a component. `.ghost-tile` is the map marker, 20px wide by 18px tall with a 4px border-radius, and the ghost icon inside it is 12px by 12px. `.ghost-inline` is the ghost icon inside a sheet cell, 14px by 14px, with a 6px gap to the value. Any size beyond these is not invented: stop and report.
     - Acceptance check for `.heat-button`: a CSS scan test (`node:fs`, in `src/app/styles/`) finds a `.heat-button` rule whose `background` is `var(--color-heat)` and whose `color` is `var(--color-on-heat)`, and the pair `--color-on-heat` on `--color-heat` is in the list of the token contrast test (task 3.3) and meets 4.5 to 1.
-    - Acceptance check for `.ghost-tile`: the scan finds a `.ghost-tile` rule with both `width` and `height` set to a `var(--...)` token that `tokens.css` defines, and the two are equal.
-    - Acceptance check for `.ghost-inline`: the scan finds a `.ghost-inline` rule with both `width` and `height` set to a `var(--...)` token that `tokens.css` defines, the two are equal, and the size is smaller than the `.ghost-tile` size.
+    - Acceptance check for `.ghost-tile`: the scan finds a `.ghost-tile` rule with `width` set to `var(--ghost-tile-width)`, `height` set to `var(--ghost-tile-height)` and `border-radius` set to `var(--ghost-tile-radius)`, and finds the ghost icon inside it with `width` and `height` both set to `var(--ghost-tile-icon-size)`. `tokens.css` (where this task creates them) defines the four tokens as 20px, 18px, 4px and 12px.
+    - Acceptance check for `.ghost-inline`: the scan finds a `.ghost-inline` rule with `width` and `height` both set to `var(--ghost-inline-size)`, and a gap to the value of `var(--ghost-inline-gap)` (a margin or a flex or grid `gap`). `tokens.css` (where this task creates them) defines the two tokens as 14px and 6px, so the icon is 14px by 14px with a 6px gap and is smaller than the tile marker in width.
     - The scan checks the text of the stylesheet. It does not measure a painted box. The painted size is checked by eye against the approved mock, and a browser measure may be added to the screen size tests of task 24.2.
     - _Requirements: 16.3, 10.10, 13.1, 16.1, 16.5, 16.6, 16.11_
 
 - [ ] 14. Step 3: Results_View, Recheck_Row and Sheet notes
-  - [ ] 14.1 Add the carry-over event (`src/rules/state/rulesState.ts`, `src/app/useRules.ts`)
+  - [x] 14.1 Add the carry-over event (`src/rules/state/rulesState.ts`, `src/app/useRules.ts`)
     - Add `{ type: 'rulesCarried'; key: object; specs: readonly RuleSpec[] }` to `RulesEvent`. It applies only when `state.workbookKey === key` and no Check runs, and replaces `rules` with one fresh entry per spec in the given order, with new ids from `nextRuleId`, revision 0 and no result. Add `carryTo(model, specs)` to `useRules` as a thin dispatch; it starts no Check. This is the one new event in spec 2's reducer that the design allows (Requirement 12, criterion 8).
     - Unit tests: new `rulesCarried` cases (order kept, bundled and added specs alike, new ids, ignored for another key or while a Check runs, a late `ruleChecked` of an old Check cannot land on a carried rule). The existing `rulesReducer` tests, the spec 2 Property 29 test and `useRules.test.tsx` stay and pass unchanged.
     - _Requirements: 12.8_
@@ -328,41 +329,43 @@ Conventions that apply to every task:
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 16. Step 3: Finding_Detail
-  - [ ] 16.1 Implement Off_By (`src/rules/view/offBy.ts`)
+  - [x] 16.1 Implement Off_By (`src/rules/view/offBy.ts`)
     - Create `offBy(rule, result)` from the full-precision values: the absolute difference from the Reference for an Unchanged_Rule, the output at the from value minus the actual value for a Breaking_Pair, the distance to the nearest broken bound for a Bounds_Rule, the absolute difference between the Total_Cell and the sum of the Row_Cells for a Totals_Rule, and none when a value is not a number or the expected value is "a number" or "not calculable". No DOM or React.
     - Unit tests: one case per kind, each no-Off_By case, the planted pair (8,999.88 before display) and the hero difference of 10,052.888559 and 6,701.925706.
     - _Requirements: 13.4_
     - _Properties implemented: 15 (tested in task 16.2)_
 
-  - [ ] 16.2 Write property test for Off_By
+  - [x] 16.2 Write property test for Off_By
     - **Property 15: Off_By equals an independent computation**
     - **Validates: Requirements 13.4, 13.19**
     - Property-based test: Kiro runs property-based tests only in the IDE. Add `arbBrokenResult` to `src/testing/`. Generator: Broken results of each kind with doubles near each other and far apart, and non-numeric results. Oracle: four short reference functions written in the test. Asserts the value is at least 0 and equal to the reference, and absent for non-numeric results.
 
-  - [ ] 16.3 Implement Copy_Text (`src/rules/view/copyText.ts`)
+  - [x] 16.3 Implement Copy_Text (`src/rules/view/copyText.ts`)
     - Create `CopyLine`, `CopyValue`, `copyText(blocks)` and `parseCopyText(text)`: one block per scenario in Rule_Cell_Order, one line "{Cell_Label} = {value}" per cell, numbers as `String(n)` with no grouping and no "$", text in double quotes with inner quotes doubled, booleans as TRUE or FALSE, a Breaking_Pair as two blocks separated by one empty line, and `null` from the parser on malformed text. Use `cellLabel` and `parseCellLabel`. Confirm against `BrokenDetail.inputs` that Breaking_Inputs hold constants only, and report it. No DOM or React, and no clipboard call.
     - Unit tests: one block, a Breaking_Pair, quotes, a newline in text, booleans, a sheet name that needs quoting, malformed input gives `null`.
     - _Requirements: 13.7, 13.8_
     - _Properties implemented: 14 (tested in task 16.4)_
 
-  - [ ] 16.4 Write property test for the Copy_Text round trip
+  - [x] 16.4 Write property test for the Copy_Text round trip
     - **Property 14: Copy_Text round trip**
     - **Validates: Requirements 13.7, 13.8**
     - Property-based test: Kiro runs property-based tests only in the IDE. Add `arbBreakingInput` to `src/testing/`. Generator: one or two blocks over `arbCell` with sheet names of spec 2's Cell_Label property and `arbCopyValue` (numbers, text with double quotes, newlines and non-ASCII characters, booleans). Oracle: `parseCopyText(copyText(x))` equals `x`, printing again gives the same text, and a line-by-line check against the format of criterion 7. Shrinks to the shortest text.
 
   - [ ] 16.5 Implement the detail view (`src/rules/view/detailView.ts`)
+    - Reopened after the PR #87 Codex review (fix round 1). Done: Resort load values are unwrapped to text, a nonzero Off_By that reads as zero switches expected, actual and Off_By to Precise_Text (`src/rules/view/precision.ts`, shared with the Why_Line). Not done: for a Bounds or Totals result the before side holds no value for the Watched_Cell (Requirement 13, criterion 5), because the Breaking_Input builder inputs carry no load-scenario output. Task 16.7 carries the rest: it passes the output of the load scenario into `detailView` as a new optional argument, fills `compare.before.watched` for Bounds and Totals, and replaces the one assertion in `detailView.test.ts` that pins `before.watched` to null for a Bounds result in the same change. Tick this task again when 16.7 has done that.
     - Create `detailView(rule, result, binding, fmt)` returning `DetailView`: the heading, "Broken at {Cell_Label}", the Why_Line, the labels "Expected" and "Actual" (or the two refund names for an `offsettingPair` rule), the expected, actual and Off_By figures through the `show` rule with `isMoney(rule.spec)`, written with `preciseText(n, money)` when two differing figures would read the same (Requirement 11, criterion 8), the Compare_Row sides of Requirement 13, criterion 5, the Breaking_Input lines and Not_Narrowed_Note from `buildRuleView`, `NOT_PROOF_SENTENCE`, the Tried_Strip lines with every Probe_Range number as `preciseText(n)` with no "$", and the Copy_Text blocks. No DOM or React.
     - Unit tests: a flagged offsetting result (refund labels, Money_Numbers, Compare_Row before side with the Base_Cell at X and the other two at 0); a Breaking_Pair Compare_Row; a Bounds and a Totals result; a tie that switches to Precise_Text with and without "$"; a Probe_Range step of 0.001 reads 0.001; the Tried_Strip "scenario" singular for 1.
     - _Requirements: 11.2, 11.8, 11.9, 11.10, 13.1, 13.2, 13.3, 13.5, 13.13_
     - _Properties implemented: 4 (tested in task 16.6)_
 
-  - [ ] 16.6 Write property test for Precise_Text
+  - [x] 16.6 Write property test for Precise_Text
     - **Property 4: Precise_Text tells apart what two decimals cannot**
     - **Validates: Requirements 11.8, 11.9**
     - Property-based test: Kiro runs property-based tests only in the IDE. Generator: pairs of doubles within one cent of each other, exact ties at the third decimal, and steps such as 0.001 and 0.0001. Oracle: `Number` of the text with commas and "$" removed equals the number, two distinct numbers give distinct texts, `detailView` of a flagged rule whose expected and actual Money_Numbers collide writes the expected, actual and Off_By figures with `preciseText(n, true)`, and every Probe_Range number is `preciseText(n)` with no "$". Shrinks to the closest pair.
 
   - [ ] 16.7 Build the Finding_Detail and the clipboard, and mount them
     - Create `src/app/clipboard/copyText.ts` with `writeClipboard(text): Promise<boolean>`, the only module that names `navigator.clipboard`, which returns false when the API is missing or the write rejects and never logs the rejection. Create `src/app/parts/CompareRow.tsx` (two `dl` blocks), `TriedStrip.tsx` (a `Disclosure` "What was tried"), `CopyBlock.tsx` (a read-only `textarea` with its text selected on mount, shown only on fallback) and `src/app/screens/FindingDetail.tsx`, which prints the `DetailView` in the order of Requirement 13, criterion 1, keeps the not-a-proof sentence visible while the Tried_Strip is collapsed, writes the Breaking_Input with a class that sets `white-space: pre-wrap`, moves focus to its heading on mount, and offers the `HeatButton` "Copy the breaking input" and the button "Back to findings". Toasts: `copied` on success, `copyFailed` and the `CopyBlock` on failure. In `App`, wire "See the details", the map tile, "See why it breaks" and "Back to findings", and take the Finding_Detail out of the bridge.
+    - Carries the rest of 16.5 (PR #87 Codex finding 3): obtain the load-scenario output of the Watched_Cell for a Bounds or Totals result, give it to `detailView`, and show it on the before side. The existing assertion `expect(v.compare.before.watched).toBeNull()` in the Bounds case of `detailView.test.ts` then no longer holds and is changed by that task, with the reason in the pull request.
     - Old tests: the `RuleResultView.test.tsx` cases for the Breaking_Input and the notes beside it are re-covered here; any App-level case that fails follows the rule of task 6.4.
     - Unit tests: the order of parts; the sentence visible with the strip collapsed; focus on the heading, and back to the Results_View; with a fake clipboard, success shows `copied`, a rejection and a missing API each show `copyFailed` and the `CopyBlock` with its text selected; the clipboard is written only on the press and only by `writeClipboard`; a rule changed or removed while its detail is open shows the Results_View; at most one `data-heat` button.
     - _Requirements: 13.1, 13.6, 13.9, 13.10, 13.11, 13.12, 13.13, 13.14, 13.15, 13.16, 17.7, 16.3_

@@ -39,6 +39,9 @@ export type RulesEvent =
   | { type: 'ruleChanged'; id: RuleId; spec: RuleSpec }
   | { type: 'ruleRemoved'; id: RuleId }
   | { type: 'checkStarted' }
+  // The Recheck_Row's carry-over (guided-check-ui Requirement 12, criterion 8): the exception to
+  // criterion 3.4 of spec 2, which discards the rules of a replaced workbook.
+  | { type: 'rulesCarried'; key: object; specs: readonly RuleSpec[] }
   | CheckEvent;
 
 export const initialRulesState: RulesState = {
@@ -150,6 +153,16 @@ export function rulesReducer(state: RulesState, event: RulesEvent): RulesState {
         },
         nextCheckId: state.nextCheckId + 1,
       };
+    }
+    case 'rulesCarried': {
+      // Only for the workbook the store holds, and never during a Check. Fresh ids mean no late
+      // report of an old Check can land on a carried rule.
+      if (state.workbookKey === null || state.workbookKey !== event.key || state.check !== null) return state;
+      const rules: RuleEntry[] = event.specs.map((spec, i) => ({
+        rule: { id: state.nextRuleId + i, revision: 0, spec },
+        result: null,
+      }));
+      return { ...state, rules, nextRuleId: state.nextRuleId + rules.length };
     }
     case 'ruleStarted': {
       const check = state.check;
