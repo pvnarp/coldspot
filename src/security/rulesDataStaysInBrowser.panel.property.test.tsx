@@ -192,20 +192,23 @@ function serviceFor(input: PanelCase, counter: { runs: number }): () => Workbook
     });
 }
 
-// The New rule form: each added rule shows its own editor with the same field labels.
-function type(label: string, value: string): void {
-  fireEvent.change(within(screen.getByRole('form', { name: 'New rule' })).getByLabelText(label), { target: { value } });
-}
-
-function addDirectionRule(inputSheet: string, watchedSheet: string): void {
-  type('Input cell sheet', inputSheet);
-  type('Input cell cell', 'A1');
-  type('Input cell probe min', '0');
-  type('Input cell probe max', '3');
-  type('Input cell probe resolution', '1');
-  type('Watched cell sheet', watchedSheet);
-  type('Watched cell cell', 'B1');
-  fireEvent.click(within(screen.getByRole('form', { name: 'New rule' })).getByRole('button', { name: 'Add rule' }));
+// Task 9.4 (Requirements 6.2, 6.9, 6.10): rules are typed into the Say_Screen card "Never goes down"
+// instead of the retired New rule form. The workbook has one sheet, so there is no sheet choice and the
+// marker-bearing "missing" rule is made by typing a marker-bearing text that is no cell address into
+// the Input cell. Spec 2 reads it as an invalid address, so the rule shows Not run after the Check
+// (until task 10.3 the page keeps such a rule, as the old editor did). The marker still goes into
+// typed rule text, and every no-leak check on the sinks and the console is unchanged.
+function addDirectionRule(inputCell: string): void {
+  const card = within(screen.getByRole('group', { name: 'Never goes down' }));
+  const typeIn = (label: string, value: string): void => {
+    fireEvent.change(card.getByLabelText(label), { target: { value } });
+  };
+  typeIn('Input cell', inputCell);
+  typeIn(`Try values for ${inputCell} smallest`, '0');
+  typeIn(`Try values for ${inputCell} largest`, '3');
+  typeIn(`Try values for ${inputCell} step`, '1');
+  typeIn('Watched cell', 'B1');
+  fireEvent.click(card.getByRole('button', { name: 'Add rule' }));
 }
 
 // One rule's list item in the panel: its result view's sentence, status label and whole text.
@@ -243,8 +246,8 @@ async function runPanelCase(input: PanelCase): Promise<PanelObserved> {
     render(<App createService={serviceFor(input, counter)} />);
     fireEvent.drop(screen.getByTestId('drop-zone'), { dataTransfer: { files: [new File(['x'], `${markerOf(input.tag)}.xlsx`)] } });
     await screen.findByRole('region', { name: 'Workbook summary' });
-    addDirectionRule(sheet, sheet);
-    addDirectionRule(`${sheet}_missing`, sheet);
+    addDirectionRule('A1');
+    addDirectionRule(`${sheet}_missing`);
     fireEvent.click(screen.getByRole('button', { name: 'Check rules' }));
     if (input.fault === 'none') {
       // The Check has ended when the button is back and no rule shows as not checked yet.

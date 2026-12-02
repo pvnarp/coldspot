@@ -100,15 +100,16 @@ describe('finding 1: a rejected file then a partial retry keeps the rule draft m
     render(<App createService={rig(GOOD, ALL_FAIL).createService} />);
     drop('good.xlsx');
     await screen.findByRole('region', { name: 'Workbook summary' });
-    const form = screen.getByRole('form', { name: 'New rule' });
-    fireEvent.change(within(form).getByLabelText('Watched cell cell'), { target: { value: 'Sheet1!B1' } });
+    // Task 9.4 (Requirements 6.2, 6.14): the draft is the text of the Say_Screen card Never goes down, which the retired New rule form held. The rejection and the kept text are unchanged.
+    const form = screen.getByRole("group", { name: "Never goes down" });
+    fireEvent.change(within(form).getByLabelText("Watched cell"), { target: { value: 'Sheet1!B1' } });
     drop('notes.txt');
     await waitFor(() => expect(document.title).toBe('Coldspot: File problem'));
     drop('new.xlsx');
     await waitFor(() => expect(screen.getByTestId('partial-load-entry').textContent).toContain(PARTIAL_TEXT));
-    const again = screen.getByRole('form', { name: 'New rule' });
+    const again = screen.getByRole("group", { name: "Never goes down" });
     expect(again).toBe(form);
-    expect((within(again).getByLabelText('Watched cell cell') as HTMLInputElement).value).toBe('Sheet1!B1');
+    expect((within(again).getByLabelText("Watched cell") as HTMLInputElement).value).toBe('Sheet1!B1');
   });
 });
 
