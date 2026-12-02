@@ -5,7 +5,7 @@
 
 # Coldspot
 
-Coldspot tests a spreadsheet's formulas against rules you set in plain words. It runs the sheet's own formulas over generated inputs, up to 2,000 per rule by default, and shows the smallest breaking input it found, on the cell that breaks. Coldspot tests a sheet. It does not prove a sheet correct.
+Coldspot tests a spreadsheet's formulas against rules you set in plain words. It runs the sheet's own formulas over generated inputs, up to 2,000 probes per rule by default. When a rule breaks, shrinking finds the smallest breaking input among the ones it tried, and Coldspot shows it on the cell that breaks. Coldspot tests a sheet. It does not prove a sheet correct.
 
 <p align="center">
   <a href="https://kiro.dev"><img alt="Built with Kiro" src="https://img.shields.io/badge/Built_with-Kiro-7B3FE4?style=for-the-badge"></a>
@@ -37,7 +37,7 @@ Your own .xlsx file works the same way. The workbook stays in your browser: the 
 
 ## The problem
 
-AI can build a working spreadsheet in seconds. Nobody checks the formulas it wrote, and a sheet that looks right can still pay the wrong amount when the numbers move in a way nobody tried.
+AI can build a working spreadsheet in seconds. A sheet that looks right can still pay the wrong amount when the numbers move in a way nobody tried.
 
 Here is the case Coldspot was built around. An AI assistant built a commission tracker from a public sales commission plan. A rep books $10,000,000 of sales in month 1, refunds $5,000,000 in month 2 and books the same $5,000,000 again in month 3. Net sales are unchanged, so the pay should not change. The sheet pays $6,701.93 before the refund and $10,052.89 after it is rebooked.
 
@@ -53,7 +53,7 @@ Coldspot finds that with one rule: "pay stays the same when a refund is offset b
    - **Direction:** an output moves the right way, for example more sales never means less pay.
    - **Bounds:** an output stays between two values.
    - **Totals:** a total equals the sum of its parts.
-3. **See what breaks.** Coldspot generates inputs, runs the formulas for each one and shrinks any break it finds down to the smallest input that still breaks the rule. A broken rule shows as a ghost: a marker on a map of the workbook and on the name of the broken cell. The ghost is not drawn over the spreadsheet grid.
+3. **See what breaks.** Coldspot generates inputs, runs the formulas for each one and shrinks any break it finds. Shrinking finds the smallest breaking input among the ones it tried. A broken rule shows as a ghost: a marker on a map of the workbook and on the name of the broken cell. The ghost is not drawn over the spreadsheet grid.
 
 A rule that holds means Coldspot found no break in the scenarios it tried. Inputs outside those scenarios were not tried. The verdict comes from calculating the sheet, not from a language model.
 
@@ -72,7 +72,7 @@ Every feature started as a Kiro spec with numbered requirements and correctness 
 | Specs | Three specs: workbook import and formula runner, the rules check, and the guided check screens. 56 requirements and 94 correctness properties in all. | [`.kiro/specs/`](.kiro/specs) |
 | Property-based tests | Each correctness property has a fast-check test that names it. 78 property test files. | `src/**/*.property.test.*` |
 | Steering | Seven files that keep every session on the same product, stack, structure, engine, testing, TypeScript and submission rules. | [`.kiro/steering/`](.kiro/steering) |
-| Hooks | Four hooks: a host shell guard, engine tests after edits, app checks after each task, and a block on running tasks on main. | [`.kiro/hooks/`](.kiro/hooks) |
+| Hooks | Four hooks: a host shell guard, engine tests after edits, app checks after each task, and a block on Kiro writing files while the branch is main. | [`.kiro/hooks/`](.kiro/hooks) |
 | Custom agents | `coldspot`, which runs Node only in the dev container, and `reviewer`, a read-only reviewer that ends with a verdict. | [`.kiro/agents/`](.kiro/agents) |
 | MCP | A Playwright MCP server in a container with no network, so Kiro can drive the built app in a browser. | [`.kiro/settings/mcp.json`](.kiro/settings/mcp.json) |
 | Power | `coldspot-ghost-check`: Kiro opens a sample, checks its rules and reports each ghost as the page shows it. | [`powers/coldspot-ghost-check/`](powers/coldspot-ghost-check) |

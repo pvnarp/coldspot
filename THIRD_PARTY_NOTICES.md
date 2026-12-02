@@ -4,7 +4,7 @@ These are the runtime packages in `package-lock.json`: every entry that is not m
 
 | Package | Version | License | Homepage |
 | --- | --- | --- | --- |
-| chevrotain | 6.5.0 | Apache-2.0 | https://sap.github.io/chevrotain/docs/ |
+| chevrotain | 6.5.0 | Apache-2.0 | https://chevrotain.io/docs/ |
 | hyperformula | 3.5.0 | GPL-3.0-only | https://hyperformula.handsontable.com/ |
 | react | 19.3.1 | MIT | https://react.dev/ |
 | react-dom | 19.3.1 | MIT | https://react.dev/ |
