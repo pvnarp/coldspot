@@ -38,12 +38,21 @@ export interface RulesBinding {
   start: () => void;
 }
 
+/**
+ * What the hook returns: the binding plus the Recheck_Row's carry. It is a separate type so the
+ * old panel tests, which build a `RulesBinding` by hand, stay unchanged.
+ */
+export interface RulesHook extends RulesBinding {
+  /** Puts these specs on the loaded workbook with new ids (the Recheck_Row). Starts no Check. */
+  carryTo: (model: object, specs: readonly RuleSpec[]) => void;
+}
+
 const NO_FINDINGS: readonly Finding[] = [];
 
 // Binds the rules reducer to React. The store is a ref plus a state copy, so the Check, which runs
 // between renders, reads the newest state at once. A Check starts only from `start`, never on a
 // load, an add or a change.
-export function useRules(source: RulesSource): RulesBinding {
+export function useRules(source: RulesSource): RulesHook {
   const store = useRef<RulesState>(initialRulesState);
   const [rules, setRules] = useState<RulesState>(initialRulesState);
   const latest = useRef<RulesSource>(source);
@@ -144,9 +153,14 @@ export function useRules(source: RulesSource): RulesBinding {
   );
   const remove = useCallback((id: RuleId): void => dispatch({ type: 'ruleRemoved', id }), [dispatch]);
 
+  const carryTo = useCallback(
+    (key: object, specs: readonly RuleSpec[]): void => dispatch({ type: 'rulesCarried', key, specs }),
+    [dispatch],
+  );
+
   const findings = current === null ? NO_FINDINGS : current.findings;
   return useMemo(
-    () => ({ rules, phase, findings, add, change, remove, start }),
-    [rules, phase, findings, add, change, remove, start],
+    () => ({ rules, phase, findings, add, change, remove, carryTo, start }),
+    [rules, phase, findings, add, change, remove, carryTo, start],
   );
 }

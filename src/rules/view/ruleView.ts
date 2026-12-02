@@ -100,7 +100,7 @@ export function isMoney(spec: RuleSpec): boolean {
  * Write one number. A supported Cell_Number_Format wins (Requirement 11, criterion 7), else a
  * Money_Number when the rule is flagged, else the Plain_Number as spec 2 writes it.
  */
-function show(n: number, code: string | undefined, money: boolean): string {
+export function show(n: number, code: string | undefined, money: boolean): string {
   if (parseNumberFormat(code) === undefined && money) {
     return moneyNumber(n);
   }
@@ -108,11 +108,11 @@ function show(n: number, code: string | undefined, money: boolean): string {
 }
 
 /** As `displayValue`, with a number written through `show`. Other kinds are written as before. */
-function showValue(observed: Observed, code: string | undefined, money: boolean): string {
+export function showValue(observed: Observed, code: string | undefined, money: boolean): string {
   return observed.kind === 'number' ? show(observed.value, code, money) : displayValue(observed, code);
 }
 
-function slotText(value: Slot, code: string | undefined, money: boolean): string {
+export function slotText(value: Slot, code: string | undefined, money: boolean): string {
   if (typeof value === 'number') return show(value, code, money);
   if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
   return value;

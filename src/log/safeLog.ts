@@ -64,3 +64,11 @@ export function logFault(fault: LogFault): void {
   const rawCode = readField(() => fault.code);
   console.error({ category: pick(FAULT_CATEGORIES, rawCategory), code: pick(LOG_CODES, rawCode) });
 }
+
+// The record of a Fix_Hint that had no table entry (guided-check-ui design, error table). Spec spoke of
+// the category `fix_hint_missing`. FAULT_CATEGORIES and LOG_CODES are pinned by their own tests, so this
+// is a separate writer with one fixed record. It takes no argument, so no cell text can reach it. The
+// code is the existing `rules_exception`, which keeps the shape of every other record.
+export function logFixHintMissing(): void {
+  console.error({ category: 'fix_hint_missing', code: 'rules_exception' });
+}
