@@ -253,10 +253,31 @@ function putProbe(out: Record<string, string>, id: string, p: ProbeRangeInput | 
 }
 
 /**
+ * Puts back the list entries a card cannot show. A rule with several input entries or row ranges
+ * (the Step 3 bridge and the bundled rules can make them) shows its first entry only, because the card
+ * has one slot for each list. When such a rule is changed, `built` holds the first entries as typed,
+ * and the entries after the first are carried over unchanged from `original`, so the rule keeps its
+ * whole binding (spec 2, criterion 3.2; spec 3, criterion 1.8). A spec of another kind, or of another
+ * kind than `original`, comes back as it is.
+ */
+export function keepListEntries(original: RuleSpec, built: RuleSpec): RuleSpec {
+  if (original.kind === 'bounds' && built.kind === 'bounds') {
+    return { ...built, inputs: [...built.inputs, ...original.inputs.slice(1)] };
+  }
+  if (original.kind === 'totals' && built.kind === 'totals') {
+    return {
+      ...built,
+      rows: [...built.rows, ...original.rows.slice(1)],
+      inputs: [...built.inputs, ...original.inputs.slice(1)],
+    };
+  }
+  return built;
+}
+
+/**
  * The template that builds a spec and the slot text that rebuilds it. A rule with several input
- * entries or row ranges (a bundled rule can have them) shows its first entry only: the card has one
- * slot for each list. shortcut: the extra entries are dropped when such a rule is changed here, until
- * a later task adds list slots.
+ * entries or row ranges shows its first entry only: the card has one slot for each list. The caller
+ * puts the other entries back with `keepListEntries`.
  */
 export function slotsFromSpec(spec: RuleSpec): { templateId: TemplateId; slots: Record<string, string> } {
   const slots: Record<string, string> = {};

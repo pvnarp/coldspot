@@ -4,7 +4,7 @@ import type { WorkbookState } from '../client/workbookState';
 import type { SampleId } from '../samples/manifest';
 import { INITIAL_NAV, navReducer, screenFor } from './guided/navState';
 import type { FixDraft, OpenResult } from './guided/navState';
-import { buildSpec, isTemplateId } from './guided/templates';
+import { buildSpec, isTemplateId, keepListEntries } from './guided/templates';
 import { macrosNotice, problemFor } from './guided/problems';
 import type { Problem } from './guided/screenTypes';
 import { SITE_CONFIG } from './guided/siteConfig';
@@ -165,7 +165,11 @@ export function App({ createService = createDefaultService }: AppProps): React.J
     if (!isTemplateId(draft.templateId)) return false;
     const spec = buildSpec(draft.templateId, draft.slots);
     if (draft.editing === null) rules.add(spec);
-    else rules.change(draft.editing, spec);
+    else {
+      // The card shows the first entry of each list only; the rest of the rule's binding is kept.
+      const original = rules.rules.rules.find((e) => e.rule.id === draft.editing);
+      rules.change(draft.editing, original === undefined ? spec : keepListEntries(original.rule.spec, spec));
+    }
     return true;
   };
   const sayScreen =

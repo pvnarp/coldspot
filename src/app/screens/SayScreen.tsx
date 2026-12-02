@@ -21,7 +21,7 @@ import type { RuleId, RuleSpec } from '../../rules/types';
 import { buildRuleView } from '../../rules/view/ruleView';
 import type { FixDraft } from '../guided/navState';
 import type { Verdict } from '../guided/screenTypes';
-import { TEMPLATES, isTemplateId, slotsFromSpec } from '../guided/templates';
+import { TEMPLATES, isTemplateId, keepListEntries, slotsFromSpec } from '../guided/templates';
 import type { TemplateId } from '../guided/templates';
 import { Disclosure } from '../parts/Disclosure';
 import { HeatButton } from '../parts/HeatButton';
@@ -102,7 +102,9 @@ export function SayScreen({
       return;
     }
     if (editingHere !== null) {
-      onChange(editingHere, spec);
+      // The card shows the first entry of each list only; the rest of the rule's binding is kept.
+      const original = entries.find((e) => e.rule.id === editingHere);
+      onChange(editingHere, original === undefined ? spec : keepListEntries(original.rule.spec, spec));
       setEditing(null);
     } else {
       onAdd(spec);
@@ -117,6 +119,12 @@ export function SayScreen({
     restart(templateId, slots);
     if (EXTRA.includes(templateId)) setMoreOpen(true);
     setShown(templateId);
+  };
+
+  // Removing the rule being edited ends the edit: the card then adds a new rule.
+  const remove = (id: RuleId): void => {
+    if (editing !== null && editing.id === id) setEditing(null);
+    onRemove(id);
   };
 
   const toggleMore = (open: boolean): void => {
@@ -160,7 +168,7 @@ export function SayScreen({
               <button type="button" onClick={() => change(entry)}>
                 Change
               </button>
-              <button type="button" onClick={() => onRemove(entry.rule.id)}>
+              <button type="button" onClick={() => remove(entry.rule.id)}>
                 Remove
               </button>
             </li>
