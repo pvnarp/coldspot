@@ -26,6 +26,11 @@
   color: var(--color-text);
 }
 
+/* Drop_Zone while a file is dragged over it (spec 3, Requirement 3, criterion 2). */
+.drop-zone-over {
+  background: var(--tint-needs-fix);
+}
+
 /* Focus ring on every control the keyboard can reach. */
 :focus-visible {
   outline: var(--focus-ring);

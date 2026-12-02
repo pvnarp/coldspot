@@ -61,9 +61,11 @@ class ScreenBoundary extends Component<BoundaryProps, BoundaryState> {
 export interface ScreenFrameProps {
   screen: Screen;
   children?: ReactNode;
+  /** Screens that share one key keep their content mounted across a change. Defaults to the Screen, and Loading shares the Landing's key. */
+  boundaryKey?: string;
 }
 
-export function ScreenFrame({ screen, children }: ScreenFrameProps): React.JSX.Element {
+export function ScreenFrame({ screen, children, boundaryKey }: ScreenFrameProps): React.JSX.Element {
   const main = useRef<HTMLElement>(null);
   const shown = useRef<Screen | null>(null);
 
@@ -76,6 +78,10 @@ export function ScreenFrame({ screen, children }: ScreenFrameProps): React.JSX.E
     const changed = shown.current !== screen;
     shown.current = screen;
     if (first || !changed) return;
+    // The Loading screen shows the same page as the Landing with the Drop_Zone disabled, so it has
+    // no new heading to announce. Moving focus then would take it from wherever the user is while
+    // the load runs. The Screen that ends the load takes the focus.
+    if (screen === 'loading') return;
     const heading = main.current?.querySelector<HTMLElement>('h1');
     if (heading === null || heading === undefined) return;
     if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
@@ -84,7 +90,7 @@ export function ScreenFrame({ screen, children }: ScreenFrameProps): React.JSX.E
 
   return (
     <main ref={main} className="screen-frame">
-      <ScreenBoundary key={screen}>{children}</ScreenBoundary>
+      <ScreenBoundary key={boundaryKey ?? (screen === 'loading' ? 'landing' : screen)}>{children}</ScreenBoundary>
     </main>
   );
 }

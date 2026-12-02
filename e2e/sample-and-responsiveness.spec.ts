@@ -128,10 +128,16 @@ function summaryRegion(page: Page): ReturnType<Page['getByRole']> {
   return page.getByRole('region', { name: 'Workbook summary' });
 }
 
+// Task 6.3, Requirement 2.6: the samples sit in the collapsed "Other sample sheets" disclosure on the Landing.
+async function openSampleDisclosure(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Other sample sheets', exact: true }).click();
+}
+
 test.describe('sample request', () => {
   test('opening a sample sends one same-origin request to the fixed path with no cookie and no referrer', async ({ page, context }) => {
     await context.addCookies([{ name: COOKIE_NAME, value: 'present', url: APP_ORIGIN }]);
     await page.goto('/');
+    await openSampleDisclosure(page);
     await expect(openSampleButton(page)).toBeEnabled();
     const watcher = watchSampleRequests(page, context);
 
@@ -175,6 +181,7 @@ test.describe('sample request', () => {
       }
     });
     await page.goto('/');
+    await openSampleDisclosure(page);
     await expect(openSampleButton(page)).toBeEnabled();
     const watcher = watchSampleRequests(page, context);
 

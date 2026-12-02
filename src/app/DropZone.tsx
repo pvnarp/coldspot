@@ -1,15 +1,50 @@
+import { useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent } from 'react';
+
+export type BusyText = 'Reading your sheet' | 'Opening the sample';
 
 export interface DropZoneProps {
   /** The single open function of the service: a drop and a picker selection both end here. */
   onOpen: (files: File[]) => void;
   /** True while a load is in flight (design, UI components). */
   disabled: boolean;
+  /** Shown in a status node while a load runs. Absent means null. */
+  busyText?: BusyText | null;
+  /** Which screen holds the zone. Only the class differs. */
+  variant?: 'landing' | 'recheck';
+}
+
+function carriesFiles(event: DragEvent<HTMLDivElement>): boolean {
+  return Array.from(event.dataTransfer.types).includes('Files');
 }
 
 // Accepts a drop and a file picker selection and passes File[] on unchanged. Every check of the
-// files (count, extension, size) belongs to the service, so two dropped files are passed as two.
-export function DropZone({ onOpen, disabled }: DropZoneProps): React.JSX.Element {
+// files (count, extension, size) belongs to the service, so two dropped files are passed as two
+// (spec 3, Requirement 3). The look changes through classes only.
+export function DropZone({ onOpen, disabled, busyText = null, variant = 'landing' }: DropZoneProps): React.JSX.Element {
+  const [over, setOver] = useState(false);
+  // dragenter minus dragleave, so moving over a child element does not flip the state.
+  const depth = useRef(0);
+  const picker = useRef<HTMLInputElement>(null);
+
+  function reset(): void {
+    depth.current = 0;
+    setOver(false);
+  }
+
+  function handleDragEnter(event: DragEvent<HTMLDivElement>): void {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    depth.current += 1;
+    if (!disabled) setOver(true);
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLDivElement>): void {
+    if (!carriesFiles(event)) return;
+    depth.current = Math.max(0, depth.current - 1);
+    if (depth.current === 0) setOver(false);
+  }
+
   function handleDragOver(event: DragEvent<HTMLDivElement>): void {
     // Without this the browser does not allow a drop.
     event.preventDefault();
@@ -17,6 +52,7 @@ export function DropZone({ onOpen, disabled }: DropZoneProps): React.JSX.Element
 
   function handleDrop(event: DragEvent<HTMLDivElement>): void {
     event.preventDefault();
+    reset();
     if (disabled) {
       return;
     }
@@ -37,12 +73,27 @@ export function DropZone({ onOpen, disabled }: DropZoneProps): React.JSX.Element
     onOpen(files);
   }
 
+  const className = `drop-zone drop-zone-${variant}${over ? ' drop-zone-over' : ''}`;
   return (
-    <div data-testid="drop-zone" onDragOver={handleDragOver} onDrop={handleDrop}>
-      <label>
-        Drop a workbook here or choose one
-        <input type="file" multiple disabled={disabled} onChange={handleChange} />
-      </label>
+    <div
+      data-testid="drop-zone"
+      className={className}
+      onDragEnter={handleDragEnter}
+      onDragLeave={handleDragLeave}
+      onDragOver={handleDragOver}
+      onDrop={handleDrop}
+    >
+      <p className="drop-zone-text">{over ? 'Drop to open' : 'Drop an .xlsx or .xlsm file here, or choose one'}</p>
+      <button type="button" className="drop-zone-button" disabled={disabled} onClick={() => picker.current?.click()}>
+        Choose a file
+      </button>
+      <input ref={picker} type="file" multiple hidden disabled={disabled} onChange={handleChange} />
+      <p className="drop-zone-limit">Up to 10 MiB. One file at a time.</p>
+      {busyText === null ? null : (
+        <p role="status" className="drop-zone-busy">
+          {busyText}
+        </p>
+      )}
     </div>
   );
 }

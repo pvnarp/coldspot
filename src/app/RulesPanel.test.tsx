@@ -171,9 +171,9 @@ function type(label: string, value: string): void {
 describe('RulesPanel in the App', () => {
   it('runs a Check only on the button and shows the result in the Rules panel, not the Findings panel', async () => {
     render(<App createService={createService} />);
-    expect(screen.getByText('There are no rules to check.')).toBeTruthy();
     fireEvent.drop(screen.getByTestId('drop-zone'), { dataTransfer: { files: [new File(['x'], 'rules.xlsx')] } });
     await screen.findByRole('region', { name: 'Workbook summary' });
+    expect(screen.getByText('There are no rules to check.')).toBeTruthy();
     // A load adds no rule and starts no Check.
     expect(screen.queryByRole('button', { name: 'Check rules' })).toBeNull();
 

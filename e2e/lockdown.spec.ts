@@ -7,6 +7,7 @@ import type { MarkerWorkbook, RequestRecorder } from './fixtures';
 import { HARNESS_PAGE_PATH } from './server';
 import { expectNoHarnessWorkerCopy, expectShipped, harnessWorkers } from './shipped';
 import { DISABLED_NETWORK_APIS } from '../src/worker/lockdown';
+import { SAMPLE_WORKBOOKS } from '../src/samples/manifest';
 
 // Worker lockdown test in a real browser (task 25.4, requirements 5.6, 16.5 and 16.8; design,
 // "Lockdown tests, one set for each worker").
@@ -297,6 +298,32 @@ async function appLines(page: Page): Promise<string[]> {
     .filter((line) => line !== '');
 }
 
+// Task 6.4, Requirement 2.1 and the task 6.4 bridge: the page after a file or engine failure is the
+// File_Problem Screen, which stays the temporary bridge body (`LegacyBody`) until task 7.1. The
+// Top_Band and the Footer_Credit are the same as before the open, so they come from the baseline.
+// Only the middle of the page is the bridge's: the Drop_Zone, the full sample list from the manifest
+// and the rules panel. Task 7.1 replaces this list with the File_Problem layout.
+const BRIDGE_BODY_LINES: readonly string[] = [
+  'Coldspot',
+  'Drop an .xlsx or .xlsm file here, or choose one',
+  'Choose a file',
+  'Up to 10 MiB. One file at a time.',
+  ...SAMPLE_WORKBOOKS.flatMap((sample) => [`${sample.label} Invented test material`, sample.description]),
+  'Rules',
+  'There are no rules to check.',
+  'Kind',
+  'Unchanged',
+  'Direction',
+  'Bounds',
+  'Totals',
+  'Watched cell',
+  'Watched cell sheet Watched cell cell',
+  'Input cell',
+  'Input cell sheet Input cell cell',
+  'Input cell probe min Input cell probe max Input cell probe resolution Add rule',
+];
+const TOP_BAND_LINE_COUNT = 5;
+
 // The rendered app shows the expected banner and nothing else that was not there before the open:
 // no marker, no API name, no fault code.
 async function expectOnlyBanner(page: Page, baseline: string[], kind: 'engineFailure' | 'importRejection', text: string, workbook: MarkerWorkbook): Promise<void> {
@@ -309,7 +336,9 @@ async function expectOnlyBanner(page: Page, baseline: string[], kind: 'engineFai
   await expect(banner).toBeVisible();
   const lines = await appLines(page);
   expect(lines.filter((line) => line === text)).toHaveLength(1);
-  expect(lines.filter((line) => line !== text)).toEqual(baseline);
+  // Task 6.4, Requirement 2.1: the fixed text of the failure page is the bridge layout, not the Landing.
+  const expected = [...baseline.slice(0, TOP_BAND_LINE_COUNT), ...BRIDGE_BODY_LINES, ...baseline.slice(-1)];
+  expect(lines.filter((line) => line !== text)).toEqual(expected);
   const all = lines.join('\n');
   for (const word of [MARKER, ...workbook.markers, ...DISABLED_NETWORK_APIS, 'network_disabled', 'worker_error', 'NetworkDisabledError']) {
     expect(all).not.toContain(word);

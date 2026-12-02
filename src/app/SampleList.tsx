@@ -5,16 +5,18 @@ export interface SampleListProps {
   onOpenSample: (id: SampleId) => void;
   /** True while a load is in flight. */
   disabled: boolean;
+  /** Leaves this sample out of the list (the Hero_Sample, which the Run_Sample_Button opens). */
+  exclude?: SampleId;
 }
 
 // The label of 2.2, shown for each entry.
 export const SAMPLE_LABEL = 'Invented test material';
 
 // Lists the manifest, the only source of samples.
-export function SampleList({ onOpenSample, disabled }: SampleListProps): React.JSX.Element {
+export function SampleList({ onOpenSample, disabled, exclude }: SampleListProps): React.JSX.Element {
   return (
     <ul>
-      {SAMPLE_WORKBOOKS.map((sample) => (
+      {SAMPLE_WORKBOOKS.filter((sample) => sample.id !== exclude).map((sample) => (
         <li key={sample.id}>
           <button type="button" disabled={disabled} onClick={() => onOpenSample(sample.id)}>
             {sample.label}
