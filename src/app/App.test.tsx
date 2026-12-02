@@ -149,9 +149,11 @@ describe('App with fake workers', () => {
     drop('notes.txt');
     const expected = checkExtension('notes.txt');
     if (expected === null) throw new Error('notes.txt must be rejected');
-    const banner = await screen.findByTestId('message-banner');
-    expect(banner.textContent).toBe(describeImportRejection(expected));
-    expect(banner.getAttribute('data-kind')).toBe('importRejection');
+    // Task 7.1, Requirement 4.1, 4.2, 4.5 and 4.6: the rejection is a File_Problem (role alert) with spec 1's
+    // text unchanged and then the fixed Suggested_Fix, not the old message banner. The kept workbook and
+    // its Findings below are asserted as before.
+    const banner = await screen.findByRole('alert');
+    expect(banner.textContent).toBe(`${describeImportRejection(expected)} Save the sheet as an .xlsx file and open that file.`);
     expect(screen.getByRole('heading', { name: 'plain.xlsx' })).toBeTruthy();
     expect(screen.getByTestId('no-findings').textContent).toBe(NO_FINDINGS);
   });
@@ -163,9 +165,11 @@ describe('App with fake workers', () => {
     drop('plain.xlsx');
     await screen.findByRole('region', { name: 'Workbook summary' });
     drop('plain.xlsx');
-    const banner = await screen.findByTestId('message-banner');
-    expect(banner.textContent).toBe(WORKER_ERROR_TEXT);
-    expect(banner.getAttribute('data-kind')).toBe('engineFailure');
+    // Task 7.1, Requirement 4.5 and 4.6: the Engine_Failure is a File_Problem (role alert) on the Landing with
+    // spec 1's text unchanged and then its fixed Suggested_Fix, not the old message banner. The text is read
+    // from the problem's own paragraph, which is the same on the bridge during the open and on the Landing.
+    const banner = await screen.findByRole('alert');
+    expect(banner.querySelector('.file-problem-text')?.textContent).toBe(`${WORKER_ERROR_TEXT} Choose the file again.`);
     expect(screen.queryByRole('region', { name: 'Workbook summary' })).toBeNull();
     expect(screen.queryByTestId('no-findings')).toBeNull();
     expect(screen.queryAllByTestId('finding-row')).toHaveLength(0);

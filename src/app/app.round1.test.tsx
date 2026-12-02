@@ -209,7 +209,9 @@ describe('should fix 3: no pass wording anywhere in the mounted app', () => {
     const { container } = render(<App createService={r.createService} />);
     expect(container.textContent).not.toMatch(PASS_WORDING);
     drop('third.xlsx');
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    // Task 7.1, Requirement 4.4 and 4.6: third.xlsx has no formula, so it shows the No_Formulas File_Problem
+    // on the Landing, which has no workbook summary. The wait is for that alert; the wording scan is unchanged.
+    await screen.findByRole('alert');
     expect(container.textContent).not.toMatch(PASS_WORDING);
     drop('new.xlsx');
     await screen.findByRole('status');

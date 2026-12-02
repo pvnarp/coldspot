@@ -1,6 +1,7 @@
 // The Landing (spec 3, Requirement 2). The Top_Band and the Footer_Credit come from `App`. The
-// File_Problem display belongs to task 7.1, so `problem` is part of the props and is not shown here.
+// File_Problem (task 7.1) shows above the Drop_Zone when `problem` is given.
 
+import { useRef } from 'react';
 import { DropZone } from '../DropZone';
 import type { BusyText } from '../DropZone';
 import { SampleList } from '../SampleList';
@@ -11,6 +12,7 @@ import type { SampleId } from '../../samples/manifest';
 import type { Problem } from '../guided/screenTypes';
 import { judgeLinks } from '../guided/siteConfig';
 import type { SiteConfig } from '../guided/siteConfig';
+import { FileProblem } from './FileProblem';
 
 export const LANDING_TEXT = {
   headline: 'Your spreadsheet can look right and still pay the wrong amount.',
@@ -30,7 +32,7 @@ export const LANDING_TEXT = {
 } as const;
 
 export interface LandingProps {
-  /** Shown by task 7.1. */
+  /** The File_Problem to show above the Drop_Zone (Requirement 4, criterion 6). */
   problem: Problem | null;
   busy: 'file' | 'sample' | null;
   config: SiteConfig;
@@ -44,8 +46,9 @@ export function busyTextFor(busy: 'file' | 'sample' | null): BusyText | null {
   return null;
 }
 
-export function Landing({ busy, config, onOpenFiles, onOpenSample }: LandingProps): React.JSX.Element {
+export function Landing({ problem, busy, config, onOpenFiles, onOpenSample }: LandingProps): React.JSX.Element {
   const links = judgeLinks(config);
+  const picker = useRef<HTMLInputElement>(null);
   return (
     <div className="screen-landing">
       <h1 className="landing-headline">{LANDING_TEXT.headline}</h1>
@@ -59,6 +62,24 @@ export function Landing({ busy, config, onOpenFiles, onOpenSample }: LandingProp
         <p>{LANDING_TEXT.shows}</p>
         <p>{LANDING_TEXT.notProof}</p>
       </TintedCard>
+      {problem === null ? null : (
+        <>
+          <FileProblem problem={problem} onChoose={() => picker.current?.click()} />
+          <input
+            ref={picker}
+            type="file"
+            multiple
+            hidden
+            disabled={busy !== null}
+            onChange={(event) => {
+              const target = event.currentTarget;
+              const files = Array.from(target.files ?? []);
+              target.value = '';
+              if (files.length > 0) onOpenFiles(files);
+            }}
+          />
+        </>
+      )}
       <DropZone onOpen={onOpenFiles} disabled={busy !== null} busyText={busyTextFor(busy)} variant="landing" />
       <Disclosure label={LANDING_TEXT.samples}>
         <SampleList onOpenSample={onOpenSample} disabled={busy !== null} exclude={HERO_SAMPLE_ID} />
