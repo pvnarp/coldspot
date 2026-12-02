@@ -19,7 +19,7 @@
       },
       {
         "capability": "fs_write",
-        "match": [".kiro-pr-body.tmp.md/**"],
+        "match": [".kiro-pr-body.tmp.md/*", ".kiro-pr-body.tmp.md/*/**"],
         "effect": "deny"
       },
       {

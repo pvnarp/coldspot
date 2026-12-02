@@ -49,6 +49,9 @@ function shellGlob(pattern: string): RegExp {
 
 function pathMatches(pattern: string, path: string): boolean {
   if (!pattern.includes('*')) return path === pattern || path.startsWith(`${pattern}/`);
+  // Seen live on 2026-12-02 (IAC-715): Kiro matched the deny `.kiro-pr-body.tmp.md/**` against the
+  // bare path `.kiro-pr-body.tmp.md`, so a pattern ending in `/**` also matches the path before it.
+  if (pattern.endsWith('/**') && path === pattern.slice(0, -3)) return true;
   const source = pattern
     .split('**')
     .map((part) => part.split('*').map(escape).join('[^/]*'))
@@ -226,6 +229,14 @@ describe('shipper agent: no other program (finding 2)', () => {
 });
 
 describe('shipper agent: one file to write (finding 3)', () => {
+  // IAC-715, after the live refusal of 2026-12-02: with every fs_write rule of the agent in place,
+  // the PR body file is writable and a path under it is not.
+  it('with every fs_write rule in place, may write .kiro-pr-body.tmp.md and not .kiro-pr-body.tmp.md/x', () => {
+    const fsRules = shipper.permissions.rules.filter((r) => r.capability === 'fs_write');
+    expect(fsRules.length).toBeGreaterThan(0);
+    expect(decide(shipper, 'fs_write', '.kiro-pr-body.tmp.md', fsRules)).toBe('allow');
+    expect(decide(shipper, 'fs_write', '.kiro-pr-body.tmp.md/x', fsRules)).toBe('deny');
+  });
   it('may write .kiro-pr-body.tmp.md', () => {
     expect(decide(shipper, 'fs_write', '.kiro-pr-body.tmp.md')).toBe('allow');
   });

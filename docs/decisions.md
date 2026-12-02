@@ -42,6 +42,12 @@ reports it and the coldspot agent makes the fix.
   options, which open another program. The reviewer's `git diff`, `git log` and `git show` now
   deny `--output`, which writes a file, and `--ext-diff` and `--textconv`, which can run one. The
   reviewer keeps `git status`.
+- **The pull request body write (after the live refusal of 2026-12-02).** The round 1 deny
+  `.kiro-pr-body.tmp.md/**` blocked the shipper's one allowed write, because Kiro matched a
+  pattern ending in `/**` against the bare file too. It is replaced by the two denies
+  `.kiro-pr-body.tmp.md/*` and `.kiro-pr-body.tmp.md/*/**`, and the test model now matches a
+  trailing `/**` against the bare path as Kiro did. Whether Kiro also stretches `/*` and `/*/**`
+  back to the bare file is checked live by the shipper.
 
 ## 2026-11-30: Kiro CLI runs the PR flow (IAC-518)
 
