@@ -39,7 +39,7 @@ const arbModel: fc.Arbitrary<WorkbookModel> = fc
   .map((sheets) => ({ fileName: 'x.xlsx', date1904: false, sheets, names: [], externalLinks: [] }));
 
 const arbFinding: fc.Arbitrary<Finding> = fc
-  .tuple(fc.constantFrom(...NAMES, 'Data'.toUpperCase()), fc.constantFrom(...ADDRESSES), fc.nat(3))
+  .tuple(fc.constantFrom(...NAMES, 'Data'.toUpperCase()), fc.constantFrom(...ADDRESSES), fc.nat(7))
   .map(([sheet, address, kind]): Finding => {
     const cell = { sheet, address };
     switch (kind) {
@@ -49,8 +49,24 @@ const arbFinding: fc.Arbitrary<Finding> = fc
         return cannotTestFinding(cell, 'A1', { type: 'volatile', functions: ['NOW'] });
       case 2:
         return { kind: 'errorValue', cell, formula: 'A1', code: '#DIV/0!', message: 'm' };
-      default:
+      case 3:
         return { kind: 'lookupWarning', cell, formula: 'A1', functions: ['VLOOKUP'], message: 'm' };
+      case 4:
+        // Requirement 9.5: a circular reference lowers no count, whatever the cells it names.
+        return {
+          kind: 'circularReference',
+          cells: [
+            { cell, formula: 'A1' },
+            { cell: { sheet, address: 'B2' }, formula: 'A1' },
+          ],
+          message: 'm',
+        };
+      case 5:
+        return { kind: 'nameConflict', name: 'TRUE', scope: null, message: 'm' };
+      case 6:
+        return { kind: 'outOfScope', feature: 'macros', message: 'm' };
+      default:
+        return { kind: 'outOfScope', feature: 'externalLink', sheet, message: 'm' };
     }
   });
 

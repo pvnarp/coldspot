@@ -142,9 +142,12 @@ export function hintsFor(
   return issues.map((issue) => {
     const code = issue.reasons[0];
     // A code from outside the union is a bug. The type forbids it, so this reads the table as a record of strings.
-    const entry = (TABLE as Readonly<Record<string, Entry | undefined>>)[code];
+    // An own-property check keeps inherited names such as "toString" and "__proto__" out of the table.
+    const known = Object.prototype.hasOwnProperty.call(TABLE, code);
+    const entry = known ? (TABLE as Readonly<Record<string, Entry | undefined>>)[code] : undefined;
     if (entry === undefined) {
-      // Only runCheck.ts may import safeLog inside src/rules (spec 2 import rule), so the caller writes the record.
+      // Only runCheck.ts may import safeLog inside src/rules (spec 2 import rule), so the caller writes the
+      // record: `hintsForLogged` in src/app/fixHintsLogged.ts does, and the Fix_Screen calls it.
       onMissing();
       return { slotId: names[issue.parameter] ?? issue.parameter, ...FALLBACK };
     }

@@ -25,7 +25,7 @@ import type { CellModel, WorkbookModel } from '../../model/workbook';
 import { validateBinding } from '../binding/validate';
 import { buildCellIndex } from '../cellIndex';
 import type { RuleEntry } from '../state/rulesState';
-import type { RuleSpec } from '../types';
+import type { RuleSpec, RuleStatus } from '../types';
 import { TILE_LIMIT, mapView, type MapTileView, type TileClass } from './mapTiles';
 import { testableCount } from './testableCount';
 
@@ -44,7 +44,7 @@ function modelOf(cells: CellModel[]): WorkbookModel {
     externalLinks: [],
   };
 }
-function entryOf(id: number, spec: RuleSpec, status: 'broken' | 'holds' | null): RuleEntry {
+function entryOf(id: number, spec: RuleSpec, status: RuleStatus | null): RuleEntry {
   return {
     rule: { id, revision: 0, spec },
     result: status === null ? null : { ruleId: id, revision: 0, status, scenariosTried: 1 },
@@ -99,24 +99,30 @@ const arbRuleCase: fc.Arbitrary<RuleCase> = fc
           inputs: [a, c, d],
           watched: b,
         };
-      default:
+      default: {
+        // A block of two rows, so validation can accept it (fewer than two rows is rejected).
+        const first = parseCellAddress(a);
+        const below = first.ok ? addr(first.column, first.row + 1) : a;
         return {
-          spec: { kind: 'unchanged', pattern: 'resort', watched: at(b), sortBlock: { sheet: 'S', range: `${a}:${a}` } },
-          inputs: [a],
+          spec: { kind: 'unchanged', pattern: 'resort', watched: at(b), sortBlock: { sheet: 'S', range: `${a}:${below}` } },
+          inputs: [a, below],
           watched: b,
         };
+      }
     }
   });
 
 const arbCells: fc.Arbitrary<CellModel[]> = fc
-  .array(fc.tuple(arbAddress, fc.constantFrom('const', 'formula', 'formulaMarked')), { maxLength: 24 })
+  .array(fc.tuple(arbAddress, fc.constantFrom('const', 'formula', 'formulaMarked', 'array')), { maxLength: 24 })
   .map((list) => {
     const seen = new Map<string, string>();
     for (const [a, k] of list) seen.set(a, k);
     return [...seen.entries()].map(([a, k]): CellModel =>
       k === 'const'
         ? { address: a, kind: 'constant', value: { type: 'number', value: 3 } }
-        : { address: a, kind: 'formula', formula: `${k}:1` },
+        : k === 'array'
+          ? { address: a, kind: 'formula', formula: 'array:1', arrayRange: `${a}:${a}` }
+          : { address: a, kind: 'formula', formula: `${k}:1` },
     );
   });
 
@@ -132,7 +138,7 @@ describe('Feature: guided-check-ui, Property 12: one tile and one class per non-
     fc.assert(
       fc.property(
         arbCells,
-        fc.array(fc.tuple(arbRuleCase, fc.constantFrom<'broken' | 'holds' | null>('broken', 'holds', null)), { maxLength: 5 }),
+        fc.array(fc.tuple(arbRuleCase, fc.constantFrom<RuleStatus | null>('broken', 'holds', 'cantTest', 'notRun', null)), { maxLength: 5 }),
         (cells, rules) => {
           const model = modelOf(cells);
           const findings: Finding[] = cells
@@ -179,6 +185,22 @@ describe('Feature: guided-check-ui, Property 12: one tile and one class per non-
       ),
       { numRuns: 200 },
     );
+  });
+});
+
+describe('Feature: guided-check-ui, Property 12 (fixed case): a valid Resort block is read as input cells', () => {
+  it('classifies the two block cells as input and the watched cell as broken', () => {
+    const cells: CellModel[] = [
+      { address: 'A1', kind: 'constant', value: { type: 'number', value: 1 } },
+      { address: 'A2', kind: 'constant', value: { type: 'number', value: 2 } },
+      { address: 'C1', kind: 'formula', formula: 'SUM(A1:A2)' },
+    ];
+    const spec: RuleSpec = { kind: 'unchanged', pattern: 'resort', watched: at('C1'), sortBlock: { sheet: 'S', range: 'A1:A2' } };
+    expect(validateBinding(spec, buildCellIndex(modelOf(cells))).ok).toBe(true);
+    const model = modelOf(cells);
+    const view = mapView(model, [], [entryOf(1, spec, 'broken')], testableCount(model, []));
+    const byCell = (row: number, col: number): TileClass | undefined => view.sheets[0]?.tiles.find((t) => t.row === row && t.col === col)?.cls;
+    expect([byCell(0, 0), byCell(1, 0), byCell(0, 2)]).toEqual(['input', 'input', 'broken']);
   });
 });
 

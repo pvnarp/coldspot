@@ -4,6 +4,7 @@
 // DOM, React, clipboard or worker call. The Breaking_Input lines and the Not_Narrowed_Note come from
 // `buildRuleView`, the Why_Line from `whyLine`, the Off_By from `offBy`.
 
+import type { ConstantValue } from '../../model/workbook';
 import { cellLabel } from '../sentence/cellLabel';
 import { groupThousands } from '../number/plain';
 import { preciseText } from '../number/precise';
@@ -12,6 +13,7 @@ import type { BrokenDetail, ResolvedBinding, ResolvedCell, ResolvedProbe, Rule, 
 import { copyText } from './copyText';
 import type { CopyLine } from './copyText';
 import { offBy } from './offBy';
+import { expectedNumber, needsPrecise } from './precision';
 import { buildRuleView, isMoney, show, slotText } from './ruleView';
 import { REFUND_NAMES, whyLine } from './whyLine';
 
@@ -66,12 +68,9 @@ function sameCell(a: ResolvedCell, b: ResolvedCell): boolean {
   return a.sheet === b.sheet && a.address === b.address;
 }
 
-/** The numeric value that the expected text is made from, or null when it holds no single number. */
-function expectedNumber(detail: BrokenDetail): number | null {
-  const { expected } = detail;
-  if (expected.kind === 'observed') return expected.value.kind === 'number' ? expected.value.value : null;
-  if (expected.kind === 'notBelow' || expected.kind === 'sum') return expected.value;
-  return null;
+/** The number a ConstantValue holds, as the Slot it was written as; an error value is its code text. */
+function constantSlot(value: ConstantValue): Slot {
+  return value.type === 'error' ? value.code : value.value;
 }
 
 function probeLine(label: string, probe: ResolvedProbe): string {
@@ -103,7 +102,10 @@ function loadValues(binding: ResolvedBinding | undefined): { cell: ResolvedCell;
     case 'totals':
       return binding.inputs.map((input) => ({ cell: input.cell, value: input.load }));
     case 'resort':
-      return binding.block.cells.map((cell, i) => ({ cell, value: (binding.block.loads[i] ?? '') as Slot }));
+      return binding.block.cells.map((cell, i) => {
+        const load = binding.block.loads[i];
+        return { cell, value: load === undefined ? '' : constantSlot(load) };
+      });
     case 'offsetting':
       return [
         { cell: binding.base.cell, value: binding.base.load },
@@ -141,13 +143,12 @@ export function detailView(
   const offByValue = offBy(rule, result);
   let offByText = offByValue === null ? null : show(offByValue, watchedCode, money);
   const expectedValue = expectedNumber(detail);
-  if (
-    expectedValue !== null &&
-    detail.actual.kind === 'number' &&
-    expectedValue !== detail.actual.value &&
-    show(expectedValue, watchedCode, money) === show(detail.actual.value, watchedCode, money)
-  ) {
-    expected = `${detail.expected.kind === 'notBelow' ? 'not below ' : ''}${preciseText(expectedValue, money)}`;
+  if (needsPrecise(detail, offByValue, watchedCode, money) && detail.actual.kind === 'number') {
+    if (expectedValue !== null) {
+      expected = `${detail.expected.kind === 'notBelow' ? 'not below ' : ''}${preciseText(expectedValue, money)}`;
+    } else if (detail.expected.kind === 'between') {
+      expected = `between ${preciseText(detail.expected.lower, money)} and ${preciseText(detail.expected.upper, money)}`;
+    }
     actual = preciseText(detail.actual.value, money);
     if (offByValue !== null) offByText = preciseText(offByValue, money);
   }
