@@ -12,7 +12,7 @@ import { checkExtension } from '../import/precheck';
 import { describeImportRejection } from '../model/rejections';
 import type { CellModel, WorkbookModel } from '../model/workbook';
 import { CONSOLE_WRITERS } from '../testing/consoleWriters';
-import { SAMPLE_WORKBOOKS } from '../samples/manifest';
+import { HERO_SAMPLE_ID, SAMPLE_WORKBOOKS } from '../samples/manifest';
 import { FakeWorker } from '../testing/fakeWorker';
 import type { FakeAction } from '../testing/fakeWorker';
 import { App } from './App';
@@ -180,16 +180,19 @@ describe('App with fake workers', () => {
       if (found === null) throw new Error('no file input');
       return found;
     };
-    const buttons = (): HTMLButtonElement[] =>
-      SAMPLE_WORKBOOKS.map((sample) => screen.getByRole('button', { name: sample.label }) as HTMLButtonElement);
+    const buttons = (hidden: boolean): HTMLButtonElement[] =>
+      SAMPLE_WORKBOOKS.filter((sample) => hidden === false || sample.id !== HERO_SAMPLE_ID).map(
+        (sample) => screen.getByRole('button', { name: sample.label, hidden }) as HTMLButtonElement,
+      );
     drop('plain.xlsx');
     await waitFor(() => {
       expect(input().disabled).toBe(true);
-      expect(buttons().map((button) => button.disabled)).toEqual(SAMPLE_WORKBOOKS.map(() => true));
+      // While the Landing is shown the list sits in the collapsed disclosure and leaves out the Hero_Sample.
+      expect(buttons(true).map((button) => button.disabled)).toEqual(buttons(true).map(() => true));
     });
     await screen.findByRole('region', { name: 'Workbook summary' });
     expect(input().disabled).toBe(false);
-    expect(buttons().map((button) => button.disabled)).toEqual(SAMPLE_WORKBOOKS.map(() => false));
+    expect(buttons(false).map((button) => button.disabled)).toEqual(SAMPLE_WORKBOOKS.map(() => false));
   });
 
   it('opens a sample through the same service', async () => {
@@ -203,6 +206,7 @@ describe('App with fake workers', () => {
       spy.push(source);
       return open(source);
     };
+    fireEvent.click(screen.getByRole('button', { name: 'Other sample sheets' }));
     fireEvent.click(screen.getByRole('button', { name: 'Findings tour' }));
     await screen.findByRole('region', { name: 'Workbook summary' });
     expect(spy).toEqual([{ kind: 'sample', id: 'findings-tour' }]);

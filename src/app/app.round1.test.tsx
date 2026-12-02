@@ -183,7 +183,8 @@ describe('should fix 2 and 4: the partial-load entry in the mounted app', () => 
     drop('old.xlsx');
     await screen.findByRole('region', { name: 'Workbook summary' });
     drop('new.xlsx');
-    const status = await screen.findByRole('status');
+    await screen.findByTestId('partial-load-entry');
+    const status = screen.getByRole('status');
     const findings = screen.getByRole('region', { name: 'Findings' });
     const sections = [...findings.querySelectorAll(':scope > section')].map((s) => s.getAttribute('data-testid'));
     expect(sections).toEqual(['partial-load-entry', 'findings-group-cannotTest']);
@@ -192,7 +193,7 @@ describe('should fix 2 and 4: the partial-load entry in the mounted app', () => 
     expect(screen.getByRole('region', { name: 'Workbook summary' }).textContent).toContain('old.xlsx');
     drop('third.xlsx');
     await waitFor(() => {
-      expect(screen.queryByRole('status')).toBeNull();
+      expect(screen.queryByTestId('partial-load-entry')).toBeNull();
     });
     expect(screen.queryByTestId('partial-load-entry')).toBeNull();
     r.importWorkers[2]?.release();

@@ -45,3 +45,6 @@ export const SAMPLE_WORKBOOKS = [
 ] as const;
 
 export type SampleId = (typeof SAMPLE_WORKBOOKS)[number]['id'];
+
+/** The sample the Run_Sample_Button opens (spec 3, Requirement 2). */
+export const HERO_SAMPLE_ID: SampleId = 'commission-ai-built';

@@ -1,32 +1,95 @@
+import { useCallback, useEffect, useReducer, useRef } from 'react';
+import type { DragEvent } from 'react';
 import type { WorkbookService } from '../client/WorkbookService';
-import { DropZone } from './DropZone';
-import { FindingsPanel } from './FindingsPanel';
-import { MessageBanner } from './MessageBanner';
-import { RulesPanel } from './RulesPanel';
-import { SampleList } from './SampleList';
+import type { WorkbookState } from '../client/workbookState';
+import type { SampleId } from '../samples/manifest';
+import { INITIAL_NAV, navReducer, screenFor } from './guided/navState';
+import type { OpenResult } from './guided/navState';
+import { SITE_CONFIG } from './guided/siteConfig';
+import { stepsFor } from './guided/stepTrack';
+import { LegacyBody } from './LegacyBody';
+import { ScreenFrame } from './parts/ScreenFrame';
+import { FooterCredit } from './screens/FooterCredit';
+import { Landing } from './screens/Landing';
+import { TopBand } from './screens/TopBand';
 import { useRules } from './useRules';
 import { createDefaultService, useWorkbookService } from './useWorkbookService';
-import { WorkbookSummary } from './WorkbookSummary';
 
 export interface AppProps {
   /** Makes the service. A test gives one with fake workers. */
   createService?: () => WorkbookService;
 }
 
-// Lays out the parts and passes the service state to them. No spreadsheet logic lives here: the
-// parsing and the evaluation run in the workers, so the page stays responsive during a load.
+function formulaCellTotal(state: WorkbookState): number {
+  if (state.current === null) return 0;
+  return state.current.summary.sheets.reduce((sum, sheet) => sum + sheet.formulaCellCount, 0);
+}
+
+// How an open that has ended turned out. A rejection and an engine failure are both `rejected`.
+function resultOf(state: WorkbookState): OpenResult {
+  if (state.rejection !== null || state.engineFailure !== null || state.current === null) return 'rejected';
+  return formulaCellTotal(state) === 0 ? 'no_formulas' : 'loaded';
+}
+
+// A drop outside the Drop_Zone is ignored: the browser would otherwise open the file in the tab.
+function ignoreDrop(event: DragEvent<HTMLDivElement>): void {
+  event.preventDefault();
+}
+
+// Mounts the guided frame (Top_Band, the current Screen, Footer_Credit) and passes the service state
+// down. No spreadsheet logic lives here: the parsing and the evaluation run in the workers, so the
+// page stays responsive during a load. Screens that later tasks build still render the temporary
+// bridge, `LegacyBody`.
 export function App({ createService = createDefaultService }: AppProps): React.JSX.Element {
   const { state, loading, openFiles, openSample, runScenario, readState, watchState } = useWorkbookService(createService);
   const rules = useRules({ state, runScenario, readState, watchState });
+  const [nav, dispatch] = useReducer(navReducer, INITIAL_NAV);
+  // The service state when the open started. The open has ended once the service is idle and the
+  // state is a newer object than this one.
+  const startState = useRef<WorkbookState | null>(null);
+
+  const screen = screenFor(state, rules.rules, nav);
+
+  useEffect(() => {
+    if (nav.pendingOpen === null || loading) return;
+    if (startState.current !== null && state === startState.current) return;
+    startState.current = null;
+    dispatch({ type: 'openEnded', result: resultOf(state) });
+  }, [nav.pendingOpen, loading, state]);
+
+  const onOpenFiles = useCallback(
+    (files: File[]): void => {
+      startState.current = readState();
+      dispatch({ type: 'openStarted', kind: 'file' });
+      openFiles(files);
+    },
+    [openFiles, readState],
+  );
+  const onOpenSample = useCallback(
+    (id: SampleId): void => {
+      startState.current = readState();
+      dispatch({ type: 'openStarted', kind: 'sample' });
+      openSample(id);
+    },
+    [openSample, readState],
+  );
+
+  const steps = stepsFor(state, rules.rules, nav);
+  let body: React.JSX.Element;
+  if (screen === 'landing' || screen === 'loading') {
+    const busy = screen === 'loading' ? (nav.pendingOpen === 'sample' ? 'sample' : 'file') : null;
+    body = (
+      <Landing problem={null} busy={busy} config={SITE_CONFIG} onOpenFiles={onOpenFiles} onOpenSample={onOpenSample} />
+    );
+  } else {
+    body = <LegacyBody state={state} loading={loading} rules={rules} onOpenFiles={onOpenFiles} onOpenSample={onOpenSample} />;
+  }
+
   return (
-    <main>
-      <h1>Coldspot</h1>
-      <DropZone onOpen={openFiles} disabled={loading} />
-      <SampleList onOpenSample={openSample} disabled={loading} />
-      <MessageBanner rejection={state.rejection} engineFailure={state.engineFailure} />
-      {state.current === null ? null : <WorkbookSummary summary={state.current.summary} />}
-      <FindingsPanel findings={state.current === null ? null : state.current.findings} partialLoad={state.partialLoad} />
-      <RulesPanel rules={rules} model={state.current === null ? null : state.current.model} />
-    </main>
+    <div className="app-page" onDrop={ignoreDrop} onDragOver={ignoreDrop}>
+      <TopBand steps={steps} onStep={(step) => dispatch({ type: 'stepChosen', step })} />
+      <ScreenFrame screen={screen}>{body}</ScreenFrame>
+      <FooterCredit />
+    </div>
   );
 }

@@ -76,6 +76,10 @@ export function ScreenFrame({ screen, children }: ScreenFrameProps): React.JSX.E
     const changed = shown.current !== screen;
     shown.current = screen;
     if (first || !changed) return;
+    // The Loading screen shows the same page as the Landing with the Drop_Zone disabled, so it has
+    // no new heading to announce. Moving focus then would take it from wherever the user is while
+    // the load runs. The Screen that ends the load takes the focus.
+    if (screen === 'loading') return;
     const heading = main.current?.querySelector<HTMLElement>('h1');
     if (heading === null || heading === undefined) return;
     if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
