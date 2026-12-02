@@ -27,6 +27,9 @@ export interface NavState {
   pendingOpen: 'file' | 'sample' | 'guided' | 'recheck' | null;
 }
 
+/** How an open ended: the file loaded, was rejected, or loaded with no Formula_Cell. */
+export type OpenResult = 'loaded' | 'rejected' | 'no_formulas';
+
 export type NavEvent =
   | { type: 'stepChosen'; step: 1 | 2 | 3 }
   | { type: 'viewChosen'; view: 'overview' | 'findings' }
@@ -34,18 +37,25 @@ export type NavEvent =
   | { type: 'fixNeeded'; draft: FixDraft; issues: BindingIssue[] }
   | { type: 'fixCleared' }
   | { type: 'openStarted'; kind: 'file' | 'sample' | 'guided' | 'recheck' }
-  | { type: 'openEnded'; result: 'loaded' | 'rejected' }
+  | { type: 'openEnded'; result: OpenResult }
   | { type: 'checkEnded'; id: number };
 
 export const INITIAL_NAV: NavState = { view: { step: 1 }, seenCheckEnd: null, pendingOpen: null };
 
 const OVERVIEW: View = { step: 3, view: 'overview' };
 
-// A rejection goes to step 1 so the File_Problem shows. A load moves by the kind of open: a file or
-// a sample opens the Say_Screen, the Guided_Run shows the Overview, a recheck stays where it is.
-// The caller reports a workbook with no Formula_Cell as `rejected`.
-function openEnded(state: NavState, result: 'loaded' | 'rejected'): NavState {
-  if (result === 'rejected') return { ...state, view: { step: 1 }, pendingOpen: null };
+// A rejected recheck keeps the view, because the old workbook, Rules and results stay and the
+// File_Problem shows beside the Recheck_Row (Requirement 12, criterion 11). Any other rejection goes
+// to step 1 so the File_Problem shows. A loaded workbook with no Formula_Cell is reported as
+// `no_formulas` and always goes to step 1 (Requirement 12, criterion 12). A load moves by the kind
+// of open: a file or a sample opens the Say_Screen, the Guided_Run shows the Overview, a recheck
+// stays where it is.
+function openEnded(state: NavState, result: OpenResult): NavState {
+  if (result === 'no_formulas') return { ...state, view: { step: 1 }, pendingOpen: null };
+  if (result === 'rejected') {
+    if (state.pendingOpen === 'recheck') return { ...state, pendingOpen: null };
+    return { ...state, view: { step: 1 }, pendingOpen: null };
+  }
   switch (state.pendingOpen) {
     case 'file':
     case 'sample':

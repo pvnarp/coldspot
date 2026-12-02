@@ -42,6 +42,8 @@ export const arbNavEvent: fc.Arbitrary<NavEvent> = fc.oneof(
   fc.constantFrom<'file' | 'sample' | 'guided' | 'recheck'>('file', 'sample', 'guided', 'recheck').map(
     (kind): NavEvent => ({ type: 'openStarted', kind }),
   ),
-  fc.constantFrom<'loaded' | 'rejected'>('loaded', 'rejected').map((result): NavEvent => ({ type: 'openEnded', result })),
+  fc.constantFrom<'loaded' | 'rejected' | 'no_formulas'>('loaded', 'rejected', 'no_formulas').map(
+    (result): NavEvent => ({ type: 'openEnded', result }),
+  ),
   fc.integer({ min: 1, max: 4 }).map((id): NavEvent => ({ type: 'checkEnded', id })),
 );

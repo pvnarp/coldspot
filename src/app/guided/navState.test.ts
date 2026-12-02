@@ -176,13 +176,42 @@ describe('navReducer, one case per event', () => {
     }
   });
 
-  it('openEnded rejected clears the pending open and goes to step 1', () => {
+  it('openEnded rejected on a file, sample or guided open clears the pending open and goes to step 1', () => {
+    for (const pendingOpen of ['file', 'sample', 'guided', null] as const) {
+      const start = nav({ view: { step: 2, fix: null }, pendingOpen, seenCheckEnd: 3 });
+      expect(navReducer(start, { type: 'openEnded', result: 'rejected' })).toEqual({
+        view: { step: 1 },
+        seenCheckEnd: 3,
+        pendingOpen: null,
+      });
+    }
+  });
+
+  it('openEnded rejected on a recheck keeps the view on Findings and clears the pending open (R 12.11)', () => {
+    for (const view of ['findings', 'overview', { detail: 2 }] as const) {
+      const start = nav({ view: { step: 3, view }, pendingOpen: 'recheck', seenCheckEnd: 3 });
+      expect(navReducer(start, { type: 'openEnded', result: 'rejected' })).toEqual({
+        view: { step: 3, view },
+        seenCheckEnd: 3,
+        pendingOpen: null,
+      });
+    }
+  });
+
+  it('tells a rejected recheck from a recheck that loads with no Formula_Cell (R 12.11 and 12.12)', () => {
     const start = nav({ view: { step: 3, view: 'findings' }, pendingOpen: 'recheck', seenCheckEnd: 3 });
-    expect(navReducer(start, { type: 'openEnded', result: 'rejected' })).toEqual({
-      view: { step: 1 },
-      seenCheckEnd: 3,
-      pendingOpen: null,
-    });
+    const rejected = navReducer(start, { type: 'openEnded', result: 'rejected' });
+    const noFormulas = navReducer(start, { type: 'openEnded', result: 'no_formulas' });
+    expect(rejected.view).toEqual({ step: 3, view: 'findings' });
+    expect(noFormulas.view).toEqual({ step: 1 });
+    expect(noFormulas.pendingOpen).toBeNull();
+  });
+
+  it('openEnded no_formulas goes to step 1 for every kind of open', () => {
+    for (const pendingOpen of ['file', 'sample', 'guided', 'recheck', null] as const) {
+      const start = nav({ view: { step: 3, view: 'overview' }, pendingOpen });
+      expect(navReducer(start, { type: 'openEnded', result: 'no_formulas' }).view).toEqual({ step: 1 });
+    }
   });
 
   it('openEnded loaded clears the pending open and moves by the kind of open', () => {
