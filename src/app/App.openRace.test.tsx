@@ -12,18 +12,31 @@ import { FakeWorker } from '../testing/fakeWorker';
 import { addRuleAndCheck, chooseStep, expectWorkbookName, findSayScreen } from '../testing/guidedFlow';
 import { App } from './App';
 
-// Records every event the navigation reducer receives, so the test can see whether `openEnded` has
-// been dispatched yet at the moment Step 3 is pressed.
-const seen = vi.hoisted(() => ({ events: [] as string[] }));
-vi.mock('./guided/navState', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./guided/navState')>();
-  return {
-    ...actual,
-    navReducer: (state: Parameters<typeof actual.navReducer>[0], event: Parameters<typeof actual.navReducer>[1]): ReturnType<typeof actual.navReducer> => {
-      seen.events.push(event.type);
-      return actual.navReducer(state, event);
-    },
+// Records every action at the dispatch boundary: the `dispatch` function that `useReducer` returns for
+// the navigation reducer is wrapped, so an action is logged when it is dispatched, before React
+// queues and reduces it. Every other `useReducer` call passes through unchanged. A log of reductions
+// would miss a queued `openEnded` that React has not reduced yet.
+const dispatched = vi.hoisted(() => ({ types: [] as string[] }));
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>();
+  const nav = await import('./guided/navState');
+  type Dispatch = (action: { type: string }) => void;
+  const real = actual.useReducer as unknown as (reducer: unknown, ...args: unknown[]) => [unknown, Dispatch];
+  const useReducer = (reducer: unknown, ...args: unknown[]): [unknown, Dispatch] => {
+    const [value, dispatch] = real(reducer, ...args);
+    const wrapped = actual.useMemo<Dispatch>(
+      () =>
+        reducer === nav.navReducer
+          ? (action): void => {
+              dispatched.types.push(action.type);
+              dispatch(action);
+            }
+          : dispatch,
+      [dispatch, reducer],
+    );
+    return [value, wrapped];
   };
+  return { ...actual, useReducer };
 });
 
 // Fix round 1 for PR #100 (spec 3, Requirement 1, criterion 6: choosing an available Step shows that
@@ -73,6 +86,7 @@ function createService(): WorkbookService {
 
 let spies: MockInstance[] = [];
 beforeEach(() => {
+  dispatched.types.length = 0;
   spies = CONSOLE_WRITERS.map((name) => vi.spyOn(console, name).mockImplementation(() => undefined));
 });
 afterEach(() => {
@@ -93,12 +107,15 @@ describe('a Step chosen right after a rejected open', () => {
     chooseStep(1);
     let pressed = false;
     let endedAtPress: boolean | null = null;
+    let mark = 0;
     const observer = new MutationObserver(() => {
       if (pressed || screen.queryByRole('alert') === null) return;
       pressed = true;
       // The raced ordering: the alert is committed, the passive effect has not run, so `openEnded`
-      // has not been dispatched. If it had, this run is not the race and the test fails below.
-      endedAtPress = seen.events.includes('openEnded') && seen.events.lastIndexOf('openEnded') > seen.events.lastIndexOf('openStarted');
+      // has not been dispatched since the last `openStarted`. If it had, this run is not the race and
+      // the test fails below.
+      endedAtPress = dispatched.types.lastIndexOf('openEnded') > dispatched.types.lastIndexOf('openStarted');
+      mark = dispatched.types.length;
       chooseStep(3);
     });
     observer.observe(document.body, { childList: true, subtree: true });
@@ -108,11 +125,16 @@ describe('a Step chosen right after a rejected open', () => {
       drop('notes.txt');
       await waitFor(() => expect(pressed).toBe(true), { timeout: 5000 });
       expect(endedAtPress).toBe(false);
+      // The press settles the ended open first: `openEnded`, then `stepChosen`, and no second
+      // `openEnded` from the effect that still holds the earlier render.
+      const afterPress = dispatched.types.slice(mark);
+      expect(afterPress.slice(0, 2)).toEqual(['openEnded', 'stepChosen']);
       await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/), { timeout: 5000 });
       // The choice holds after the end of the open has been processed.
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/);
       expect(screen.queryByRole('alert')).toBeNull();
+      expect(dispatched.types.slice(mark).filter((type) => type === 'openEnded')).toHaveLength(1);
       expectWorkbookName('plain.xlsx');
     } finally {
       observer.disconnect();
