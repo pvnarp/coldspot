@@ -31,7 +31,7 @@ export function CellSlot({
       {sheets.length > 1 ? (
         <select aria-label={`${role} sheet`} value={sheet} onChange={(e) => onSheetChange(e.target.value)}>
           {sheets.map((name) => (
-            <option key={name} value={name}>
+            <option key={name} value={name} data-workbook>
               {name}
             </option>
           ))}

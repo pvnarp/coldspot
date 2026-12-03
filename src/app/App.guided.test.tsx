@@ -12,6 +12,7 @@ import type { WorkbookModel } from '../model/workbook';
 import { FakeWorker } from '../testing/fakeWorker';
 import { App } from './App';
 import { FOOTER_CREDIT_TEXT } from './screens/FooterCredit';
+import { findSayScreen } from '../testing/guidedFlow';
 
 afterEach(cleanup);
 
@@ -73,7 +74,7 @@ describe('App on the guided frame', () => {
   it('shows the Top_Band, the Step_Track and the Footer_Credit after a file loads', async () => {
     render(<App createService={serviceFor(WITH_FORMULA)} />);
     drop('b.xlsx');
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    await findSayScreen();
     expect(screen.getByText('Coldspot', { selector: '.top-band-name' })).toBeTruthy();
     expect(screen.getByText(FOOTER_CREDIT_TEXT)).toBeTruthy();
     expect(screen.getByRole('button', { name: /^2 Say what should hold/ })).toBeTruthy();
@@ -83,7 +84,7 @@ describe('App on the guided frame', () => {
     render(<App createService={serviceFor(WITH_FORMULA)} />);
     drop('b.xlsx');
     expect((await screen.findAllByRole('status')).length).toBeGreaterThan(0);
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    await findSayScreen();
   });
 
   it('a drop outside the Drop_Zone is prevented and changes nothing', () => {
@@ -99,7 +100,7 @@ describe('App on the guided frame', () => {
   it('a file that loads with a formula moves to Step 2', async () => {
     render(<App createService={serviceFor(WITH_FORMULA)} />);
     drop('b.xlsx');
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    await findSayScreen();
     await waitFor(() => expect(document.title).toBe('Coldspot: Say what should hold'));
     // Task 9.4 (Requirement 6.1, 6.2): the Say_Screen shows its heading and five cards, so "Add rule"
     // is no longer one button: the first three cards show theirs, and the other two sit in the collapsed panel.
@@ -111,7 +112,7 @@ describe('App on the guided frame', () => {
     render(<App createService={serviceFor(WITH_FORMULA)} />);
     fireEvent.click(screen.getByRole('button', { name: 'Other sample sheets' }));
     fireEvent.click(screen.getByRole('button', { name: 'Findings tour' }));
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    await findSayScreen();
     await waitFor(() => expect(document.title).toBe('Coldspot: Say what should hold'));
   });
 
@@ -135,7 +136,7 @@ describe('App on the guided frame', () => {
   it('a fresh mount starts on the Landing with no workbook and no rule', async () => {
     const first = render(<App createService={serviceFor(WITH_FORMULA)} />);
     drop('b.xlsx');
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    await findSayScreen();
     first.unmount();
     render(<App createService={serviceFor(WITH_FORMULA)} />);
     expect(document.title).toBe('Coldspot: Open a sheet');

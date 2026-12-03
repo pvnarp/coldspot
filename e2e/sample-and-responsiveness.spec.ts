@@ -43,7 +43,6 @@ import { worksheetXml, xlsxParts } from '../src/testing/xlsxParts';
 
 const SAMPLE_PATH = '/samples/commission-basic.xlsx';
 const SAMPLE_LABEL = 'Commission plan';
-const SAMPLE_FILE_NAME = 'commission-basic.xlsx';
 const FETCH_FAILED_TEXT = 'Stopped fetching the sample: the request failed. You can select the sample again.';
 const COOKIE_NAME = 'coldspot_probe';
 
@@ -124,8 +123,11 @@ function openSampleButton(page: Page): ReturnType<Page['getByRole']> {
   return page.getByRole('button', { name: SAMPLE_LABEL, exact: true });
 }
 
+// Task 17.1 (rule of task 6.4): the Workbook summary is retired. The end of a load is the Say_Screen,
+// whose heading shows once a workbook with a Formula_Cell is loaded. The request, retry and
+// responsiveness assertions are unchanged.
 function summaryRegion(page: Page): ReturnType<Page['getByRole']> {
-  return page.getByRole('region', { name: 'Workbook summary' });
+  return page.getByRole('heading', { name: 'Say what should hold' });
 }
 
 // Task 6.3, Requirement 2.6: the samples sit in the collapsed "Other sample sheets" disclosure on the Landing.
@@ -143,7 +145,6 @@ test.describe('sample request', () => {
 
     await openSampleButton(page).click();
     await expect(summaryRegion(page)).toBeVisible();
-    await expect(summaryRegion(page).getByRole('heading', { name: SAMPLE_FILE_NAME })).toBeVisible();
 
     const requests = await watcher.done();
     expect(requests.map((entry) => `${entry.method} ${entry.path}`)).toEqual([`GET ${SAMPLE_PATH}`]);
@@ -197,7 +198,7 @@ test.describe('sample request', () => {
     // The failed fetch leaves the button usable. The second selection makes a new request.
     await expect(openSampleButton(page)).toBeEnabled();
     await openSampleButton(page).click();
-    await expect(summaryRegion(page).getByRole('heading', { name: SAMPLE_FILE_NAME })).toBeVisible();
+    await expect(summaryRegion(page)).toBeVisible();
     await expect(banner).toHaveCount(0);
     expect(calls).toBe(2);
 
@@ -301,7 +302,7 @@ test.describe('responsiveness', () => {
       probe.type = 'text';
       probe.addEventListener('input', () => {
         const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]');
-        const summary = document.querySelector('section[aria-label="Workbook summary"]');
+        const summary = Array.from(document.querySelectorAll('h1')).find((h) => h.textContent === 'Say what should hold') ?? null;
         const engine = window.probeEngineLoad;
         log.push({
           loading: fileInput !== null && fileInput.disabled && summary === null,

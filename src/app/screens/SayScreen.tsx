@@ -164,7 +164,7 @@ export function SayScreen({
           const verdict: Verdict = view.status === null ? 'not_checked' : VERDICT[view.status];
           return (
             <li key={entry.rule.id} className="say-rule">
-              <span className="say-rule-sentence">{view.sentence ?? `Rule ${entry.rule.id}`}</span>{' '}
+              <span className="say-rule-sentence" data-workbook>{view.sentence ?? `Rule ${entry.rule.id}`}</span>{' '}
               <VerdictChip verdict={verdict} text={view.statusLabel} />
               <button type="button" onClick={() => change(entry)}>
                 Change

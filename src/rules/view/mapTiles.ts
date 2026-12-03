@@ -135,7 +135,7 @@ export function mapView(
     const cols = raw.length === 0 ? 0 : maxCol - minCol + 1;
     const pair = count.sheets[position]?.pair ?? { t: 0, n: 0 };
     const used = placed.filter((p) => p.cls === 'input' || p.cls === 'broken').length;
-    const summary = `${sheet.name}: ${pair.n} formula cells, ${pair.t} can be tested, ${used} cells used by rules`;
+    const summary = `${sheet.name}: ${pair.n} formula cells, ${pair.t} can be tested, ${used} ${used === 1 ? 'cell' : 'cells'} used by rules`;
     const head = { name: sheet.name, hidden: sheet.visibility !== 'visible', summary };
 
     if (rows * cols <= TILE_LIMIT) {

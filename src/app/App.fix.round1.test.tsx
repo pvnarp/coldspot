@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // PR #92 review round 1 (Codex, head 4d3d2d3): one test per finding, each shown to fail before its fix.
 // Limits: jsdom, fake workers and a fake byte reader; no layout. Focus is read from `document.activeElement`.
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { WorkerHandlers, WorkerLike } from '../client/channel';
 import { EngineClient } from '../client/EngineClient';
@@ -83,7 +83,7 @@ function fillDirection(input: string, watched: string, step = '1'): void {
   set('Watched cell', watched);
 }
 
-// A Fix_Screen for a Direction_Rule whose input cell is not an address, then a rejected file.
+// A Fix_Screen for a Direction_Rule whose input cell is not an address.
 async function onFixScreen(...models: WorkbookModel[]): Promise<void> {
   render(<App createService={rig(GOOD, ...models)} />);
   drop('good.xlsx');
@@ -93,28 +93,20 @@ async function onFixScreen(...models: WorkbookModel[]): Promise<void> {
   await screen.findByRole('heading', { name: 'This rule needs a fix' });
 }
 
-// Drops a file that is rejected, waits for its File_Problem, then for the Fix_Screen to hold the page.
-async function rejectedOpen(): Promise<void> {
-  drop('notes.txt');
-  await waitFor(() => expect(document.querySelector('.file-problem')).not.toBeNull());
-  // The File_Problem shows before the page has reacted to the end of the open, so let that settle.
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  });
-  await waitFor(() => expect(document.title).toBe('Coldspot: Rule needs a fix'));
-}
-
-describe('finding 1: a rejected open keeps the Fix_Screen at Step 2 with Back and Add rule working', () => {
-  it('stays on the Fix_Screen, at Step 2, with the File_Problem shown', async () => {
+// Task 17.1 (rule of task 6.4; PR #92 findings 1 and 2): these cases checked that Back and Add rule kept
+// working after a rejected or partial open that started from the bridge's Drop_Zone on the Fix_Screen.
+// The Fix_Screen has no Drop_Zone any more, so no open can reach it, and the typed draft is not kept
+// across Step 1 (changed behaviour, reported to the owner). Back and Add rule are asserted without the
+// open, and the kept workbook after a partial open from Step 1 is asserted in its own case.
+describe('finding 1: Back and Add rule work on the Fix_Screen', () => {
+  it('stays on the Fix_Screen with no Drop_Zone', async () => {
     await onFixScreen();
-    await rejectedOpen();
     expect(screen.getByRole('heading', { name: 'This rule needs a fix' })).toBeTruthy();
-    expect(document.querySelector('.file-problem')).not.toBeNull();
+    expect(screen.queryByTestId('drop-zone')).toBeNull();
   });
 
   it('Back returns to the Say_Screen with the typed text', async () => {
     await onFixScreen();
-    await rejectedOpen();
     fireEvent.click(screen.getByRole('button', { name: 'Back to the rules' }));
     await screen.findByRole('heading', { name: 'Say what should hold' });
     expect((direction().getByLabelText('Input cell') as HTMLInputElement).value).toBe('not a cell');
@@ -122,7 +114,6 @@ describe('finding 1: a rejected open keeps the Fix_Screen at Step 2 with Back an
 
   it('Add rule on a corrected draft adds the rule, returns, and shows the Toast', async () => {
     await onFixScreen();
-    await rejectedOpen();
     fireEvent.change(screen.getByLabelText('Input cell'), { target: { value: 'A1' } });
     expect(addRule().disabled).toBe(false);
     fireEvent.click(addRule());
@@ -132,15 +123,14 @@ describe('finding 1: a rejected open keeps the Fix_Screen at Step 2 with Back an
   });
 });
 
-describe('finding 2: a partial replacement keeps the Fix_Screen draft', () => {
-  it('shows the same text and hint after a partial load that keeps the old workbook', async () => {
+describe('finding 2: a partial replacement from Step 1 keeps the loaded workbook', () => {
+  it('shows the partial-load entry, and Step 2 still opens the Say_Screen', async () => {
     await onFixScreen(ALL_FAIL);
+    fireEvent.click(screen.getByRole('button', { name: /^1 / }));
     drop('new.xlsx');
     await waitFor(() => expect(screen.getByTestId('partial-load-entry').textContent).toContain(PARTIAL_TEXT));
-    expect(screen.getByRole('heading', { name: 'This rule needs a fix' })).toBeTruthy();
-    expect((screen.getByLabelText('Input cell') as HTMLInputElement).value).toBe('not a cell');
-    expect((screen.getByLabelText('Watched cell') as HTMLInputElement).value).toBe('B1');
-    expect(document.querySelectorAll('.fix-hint')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: /^2 / }));
+    await screen.findByRole('heading', { name: 'Say what should hold' });
   });
 });
 

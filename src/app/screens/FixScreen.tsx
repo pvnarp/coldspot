@@ -52,7 +52,7 @@ export function FixScreen({ draft, sheets, hints, fields, onEdit, onAdd, onBack 
       <ul className="fix-hints">
         {hints.map((hint, i) => (
           <li key={hintId(i)} id={hintId(i)} className="fix-hint">
-            <span className="fix-hint-text">{hint.hint}</span> <span className="fix-hint-fix">{hint.fix}</span>
+            <span className="fix-hint-text" data-workbook>{hint.hint}</span> <span className="fix-hint-fix">{hint.fix}</span>
           </li>
         ))}
       </ul>

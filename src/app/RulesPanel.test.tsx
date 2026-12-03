@@ -168,7 +168,8 @@ describe('RulesPanel in the App', () => {
   it('runs a Check only on the button and shows the result in the Rules panel, not the Findings panel', async () => {
     render(<App createService={createService} />);
     fireEvent.drop(screen.getByTestId('drop-zone'), { dataTransfer: { files: [new File(['x'], 'rules.xlsx')] } });
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    await screen.findByRole('heading', { name: 'Say what should hold' });
+    // Task 17.1: the bridge's "Workbook summary" region is gone, so the load is read from the Say_Screen.
     // Task 9.4 (Requirements 6.1, 6.9, 6.11, 6.13): the Say_Screen replaces the bridge's RulesPanel for
     // adding. Its empty list replaces the text "There are no rules to check.", and the rule is added
     // through the "Never goes down" card instead of the old editor's labelled fields. Every other

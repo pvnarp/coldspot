@@ -266,7 +266,8 @@ async function runPanelCase(input: PanelCase): Promise<PanelObserved> {
   try {
     render(<App createService={serviceFor(input, counter)} />);
     fireEvent.drop(screen.getByTestId('drop-zone'), { dataTransfer: { files: [new File(['x'], `${markerOf(input.tag)}.xlsx`)] } });
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    // Task 17.1: the bridge's Workbook summary is gone, so the load is read from the Say_Screen.
+    await screen.findByRole('heading', { name: 'Say what should hold' });
     addDirectionRule('A1');
     addDirectionRule(`${sheet}_missing`);
     // Task 10.3: the marker-bearing draft opens the Fix_Screen, which shows the typed text and adds no rule.

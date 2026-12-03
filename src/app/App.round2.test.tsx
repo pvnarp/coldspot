@@ -2,7 +2,7 @@
 // PR #89 review round 1 (Codex, head 40a9358): one test per finding, each shown to fail before its fix.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { WorkerHandlers, WorkerLike } from '../client/channel';
 import { EngineClient } from '../client/EngineClient';
@@ -12,6 +12,7 @@ import { describePartialLoad } from '../model/summary';
 import type { CellModel, WorkbookModel } from '../model/workbook';
 import { FakeWorker } from '../testing/fakeWorker';
 import { App } from './App';
+import { addDirectionRule, chooseStep, findSayScreen } from '../testing/guidedFlow';
 
 afterEach(cleanup);
 
@@ -78,18 +79,23 @@ describe('finding 1: a partial first load stays visible', () => {
   });
 });
 
-describe('finding 2: a rejected replacement open keeps unfinished rule drafts', () => {
-  it('keeps text typed into a rule field', async () => {
+describe('finding 2: a rejected replacement open keeps the loaded workbook and its Rules', () => {
+  // Task 17.1 (rule of task 6.4; Requirements 4.7, 6.1). The Say_Screen has no Drop_Zone, so a
+  // replacement open starts from Step 1, which leaves the Say_Screen. Typed but unadded text on the
+  // card is therefore not kept across it any more (changed behaviour, reported to the owner). What stays
+  // and is asserted here: a rejection keeps the loaded workbook and the Rules already added.
+  it('keeps the added Rule and the workbook', async () => {
     render(<App createService={serviceFor(GOOD)} />);
     drop('good.xlsx');
-    await screen.findByRole('region', { name: 'Workbook summary' });
-    // Task 9.4 (Requirements 6.2, 6.14): the draft is the text of the Say_Screen card Never goes down, which the retired New rule form held. The rejection and the kept text are unchanged.
-    const form = screen.getByRole("group", { name: "Never goes down" });
-    fireEvent.change(within(form).getByLabelText("Watched cell"), { target: { value: 'Sheet1!B1' } });
+    await findSayScreen();
+    await addDirectionRule();
+    await screen.findByRole('button', { name: /^Remove/ });
+    chooseStep(1);
     drop('notes.txt');
     await waitFor(() => expect(document.title).toBe('Coldspot: File problem'));
-    const again = screen.getByRole("group", { name: "Never goes down" });
-    expect((within(again).getByLabelText("Watched cell") as HTMLInputElement).value).toBe('Sheet1!B1');
+    chooseStep(2);
+    await findSayScreen();
+    expect(screen.getAllByRole('button', { name: /^Remove/ })).toHaveLength(1);
   });
 });
 
@@ -113,7 +119,7 @@ describe('finding 3: a drop anywhere on the page is prevented', () => {
   it('still gives a drop on the Drop_Zone to the zone', async () => {
     render(<App createService={serviceFor(GOOD)} />);
     drop('good.xlsx');
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    await findSayScreen();
   });
 });
 
