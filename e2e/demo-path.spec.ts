@@ -36,8 +36,9 @@ async function shot(target: Page, name: string): Promise<void> {
   await target.screenshot({ path: `${SHOT_DIR}/${name}.png`, fullPage: true });
 }
 
-// Runs a step. The screenshot is taken in `finally`, so a failing step still leaves a picture. A step
-// may call `snap` earlier to capture a moment that later passes.
+// Runs a step. Each step calls `snap` after its actions and before its checks, so the picture shows the
+// state the checks look at and no check wait changes it. The screenshot is also taken in `finally`
+// when `snap` was not reached, so a step whose action throws still leaves a picture.
 async function runStep(name: string, body: (snap: () => Promise<void>) => Promise<void>): Promise<void> {
   let taken = false;
   const snap = async (): Promise<void> => {
@@ -68,6 +69,18 @@ function overviewHeading(target: Page): Locator {
   return target.getByRole('heading', { level: 1, name: 'Overview', exact: true });
 }
 
+// A label and value pair inside one `dl` (dt then dd) or one table row (th then td), matched on the
+// whole text of each. The first match counts: the inputs also appear in the Compare_Row.
+async function expectPair(label: string, value: string): Promise<void> {
+  const text = (name: string): RegExp => new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`);
+  const pair = page
+    .locator('dt, th')
+    .filter({ hasText: text(label) })
+    .locator('xpath=following-sibling::*[self::dd or self::td][1]')
+    .filter({ hasText: text(value) });
+  await expect(pair.first(), `${label} = ${value}`).toBeVisible();
+}
+
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
 
 test.describe('demo path', () => {
@@ -85,8 +98,9 @@ test.describe('demo path', () => {
   });
 
   test('01 landing', async () => {
-    await runStep('01-landing', async () => {
+    await runStep('01-landing', async (snap) => {
       await page.goto('/');
+      await snap();
       // Requirement 1 criterion 1 and Requirement 2: the Top_Band, the Step_Track and the Run_Sample_Button.
       const band = page.locator('header.top-band');
       await expect(band.getByText('Coldspot', { exact: true })).toBeVisible();
@@ -113,19 +127,22 @@ test.describe('demo path', () => {
         look();
       });
       await page.getByRole('button', { name: 'Run the sample', exact: true }).click();
+      // The picture is taken right after the press, before the polls below wait for any state.
+      await snap();
       await expect
         .poll(async () => page.evaluate(() => (window as unknown as { __coldspotSeen: string[] }).__coldspotSeen.length), {
           timeout: LONG_MS,
         })
         .toBeGreaterThan(0);
-      await snap();
       await expect(overviewHeading(page)).toBeVisible({ timeout: LONG_MS });
     });
   });
 
   test('03 overview', async () => {
-    await runStep('03-overview', async () => {
+    await runStep('03-overview', async (snap) => {
+      // The step has no action of its own: the wait for the Overview is its action.
       await expect(overviewHeading(page)).toBeVisible({ timeout: LONG_MS });
+      await snap();
       // Workbook_Map: at least one sheet map (class names `map-sheet` and `map-svg`; the spec gives no role).
       await expect(page.locator('section.map-sheet').first()).toBeVisible();
       expect(await page.locator('.map-svg').count()).toBeGreaterThanOrEqual(1);
@@ -149,7 +166,9 @@ test.describe('demo path', () => {
   });
 
   test('04 map-ghost', async () => {
-    await runStep('04-map-ghost', async () => {
+    await runStep('04-map-ghost', async (snap) => {
+      // No action: the Overview of step 3 is the state under test.
+      await snap();
       // Same measurements as e2e/ghost-geometry.spec.ts: 20 by 18 CSS px (0.5 px), inside the map.
       const tolerance = 0.5;
       const brokenTile = page.locator('.map-broken-tile').first();
@@ -168,9 +187,10 @@ test.describe('demo path', () => {
   });
 
   test('05 findings', async () => {
-    await runStep('05-findings', async () => {
+    await runStep('05-findings', async (snap) => {
       // View_Switch: two buttons, "Overview" and "Findings" (the current one adds the text "(current)").
       await page.locator('.view-switch').getByRole('button', { name: 'Findings', exact: true }).click();
+      await snap();
       await expect(page.getByRole('heading', { level: 1, name: 'Findings', exact: true })).toBeVisible();
       // Result_Groups with name and count (Requirement 12 criterion 2). The spec gives no heading role
       // for a group, so any heading that starts with "Broken" counts.
@@ -182,47 +202,49 @@ test.describe('demo path', () => {
   });
 
   test('06 finding-detail', async () => {
-    await runStep('06-finding-detail', async () => {
+    await runStep('06-finding-detail', async (snap) => {
       await page.getByRole('button', { name: 'See the details' }).or(page.getByRole('link', { name: 'See the details' })).first().click();
+      await snap();
       // Requirement 13 criterion 1: the Rule_Sentence is the heading, then "Broken at {Cell_Label}".
       await expect(page.getByRole('heading', { name: brokenSentence, exact: true })).toBeVisible();
       await expect(page.getByText(/^Broken at /)).toBeVisible();
       // Hero figures (Requirement 11 criterion 12, Requirement 13 criterion 17): the owner's numbers.
-      await expect(page.getByText('pay before the refund').first()).toBeVisible();
-      await expect(page.getByText('$6,701.93').first()).toBeVisible();
-      await expect(page.getByText('pay after the refund and rebooking').first()).toBeVisible();
-      await expect(page.getByText('$10,052.89').first()).toBeVisible();
-      await expect(page.getByText('Off by').first()).toBeVisible();
-      await expect(page.getByText('$3,350.96').first()).toBeVisible();
-      // The Breaking_Input as Money_Numbers (Requirement 11 criterion 12).
-      await expect(page.getByText('$10,000,000.00').first()).toBeVisible();
-      await expect(page.getByText('-$5,000,000.00').first()).toBeVisible();
+      // Each figure is an exact label and value pair. The spec fixes the labels and values, not the
+      // markup, so a pair is a `dt` (or `th`) whose whole text is the label, with the value as the whole
+      // text of the `dd` (or `td`) that follows it in the same `dl` (or row). Exact matching keeps
+      // $6,701.93 from matching -$6,701.93, and ties each value to its own label. If the built Screen
+      // uses other elements, report it; do not loosen these.
+      await expectPair('pay before the refund', '$6,701.93');
+      await expectPair('pay after the refund and rebooking', '$10,052.89');
+      await expectPair('Off by', '$3,350.96');
+      // The Breaking_Input as cell and Money_Number pairs (Requirement 11 criterion 12).
+      await expectPair('Tracker!B19', '$10,000,000.00');
+      await expectPair('Tracker!B20', '-$5,000,000.00');
+      await expectPair('Tracker!B21', '$5,000,000.00');
       await expect(page.getByRole('button', { name: 'Copy the breaking input', exact: true })).toBeVisible();
     });
   });
 
   test('07 copy', async () => {
-    await runStep('07-copy', async () => {
+    await runStep('07-copy', async (snap) => {
       await page.getByRole('button', { name: 'Copy the breaking input', exact: true }).click();
+      await snap();
       // The Toast (Requirement 13 criterion 9); the Toast has role "status".
       await expect(page.getByRole('status').filter({ hasText: 'Copied the breaking input' })).toBeVisible();
-      // Copy_Text: one line "{Cell_Label} = {value}" per cell, numbers as plain shortest decimal text
-      // (Requirement 13 criterion 7). The hero Breaking_Input is 10000000, -5000000 and 5000000.
+      // Copy_Text: one line "{Cell_Label} = {value}" per cell in the Rule_Cell_Order, numbers as plain
+      // shortest decimal text (Requirement 13 criterion 7). The hero Breaking_Input is one block of
+      // three lines. Only one trailing newline is tolerated; the text is not otherwise trimmed.
       const text = await page.evaluate(() => navigator.clipboard.readText());
-      const lines = text.split('\n').filter((line) => line !== '');
-      expect(lines.length).toBeGreaterThanOrEqual(3);
-      for (const line of lines) expect(line).toMatch(/^.+ = .+$/);
-      expect(text).toMatch(/^.+ = 10000000$/m);
-      expect(text).toMatch(/^.+ = -5000000$/m);
-      expect(text).toMatch(/^.+ = 5000000$/m);
+      expect(text.replace(/\n$/, '')).toBe('Tracker!B19 = 10000000\nTracker!B20 = -5000000\nTracker!B21 = 5000000');
     });
   });
 
   test('08 back-to-overview', async () => {
-    await runStep('08-back-to-overview', async () => {
+    await runStep('08-back-to-overview', async (snap) => {
       await page.getByRole('button', { name: 'Back to findings', exact: true }).click();
       await expect(page.getByRole('heading', { level: 1, name: 'Findings', exact: true })).toBeVisible();
       await page.locator('.view-switch').getByRole('button', { name: 'Overview' }).click();
+      await snap();
       await expect(overviewHeading(page)).toBeVisible();
       // No Rule or Rule_Result changed: the rule list reads exactly as it did on the first Overview.
       expect(await page.locator('ul.overview-rules').innerText()).toBe(overviewRulesText);
@@ -230,24 +252,28 @@ test.describe('demo path', () => {
   });
 
   test('09 step-two', async () => {
-    await runStep('09-step-two', async () => {
+    await runStep('09-step-two', async (snap) => {
       // The Step_Track button name holds the label and a mark ("current" or "done"), so match the start.
       await page.getByRole('navigation', { name: 'Steps' }).getByRole('button', { name: /^2 Say what should hold/ }).click();
+      await snap();
       await expect(page.getByRole('heading', { level: 1, name: 'Say what should hold', exact: true })).toBeVisible();
-      // Rule templates: the picker is a group "Kind of rule" with one radio per template (task 9.3).
-      const kinds = page.getByRole('group', { name: 'Kind of rule' });
-      await expect(kinds).toBeVisible();
-      expect(await kinds.getByRole('radio').count()).toBeGreaterThanOrEqual(3);
+      // Above 640 px the "Kind of rule" picker is hidden and the first three Rule_Template cards all
+      // show (design, "Phone layouts"; the Say_Screen test plan). A card is a group named by its
+      // template label (RuleTemplate.tsx, templates.ts). The picker must not be required here.
+      for (const label of ['Unchanged when a refund is offset', 'Never goes down', 'Stays between two numbers']) {
+        await expect(page.getByRole('group', { name: label, exact: true })).toBeVisible();
+      }
     });
   });
 
   test('10 all-clear', async () => {
-    await runStep('10-all-clear', async () => {
+    await runStep('10-all-clear', async (snap) => {
       await page.getByRole('navigation', { name: 'Steps' }).getByRole('button', { name: /^1 Open a sheet/ }).click();
       await page.getByRole('button', { name: 'Other sample sheets', exact: true }).click();
       await page.getByRole('button', { name: 'Planted pair: clean copy', exact: true }).click();
       await expect(page.getByRole('heading', { level: 1, name: 'Say what should hold', exact: true })).toBeVisible({ timeout: LONG_MS });
       await page.getByRole('button', { name: 'Check rules', exact: true }).click();
+      await snap();
       // Requirement 14: the All_Clear_State, with the words "not a proof" and never "passed" or "proved".
       await expect(page.getByRole('heading', { level: 1, name: 'All clear', exact: true })).toBeVisible({ timeout: LONG_MS });
       await expect(page.getByText('No rule broke in the scenarios Coldspot tried.')).toBeVisible();
