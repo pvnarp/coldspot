@@ -29,6 +29,20 @@ function agentNames(): string[] {
     .map((f) => (JSON.parse(readFileSync(join(AGENT_DIR, f), 'utf8')) as { name: string }).name);
 }
 
+// Bundled step agents listed in the Kiro workflow authoring docs (kiro.dev/docs/workflows/authoring).
+const BUNDLED_AGENTS: readonly string[] = [
+  'wf-planner',
+  'wf-coder',
+  'wf-design',
+  'wf-design-reviewer',
+  'wf-review-aggregator',
+  'wf-pr-submitter',
+  'wf-pr-responder',
+  'wf-auto-researcher',
+  'wf-workflow-creator',
+  'semantic_reviewer',
+];
+
 const files = readdirSync(WORKFLOW_DIR).filter((f) => f.endsWith('.workflow.json'));
 
 function load(file: string): { workflow: Workflow; steps: StepNode[] } {
@@ -59,12 +73,16 @@ describe('workflow recipes in .kiro/workflows', () => {
       }
     });
 
-    it('uses only repo agents or bundled wf- agents', () => {
-      const known = agentNames();
+    it('uses only repo agents or the bundled agents named in the Kiro docs', () => {
+      const known = new Set([...agentNames(), ...BUNDLED_AGENTS]);
       for (const s of steps) {
-        const agent = String(s.agent);
-        expect(known.includes(agent) || agent.startsWith('wf-')).toBe(true);
+        expect(known.has(String(s.agent))).toBe(true);
       }
+    });
+
+    it('rejects an agent that is neither a repo agent nor a documented bundled agent', () => {
+      const known = new Set([...agentNames(), ...BUNDLED_AGENTS]);
+      expect(known.has('wf-does-not-exist')).toBe(false);
     });
 
     it('has unique step ids', () => {
@@ -91,11 +109,22 @@ describe('workflow recipes in .kiro/workflows', () => {
       ]);
     });
 
-    it('runs the gate, the two property files and the demo tests', () => {
-      expect(prompt(0)).toContain('bash local-ci/gate.sh quick');
-      expect(prompt(1)).toContain('src/app/screens/honestText.property.test.tsx');
-      expect(prompt(1)).toContain('src/security/guidedDataStaysInBrowser.property.test.tsx');
-      expect(prompt(2)).toContain('npm run test:demo');
+    it('runs the exact gate, property and demo commands and reviews the branch diff', () => {
+      expect(prompt(0)).toContain('exactly bash local-ci/gate.sh quick');
+      expect(prompt(1)).toContain(
+        'exactly docker compose run --rm dev npx vitest run src/app/screens/honestText.property.test.tsx src/security/guidedDataStaysInBrowser.property.test.tsx',
+      );
+      expect(prompt(2)).toContain('exactly docker compose run --rm dev npm run test:demo');
+      expect(prompt(3)).toContain('git diff main...HEAD');
+    });
+
+    it('passes the three earlier outputs to the review by step id', () => {
+      expect(prompt(3)).toContain('{{gate.output}}');
+      expect(prompt(3)).toContain('{{properties.output}}');
+      expect(prompt(3)).toContain('{{demo.output}}');
+      expect(prompt(0)).toContain('{{gate.output}}');
+      expect(prompt(1)).toContain('{{properties.output}}');
+      expect(prompt(2)).toContain('{{demo.output}}');
     });
 
     it('uses the issue and task inputs in the review and is headless in every step', () => {
