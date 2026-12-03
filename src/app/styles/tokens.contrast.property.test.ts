@@ -44,6 +44,9 @@ const PAIRS: readonly Pair[] = [
   { fg: '--color-heat', bg: '--color-page', min: LARGE },
   { fg: '--color-heat', bg: '--color-surface', min: LARGE },
   ...TILES.flatMap((fg) => PAGES.map((bg) => ({ fg, bg, min: LARGE }))),
+  // The ghost on a broken tile (task 13.11): its backing edge on the tile fill. The ghost body,
+  // --color-text on --color-surface, is in the list above.
+  { fg: '--color-surface', bg: '--tile-broken', min: LARGE },
 ];
 
 function parseTokens(css: string): Map<string, string> {

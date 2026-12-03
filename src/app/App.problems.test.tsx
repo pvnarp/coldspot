@@ -2,7 +2,7 @@
 // Task 7.1 (File_Problems on the Landing, Requirement 4) and task 7.3 (the Run_Sample_Button and the
 // Guided_Run, Requirement 5) in the real App. Limits: jsdom, fake workers and a fake byte reader; no
 // real sample file is fetched and no layout is measured.
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkerHandlers, WorkerLike } from '../client/channel';
 import type { BytesOutcome, BytesSource } from '../client/boundedBytes';
@@ -326,6 +326,13 @@ describe('The Run_Sample_Button and the Guided_Run in the App (task 7.3, Require
     expect(chips.length).toBeGreaterThan(0);
     const before = document.querySelector('.overview-rules')?.textContent ?? '';
     expect(before).not.toBe('');
+    // The App says `checkEnded` from a passive effect that runs after the commit that shows the
+    // results. The Overview and its results can be in the DOM before that effect has run, and an
+    // effect that runs after the click would move the page back to the Overview. Flush the pending
+    // effects so the click below is the last navigation.
+    await act(async () => {
+      await Promise.resolve();
+    });
     fireEvent.click(screen.getByRole('button', { name: /1 Open a sheet/ }));
     drop('notes.txt');
     await screen.findByRole('alert');

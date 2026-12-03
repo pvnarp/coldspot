@@ -112,14 +112,25 @@
 }
 
 /* The marker on a Map_Tile, with the ghost icon inside it. The tile is filled with --tile-broken, so the
-   marker has its own backing (--color-surface) and a body in --color-text. Both pairs are in the token
-   contrast test at 3 to 1 or more (Requirement 16.5). */
+   marker has its own backing and a body in --color-text. The painted backing is the .ghost-backing rect
+   below, not the box background: a browser paints no background or border-radius on a nested svg, so the
+   background and border-radius here only size and round the box for the scans of task 13.11. The token
+   contrast test lists --color-text on --color-surface (the body on the backing) and --color-surface on
+   --tile-broken (the backing edge), each at 3 to 1 or more (Requirement 16.5). It checks token values,
+   not a painted colour. */
 .ghost-tile {
   background: var(--color-surface);
   color: var(--color-text);
   width: var(--ghost-tile-width);
   height: var(--ghost-tile-height);
   border-radius: var(--ghost-tile-radius);
+}
+
+.ghost-backing {
+  fill: var(--color-surface);
+  width: var(--ghost-tile-width);
+  height: var(--ghost-tile-height);
+  rx: var(--ghost-tile-radius);
 }
 
 .ghost-tile .ghost-icon {
