@@ -28,16 +28,14 @@ const GROUP_TITLE: Record<FindingsGroupKind, string> = {
   outOfScope: 'out of scope',
 };
 
-const FORMULA_STYLE = { whiteSpace: 'pre-wrap' } as const;
-
 function CellFields({ sheet, address, formula }: { sheet: string; address: string; formula: string }): React.JSX.Element {
   return (
     <>
       <span data-field="sheet">{sheet}</span> <span data-field="address">{address}</span>{' '}
       {/* Spaces and line breaks are part of the formula, so they are shown as written (PR #37
-          review round 1, should fix 1). A style set by React is not an inline style attribute in
-          the served HTML, so the page policy allows it. */}
-      <code data-field="formula" style={FORMULA_STYLE}>
+          review round 1, should fix 1). The class sets white-space in screens.css, so the page
+          holds no style attribute (spec 3 task 22.2, IAC-518). */}
+      <code data-field="formula" className="formula-field">
         {formula}
       </code>
     </>

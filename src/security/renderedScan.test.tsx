@@ -25,13 +25,6 @@ import type { RenderedRule } from '../testing/renderedScan';
 
 afterEach(cleanup);
 
-// True when the element's style attribute is exactly `white-space: pre-wrap` and nothing more.
-function hasKnownFormulaStyle(element: Element): boolean {
-  const style = element.getAttribute('style');
-  if (style === null) return false;
-  return style.replace(/\s+/g, '').replace(/;$/, '') === 'white-space:pre-wrap';
-}
-
 const JUDGE = ['https://video.example.org/demo', 'https://writeup.example.org/post'];
 
 describe('rendered scan of every Screen state', () => {
@@ -45,46 +38,13 @@ describe('rendered scan of every Screen state', () => {
     for (const { name, element } of cases) {
       const { container, unmount } = render(element);
       expect(container.querySelectorAll('*').length, `${name} rendered something`).toBeGreaterThan(0);
-      // The spec 1 FindingsPanel writes each formula in a `code` element with an inline style
-      // (src/app/FindingsPanel.tsx, FORMULA_STYLE). It is covered by the known-violation test below,
-      // not exempted: the style is removed only from a `code[data-field="formula"]` whose style is
-      // exactly the known one. Any other style, or any style on another element, stays and is reported.
-      for (const code of container.querySelectorAll('code[data-field="formula"][style]')) {
-        if (!hasKnownFormulaStyle(code)) continue;
-        withFormulaField += 1;
-        code.removeAttribute('style');
-      }
+      // Task 22.2 (IAC-518): the formula field of the FindingsPanel carries a class, not a style
+      // attribute, so no element is exempt. The count only checks that the sample reached the field.
+      withFormulaField += container.querySelectorAll('code[data-field="formula"]').length;
       expect(scanRendered(container), name).toEqual([]);
       unmount();
     }
     expect(withFormulaField, 'the sample reached the formula field').toBeGreaterThan(0);
-  });
-
-  // KNOWN VIOLATION, not fixed by task 22.2 (reported to the owner). Requirement 16.11 and 17.3 say no
-  // rendered Screen holds a style attribute. The Results_View mounts spec 1's FindingsPanel, whose
-  // formula field sets `style={{ whiteSpace: 'pre-wrap' }}`. The fix is a class in screens.css and no
-  // style prop, but `src/app/app.round1.test.tsx` ("should fix 1") asserts `code.style.whiteSpace`, and a
-  // test is not edited to make a change pass (AGENTS.md rule 7). This test passes only while the scan
-  // reports exactly that violation: one `style attribute` per `code[data-field="formula"]` whose style is
-  // exactly `white-space: pre-wrap`, and nothing else. A different style, another element or another
-  // rule fails it. The day the style prop goes, the count is 0 and the last assertion fails: that is the
-  // cue to delete this test and the helper above.
-  it('KNOWN VIOLATION: the only violation is the exact formula-field style of the Findings list', () => {
-    const cases = fc.sample(arbScreenProps, { numRuns: 600, seed: 220202 });
-    let known = 0;
-    for (const { name, element } of cases) {
-      const { container, unmount } = render(element);
-      const formulaCodes = [...container.querySelectorAll('code[data-field="formula"][style]')];
-      const exact = formulaCodes.filter(hasKnownFormulaStyle);
-      expect(exact.length, `${name}: every styled formula field has exactly the known style`).toBe(formulaCodes.length);
-      expect(
-        scanRendered(container).map((v) => v.rule),
-        name,
-      ).toEqual(exact.map(() => 'style attribute'));
-      known += exact.length;
-      unmount();
-    }
-    expect(known, 'the violation still stands in the sample').toBeGreaterThan(0);
   });
 
   it('finds no banned attribute on the Landing with both Judge_Links, and allows only those two addresses', () => {
@@ -119,20 +79,10 @@ describe('rendered scan of every Screen state', () => {
 });
 
 describe('rendered scan self-test: a planted element for each rule is caught', () => {
-  it('the known formula style is exact: an extra declaration or another element is not exempt', () => {
+  it('a style attribute on a formula field is reported like any other', () => {
     const host = document.createElement('div');
-    host.innerHTML =
-      '<code data-field="formula" style="white-space: pre-wrap">a</code>' +
-      '<code data-field="formula" style="white-space: pre-wrap; color: red">b</code>' +
-      '<code data-field="formula" style="color: red">c</code>' +
-      '<span style="white-space: pre-wrap">d</span>';
-    const [exact, extra, other, span] = [...host.children];
-    expect(hasKnownFormulaStyle(exact as Element)).toBe(true);
-    expect(hasKnownFormulaStyle(extra as Element)).toBe(false);
-    expect(hasKnownFormulaStyle(other as Element)).toBe(false);
-    // The span has the known value but is no formula field, so the test above never exempts it.
-    expect(span?.matches('code[data-field="formula"]')).toBe(false);
-    expect(scanRendered(host).map((v) => v.rule)).toEqual(['style attribute', 'style attribute', 'style attribute', 'style attribute']);
+    host.innerHTML = '<code data-field="formula" style="white-space: pre-wrap">a</code>';
+    expect(scanRendered(host).map((v) => v.rule)).toEqual(['style attribute']);
   });
   const scan = (html: string, judge: readonly string[] = []): RenderedRule[] => {
     const host = document.createElement('div');
