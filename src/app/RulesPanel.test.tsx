@@ -204,6 +204,9 @@ describe('RulesPanel in the App', () => {
     // original assertions run there: no Finding row, the no-findings text, and no Rule_Result in it.
     fireEvent.click(screen.getByRole('button', { name: 'Findings' }));
     await waitFor(() => expect(document.title).toBe('Coldspot: Findings'));
+    // Task 14.2 (rule of task 6.4, Requirement 12.9): the Findings panel now sits in the collapsed
+    // "Sheet notes" disclosure of the Results_View, so the disclosure is opened first. Same assertions.
+    fireEvent.click(screen.getByRole('button', { name: 'Sheet notes' }));
     const findingsPanel = screen.getByRole('region', { name: 'Findings' });
     expect(screen.queryAllByTestId('finding-row')).toHaveLength(0);
     expect(within(findingsPanel).getByTestId('no-findings')).toBeTruthy();

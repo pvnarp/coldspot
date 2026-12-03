@@ -24,8 +24,8 @@ export function StepTrack({ steps, onStep }: StepTrackProps): React.JSX.Element 
           const marks = (
             <>
               <span className="step-label">{info.label}</span>
-              {info.current ? <span className="step-mark">current</span> : null}
-              {info.done ? <span className="step-mark">done</span> : null}
+              {info.current ? <>{", "}<span className="step-mark">current</span></> : null}
+              {info.done ? <>{", "}<span className="step-mark">done</span></> : null}
             </>
           );
           return (
