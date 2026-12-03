@@ -45,6 +45,20 @@ const BUNDLED_AGENTS: readonly string[] = [
 
 const files = readdirSync(WORKFLOW_DIR).filter((f) => f.endsWith('.workflow.json'));
 
+// Kiro rule: a {{<id>.output}} reference must name a step that runs earlier in the steps array.
+// Returns one message per self or forward reference (or unknown id).
+function badOutputRefs(steps: StepNode[]): string[] {
+  const problems: string[] = [];
+  const before = new Set<string>();
+  for (const s of steps) {
+    for (const m of String(s.prompt).matchAll(/\{\{\s*([^.}\s]+)\.output\s*\}\}/g)) {
+      if (!before.has(m[1] ?? '')) problems.push(`${String(s.id)} references ${m[1] ?? ''}`);
+    }
+    before.add(String(s.id));
+  }
+  return problems;
+}
+
 function load(file: string): { workflow: Workflow; steps: StepNode[] } {
   const workflow = JSON.parse(readFileSync(join(WORKFLOW_DIR, file), 'utf8')) as Workflow;
   return { workflow, steps: Array.isArray(workflow.steps) ? (workflow.steps as StepNode[]) : [] };
@@ -90,8 +104,32 @@ describe('workflow recipes in .kiro/workflows', () => {
       expect(new Set(ids).size).toBe(ids.length);
     });
 
+    it('references only earlier steps in {{id.output}} templates', () => {
+      expect(badOutputRefs(steps)).toEqual([]);
+    });
+
     it('contains no em or en dash', () => {
       expect(readFileSync(join(WORKFLOW_DIR, file), 'utf8')).not.toMatch(/[\u2013\u2014]/);
+    });
+  });
+
+  describe('output reference check', () => {
+    it('rejects a self reference and a forward reference', () => {
+      const self: StepNode[] = [{ id: 'a', prompt: 'x {{a.output}}' }];
+      expect(badOutputRefs(self)).toEqual(['a references a']);
+      const forward: StepNode[] = [
+        { id: 'a', prompt: 'x {{b.output}}' },
+        { id: 'b', prompt: 'y' },
+      ];
+      expect(badOutputRefs(forward)).toEqual(['a references b']);
+    });
+
+    it('accepts a reference to an earlier step', () => {
+      const ok: StepNode[] = [
+        { id: 'a', prompt: 'x' },
+        { id: 'b', prompt: 'y {{a.output}}' },
+      ];
+      expect(badOutputRefs(ok)).toEqual([]);
     });
   });
 
@@ -122,9 +160,9 @@ describe('workflow recipes in .kiro/workflows', () => {
       expect(prompt(3)).toContain('{{gate.output}}');
       expect(prompt(3)).toContain('{{properties.output}}');
       expect(prompt(3)).toContain('{{demo.output}}');
-      expect(prompt(0)).toContain('{{gate.output}}');
-      expect(prompt(1)).toContain('{{properties.output}}');
-      expect(prompt(2)).toContain('{{demo.output}}');
+      for (let i = 0; i < 3; i += 1) {
+        expect(prompt(i)).not.toMatch(/\{\{[^}]*\.output\}\}/);
+      }
     });
 
     it('uses the issue and task inputs in the review and is headless in every step', () => {

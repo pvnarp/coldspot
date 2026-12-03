@@ -10,19 +10,19 @@
       "type": "step",
       "id": "gate",
       "agent": "shipper",
-      "prompt": "This run is headless. Never use warning severity and never wait for input. Verify the gate for {{issue}} ({{task}}). First run git status; if the tree is not clean, call send_message with severity error and say which paths are dirty. Then run exactly bash local-ci/gate.sh quick on the clean committed head, nothing else. Report the PASS and FAIL lines it prints and the record path. If the gate exit code is not 0, call send_message with severity error and the failing check. Otherwise call send_message with severity success. The success message and your final response must contain the PASS lines and the record path, because the review step reads them as {{gate.output}}."
+      "prompt": "This run is headless. Never use warning severity and never wait for input. Verify the gate for {{issue}} ({{task}}). First run git status; if the tree is not clean, call send_message with severity error and say which paths are dirty. Then run exactly bash local-ci/gate.sh quick on the clean committed head, nothing else. Report the PASS and FAIL lines it prints and the record path. If the gate exit code is not 0, call send_message with severity error and the failing check. Otherwise call send_message with severity success. The success message and your final response must contain the PASS lines and the record path, because the review step reads them as evidence."
     },
     {
       "type": "step",
       "id": "properties",
       "agent": "coldspot",
-      "prompt": "This run is headless. Never use warning severity and never wait for input. Run exactly docker compose run --rm dev npx vitest run src/app/screens/honestText.property.test.tsx src/security/guidedDataStaysInBrowser.property.test.tsx and report the Test Files and Tests lines from its output. Do not edit any test. If any test file or test fails, call send_message with severity error and the failing test names. Otherwise call send_message with severity success. The success message and your final response must contain the two lines, because the review step reads them as {{properties.output}}."
+      "prompt": "This run is headless. Never use warning severity and never wait for input. Run exactly docker compose run --rm dev npx vitest run src/app/screens/honestText.property.test.tsx src/security/guidedDataStaysInBrowser.property.test.tsx and report the Test Files and Tests lines from its output. Do not edit any test. If any test file or test fails, call send_message with severity error and the failing test names. Otherwise call send_message with severity success. The success message and your final response must contain the two lines, because the review step reads them as evidence."
     },
     {
       "type": "step",
       "id": "demo",
       "agent": "coldspot",
-      "prompt": "This run is headless. Never use warning severity and never wait for input. Run exactly docker compose run --rm dev npm run test:demo and report how many tests passed out of 10. If fewer than 10 passed or the command exits non-zero, call send_message with severity error and the failing test names. Otherwise call send_message with severity success and the count, for example 10 of 10 passed. The success message and your final response must contain that count line, because the review step reads it as {{demo.output}}."
+      "prompt": "This run is headless. Never use warning severity and never wait for input. Run exactly docker compose run --rm dev npm run test:demo and report how many tests passed out of 10. If fewer than 10 passed or the command exits non-zero, call send_message with severity error and the failing test names. Otherwise call send_message with severity success and the count, for example 10 of 10 passed. The success message and your final response must contain that count line, because the review step reads it as evidence."
     },
     {
       "type": "step",
