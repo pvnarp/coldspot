@@ -6,6 +6,10 @@
 // a nested svg paints no CSS background) and then the ghost icon (`ghost-icon`, 12 by 12). The icon sits centred
 // in the box through its x and y attributes. Inline form: the ghost icon alone (`ghost-inline`).
 
+import { MARKER_HEIGHT, MARKER_WIDTH } from './tileShapes';
+
+// The width and height attributes give the nested svg an explicit viewport. CSS width and height alone
+// do not constrain the viewport of an svg that has a viewBox, so the viewBox then scaled to the map.
 export interface GhostMarkerProps {
   name: string;
   size?: 'tile' | 'inline';
@@ -27,7 +31,15 @@ export function GhostDrawing(): React.JSX.Element {
 export function GhostMarker({ name, size = 'inline' }: GhostMarkerProps): React.JSX.Element {
   if (size === 'tile') {
     return (
-      <svg className="ghost-marker ghost-tile" viewBox="0 0 20 18" role="img" aria-label={name} focusable="false">
+      <svg
+        className="ghost-marker ghost-tile"
+        width={MARKER_WIDTH}
+        height={MARKER_HEIGHT}
+        viewBox={`0 0 ${MARKER_WIDTH} ${MARKER_HEIGHT}`}
+        role="img"
+        aria-label={name}
+        focusable="false"
+      >
         <rect className="ghost-backing" />
         <svg className="ghost-icon" x="4" y="3" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
           <GhostDrawing />
