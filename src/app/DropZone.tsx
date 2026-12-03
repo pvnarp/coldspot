@@ -87,6 +87,7 @@ export function DropZone({ onOpen, disabled, busyText = null, variant = 'landing
       <button type="button" className="drop-zone-button" disabled={disabled} onClick={() => picker.current?.click()}>
         Choose a file
       </button>
+      <p className="drop-zone-phone-text">Choose an .xlsx or .xlsm file</p>
       <input ref={picker} type="file" multiple hidden disabled={disabled} onChange={handleChange} />
       <p className="drop-zone-limit">Up to 10 MiB. One file at a time.</p>
       {busyText === null ? null : (
