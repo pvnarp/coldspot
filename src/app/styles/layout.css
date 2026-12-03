@@ -56,12 +56,12 @@ body {
     min-height: var(--size-tap);
   }
 
-  .step-label,
-  .step-sep,
-  .step-mark {
+  /* One clipped span holds the label, the separator and the state, so the accessible name is one
+     run of text: "1 Open a sheet, current". Its children stay inline. */
+  .step-text {
     position: absolute;
-    width: 1px;
-    height: 1px;
+    width: var(--clip-size);
+    height: var(--clip-size);
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
@@ -158,6 +158,14 @@ body {
     align-items: center;
     min-height: var(--size-tap);
   }
+
+  .screen-landing button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--size-tap);
+    min-height: var(--size-tap);
+  }
 }
 
 @media (max-width: 640px) {
@@ -235,6 +243,15 @@ body {
     max-width: 100%;
     overflow: auto;
   }
+
+  .screen-overview .map-svg {
+    overflow: visible;
+  }
+
+  .screen-overview .map-hit {
+    display: inline;
+    pointer-events: all;
+  }
 }
 
 @media (max-width: 640px) {
@@ -251,7 +268,7 @@ body {
   }
 
   .screen-results .overview-rule {
-    border: 1px solid var(--color-border);
+    border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius-2);
     padding: var(--space-3);
   }

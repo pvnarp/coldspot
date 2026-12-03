@@ -8,7 +8,7 @@ import type { KeyboardEvent } from 'react';
 import type { MapSheet, MapTileView, MapView } from '../../rules/view/mapTiles';
 import type { RuleId } from '../../rules/types';
 import { GhostMarker } from '../parts/GhostMarker';
-import { CELL, markerOrigin } from '../parts/tileShapes';
+import { CELL, HIT_SIZE, hitOrigin, markerOrigin } from '../parts/tileShapes';
 
 export interface WorkbookMapProps {
   map: MapView;
@@ -52,6 +52,7 @@ function BrokenTile({
   const x = tile.col * CELL;
   const y = tile.row * CELL;
   const marker = markerOrigin(tile.row, tile.col, cols, rows);
+  const hit = hitOrigin(tile.row, tile.col, cols, rows);
   return (
     <g
       className="map-broken-tile"
@@ -61,6 +62,7 @@ function BrokenTile({
       onClick={open}
       onKeyDown={onKeyDown}
     >
+      <rect className="map-hit" x={hit.x} y={hit.y} width={HIT_SIZE} height={HIT_SIZE} aria-hidden="true" />
       <rect className={`tile tile-${tile.cls}`} x={x} y={y} width={CELL} height={CELL} />
       <g transform={`translate(${marker.x} ${marker.y})`}>
         <GhostMarker name="Broken cell" size="tile" />

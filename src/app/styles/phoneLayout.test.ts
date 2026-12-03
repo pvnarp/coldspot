@@ -5,6 +5,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { HIT_SIZE, hitOrigin } from '../parts/tileShapes';
 
 const STYLES = fileURLToPath(new URL('./', import.meta.url));
 const APP = fileURLToPath(new URL('../', import.meta.url));
@@ -142,13 +143,68 @@ describe('Step_Track phone button text (Requirement 15, Requirement 1.3)', () =>
     expect(track).toContain('<span className="step-sep">,</span>{" "}<span className="step-mark">done</span>');
     expect(track.match(/<span className="step-sep">,<\/span>/g)?.length).toBe(2);
   });
-  it('hides .step-label, .step-sep and .step-mark at phone width by clipping, never display: none', () => {
+  it('hides the whole .step-text run at phone width by clipping, never display: none', () => {
     const all = phoneBlocks.map((b) => b.body).join('\n');
-    const m = all.match(/\.step-label,\s*\.step-sep,\s*\.step-mark \{([^}]*)\}/);
+    const m = all.match(/\.step-text \{([^}]*)\}/);
     expect(m).not.toBeNull();
     expect(m?.[1]).toMatch(/position: absolute/);
     expect(m?.[1]).toMatch(/clip-path: inset\(50%\)/);
     expect(m?.[1]).not.toMatch(/display:\s*none|visibility:\s*hidden/);
+    expect(all).not.toMatch(/\.step-(label|sep|mark)[^{]*\{/);
+  });
+  it('wraps the label, separator and state of each Step in one .step-text span', () => {
+    const track = readFileSync(join(APP, 'screens', 'StepTrack.tsx'), 'utf8');
+    expect(track.match(/<span className="step-text">/g)?.length).toBe(1);
+    const start = track.indexOf('<span className="step-text">');
+    const end = track.indexOf('</span>\n', track.lastIndexOf('step-mark'));
+    const inner = track.slice(start, end);
+    expect(inner).toContain('step-label');
+    expect(inner).toContain('step-sep');
+    expect(inner).toContain('step-mark');
+  });
+});
+
+describe('Phone_Width hit areas, box sizing and tokens (Requirement 15.3, 15.5, 16.1)', () => {
+  const tokens = readFileSync(join(STYLES, 'tokens.css'), 'utf8');
+  const phoneText = phoneBlocks.map((b) => b.body).join('\n');
+
+  it('gives the Landing buttons, the disclosure button and each Screen button a 44 px minimum height', () => {
+    expect(phoneText).toMatch(/\.screen-landing button \{[^}]*min-width: var\(--size-tap\)[^}]*min-height: var\(--size-tap\)/);
+    for (const cls of ['screen-say', 'screen-fix', 'screen-overview', 'screen-results', 'screen-detail']) {
+      expect(phoneText, cls).toMatch(new RegExp(`\\.${cls} button[^{]*\\{[^}]*min-height: var\\(--size-tap\\)`));
+    }
+  });
+
+  it('draws a transparent 44 by 44 hit region in each Broken tile, shown only at phone width', () => {
+    const map = readFileSync(join(APP, 'screens', 'WorkbookMap.tsx'), 'utf8');
+    expect(map).toContain('className="map-hit"');
+    expect(map).toMatch(/className="map-hit"[^>]*width=\{HIT_SIZE\} height=\{HIT_SIZE\}/);
+    expect(HIT_SIZE).toBe(44);
+    expect(HIT_SIZE).toBe(2.75 * 16);
+    expect(tokens).toMatch(/--size-tap:\s*2\.75rem/);
+    expect(screensCss).toMatch(/\.map-hit \{\s*display: none;\s*fill: transparent;/);
+    expect(phoneText).toMatch(/\.screen-overview \.map-hit \{\s*display: inline;\s*pointer-events: all;/);
+    expect(screensCss).toMatch(/\.map-svg > \.tile \{\s*pointer-events: none;/);
+  });
+
+  it('keeps the hit region of a Broken tile inside the map where the map is big enough', () => {
+    expect(hitOrigin(0, 0, 10, 10)).toEqual({ x: 0, y: 0 });
+    expect(hitOrigin(5, 5, 10, 10)).toEqual({ x: 5 * 14 + 7 - 22, y: 5 * 14 + 7 - 22 });
+    expect(hitOrigin(9, 9, 10, 10)).toEqual({ x: 140 - 44, y: 140 - 44 });
+    expect(hitOrigin(0, 0, 1, 1)).toEqual({ x: 0, y: 0 });
+  });
+
+  it('sizes the CopyBlock fallback textarea with border-box', () => {
+    expect(screensCss).toMatch(/\.copy-block \{[^}]*box-sizing: border-box;[^}]*width: 100%/);
+  });
+
+  it('writes no 1px in layout.css or screens.css; the border width and clip size are tokens', () => {
+    expect(layout).not.toMatch(/\b1px\b/);
+    expect(screensCss).not.toMatch(/\b1px\b/);
+    expect(tokens).toMatch(/--border-width:\s*1px/);
+    expect(tokens).toMatch(/--clip-size:\s*1px/);
+    expect(layout).toContain('border: var(--border-width) solid var(--color-border)');
+    expect(layout).toMatch(/\.step-text \{[^}]*width: var\(--clip-size\)[^}]*height: var\(--clip-size\)/);
   });
 });
 

@@ -20,6 +20,22 @@ export const MARKER_HEIGHT = 18;
  * centred on the tile, then clamped so it stays inside the viewBox. A sheet narrower than the marker
  * puts it at 0, so the marker can still reach past the right or bottom edge there.
  */
+/**
+ * The side of the transparent hit region of a Broken tile at Phone_Width (Requirement 15.5), in
+ * tile units. It equals `--size-tap` (2.75rem) at 16 px a rem; `phoneLayout.test.ts` pins that.
+ */
+export const HIT_SIZE = 44;
+
+/** The top left corner of the hit region: centred on the tile, kept at 0 or more. */
+export function hitOrigin(row: number, col: number, cols: number, rows: number): { x: number; y: number } {
+  const x = col * CELL + (CELL - HIT_SIZE) / 2;
+  const y = row * CELL + (CELL - HIT_SIZE) / 2;
+  return {
+    x: Math.max(0, Math.min(x, Math.max(0, cols * CELL - HIT_SIZE))),
+    y: Math.max(0, Math.min(y, Math.max(0, rows * CELL - HIT_SIZE))),
+  };
+}
+
 export function markerOrigin(row: number, col: number, cols: number, rows: number): { x: number; y: number } {
   const x = col * CELL + (CELL - MARKER_WIDTH) / 2;
   const y = row * CELL + (CELL - MARKER_HEIGHT) / 2;
