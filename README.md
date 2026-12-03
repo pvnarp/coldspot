@@ -1,15 +1,23 @@
 # Coldspot
 
-AI writes the sheet, Coldspot tests it. Drop in a spreadsheet, and Coldspot runs thousands of
-generated inputs through its real formulas, checks them against rules written in plain English,
-and shows the smallest breaking input it found within the scenarios it tried. Showing each broken rule
-as a ghost on the cell is planned and not built yet.
+AI writes the sheet, Coldspot tests it.
+
+Coldspot tests a spreadsheet's formulas with generated inputs. You drop in a workbook and write
+rules in plain English, and Coldspot runs its real formulas against thousands of generated inputs
+per rule and shows the smallest breaking input it found. It tests a sheet. It does not prove a
+sheet correct.
+
+A rule that holds means that no break was found in the scenarios tried. Other inputs were not
+tried. A broken rule shows as a ghost, a marker on a map of the workbook and on the name of the
+broken cell. The ghost is not drawn over the original spreadsheet grid.
+
+Live site: https://coldspot-app.netlify.app
 
 Solo entry by Pavan Aripakula for Kiroween 2026, Frankenstein category.
 
 | | |
 | --- | --- |
-| Status | The workbook import and formula runner (groups 1 to 27 of its spec; only its final checkpoint, 28, is open) and most of the rules check are built. The ghost on the cell is not built yet. |
+| Status | The workbook import and formula runner (groups 1 to 27 of its spec; only its final checkpoint, 28, is open) and most of the rules check are built. The guided screens (Landing, file problem, Say, Fix, Checking, Overview with the workbook map and its ghost markers, Results, Finding detail and All clear) are built; their plan has open items (the Tracker formula-cell count and its checkpoints), and this README states no test result for them. |
 | Build window | 2026-11-19 to 2026-11-28 |
 | Hard cutoff | 2026-12-04, 2:00 PM PT |
 | Built with | Kiro IDE and Kiro CLI |
@@ -80,6 +88,13 @@ The browser tests (Playwright, Chromium only) build the production bundle and se
 Run the project gate on a clean, committed tree:
 
     bash local-ci/gate.sh quick
+
+The guided screens have browser tests in `e2e-guided/` (Chromium only). The gate does not run them:
+
+    docker compose run --rm dev npm run test:e2e-guided
+
+The recipe `.kiro/workflows/verify-before-ship.workflow.json` runs the gate, two property test
+files, the demo tests and a review. Its start command is in `local-ci/README.md`.
 
 ## Where things live
 
