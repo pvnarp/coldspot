@@ -127,9 +127,19 @@ export function App({ createService = createDefaultService }: AppProps): React.J
     };
   }, []);
 
-  useEffect(() => {
+  // Settles an open that has ended: says `openEnded` once and carries the Recheck_Row's rules. It runs
+  // from the effect below and, first, from a Step choice (`onStep`). The effect runs a macrotask after
+  // the commit that shows the File_Problem or the loaded workbook, and a Step the user chose in that
+  // gap used to be overwritten by the late `openEnded` (spec 3, Requirement 1, criterion 6;
+  // `App.openRace.test.tsx`). Settling before the choice keeps the order: open ended, then the choice.
+  const settledFor = useRef<WorkbookState | null>(null);
+  const settleOpen = useCallback((): void => {
     if (nav.pendingOpen === null || loading) return;
     if (startState.current !== null && state === startState.current) return;
+    // The effect that follows a Step choice still holds the render from before the choice. It must not
+    // say `openEnded` a second time for the same ended open, after the user's choice.
+    if (settledFor.current === state) return;
+    settledFor.current = state;
     const before = startState.current;
     const pending = nav.pendingOpen;
     startState.current = null;
@@ -147,6 +157,15 @@ export function App({ createService = createDefaultService }: AppProps): React.J
       }
     }
   }, [nav.pendingOpen, loading, state]);
+  useEffect(settleOpen, [settleOpen]);
+  // The reducer applies `openEnded` before the choice. A second `openEnded` finds no pending open.
+  const onStep = useCallback(
+    (step: 1 | 2 | 3): void => {
+      settleOpen();
+      dispatch({ type: 'stepChosen', step });
+    },
+    [settleOpen],
+  );
 
   const onOpenFiles = useCallback(
     (files: File[]): void => {
@@ -487,7 +506,7 @@ export function App({ createService = createDefaultService }: AppProps): React.J
     <div className="app-page">
       <TopBand
         steps={steps}
-        onStep={(step) => dispatch({ type: 'stepChosen', step })}
+        onStep={onStep}
         {...(onLanding
           ? { runSample: { onRun: onRunSample, disabled: guided.disabled, heat: screen !== 'file_problem' } }
           : {})}
