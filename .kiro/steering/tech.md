@@ -51,3 +51,4 @@ The repo holds a Vite, React and TypeScript app (`package.json`, `src/`, `e2e/`,
 - Subject: imperative, about 50 characters, ends with the Linear id, e.g. `Add the formula engine wrapper (IAC-514)`.
 - No Co-authored-by, "Generated with" or other tool trailers (`.githooks/commit-msg` refuses them).
 - No employer, customer or colleague names, internal URLs or private data in files, commits, branches or PRs.
+- Verify before ship workflow: `.kiro/workflows/verify-before-ship.workflow.json` (IAC-730) runs the gate, two property files, the demo tests and the reviewer; start it headless with the command in `local-ci/README.md`. `src/config/workflows.test.ts` pins its shape.
