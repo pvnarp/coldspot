@@ -92,11 +92,16 @@ test.describe('the Drop_Zone drag states', () => {
   test('a drag that carries a file shows the drag-over state and leaving ends it', async ({ page }) => {
     await page.goto('/');
     await expectEmpty(page);
+    const backgroundOf = (): Promise<string> => zoneOf(page).evaluate((element) => getComputedStyle(element).backgroundColor);
+    const before = await backgroundOf();
     const drag = await dragWithFile(page);
     await zoneOf(page).dispatchEvent('dragenter', { dataTransfer: drag.handle });
     await expectOver(page);
+    // Criterion 3.2 Tint: the drag-over state changes the computed background (the transition is 0 or short, so poll).
+    await expect.poll(backgroundOf, { message: 'the drag-over background differs from the empty one' }).not.toBe(before);
     await zoneOf(page).dispatchEvent('dragleave', { dataTransfer: drag.handle });
     await expectEmpty(page);
+    await expect.poll(backgroundOf, { message: 'the background returns after the drag leaves' }).toBe(before);
   });
 
   test('the drag-over state stays steady while the drag moves over child elements', async ({ page }) => {

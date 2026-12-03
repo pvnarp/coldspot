@@ -23,8 +23,8 @@ import { addDirectionRule, dropZoneInput, overviewHeading, runTheSample, volatil
 // event, so the console check is the one that covers it. A control test adds an inline script on purpose
 // and shows that the document event and the console watcher both see it. The pixel check reads one tile of each class
 // at a device pixel ratio of 1; it shows that a pattern paints, not that its colours or shapes are the
-// designed ones. A class with no tile on the Hero_Sample map is reported in the test annotation and not
-// checked. Only the Screens the walk reaches are covered.
+// designed ones. The input, testable and typed classes must all be on the Hero_Sample map or the
+// test fails. Only the Screens the walk reaches are covered.
 
 interface Seen {
   violations: string[];
@@ -94,7 +94,8 @@ test('no Screen raises a CSP violation or a blocked-resource message', async ({ 
 });
 
 // The classes whose tiles are painted from a pattern in screens.css.
-const PATTERN_CLASSES = ['input', 'cannotTest', 'testable', 'typed'] as const;
+// The Hero_Sample map must hold all three; the "cannotTest" class has its own test on an invented workbook.
+const PATTERN_CLASSES = ['input', 'testable', 'typed'] as const;
 
 // The distinct colours in the centre of an element, as a sorted text, from a screenshot decoded in the
 // page with createImageBitmap on a Blob (no network request, no data: address). With `hide` the element
@@ -136,10 +137,7 @@ test('the map patterns resolve and paint under the production policy', async ({ 
   let checked = 0;
   for (const cls of PATTERN_CLASSES) {
     const selector = `.map-svg rect.tile-${cls}`;
-    if ((await page.locator(selector).count()) === 0) {
-      report.push(`${cls}: no tile of this class on the Hero_Sample map, not checked`);
-      continue;
-    }
+    expect(await page.locator(selector).count(), `${cls}: the Hero_Sample map has a tile of this class`).toBeGreaterThan(0);
     const fill = await page.locator(selector).first().evaluate((element) => getComputedStyle(element).fill);
     const target = /^url\("?#([^")]+)"?\)/.exec(fill)?.[1];
     expect(target, `${cls}: the computed fill is a reference to a pattern, got ${fill}`).toBeDefined();
@@ -151,7 +149,7 @@ test('the map patterns resolve and paint under the production policy', async ({ 
     expect(painted, `${cls}: the tile paints something other than what lies behind it (${report.join('; ')})`).not.toBe(behind);
     checked += 1;
   }
-  expect(checked, `at least one pattern class is on the map (${report.join('; ')})`).toBeGreaterThanOrEqual(1);
+  expect(checked, `every pattern class of the Hero_Sample map was checked (${report.join('; ')})`).toBe(PATTERN_CLASSES.length);
 
   expect(await violationsOf(page)).toEqual([]);
   expect(seen.console).toEqual([]);

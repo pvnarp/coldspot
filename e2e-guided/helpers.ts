@@ -176,6 +176,68 @@ export async function releaseRuns(page: Page): Promise<void> {
 }
 
 /**
+ * Holds only each rule's Baseline_Run (a `run` message with no input assignment) once `startHoldingBaselines`
+ * is called, one at a time through `releaseOneBaseline`, so the Checking_Screen stays on a known count of
+ * finished rules. All other run messages pass at once. Add it before the first navigation.
+ */
+export async function holdBaselines(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __holdBaselines: boolean; __heldBaselines: (() => void)[] };
+    w.__holdBaselines = false;
+    w.__heldBaselines = [];
+    const original = Worker.prototype.postMessage as (this: Worker, ...args: unknown[]) => void;
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]): void {
+      const message = args[0] as { type?: unknown; request?: { inputs?: unknown } } | null;
+      const call = (): void => {
+        original.apply(this, args);
+      };
+      const inputs = typeof message === 'object' && message !== null ? message.request?.inputs : undefined;
+      if (w.__holdBaselines && message?.type === 'run' && Array.isArray(inputs) && inputs.length === 0) {
+        w.__heldBaselines.push(call);
+        return;
+      }
+      call();
+    };
+  });
+}
+
+export async function startHoldingBaselines(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    (window as unknown as { __holdBaselines: boolean }).__holdBaselines = true;
+  });
+}
+
+export async function heldBaselines(page: Page): Promise<number> {
+  return page.evaluate(() => (window as unknown as { __heldBaselines: unknown[] }).__heldBaselines.length);
+}
+
+/** Sends the oldest held Baseline_Run on, so one rule's Check can go on. */
+export async function releaseOneBaseline(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __heldBaselines: (() => void)[] };
+    w.__heldBaselines.shift()?.();
+  });
+}
+
+/** Stops holding Baseline_Runs and sends any held on. */
+export async function releaseAllBaselines(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __holdBaselines: boolean; __heldBaselines: (() => void)[] };
+    w.__holdBaselines = false;
+    for (const call of w.__heldBaselines.splice(0)) call();
+  });
+}
+
+/** An invented workbook with two formulas (B1 = A1*2, C1 = A1*3) on one typed input, so two rules can be added. */
+export function twoFormulaWorkbook(): UploadFile {
+  return workbookFile('two.xlsx', [
+    ['A1', '<v>2</v>'],
+    ['B1', '<f>A1*2</f>'],
+    ['C1', '<f>A1*3</f>'],
+  ]);
+}
+
+/**
  * An invented workbook with a volatile formula (C1, RAND), which spec 1 marks as cannot be tested, next
  * to a testable one (A1, which falls to 0 when A2 passes 5).
  */

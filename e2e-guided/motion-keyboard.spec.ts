@@ -6,11 +6,17 @@ import {
   breakingRevision,
   dropZoneInput,
   formulaWorkbook,
+  heldBaselines,
+  holdBaselines,
   holdRuns,
   overviewHeading,
+  releaseAllBaselines,
+  releaseOneBaseline,
   releaseRuns,
   runSampleButton,
   startHolding,
+  startHoldingBaselines,
+  twoFormulaWorkbook,
 } from './helpers';
 
 // Reduced motion, keyboard and recheck tests (spec 3, task 24.5; requirements 3.8, 8.8, 12.8, 13.12,
@@ -37,13 +43,19 @@ import {
 //
 // Recheck. An invented workbook (A1 typed, B1 = A1*2) gets one "Never goes down" rule on B1 and is
 // checked: all clear. On the Findings view the Recheck_Row takes a revised file (B1 = IF(A1>5,0,A1*2))
-// through its file input. The rule must be carried, one Check must run (one Checking_Screen is mounted,
-// counted by an observer added before the page loads), and the page must end on the Overview with the
-// carried rule broken.
+// through its file input. The rule must be carried, exactly one Check of the one rule must run (an
+// init script counts the Baseline_Run `run` messages, one for each rule checked: 1 after the first
+// Check, 2 after the recheck; the mounts of the Checking_Screen are counted beside it), and the page must
+// end on the Overview with the carried rule broken.
+//
+// Reduced-motion progress. Two invented rules are added and the Baseline_Run messages are held. The
+// Checking_Screen reads "0 of 2 rules" with a determinate progress element (position 0, not -1); after
+// one held Baseline_Run is released it reads "1 of 2 rules" with value 1 (criteria 8.8 and 16.9).
 //
 // Limits: Chromium only. The duration checks read computed styles, not what is seen on screen, and they
-// cover the three named parts and their descendants, not every element of the page. "One Check" is one
-// mount of the Checking_Screen, not a count of the runs sent to the worker. The keyboard path covers
+// cover the three named parts and their descendants, not every element of the page. "One Check" is
+// counted by the Baseline_Run messages the page posts to the worker, which is one for each rule, so it
+// is one Check of the one rule and not a count of every probe. The keyboard path covers
 // one route (the Hero_Sample), not every control. The clipboard is the real Chromium clipboard of a
 // context that was granted clipboard permissions.
 
@@ -134,6 +146,40 @@ for (const mode of ['reduce', 'no-preference'] as const) {
   });
 }
 
+test('under reduced motion the progress is determinate and moves as each rule finishes', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await holdBaselines(page);
+  await page.goto('/');
+  await dropZoneInput(page).setInputFiles(twoFormulaWorkbook());
+  await expect(page.getByRole('heading', { level: 1, name: 'Say what should hold', exact: true })).toBeVisible({ timeout: LONG_MS });
+  await addDirectionRule(page, 'B1', 'A1');
+  await addDirectionRule(page, 'C1', 'A1');
+  await startHoldingBaselines(page);
+  await page.getByRole('button', { name: 'Check rules', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Checking your rules', exact: true })).toBeVisible({ timeout: LONG_MS });
+
+  const text = page.locator('.screen-checking .checking-progress-text');
+  const bar = page.locator('.screen-checking progress');
+  const state = (): Promise<{ position: number; value: number; max: number }> =>
+    bar.evaluate((element) => {
+      const progress = element as HTMLProgressElement;
+      return { position: progress.position, value: progress.value, max: progress.max };
+    });
+  await expect.poll(() => heldBaselines(page), { timeout: LONG_MS }).toBe(1);
+  await expect(text).toHaveText('0 of 2 rules');
+  expect(await state(), 'determinate at the start (position is -1 when indeterminate)').toEqual({ position: 0, value: 0, max: 2 });
+  expect(await page.locator('.screen-checking .checking-spinner').count(), 'no spinner under reduced motion').toBe(0);
+
+  await releaseOneBaseline(page);
+  await expect(text).toHaveText('1 of 2 rules', { timeout: LONG_MS });
+  expect(await state(), 'the value moved with the first finished rule').toEqual({ position: 0.5, value: 1, max: 2 });
+
+  await releaseAllBaselines(page);
+  // Both rules hold on this sheet, so the run ends on the All_Clear_State.
+  await expect(page.getByRole('heading', { level: 1, name: 'All clear', exact: true })).toBeVisible({ timeout: LONG_MS });
+});
+
 async function activeLabel(page: Page): Promise<string> {
   return page.evaluate(() => {
     const active = document.activeElement;
@@ -165,11 +211,8 @@ test('the keyboard alone goes from the Landing to the Finding_Detail and the cop
   await page.keyboard.press('Enter');
   await expect(overviewHeading(page)).toBeVisible({ timeout: LONG_MS });
 
-  // The Overview's order puts "See why it breaks" after the map and the list of rules.
-  await page.evaluate(() => {
-    const active = document.activeElement;
-    if (active instanceof HTMLElement) active.blur();
-  });
+  // The Overview's order puts "See why it breaks" after the map and the list of rules. Focus stays
+  // where the real Guided_Run leaves it; Tab goes on from there.
   await tabTo(page, 'See why it breaks');
   await page.keyboard.press('Enter');
   const sentence = await page.getByRole('heading', { level: 1 }).innerText();
@@ -188,8 +231,16 @@ test('the keyboard alone goes from the Landing to the Finding_Detail and the cop
 test('a recheck with a revised file carries the rules, runs one Check and ends on the Overview', async ({ page }) => {
   test.setTimeout(180_000);
   await page.addInitScript(() => {
-    const w = window as unknown as { __checkingMounts: number };
+    const w = window as unknown as { __checkingMounts: number; __baselineRuns: number };
     w.__checkingMounts = 0;
+    w.__baselineRuns = 0;
+    // Every Baseline_Run (a `run` message with no input assignment) is the start of one rule's Check.
+    const original = Worker.prototype.postMessage as (this: Worker, ...args: unknown[]) => void;
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]): void {
+      const message = args[0] as { type?: unknown; request?: { inputs?: unknown } } | null;
+      if (message?.type === 'run' && Array.isArray(message.request?.inputs) && message.request.inputs.length === 0) w.__baselineRuns += 1;
+      original.apply(this, args);
+    };
     new MutationObserver((records) => {
       for (const record of records) {
         for (const node of Array.from(record.addedNodes)) {
@@ -199,15 +250,18 @@ test('a recheck with a revised file carries the rules, runs one Check and ends o
     }).observe(document, { childList: true, subtree: true });
   });
   const mounts = (): Promise<number> => page.evaluate(() => (window as unknown as { __checkingMounts: number }).__checkingMounts);
+  const baselines = (): Promise<number> => page.evaluate(() => (window as unknown as { __baselineRuns: number }).__baselineRuns);
 
   await page.goto('/');
   await dropZoneInput(page).setInputFiles(formulaWorkbook('first.xlsx'));
   await expect(page.getByRole('heading', { level: 1, name: 'Say what should hold', exact: true })).toBeVisible({ timeout: LONG_MS });
   await addDirectionRule(page, 'B1', 'A1');
   expect(await mounts(), 'loading and adding a rule start no Check').toBe(0);
+  expect(await baselines(), 'loading and adding a rule run no rule').toBe(0);
   await page.getByRole('button', { name: 'Check rules', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'All clear', exact: true })).toBeVisible({ timeout: LONG_MS });
   expect(await mounts()).toBe(1);
+  expect(await baselines(), 'the first Check ran the one rule once').toBe(1);
   const ruleBefore = await page.locator('ul.overview-rules > li .overview-rule-sentence').allInnerTexts();
   expect(ruleBefore).toHaveLength(1);
 
@@ -221,5 +275,6 @@ test('a recheck with a revised file carries the rules, runs one Check and ends o
   await expect(page.getByText('Broken: 1. Holds: 0.', { exact: false })).toBeVisible();
   // The same rule is listed, carried over, and exactly one more Check ran.
   expect(await page.locator('ul.overview-rules > li .overview-rule-sentence').allInnerTexts()).toEqual(ruleBefore);
-  expect(await mounts(), 'one Check for the recheck').toBe(2);
+  expect(await mounts(), 'one Check screen for the recheck').toBe(2);
+  expect(await baselines(), 'exactly one more Check of the one rule ran (its Baseline_Run went to the worker once)').toBe(2);
 });
