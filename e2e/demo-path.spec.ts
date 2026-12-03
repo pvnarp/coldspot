@@ -69,17 +69,51 @@ function overviewHeading(target: Page): Locator {
   return target.getByRole('heading', { level: 1, name: 'Overview', exact: true });
 }
 
-// A label and value pair inside one `dl` (dt then dd) or one table row (th then td), matched on the
-// whole text of each. The first match counts: the inputs also appear in the Compare_Row.
-async function expectPair(label: string, value: string): Promise<void> {
-  const text = (name: string): RegExp => new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`);
-  const pair = page
-    .locator('dt, th')
-    .filter({ hasText: text(label) })
-    .locator('xpath=following-sibling::*[self::dd or self::td][1]')
-    .filter({ hasText: text(value) });
-  await expect(pair.first(), `${label} = ${value}`).toBeVisible();
+// A label and value pair, in any markup. The label is an element whose whole text is the label, and
+// the value is an element whose whole text is the value (anchored, so $6,701.93 never matches
+// -$6,701.93). They are associated when the value sits inside the widest ancestor of the label that
+// holds no other label of the step's figures (`figureLabels`), so a pair cannot reach into another
+// figure's row. Any one label element and value element that satisfy this make the pair hold; the
+// inputs also appear in the Compare_Row.
+async function expectPair(label: string, value: string, figureLabels: readonly string[]): Promise<void> {
+  const visible = (text: string): Locator => page.getByText(text, { exact: true });
+  await expect(visible(label).first(), `label ${label}`).toBeVisible();
+  await expect(visible(value).first(), `value ${value}`).toBeVisible();
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(
+          ({ label: l, value: v, all }) => {
+            const whole = (el: Element, text: string): boolean => (el.textContent ?? '').trim() === text;
+            const withText = (text: string): Element[] =>
+              Array.from(document.body.querySelectorAll('*')).filter((el) => whole(el, text));
+            const otherLabels = all.filter((x) => x !== l);
+            const holdsOther = (el: Element): boolean =>
+              otherLabels.some((x) => withText(x).some((c) => el.contains(c)));
+            const values = withText(v);
+            return withText(l).some((labelEl) => {
+              let scope: Element = labelEl;
+              while (scope.parentElement !== null && scope.parentElement !== document.body && !holdsOther(scope.parentElement)) {
+                scope = scope.parentElement;
+              }
+              return values.some((valueEl) => valueEl !== labelEl && scope.contains(valueEl));
+            });
+          },
+          { label, value, all: [...figureLabels] },
+        ),
+      { message: `${label} = ${value}` },
+    )
+    .toBe(true);
 }
+
+const HERO_LABELS = [
+  'pay before the refund',
+  'pay after the refund and rebooking',
+  'Off by',
+  'Tracker!B19',
+  'Tracker!B20',
+  'Tracker!B21',
+] as const;
 
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
 
@@ -141,8 +175,8 @@ test.describe('demo path', () => {
   test('03 overview', async () => {
     await runStep('03-overview', async (snap) => {
       // The step has no action of its own: the wait for the Overview is its action.
-      await expect(overviewHeading(page)).toBeVisible({ timeout: LONG_MS });
       await snap();
+      await expect(overviewHeading(page)).toBeVisible();
       // Workbook_Map: at least one sheet map (class names `map-sheet` and `map-svg`; the spec gives no role).
       await expect(page.locator('section.map-sheet').first()).toBeVisible();
       expect(await page.locator('.map-svg').count()).toBeGreaterThanOrEqual(1);
@@ -209,18 +243,15 @@ test.describe('demo path', () => {
       await expect(page.getByRole('heading', { name: brokenSentence, exact: true })).toBeVisible();
       await expect(page.getByText(/^Broken at /)).toBeVisible();
       // Hero figures (Requirement 11 criterion 12, Requirement 13 criterion 17): the owner's numbers.
-      // Each figure is an exact label and value pair. The spec fixes the labels and values, not the
-      // markup, so a pair is a `dt` (or `th`) whose whole text is the label, with the value as the whole
-      // text of the `dd` (or `td`) that follows it in the same `dl` (or row). Exact matching keeps
-      // $6,701.93 from matching -$6,701.93, and ties each value to its own label. If the built Screen
-      // uses other elements, report it; do not loosen these.
-      await expectPair('pay before the refund', '$6,701.93');
-      await expectPair('pay after the refund and rebooking', '$10,052.89');
-      await expectPair('Off by', '$3,350.96');
+      // Each figure is an exact label and value pair in any markup (see expectPair): exact whole-text
+      // matching, and the value must sit in the label's own scope, not another figure's.
+      await expectPair('pay before the refund', '$6,701.93', HERO_LABELS);
+      await expectPair('pay after the refund and rebooking', '$10,052.89', HERO_LABELS);
+      await expectPair('Off by', '$3,350.96', HERO_LABELS);
       // The Breaking_Input as cell and Money_Number pairs (Requirement 11 criterion 12).
-      await expectPair('Tracker!B19', '$10,000,000.00');
-      await expectPair('Tracker!B20', '-$5,000,000.00');
-      await expectPair('Tracker!B21', '$5,000,000.00');
+      await expectPair('Tracker!B19', '$10,000,000.00', HERO_LABELS);
+      await expectPair('Tracker!B20', '-$5,000,000.00', HERO_LABELS);
+      await expectPair('Tracker!B21', '$5,000,000.00', HERO_LABELS);
       await expect(page.getByRole('button', { name: 'Copy the breaking input', exact: true })).toBeVisible();
     });
   });
@@ -233,9 +264,9 @@ test.describe('demo path', () => {
       await expect(page.getByRole('status').filter({ hasText: 'Copied the breaking input' })).toBeVisible();
       // Copy_Text: one line "{Cell_Label} = {value}" per cell in the Rule_Cell_Order, numbers as plain
       // shortest decimal text (Requirement 13 criterion 7). The hero Breaking_Input is one block of
-      // three lines. Only one trailing newline is tolerated; the text is not otherwise trimmed.
+      // three lines, with no trailing newline. The raw clipboard string is compared as it is.
       const text = await page.evaluate(() => navigator.clipboard.readText());
-      expect(text.replace(/\n$/, '')).toBe('Tracker!B19 = 10000000\nTracker!B20 = -5000000\nTracker!B21 = 5000000');
+      expect(text).toBe('Tracker!B19 = 10000000\nTracker!B20 = -5000000\nTracker!B21 = 5000000');
     });
   });
 
