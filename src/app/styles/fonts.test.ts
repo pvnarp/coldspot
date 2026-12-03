@@ -107,4 +107,25 @@ describe('public/fonts', () => {
       expect(row).toMatch(/`@fontsource(-variable)?\/[a-z-]+`\s*\|\s*\d+\.\d+\.\d+\s*\|/);
     }
   });
+
+  it('records an npm sha512 integrity for each package and version row (no network)', () => {
+    const sources = readFileSync(new URL('SOURCES.md', fontsDir), 'utf8');
+    const fileRows = sources.split('\n').filter((l) => /^\|\s*`[^`]+\.(woff2|txt)`/.test(l));
+    const packages = new Map<string, string>();
+    for (const row of fileRows) {
+      const m = /`(@fontsource(?:-variable)?\/[a-z-]+)`\s*\|\s*(\d+\.\d+\.\d+)\s*\|/.exec(row);
+      if (m?.[1] !== undefined && m[2] !== undefined) packages.set(m[1], m[2]);
+    }
+    expect([...packages.keys()].sort()).toEqual(['@fontsource-variable/plus-jakarta-sans', '@fontsource/ibm-plex-mono']);
+    const integrityRows = sources
+      .split('\n')
+      .filter((l) => /^\|\s*`@fontsource(-variable)?\/[a-z-]+`\s*\|\s*\d+\.\d+\.\d+\s*\|\s*`sha512-/.test(l));
+    expect(integrityRows).toHaveLength(packages.size);
+    for (const [pkg, version] of packages) {
+      const row = integrityRows.find((l) => l.includes(`\`${pkg}\``));
+      expect(row, pkg).toBeDefined();
+      expect(row, pkg).toMatch(new RegExp(`\\|\\s*${version.replace(/\./g, '\\.')}\\s*\\|`));
+      expect(row, pkg).toMatch(/`sha512-[A-Za-z0-9+/]{86}==`/);
+    }
+  });
 });
