@@ -212,11 +212,21 @@ check_kiro() {
 # a cross and the numbered "1) [chromium]" headers. After a FAIL line or a
 # numbered header it also keeps the next non-empty line when it holds "Error" or
 # "expected". Repeats are dropped. At most 20 lines are kept, then "(N more)".
+# The text is bounded: each kept line is cut to 300 bytes and ends with "..."
+# when cut, and the whole text is cut to 4000 bytes and ends with " (truncated)".
+# awk and sed run with LC_ALL=C so the cuts count bytes on GNU awk, mawk and
+# BSD awk alike. A cut can leave half of a UTF-8 character, so the result goes
+# through iconv -c, which drops invalid bytes. Without iconv the half character
+# stays, and jq turns it into U+FFFD instead of failing.
 failing_test_names() {
   local esc
   esc=$(printf '\033')
-  printf '%s\n' "$2" | sed "s/${esc}\[[0-9;]*[A-Za-z]//g" | awk -v step="$1" -v max=20 '
-    function add(s) { if (!(s in seen)) { seen[s] = 1; names[++n] = s } }
+  {
+    printf '%s\n' "$2" | LC_ALL=C sed "s/${esc}\[[0-9;]*[A-Za-z]//g" | LC_ALL=C awk -v step="$1" -v max=20 -v linemax=300 -v totalmax=4000 '
+    function add(s) {
+      if (length(s) > linemax) s = substr(s, 1, linemax) "..."
+      if (!(s in seen)) { seen[s] = 1; names[++n] = s }
+    }
     BEGIN { n = 0; want = 0 }
     /^gate-step: / { n = 0; want = 0; delete seen; next }
     {
@@ -234,8 +244,10 @@ failing_test_names() {
       out = ""
       for (i = 1; i <= n && i <= max; i++) out = out (i > 1 ? " | " : "") names[i]
       if (n > max) out = out " | (" (n - max) " more)"
+      if (length(out) > totalmax) out = substr(out, 1, totalmax) " (truncated)"
       if (out != "") print out
     }'
+  } | if command -v iconv >/dev/null 2>&1; then iconv -c -f UTF-8 -t UTF-8 2>/dev/null || true; else cat; fi
 }
 
 # The app checks. While the repo holds no package.json or src/ the check

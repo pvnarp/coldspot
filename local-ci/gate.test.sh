@@ -52,6 +52,11 @@ for tool in bash git jq tar grep sed awk sort tr tail mktemp mkdir rm mv date ca
   printf '#!/bin/sh\nexec %s "$@"\n' "'$real'" > "$tools/$tool"
   chmod +x "$tools/$tool"
 done
+# iconv is optional: the gate uses it when present to drop a cut UTF-8 character.
+if real=$(command -v iconv); then
+  printf '#!/bin/sh\nexec %s "$@"\n' "'$real'" > "$tools/iconv"
+  chmod +x "$tools/iconv"
+fi
 
 # The stub docker. It logs every call and answers:
 #   compose version          -> STUB_COMPOSE_VERSION_RC (default 0)
@@ -500,6 +505,73 @@ done
 stub_app_rc=0; stub_compose_rc=0; run_gate "$c" yes
 stub_test_out=""
 expect "failing vitest, many" 1 1 "(30 more)"
+
+# Case 3f: one FAIL line over 1 MB followed by nine short lines. The names text
+# is bounded, so the gate still writes exactly one record and exits 1 (an
+# unbounded text broke jq --arg with "Argument list too long" and no record).
+c="$work/vitest-huge-line"
+make_repo "$c/repo" package.json
+stub_test_out="$c/vitest.out"
+mkdir -p "$c"
+{
+  awk 'BEGIN { printf " FAIL  src/big.test.ts > "; for (i = 0; i < 110000; i++) printf "xxxxxxxxxx"; printf "\n" }'
+  i=1
+  while [ "$i" -le 9 ]; do
+    printf 'tail line %s\n' "$i"
+    i=$((i + 1))
+  done
+} > "$stub_test_out"
+stub_app_rc=0; stub_compose_rc=0; run_gate "$c" yes
+stub_test_out=""
+expect "huge FAIL line" 1 1 "step 'test'"
+n=$(ls "$c/records"/*.json 2>/dev/null | wc -l | tr -d ' ')
+[ "$n" = "1" ] && pass "huge FAIL line: exactly one record" || fail "huge FAIL line" "$n records written"
+ev=$(app_field evidence)
+case "$ev" in
+  *"failing tests: FAIL  src/big.test.ts > xxx"*"xxx..."*) pass "huge FAIL line: the kept line ends with the truncation marker" ;;
+  *) fail "huge FAIL line" "evidence lacks the line truncation marker" ;;
+esac
+# Bound: 4000 for the names, the tail of 8 short lines, the step text and slack.
+[ "${#ev}" -lt 4600 ] && pass "huge FAIL line: evidence is ${#ev} characters, under 4600" || fail "huge FAIL line" "evidence is ${#ev} characters"
+
+# Case 3g: one line just over the per-line limit (300 bytes) is cut and marked;
+# one at the limit is kept whole.
+c="$work/vitest-long-line"
+make_repo "$c/repo" package.json
+stub_test_out="$c/vitest.out"
+mkdir -p "$c"
+{
+  awk 'BEGIN { printf " FAIL  a > "; for (i = 0; i < 30; i++) printf "0123456789"; printf "\n" }'
+  awk 'BEGIN { printf " FAIL  b > "; for (i = 0; i < 28; i++) printf "0123456789"; printf "\n" }'
+} > "$stub_test_out"
+stub_app_rc=0; stub_compose_rc=0; run_gate "$c" yes
+stub_test_out=""
+expect "long FAIL line" 1 1 "step 'test'"
+ev=$(app_field evidence)
+found="${ev#*failing tests: }"
+first="${found%% | *}"
+second="${found#* | }"
+[ "${#first}" = "303" ] && [ "${first%...}" != "$first" ] && pass "long FAIL line: the long line is cut to 300 and marked" || fail "long FAIL line" "first name has ${#first} characters: $first"
+[ "${#second}" = "290" ] && [ "${second%...}" = "$second" ] && pass "long FAIL line: a line under the limit is kept whole" || fail "long FAIL line" "second name has ${#second} characters"
+
+# Case 3h: twenty names of 290 bytes pass 4000 bytes in all, so the whole text
+# is cut and ends with the "(truncated)" marker.
+c="$work/vitest-total-cap"
+make_repo "$c/repo" package.json
+stub_test_out="$c/vitest.out"
+mkdir -p "$c"
+i=1
+: > "$stub_test_out"
+while [ "$i" -le 20 ]; do
+  awk -v i="$i" 'BEGIN { printf " FAIL  c%02d > ", i; for (j = 0; j < 27; j++) printf "0123456789"; printf "\n" }' >> "$stub_test_out"
+  i=$((i + 1))
+done
+stub_app_rc=0; stub_compose_rc=0; run_gate "$c" yes
+stub_test_out=""
+expect "total names cap" 1 1 "(truncated)"
+ev=$(app_field evidence)
+found="${ev#*failing tests: }"
+[ "${#found}" -le 4012 ] && pass "total names cap: names are ${#found} characters, at most 4012" || fail "total names cap" "names are ${#found} characters"
 
 # Case 4: package.json committed, docker is not on PATH.
 c="$work/no-docker"
