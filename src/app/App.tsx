@@ -20,7 +20,6 @@ import { useReducedMotion } from './guided/reducedMotion';
 import { stepsFor } from './guided/stepTrack';
 import { useGuidedRun } from './guided/useGuidedRun';
 import { FindingsPanel } from './FindingsPanel';
-import { LegacyBody } from './LegacyBody';
 import { MacrosWarning } from './parts/MacrosWarning';
 import { ScreenFrame } from './parts/ScreenFrame';
 import { CheckingScreen } from './screens/CheckingScreen';
@@ -75,8 +74,7 @@ function ignoreDrop(event: Event): void {
 
 // Mounts the guided frame (Top_Band, the current Screen, Footer_Credit) and passes the service state
 // down. No spreadsheet logic lives here: the parsing and the evaluation run in the workers, so the
-// page stays responsive during a load. Screens that later tasks build still render the temporary
-// bridge, `LegacyBody`.
+// page stays responsive during a load.
 export function App({ createService = createDefaultService }: AppProps): React.JSX.Element {
   const { state, loading, openFiles, openSample, runScenario, readState, watchState } = useWorkbookService(createService);
   const rules = useRules({ state, runScenario, readState, watchState });
@@ -89,14 +87,6 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   // The service state when the open started. The open has ended once the service is idle and the
   // state is a newer object than this one.
   const startState = useRef<WorkbookState | null>(null);
-  // Whether a workbook was loaded when the pending open started. It decides the screen for every
-  // outcome of that open, so a rejected or partial retry never passes through the Landing.
-  const [hadWorkbook, setHadWorkbook] = useState(false);
-  // Whether the last settled Screen was the Say_Screen or the Fix_Screen (tasks 9.4 and 10.3); see `sayHost`.
-  const sayBefore = useRef(false);
-  const fixBefore = useRef(false);
-  // The draft the Fix_Screen last showed, kept while a rejected or partial open leaves `nav` on Step 1.
-  const lastFix = useRef<FixDraft | null>(null);
   // The Recheck_Row (task 14.2; design "Recheck"): the specs of this visit, copied when the file is
   // dropped, and the carry that waits until the rules store holds the new workbook.
   const recheckSpecs = useRef<readonly RuleSpec[] | null>(null);
@@ -144,9 +134,7 @@ export function App({ createService = createDefaultService }: AppProps): React.J
     const pending = nav.pendingOpen;
     startState.current = null;
     dispatch({ type: 'openEnded', result: resultOf(state) });
-    // The Fix_Screen holds the page through an open that leaves the workbook model as it was (a
-    // rejection or a partial replacement): put Step 2 and the draft back, so Back and Add rule
-    // keep working and the draft is not lost (PR #92 findings 1 and 2).
+    // An open that leaves the workbook model as it was (a rejection or a partial replacement).
     const kept =
       before !== null && before.current !== null && state.current !== null && before.current.model === state.current.model;
     if (pending === 'recheck') {
@@ -158,16 +146,11 @@ export function App({ createService = createDefaultService }: AppProps): React.J
         carryWaiting.current = { key: state.current.model, specs };
       }
     }
-    const draft = lastFix.current;
-    if (kept && pending !== 'recheck' && state.engineFailure === null && fixBefore.current && draft !== null) {
-      dispatch({ type: 'fixNeeded', draft, issues: [] });
-    }
   }, [nav.pendingOpen, loading, state]);
 
   const onOpenFiles = useCallback(
     (files: File[]): void => {
       startState.current = readState();
-      setHadWorkbook(startState.current.current !== null);
       dispatch({ type: 'openStarted', kind: 'file' });
       openFiles(files);
     },
@@ -181,7 +164,6 @@ export function App({ createService = createDefaultService }: AppProps): React.J
       carryWaiting.current = null;
       recheckRun.current = null;
       startState.current = before;
-      setHadWorkbook(true);
       dispatch({ type: 'openStarted', kind: 'recheck' });
       openFiles(files);
     },
@@ -225,7 +207,6 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   const onOpenSample = useCallback(
     (id: SampleId): void => {
       startState.current = readState();
-      setHadWorkbook(startState.current.current !== null);
       dispatch({ type: 'openStarted', kind: 'sample' });
       openSample(id);
     },
@@ -235,50 +216,22 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   const run = guided.run;
   const onRunSample = useCallback((): void => {
     startState.current = readState();
-    setHadWorkbook(startState.current.current !== null);
     run();
   }, [run, readState]);
 
   const steps = stepsFor(state, rules.rules, nav);
-  // A load that replaces a loaded workbook keeps the bridge on screen, so the rule editors keep
-  // their unfinished drafts if the open is rejected (PR #53 decision). The first load shows the Landing.
-  // The screen is decided by whether a workbook was loaded before the open: while an open is pending
-  // over a loaded workbook, every outcome (rejected, partial, loaded) keeps the bridge mounted.
-  const replacing = nav.pendingOpen !== null && hadWorkbook;
-  // A rejection that leaves the loaded workbook in place (Requirement 4, criterion 7) keeps the bridge
-  // too, with the File_Problem inside it, so unfinished rule drafts survive. Every other File_Problem
-  // (no workbook, an Engine_Failure, a workbook with no formulas) shows on the Landing (task 7.1).
-  const keptByRejection = screen === 'file_problem' && state.current !== null && state.rejection !== null;
-  const onLanding =
-    !replacing &&
-    (screen === 'landing' ||
-      (screen === 'loading' && state.current === null) ||
-      (screen === 'file_problem' && !keptByRejection));
+  // The Landing shows for Step 1, a load in flight and every File_Problem, also over a loaded
+  // workbook: a rejection keeps that workbook, its Rules and results in the stores (Requirement 4,
+  // criterion 7), and the File_Problem shows on the Landing.
+  const onLanding = screen === 'landing' || screen === 'loading' || screen === 'file_problem';
   const openKind: 'file' | 'sample' = nav.pendingOpen === 'sample' || nav.pendingOpen === 'guided' ? 'sample' : 'file';
-  const bridgeProblem: Problem | null =
-    state.engineFailure !== null
-      ? problemFor(state.engineFailure)
-      : state.rejection !== null
-        ? problemFor(state.rejection)
-        : null;
   let body: React.JSX.Element;
   const landingMacros = state.current === null ? null : macrosNotice(state.current.findings);
-  // Task 9.4: the Say_Screen for Step 2. It also stays mounted through a replacement open and a
-  // rejection that keeps the workbook, so unfinished rule drafts survive (PR #53, PR #89), and its
-  // state is keyed by the workbook model, so a new workbook starts it afresh.
-  const sayHost = !onLanding && state.current !== null && formulaCellTotal(state) > 0 && (screen === 'say' || ((replacing || keptByRejection) && sayBefore.current));
-  // Task 10.3: the Fix_Screen is held the same way, so its typed text survives a rejected or partial open.
-  const fixHost = !onLanding && state.current !== null && formulaCellTotal(state) > 0 && (screen === 'fix' || ((replacing || keptByRejection) && fixBefore.current));
-  const fixNow = nav.view.step === 2 ? nav.view.fix : null;
-  if (fixNow !== null) lastFix.current = fixNow;
-  const fixDraft = fixHost ? (fixNow ?? lastFix.current) : null;
-  useEffect(() => {
-    // Remember whether the page was on the Say_Screen or the Fix_Screen. A load or a File_Problem in between keeps it.
-    if (screen === 'say') sayBefore.current = true;
-    else if (screen !== 'loading' && screen !== 'file_problem') sayBefore.current = false;
-    if (screen === 'fix') fixBefore.current = true;
-    else if (screen !== 'loading' && screen !== 'file_problem') fixBefore.current = false;
-  }, [screen]);
+  // The Say_Screen and the Fix_Screen (tasks 9.4 and 10.3). Their state is keyed by the workbook
+  // model, so a new workbook starts them afresh.
+  const sayHost = screen === 'say' && state.current !== null && formulaCellTotal(state) > 0;
+  const fixHost = screen === 'fix' && state.current !== null && formulaCellTotal(state) > 0;
+  const fixDraft = fixHost && nav.view.step === 2 ? nav.view.fix : null;
   const model = state.current === null ? null : state.current.model;
   const generation = useRef<{ model: object | null; count: number }>({ model, count: 0 });
   if (generation.current.model !== model) generation.current = { model, count: generation.current.count + 1 };
@@ -296,10 +249,12 @@ export function App({ createService = createDefaultService }: AppProps): React.J
     () => (fixDraft !== null && cellIndex !== null ? issuesOfDraft(fixDraft, fixOriginal, cellIndex) : []),
     [fixDraft, fixOriginal, cellIndex],
   );
-  const fixHints = useMemo(
-    () => hintsForLogged(presentedIssues(fixIssues, fixDraft === null ? {} : fixDraft.slots), PARAMETER_SLOTS),
+  const fixPresented = useMemo(
+    () => presentedIssues(fixIssues, fixDraft === null ? {} : fixDraft.slots),
     [fixIssues, fixDraft],
   );
+  const fixHints = useMemo(() => hintsForLogged(fixPresented, PARAMETER_SLOTS), [fixPresented]);
+  const fixSubjects = useMemo(() => fixPresented.map((issue) => issue.subject), [fixPresented]);
   const fixFields = useMemo(
     () => rangeFaultsOf(fixIssues, fixDraft === null ? {} : fixDraft.slots),
     [fixIssues, fixDraft],
@@ -365,8 +320,10 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   // The Finding_Detail (task 16.7) leaves the bridge. It shows the Broken result of the rule the view
   // names; `screenFor` row 7 gives `detail` only while that rule is Broken, so a changed or removed rule
   // shows the Results_View instead (Requirement 13, criterion 16). For a Bounds or Totals result the
-  // before side needs the Watched_Cell's output at load: one scenario with no inputs written, the same
-  // request the Baseline_Run of the Check sends (design, task 16.5).
+  // before side needs the Watched_Cell's output at load: one scenario with no inputs written. For a
+  // Bounds result this is the same request the Baseline_Run of the Check sends. For a Totals result it
+  // is not: the Totals Baseline_Run also requests every Row_Cell, and this read asks for the
+  // Total_Cell only (design, task 16.5).
   const detailId = nav.view.step === 3 && typeof nav.view.view === 'object' ? nav.view.view.detail : null;
   const detailEntry =
     screen === 'detail' && detailId !== null && !syncing ? rules.rules.rules.find((e) => e.rule.id === detailId) : undefined;
@@ -409,6 +366,7 @@ export function App({ createService = createDefaultService }: AppProps): React.J
       draft={fixDraft}
       sheets={sheetNames}
       hints={fixHints}
+      subjects={fixSubjects}
       fields={fixFields}
       onEdit={(draft) =>
         dispatch({ type: 'fixNeeded', draft, issues: cellIndex === null ? [] : issuesOfDraft(draft, fixOriginal, cellIndex) })
@@ -468,6 +426,16 @@ export function App({ createService = createDefaultService }: AppProps): React.J
       />
     );
   }
+  // The loaded workbook's file name (spec 1, Requirement 1.4), one line above every Step 2 and Step 3
+  // Screen. On the Landing it shows only with the kept workbook's Findings under a File_Problem, so the
+  // name stays next to what it names; the File_Problem text itself holds no file name (spec 3, 4.9).
+  const nameOf = (fileName: string): React.JSX.Element => (
+    <p className="workbook-name" data-workbook>
+      {fileName}
+    </p>
+  );
+  const nameLine =
+    !onLanding && state.current !== null && formulaCellTotal(state) > 0 ? nameOf(state.current.summary.fileName) : null;
   if (onLanding) {
     const busy = screen === 'loading' ? openKind : null;
     body = (
@@ -484,6 +452,7 @@ export function App({ createService = createDefaultService }: AppProps): React.J
             (spec 3, 4.3 and 4.4; spec 1, 14.1), because Steps 2 and 3 are locked for it. */}
         {screen === 'file_problem' && state.current !== null ? (
           <>
+            {nameOf(state.current.summary.fileName)}
             {landingMacros === null ? null : <MacrosWarning text={landingMacros} />}
             <FindingsPanel findings={state.current.findings} partialLoad={state.partialLoad} />
           </>
@@ -500,20 +469,18 @@ export function App({ createService = createDefaultService }: AppProps): React.J
     body = resultsScreen;
   } else if (detailScreen !== null) {
     body = detailScreen;
-  } else {
+  } else if (guidedBody !== undefined) {
+    // A partial load that kept a workbook still shows its entry above the Step 2 Screen (spec 1, 3.9 and
+    // 14.6). The slot is always present, so the Screen below keeps its state when the entry comes or goes.
     body = (
-      <LegacyBody
-        state={state}
-        loading={loading}
-        busy={loading ? openKind : null}
-        problem={bridgeProblem}
-        macros={state.current === null ? null : macrosNotice(state.current.findings)}
-        rules={rules}
-        {...(guidedBody === undefined ? {} : { say: guidedBody })}
-        onOpenFiles={onOpenFiles}
-        onOpenSample={onOpenSample}
-      />
+      <>
+        {state.partialLoad === null ? null : <FindingsPanel findings={null} partialLoad={state.partialLoad} />}
+        {guidedBody}
+      </>
     );
+  } else {
+    // Only the moment before the rules store holds a new workbook reaches here: nothing is drawn.
+    body = <></>;
   }
 
   return (
@@ -525,7 +492,8 @@ export function App({ createService = createDefaultService }: AppProps): React.J
           ? { runSample: { onRun: onRunSample, disabled: guided.disabled, heat: screen !== 'file_problem' } }
           : {})}
       />
-      <ScreenFrame screen={screen} boundaryKey={onLanding ? 'landing' : 'bridge'}>
+      <ScreenFrame screen={screen} boundaryKey={onLanding ? 'landing' : 'screen'}>
+        {nameLine}
         {body}
       </ScreenFrame>
       <FooterCredit />

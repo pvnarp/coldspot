@@ -17,6 +17,7 @@ import { HERO_SAMPLE_ID } from '../samples/manifest';
 import { FakeWorker } from '../testing/fakeWorker';
 import type { FakeAction } from '../testing/fakeWorker';
 import { heroModel } from '../testing/guidedRunRig';
+import { findSayScreen } from '../testing/guidedFlow';
 import { App } from './App';
 import { NO_FORMULAS_FIX, NO_FORMULAS_TEXT } from './guided/problems';
 
@@ -205,7 +206,7 @@ describe('File_Problems on the Landing (task 7.1, Requirement 4)', () => {
     drop('b.xlsx');
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     r.release();
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    await findSayScreen();
   });
 
   it('"Choose another file" opens the picker and its file goes to the open path', async () => {
@@ -217,7 +218,7 @@ describe('File_Problems on the Landing (task 7.1, Requirement 4)', () => {
     expect(picker.hidden).toBe(true);
     expect(screen.getByTestId('drop-zone').contains(picker)).toBe(false);
     fireEvent.change(picker, { target: { files: [new File(['x'], 'good.xlsx')] } });
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    await findSayScreen();
     expect(r.sources.some((s) => s.kind === 'file' && s.file.name === 'good.xlsx')).toBe(true);
   });
 
@@ -262,7 +263,7 @@ describe('File_Problems on the Landing (task 7.1, Requirement 4)', () => {
   it('a workbook with macros loads, shows the Macros_Warning and no alert', async () => {
     render(<App createService={rig(WITH_FORMULA, { notices: [macrosFinding()] }).createService} />);
     drop('b.xlsm');
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    await findSayScreen();
     expect(screen.getByText(`${MACROS_MESSAGE} Results cover the formulas only.`)).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
     await waitFor(() => expect(document.title).toBe('Coldspot: Say what should hold'));
@@ -274,7 +275,7 @@ describe('The Run_Sample_Button and the Guided_Run in the App (task 7.3, Require
     render(<App createService={rig(WITH_FORMULA).createService} />);
     expect(screen.getByRole('button', { name: 'Run the sample' })).toBeTruthy();
     drop('b.xlsx');
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    await findSayScreen();
     expect(screen.queryByRole('button', { name: 'Run the sample' })).toBeNull();
   });
 
@@ -322,6 +323,10 @@ describe('The Run_Sample_Button and the Guided_Run in the App (task 7.3, Require
     // Step 3 is chosen again and the list must be identical, character for character.
     await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/));
     await waitFor(() => expect(screen.queryByText('Not checked yet')).toBeNull());
+    // Fix round 1 (PR #98): the exact-text query above misses a chip whose node holds more text, so under
+    // a loaded full-suite run the list could be captured while one rule was still unchecked. Wait on the
+    // list text as well; every assertion below is unchanged.
+    await waitFor(() => expect(document.querySelector('.overview-rules')?.textContent ?? '').not.toContain('Not checked yet'));
     const chips = [...document.querySelectorAll('.overview-rule .verdict-text')].map((e) => (e.textContent ?? '').split(',')[0]);
     expect(chips.length).toBeGreaterThan(0);
     const before = document.querySelector('.overview-rules')?.textContent ?? '';
@@ -336,9 +341,12 @@ describe('The Run_Sample_Button and the Guided_Run in the App (task 7.3, Require
     fireEvent.click(screen.getByRole('button', { name: /1 Open a sheet/ }));
     drop('notes.txt');
     await screen.findByRole('alert');
-    expect(screen.getByRole('region', { name: 'Workbook summary' })).toBeTruthy();
-    const bridge = screen.getByRole('region', { name: 'Rules' }).textContent ?? '';
-    for (const status of chips) expect(bridge).toContain(status ?? '');
+    await waitFor(() => expect(document.title).toBe('Coldspot: File problem'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    // Task 17.1 (rule of task 6.4): the bridge's "Workbook summary" and Rules regions are gone. The kept
+    // workbook, Rules and results are read from the Overview below, which must be identical.
     fireEvent.click(screen.getByRole('button', { name: /3 See what breaks/ }));
     await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/));
     expect(document.querySelector('.overview-rules')?.textContent).toBe(before);

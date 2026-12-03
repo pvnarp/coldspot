@@ -12,6 +12,8 @@ import { describePartialLoad } from '../model/summary';
 import type { CellModel, SheetModel, WorkbookModel } from '../model/workbook';
 import { CONSOLE_WRITERS } from '../testing/consoleWriters';
 import { FakeWorker } from '../testing/fakeWorker';
+import { addRuleAndCheck, chooseStep, expectWorkbookName, findSayScreen, openSheetNotes } from '../testing/guidedFlow';
+import { problemFor } from './guided/problems';
 import { App } from './App';
 import { FindingsPanel } from './FindingsPanel';
 
@@ -121,7 +123,7 @@ describe('blocking 2: unmounting after a load stops the engine worker', () => {
     const r = rig([OLD]);
     const view = render(<App createService={r.createService} />);
     drop('old.xlsx');
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    await findSayScreen();
     expect(r.engineWorkers).toHaveLength(1);
     expect(r.engineWorkers[0]?.terminated).toBe(false);
     view.unmount();
@@ -178,29 +180,50 @@ describe('should fix 1: a formula shows its spaces and line breaks', () => {
 });
 
 describe('should fix 2 and 4: the partial-load entry in the mounted app', () => {
-  it('shows above the kept Findings, is announced, and goes when the next open starts', async () => {
+  // Task 17.1 (rule of task 6.4; spec 1 3.9 and 14.6): the old case read the entry above the kept Findings
+  // and the kept file name in the bridge's Workbook summary. Both are gone from Step 2: the entry now shows
+  // above the Say_Screen (announced, role status), the Findings sit in the Sheet notes, and the summary
+  // is retired. The opens start from Step 1, where the Drop_Zone is. The entry going away when the next
+  // open starts, and the next file's own result, are asserted as before.
+  it('shows above the Say_Screen, is announced, and goes when the next open starts', async () => {
     const r = rig([OLD, NEW_PARTIAL, THIRD], 2);
     render(<App createService={r.createService} />);
     drop('old.xlsx');
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    await findSayScreen();
+    // A Rule and a Check first, so the kept workbook has results and its Can't test Finding is in the Sheet notes.
+    await addRuleAndCheck();
+    chooseStep(1);
     drop('new.xlsx');
     await screen.findByTestId('partial-load-entry');
     const status = screen.getByRole('status');
-    const findings = screen.getByRole('region', { name: 'Findings' });
-    const sections = [...findings.querySelectorAll(':scope > section')].map((s) => s.getAttribute('data-testid'));
-    expect(sections).toEqual(['partial-load-entry', 'findings-group-cannotTest']);
     expect(within(status).getByRole('heading').textContent).toBe('new.xlsx');
     expect(status.textContent).toBe(`new.xlsx${PARTIAL_TEXT}`);
-    expect(screen.getByRole('region', { name: 'Workbook summary' }).textContent).toContain('old.xlsx');
+    // The kept workbook is still old.xlsx (spec 1, 1.6 and 3.8): its name shows with the Step 2 Screen,
+    // and the entry sits above that Screen's heading.
+    const heading = await findSayScreen();
+    expectWorkbookName('old.xlsx');
+    expect(status.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The retained Can't test group is still in the Sheet notes, below the partial entry (spec 1, 14.6).
+    chooseStep(3);
+    expectWorkbookName('old.xlsx');
+    await openSheetNotes();
+    const notes = await screen.findByRole('region', { name: 'Findings' });
+    const entry = within(notes).getByTestId('partial-load-entry');
+    const group = within(notes).getByTestId('findings-group-cannotTest');
+    expect(within(group).getAllByTestId('finding-row')).toHaveLength(1);
+    expect(entry.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    chooseStep(1);
     drop('third.xlsx');
     await waitFor(() => {
       expect(screen.queryByTestId('partial-load-entry')).toBeNull();
     });
-    expect(screen.queryByTestId('partial-load-entry')).toBeNull();
     r.importWorkers[2]?.release();
-    await waitFor(() => {
-      expect(screen.getByRole('region', { name: 'Workbook summary' }).textContent).toContain('third.xlsx');
-    });
+    // third.xlsx has no Formula_Cell: the specific outcome is the No_Formulas File_Problem, and the
+    // loaded workbook is now third.xlsx (its name shows on the Landing beside its Findings).
+    const alert = await screen.findByRole('alert');
+    const expectedProblem = problemFor('no_formulas');
+    expect(alert.querySelector('.file-problem-text')?.textContent).toBe(`${expectedProblem.text} ${expectedProblem.fix}`);
+    expectWorkbookName('third.xlsx');
   });
 });
 
@@ -210,10 +233,15 @@ describe('should fix 3: no pass wording anywhere in the mounted app', () => {
     const { container } = render(<App createService={r.createService} />);
     expect(container.textContent).not.toMatch(PASS_WORDING);
     drop('old.xlsx');
-    // The first file has a formula, so the scan covers a loaded workbook with its summary and Findings.
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    // The first file has a formula, so the scan covers a loaded workbook on the Say_Screen, then its
+    // Findings in the Sheet notes (task 17.1: the Workbook summary and the Findings panel left Step 2).
+    await findSayScreen();
+    expect(container.textContent).not.toMatch(PASS_WORDING);
+    await addRuleAndCheck();
+    await openSheetNotes();
     expect(screen.getByRole('region', { name: 'Findings' })).toBeTruthy();
     expect(container.textContent).not.toMatch(PASS_WORDING);
+    chooseStep(1);
     drop('new.xlsx');
     await screen.findByRole('status');
     expect(container.textContent).not.toMatch(PASS_WORDING);

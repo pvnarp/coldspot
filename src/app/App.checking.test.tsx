@@ -133,7 +133,7 @@ describe('The Checking_Screen in the App (Requirements 6.13, 8.1, 8.3, 8.5, 16.3
     await startHeldCheck(r);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Checking your rules');
     expect(screen.getByText('0 of 1 rules')).toBeTruthy();
-    expect(screen.getByText(/^Checking: ./)).toBeTruthy();
+    expect(document.querySelector('.checking-running')?.textContent).toMatch(/^Checking: ./);
     expect(screen.getByText('Coldspot tries up to 2,000 scenarios for each rule.')).toBeTruthy();
     expect(document.querySelectorAll('progress').length).toBe(1);
     const main = document.querySelector('main') as HTMLElement;

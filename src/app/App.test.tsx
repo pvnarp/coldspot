@@ -16,6 +16,12 @@ import { HERO_SAMPLE_ID, SAMPLE_WORKBOOKS } from '../samples/manifest';
 import { FakeWorker } from '../testing/fakeWorker';
 import type { FakeAction } from '../testing/fakeWorker';
 import { App } from './App';
+import { addRuleAndCheck, chooseStep, expectWorkbookName, findSayScreen, openSheetNotes, shownWorkbookNames } from '../testing/guidedFlow';
+
+// A Step_Track entry is a button while its Step is available and plain text while it is not.
+function stepIsAvailable(step: 1 | 2 | 3): boolean {
+  return screen.queryByRole('button', { name: new RegExp(`^${step} `) }) !== null;
+}
 
 const NO_FINDINGS = 'No Findings were found. This does not mean any rule has been tested.';
 const WORKER_ERROR_TEXT = 'The engine stopped because of an internal fault. Open the file again.';
@@ -114,13 +120,19 @@ function drop(name: string): void {
 }
 
 describe('App with fake workers', () => {
+  // Task 17.1 (rule of task 6.4, Requirements 6.1, 9.9, 10.1, 12.9): the Say_Screen holds no Workbook
+  // summary or Findings panel any more. The same behaviour is read where the guided page shows it: the
+  // sheet's formula count in the Workbook_Map summary, and the Findings in the "Sheet notes".
   it('a dropped valid file shows its summary and the empty Findings text', async () => {
     const r = rig();
     render(<App createService={r.createService} />);
     drop('plain.xlsx');
-    const summary = await screen.findByRole('region', { name: 'Workbook summary' });
-    expect(within(summary).getByRole('heading').textContent).toBe('plain.xlsx');
-    expect(within(summary).getByRole('listitem').textContent).toBe('Sheet1: 1 formula cell');
+    await findSayScreen();
+    expectWorkbookName('plain.xlsx');
+    await addRuleAndCheck();
+    expectWorkbookName('plain.xlsx');
+    expect(screen.getByText(/^Sheet1: 1 formula cells?, /)).toBeTruthy();
+    await openSheetNotes();
     expect(screen.getByTestId('no-findings').textContent).toBe(NO_FINDINGS);
     expect(screen.queryByTestId('message-banner')).toBeNull();
   });
@@ -130,6 +142,9 @@ describe('App with fake workers', () => {
     r.next.model = VOLATILE;
     render(<App createService={r.createService} />);
     drop('volatile.xlsx');
+    await findSayScreen();
+    await addRuleAndCheck();
+    await openSheetNotes();
     const group = await screen.findByTestId('findings-group-cannotTest');
     expect(within(group).getByRole('heading').textContent).toBe('cannot test');
     const rows = within(group).getAllByTestId('finding-row');
@@ -145,32 +160,56 @@ describe('App with fake workers', () => {
     const r = rig();
     render(<App createService={r.createService} />);
     drop('plain.xlsx');
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    await findSayScreen();
+    await addRuleAndCheck();
+    chooseStep(1);
     drop('notes.txt');
     const expected = checkExtension('notes.txt');
     if (expected === null) throw new Error('notes.txt must be rejected');
     // Task 7.1, Requirement 4.1, 4.2, 4.5 and 4.6: the rejection is a File_Problem (role alert) with spec 1's
-    // text unchanged and then the fixed Suggested_Fix, not the old message banner. The kept workbook and
-    // its Findings below are asserted as before.
+    // text unchanged and then the fixed Suggested_Fix, not the old message banner. Task 17.1: the kept
+    // workbook is read from the Step_Track (Step 2 stays available) and its Findings from the Sheet notes.
     const banner = await screen.findByRole('alert');
-    expect(banner.textContent).toBe(`${describeImportRejection(expected)} Save the sheet as an .xlsx file and open that file.`);
-    expect(screen.getByRole('heading', { name: 'plain.xlsx' })).toBeTruthy();
+    expect(banner.querySelector('.file-problem-text')?.textContent).toBe(`${describeImportRejection(expected)} Save the sheet as an .xlsx file and open that file.`);
+    // The kept workbook's file name stays on the page next to its Findings (spec 1, 1.4 and 4.3).
+    expectWorkbookName('plain.xlsx');
+    chooseStep(3);
+    expectWorkbookName('plain.xlsx');
+    await openSheetNotes();
     expect(screen.getByTestId('no-findings').textContent).toBe(NO_FINDINGS);
   });
 
   it('an engine failure empties the screen and shows the failure message', async () => {
-    // The first request (the first load) is answered; the second (the second load) hits an error event.
-    const r = rig((index) => (index === 0 ? 'host' : 'error'));
+    // Loads and runs answer until `failNow` is set; then the next load hits an error event.
+    let failNow = false;
+    const r = rig(() => (failNow ? 'error' : 'host'));
+    r.next.model = VOLATILE;
     render(<App createService={r.createService} />);
-    drop('plain.xlsx');
-    await screen.findByRole('region', { name: 'Workbook summary' });
-    drop('plain.xlsx');
+    drop('volatile.xlsx');
+    await findSayScreen();
+    await addRuleAndCheck();
+    await openSheetNotes();
+    // Before the failure the page holds a file name, a Finding row, and Step 3 is open because a
+    // Rule_Result exists, so the checks after the failure are not vacuous.
+    expectWorkbookName('volatile.xlsx');
+    expect(screen.getAllByTestId('finding-row')).toHaveLength(1);
+    expect(stepIsAvailable(2)).toBe(true);
+    expect(stepIsAvailable(3)).toBe(true);
+    chooseStep(1);
+    failNow = true;
+    drop('volatile.xlsx');
     // Task 7.1, Requirement 4.5 and 4.6: the Engine_Failure is a File_Problem (role alert) on the Landing with
-    // spec 1's text unchanged and then its fixed Suggested_Fix, not the old message banner. The text is read
-    // from the problem's own paragraph, which is the same on the bridge during the open and on the Landing.
+    // spec 1's text unchanged and then its fixed Suggested_Fix, not the old message banner.
     const banner = await screen.findByRole('alert');
     expect(banner.querySelector('.file-problem-text')?.textContent).toBe(`${WORKER_ERROR_TEXT} Choose the file again.`);
-    expect(screen.queryByRole('region', { name: 'Workbook summary' })).toBeNull();
+    // Spec 1 13.1 and spec 3 1.11: the failure discards the workbook. Step 2 is unavailable (no workbook),
+    // Step 3 is unavailable (no Rule_Result left), no file name shows, and no Finding row remains.
+    // The rules store drops its results in an effect after the failure, so the clearing is awaited.
+    await waitFor(() => {
+      expect(stepIsAvailable(2)).toBe(false);
+      expect(stepIsAvailable(3)).toBe(false);
+    });
+    expect(shownWorkbookNames()).toEqual([]);
     expect(screen.queryByTestId('no-findings')).toBeNull();
     expect(screen.queryAllByTestId('finding-row')).toHaveLength(0);
     expect(errorSpy.mock.calls.map((call) => call[0] as unknown)).toEqual([{ category: 'engine', code: 'worker_error' }]);
@@ -184,19 +223,21 @@ describe('App with fake workers', () => {
       if (found === null) throw new Error('no file input');
       return found;
     };
-    const buttons = (hidden: boolean): HTMLButtonElement[] =>
-      SAMPLE_WORKBOOKS.filter((sample) => hidden === false || sample.id !== HERO_SAMPLE_ID).map(
-        (sample) => screen.getByRole('button', { name: sample.label, hidden }) as HTMLButtonElement,
+    // The Landing's list sits in the collapsed disclosure and leaves out the Hero_Sample.
+    const buttons = (): HTMLButtonElement[] =>
+      SAMPLE_WORKBOOKS.filter((sample) => sample.id !== HERO_SAMPLE_ID).map(
+        (sample) => screen.getByRole('button', { name: sample.label, hidden: true }) as HTMLButtonElement,
       );
     drop('plain.xlsx');
     await waitFor(() => {
       expect(input().disabled).toBe(true);
-      // While the Landing is shown the list sits in the collapsed disclosure and leaves out the Hero_Sample.
-      expect(buttons(true).map((button) => button.disabled)).toEqual(buttons(true).map(() => true));
+      expect(buttons().map((button) => button.disabled)).toEqual(buttons().map(() => true));
     });
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    await findSayScreen();
+    // Task 17.1: the Drop_Zone is on the Landing only, so the enabled state is read after Step 1.
+    chooseStep(1);
     expect(input().disabled).toBe(false);
-    expect(buttons(false).map((button) => button.disabled)).toEqual(SAMPLE_WORKBOOKS.map(() => false));
+    expect(buttons().map((button) => button.disabled)).toEqual(buttons().map(() => false));
   });
 
   it('opens a sample through the same service', async () => {
@@ -212,7 +253,7 @@ describe('App with fake workers', () => {
     };
     fireEvent.click(screen.getByRole('button', { name: 'Other sample sheets' }));
     fireEvent.click(screen.getByRole('button', { name: 'Findings tour' }));
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    await findSayScreen();
     expect(spy).toEqual([{ kind: 'sample', id: 'findings-tour' }]);
   });
 });
@@ -230,7 +271,7 @@ describe('StrictMode double mount', () => {
     expect(r.engineWorkers).toHaveLength(0);
     expect(r.importWorkers).toHaveLength(0);
     drop('plain.xlsx');
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    await findSayScreen();
     expect(r.engineWorkers).toHaveLength(1);
     expect(r.importWorkers).toHaveLength(1);
     expect(r.importWorkers[0]?.terminated).toBe(true);

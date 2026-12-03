@@ -34,7 +34,8 @@ describe('CheckingScreen text (Requirement 8, criteria 1 and 2)', () => {
 
   it('shows "Checking: {sentence}" for the running rule', () => {
     show();
-    expect(screen.getByText('Checking: B1 never goes down when A1 goes up')).toBeTruthy();
+    // The prefix is fixed copy and the sentence its own marked span, so the text is read from the line.
+    expect(document.querySelector('.checking-running')?.textContent).toBe('Checking: B1 never goes down when A1 goes up');
   });
 
   it('shows no "Checking:" line when no rule is running', () => {

@@ -4,7 +4,7 @@
 // real sample file. Focus is read from `document.activeElement`. A Change on a rule with several list
 // entries cannot be made in the App without a bundled sample, so that merge is tested on its own in
 // `guided/fixCheck.test.ts` and `SayScreen.change.test.tsx`.
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { WorkerHandlers, WorkerLike } from '../client/channel';
 import { EngineClient } from '../client/EngineClient';
@@ -175,16 +175,17 @@ describe('fixing and returning (7.10, design "Rule edit")', () => {
   });
 });
 
-describe('the Fix_Screen keeps its draft through a rejected open', () => {
-  it('shows the same text and hint after a file that is rejected', async () => {
+describe('the Fix_Screen has no Drop_Zone (task 17.1)', () => {
+  // Task 17.1 (rule of task 6.4; Requirements 6.10, 7.1): the old case checked that the Fix_Screen kept its
+  // draft through a rejected open started from the bridge's Drop_Zone. The Fix_Screen has no Drop_Zone any
+  // more, so no open can reach it. Changed behaviour, reported to the owner. The draft kept on Back is
+  // covered by "Back keeps the typed text on the draft template and adds nothing" above.
+  it('shows the Fix_Screen with its draft and no Drop_Zone', async () => {
     await onSayScreen();
     fillDirection('not a cell', 'B1');
     fireEvent.click(direction().getByRole('button', { name: 'Add rule' }));
-    drop('notes.txt');
-    // PR #92 round 1 (finding 1): the page stays on the Fix_Screen at Step 2, so the title is the
-    // Fix_Screen's. It used to be 'File problem', the title of the Step 1 state that made Back dead.
-    await waitFor(() => expect(document.querySelector('.file-problem')).not.toBeNull());
-    await waitFor(() => expect(document.title).toBe('Coldspot: Rule needs a fix'));
+    expect(fixHeading()).toBeTruthy();
+    expect(screen.queryByTestId('drop-zone')).toBeNull();
     expect((screen.getByLabelText('Input cell') as HTMLInputElement).value).toBe('not a cell');
     expect(document.querySelectorAll('.fix-hint')).toHaveLength(1);
   });
