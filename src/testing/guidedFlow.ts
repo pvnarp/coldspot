@@ -32,9 +32,19 @@ export async function addRuleAndCheck(): Promise<void> {
 
 /** From the Overview: opens the Results_View, then its "Sheet notes". */
 export async function openSheetNotes(): Promise<void> {
-  fireEvent.click(screen.getByRole('button', { name: 'Findings' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Findings' }, SLOW));
   await waitFor(() => expect(document.title).toBe('Coldspot: Findings'), SLOW);
-  fireEvent.click(screen.getByRole('button', { name: 'Sheet notes' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Sheet notes' }, SLOW));
+}
+
+/** The file names the page shows as the loaded workbook (spec 1, Requirement 1.4), in document order. */
+export function shownWorkbookNames(): string[] {
+  return Array.from(document.querySelectorAll('.workbook-name')).map((node) => node.textContent ?? '');
+}
+
+/** Asserts that exactly one file name shows, and that it is `name`. */
+export function expectWorkbookName(name: string): void {
+  expect(shownWorkbookNames()).toEqual([name]);
 }
 
 /** Presses a Step_Track entry by its number, for example 1 for "1 Open a sheet". */

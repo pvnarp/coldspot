@@ -9,7 +9,7 @@ import { noNumberFormats } from '../rules/number/source';
 import { validateBinding } from '../rules/binding/validate';
 import { buildCellIndex } from '../rules/cellIndex';
 import type { RuleEntry } from '../rules/state/rulesState';
-import type { NotNarrowedNote, RuleResult, RuleSpec } from '../rules/types';
+import type { BindingIssue, BindingReasonCode, BrokenDetail, NotNarrowedNote, NotRunDetail, RuleResult, RuleSpec } from '../rules/types';
 import { detailView } from '../rules/view/detailView';
 import { hintsFor } from '../rules/view/fixHints';
 import { mapView } from '../rules/view/mapTiles';
@@ -58,7 +58,14 @@ function modelOf(sheet: string): WorkbookModel {
   return {
     fileName: 'x.xlsx',
     date1904: false,
-    sheets: [{ name: sheet, visibility: 'visible', cells: [num('A1'), fx('B1'), fx('C1'), fx('D1')] }],
+    sheets: [
+      {
+        name: sheet,
+        visibility: 'visible',
+        // A1 to A3 (a sort block and an input), E1 and F1 (the refund and the rebooking) are typed numbers.
+        cells: [num('A1'), num('A2'), num('A3'), num('E1'), num('F1'), fx('B1'), fx('C1'), fx('D1')],
+      },
+    ],
     names: [],
     externalLinks: [],
   };
@@ -71,12 +78,148 @@ const dir = (sheet: string, watched: string): RuleSpec => ({
   watched: { sheet, address: watched },
 });
 
+/** Every rule kind: Direction, Unchanged (both patterns), Bounds, Totals. */
+export type RuleKind = 'direction' | 'resort' | 'offsettingPair' | 'bounds' | 'totals';
+const KINDS: readonly RuleKind[] = ['direction', 'resort', 'offsettingPair', 'bounds', 'totals'];
+
+function specOf(kind: RuleKind, sheet: string, money: boolean): RuleSpec {
+  const cell = (address: string): { sheet: string; address: string } => ({ sheet, address });
+  switch (kind) {
+    case 'direction':
+      return dir(sheet, 'B1');
+    case 'resort':
+      return { kind: 'unchanged', pattern: 'resort', watched: cell('B1'), sortBlock: { sheet, range: 'A1:A3' } };
+    case 'offsettingPair':
+      return {
+        kind: 'unchanged',
+        pattern: 'offsettingPair',
+        watched: cell('B1'),
+        base: { cell: cell('A1'), probe },
+        refund: cell('E1'),
+        rebooking: cell('F1'),
+        ...(money ? { money: true } : {}),
+      };
+    case 'bounds':
+      return { kind: 'bounds', watched: cell('B1'), lower: 0, upper: 10, inputs: [{ target: { sheet, range: 'A1' }, probe }] };
+    case 'totals':
+      return {
+        kind: 'totals',
+        total: cell('C1'),
+        rows: [{ sheet, range: 'B1' }],
+        inputs: [{ target: { sheet, range: 'A1' }, probe }],
+        ...(money ? { money: true } : {}),
+      };
+  }
+}
+
+// A Broken result that fits the kind: the expected and actual sides the kind's own checker produces.
+function brokenOf(kind: RuleKind, sheet: string, note: NotNarrowedNote | null): BrokenDetail {
+  const at = (address: string): { sheet: string; address: string } => ({ sheet, address });
+  const noteField = note === null ? {} : { note };
+  switch (kind) {
+    case 'direction':
+      return {
+        cell: at('B1'),
+        inputs: [{ cell: at('A1'), value: 6 }],
+        pair: { from: 5, raised: 6 },
+        expected: { kind: 'notBelow', value: 9 },
+        actual: { kind: 'number', value: 3 },
+        ...noteField,
+      };
+    case 'resort':
+      return {
+        cell: at('B1'),
+        inputs: [
+          { cell: at('A1'), value: 3 },
+          { cell: at('A2'), value: 1 },
+          { cell: at('A3'), value: 2 },
+        ],
+        expected: { kind: 'observed', value: { kind: 'number', value: 100 } },
+        actual: { kind: 'number', value: 90 },
+        ...noteField,
+      };
+    case 'offsettingPair':
+      return {
+        cell: at('B1'),
+        inputs: [
+          { cell: at('A1'), value: 5 },
+          { cell: at('E1'), value: 2 },
+          { cell: at('F1'), value: 2 },
+        ],
+        expected: { kind: 'observed', value: { kind: 'number', value: 100 } },
+        actual: { kind: 'number', value: 130 },
+        ...noteField,
+      };
+    case 'bounds':
+      return {
+        cell: at('B1'),
+        inputs: [{ cell: at('A1'), value: 5 }],
+        expected: { kind: 'between', lower: 0, upper: 10 },
+        actual: { kind: 'number', value: 14 },
+        ...noteField,
+      };
+    case 'totals':
+      return {
+        cell: at('C1'),
+        inputs: [{ cell: at('A1'), value: 5 }],
+        expected: { kind: 'sum', value: 30 },
+        actual: { kind: 'number', value: 31 },
+        ...noteField,
+      };
+  }
+}
+
 type Status = 'holds' | 'broken' | 'cantTest' | 'notRun' | 'unchecked';
 const STATUSES: readonly Status[] = ['holds', 'broken', 'cantTest', 'notRun', 'unchecked'];
 const NOTES: readonly (NotNarrowedNote | null)[] = [null, 'noNarrowing', 'capRanOut', 'pairNotNarrowed'];
 
-function entryOf(id: number, sheet: string, status: Status, note: NotNarrowedNote | null, tried: number): RuleEntry {
-  const rule = { id, revision: 0, spec: dir(sheet, 'B1') };
+// Every reason code a Fix_Hint can be written for. The record makes a new code a type error here.
+const REASON_TABLE: Record<BindingReasonCode, true> = {
+  unknown_sheet: true,
+  invalid_address: true,
+  too_many_cells: true,
+  formula_cell: true,
+  empty_cell: true,
+  not_a_number: true,
+  not_a_usable_constant: true,
+  too_few_rows: true,
+  duplicate_cell: true,
+  cell_used_twice: true,
+  lower_above_upper: true,
+  min_above_max: true,
+  resolution_not_positive: true,
+  negative_refund_amount: true,
+  non_finite_number: true,
+  probe_range_missing: true,
+};
+export const REASON_CODES = Object.keys(REASON_TABLE) as BindingReasonCode[];
+
+/** How a Not_Run result came about: an internal fault, a rejected scenario, or a validation failure of one code. */
+type NotRunKind = 'internal' | 'rejection' | BindingReasonCode;
+const NOT_RUN_KINDS: readonly NotRunKind[] = ['internal', 'rejection', ...REASON_CODES];
+
+interface EntryShape {
+  status: Status;
+  kind: RuleKind;
+  money: boolean;
+  notRun: NotRunKind;
+}
+
+function notRunOf(how: NotRunKind, sheet: string): NotRunDetail {
+  if (how === 'internal') return { internal: true };
+  if (how === 'rejection') return { rejection: { code: 'no_workbook' } };
+  return { issues: [{ parameter: 'watched', subject: sheet, reasons: [how] }] };
+}
+
+function entryOf(
+  id: number,
+  sheet: string,
+  status: Status,
+  note: NotNarrowedNote | null,
+  tried: number,
+  shape: Omit<EntryShape, 'status'> = { kind: 'direction', money: false, notRun: 'internal' },
+): RuleEntry {
+  const rule = { id, revision: 0, spec: specOf(shape.kind, sheet, shape.money) };
   const base = { ruleId: id, revision: 0, scenariosTried: tried };
   let result: RuleResult | null;
   switch (status) {
@@ -87,24 +230,13 @@ function entryOf(id: number, sheet: string, status: Status, note: NotNarrowedNot
       result = { ...base, status: 'holds' };
       break;
     case 'broken':
-      result = {
-        ...base,
-        status: 'broken',
-        broken: {
-          cell: { sheet, address: 'B1' },
-          inputs: [{ cell: { sheet, address: 'A1' }, value: 6 }],
-          pair: { from: 5, raised: 6 },
-          expected: { kind: 'notBelow', value: 9 },
-          actual: { kind: 'number', value: 3 },
-          ...(note === null ? {} : { note }),
-        },
-      };
+      result = { ...base, status: 'broken', broken: brokenOf(shape.kind, sheet, note) };
       break;
     case 'cantTest':
       result = { ...base, status: 'cantTest', cantTest: { cells: [{ cell: { sheet, address: 'C1' }, reasons: [{ type: 'unparsable' }] }] } };
       break;
     case 'notRun':
-      result = { ...base, status: 'notRun', notRun: { internal: true } };
+      result = { ...base, status: 'notRun', notRun: notRunOf(shape.notRun, sheet) };
       break;
   }
   return { rule, result };
@@ -112,16 +244,23 @@ function entryOf(id: number, sheet: string, status: Status, note: NotNarrowedNot
 
 interface Shared {
   sheet: string;
-  statuses: Status[];
+  shapes: EntryShape[];
   note: NotNarrowedNote | null;
   tried: number;
   macros: boolean;
   lookup: boolean;
 }
 
+const arbShape: fc.Arbitrary<EntryShape> = fc.record({
+  status: fc.constantFrom(...STATUSES),
+  kind: fc.constantFrom(...KINDS),
+  money: fc.boolean(),
+  notRun: fc.constantFrom(...NOT_RUN_KINDS),
+});
+
 const arbShared: fc.Arbitrary<Shared> = fc.record({
   sheet: arbSafeText,
-  statuses: fc.array(fc.constantFrom(...STATUSES), { minLength: 0, maxLength: 5 }),
+  shapes: fc.array(arbShape, { minLength: 0, maxLength: 5 }),
   note: fc.constantFrom(...NOTES),
   tried: fc.integer({ min: 0, max: 2001 }),
   macros: fc.boolean(),
@@ -129,7 +268,7 @@ const arbShared: fc.Arbitrary<Shared> = fc.record({
 });
 
 function entriesOf(s: Shared): RuleEntry[] {
-  return s.statuses.map((status, i) => entryOf(i + 1, s.sheet, status, s.note, s.tried));
+  return s.shapes.map((shape, i) => entryOf(i + 1, s.sheet, shape.status, s.note, s.tried, shape));
 }
 function findingsOf(s: Shared): Finding[] {
   return s.lookup ? [lookupWarningFinding({ sheet: s.sheet, address: 'B1' }, 'A1', ['VLOOKUP'])] : [];
@@ -208,30 +347,38 @@ const say: fc.Arbitrary<ScreenCase> = arbShared.map((s) => ({
   }),
 }));
 
-// The Fix_Hints come from spec 2's `validateBinding` and `hintsFor`, on a Direction spec whose Input cell
-// is typed text that is no address, so the typed Workbook_Data is in the hint.
-const fix: fc.Arbitrary<ScreenCase> = fc.tuple(arbSafeText, arbSafeText).map(([sheet, typed]) => {
-  const model = modelOf(sheet);
-  const spec: RuleSpec = {
-    kind: 'direction',
-    input: { cell: { sheet, address: `${typed} x` }, probe },
-    watched: { sheet, address: 'B1' },
-  };
-  const checked = validateBinding(spec, buildCellIndex(model));
-  const hints = checked.ok ? [] : hintsFor(checked.issues, {});
-  return {
-    name: 'fix',
-    allClear: false,
-    element: createElement(FixScreen, {
-      draft: { templateId: 'direction', slots: {}, editing: null },
-      sheets: [sheet],
-      hints,
-      onEdit: none,
-      onAdd: none,
-      onBack: none,
-    }),
-  };
-});
+// The Fix_Hints come from spec 2's `hintsFor` for every reason code, with the typed Workbook_Data as the
+// issue subject (a plain text or a Cell_Label). Each template of the form is shown too.
+const TEMPLATE_IDS = ['offsetting_pair', 'direction', 'bounds', 'totals', 'resort'] as const;
+const fix: fc.Arbitrary<ScreenCase> = fc
+  .tuple(
+    arbSafeText,
+    arbSafeText,
+    fc.boolean(),
+    fc.array(fc.constantFrom(...REASON_CODES), { minLength: 0, maxLength: 3 }),
+    fc.constantFrom(...TEMPLATE_IDS),
+  )
+  .map(([sheet, typed, asLabel, codes, templateId]) => {
+    const issues: BindingIssue[] = codes.map((code, i) => ({
+      parameter: i === 0 ? 'watched' : 'input',
+      subject: asLabel ? `${sheet}!${typed}` : typed,
+      reasons: [code],
+    }));
+    const hints = hintsFor(issues, {});
+    return {
+      name: 'fix',
+      allClear: false,
+      element: createElement(FixScreen, {
+        draft: { templateId, slots: {}, editing: null },
+        sheets: [sheet],
+        hints,
+        subjects: issues.map((issue) => issue.subject),
+        onEdit: none,
+        onAdd: none,
+        onBack: none,
+      }),
+    };
+  });
 
 const checking: fc.Arbitrary<ScreenCase> = fc
   .tuple(fc.option(arbSafeText, { nil: null }), fc.integer({ min: 0, max: 5 }), fc.integer({ min: 0, max: 5 }), fc.boolean())
@@ -278,15 +425,16 @@ const results: fc.Arbitrary<ScreenCase> = fc.tuple(arbShared, arbProblem, fc.boo
   }),
 }));
 
-const detail: fc.Arbitrary<ScreenCase> = fc.tuple(arbSafeText, fc.constantFrom(...NOTES)).map(([sheet, note]) => {
-  const model = modelOf(sheet);
-  const rule = { id: 1, revision: 0, spec: dir(sheet, 'B1') };
-  const entry = entryOf(1, sheet, 'broken', note, 40);
-  const checked = validateBinding(rule.spec, buildCellIndex(model));
-  const view = detailView(rule, entry.result, checked.ok ? checked.binding : undefined, noNumberFormats);
-  if (view === null) throw new Error('the generated Broken result has no detail');
-  return { name: 'detail', allClear: false, element: createElement(FindingDetail, { detail: view, onBack: none }) };
-});
+const detail: fc.Arbitrary<ScreenCase> = fc
+  .tuple(arbSafeText, fc.constantFrom(...NOTES), fc.constantFrom(...KINDS), fc.boolean())
+  .map(([sheet, note, kind, money]) => {
+    const model = modelOf(sheet);
+    const entry = entryOf(1, sheet, 'broken', note, 40, { kind, money, notRun: 'internal' });
+    const checked = validateBinding(entry.rule.spec, buildCellIndex(model));
+    const view = detailView(entry.rule, entry.result, checked.ok ? checked.binding : undefined, noNumberFormats);
+    if (view === null) throw new Error('the generated Broken result has no detail');
+    return { name: 'detail', allClear: false, element: createElement(FindingDetail, { detail: view, onBack: none }) };
+  });
 
 const toast: fc.Arbitrary<ScreenCase> = fc.constantFrom(...Object.values(TOAST_TEXT)).map((message) => ({
   name: 'toast',

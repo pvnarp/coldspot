@@ -249,10 +249,12 @@ export function App({ createService = createDefaultService }: AppProps): React.J
     () => (fixDraft !== null && cellIndex !== null ? issuesOfDraft(fixDraft, fixOriginal, cellIndex) : []),
     [fixDraft, fixOriginal, cellIndex],
   );
-  const fixHints = useMemo(
-    () => hintsForLogged(presentedIssues(fixIssues, fixDraft === null ? {} : fixDraft.slots), PARAMETER_SLOTS),
+  const fixPresented = useMemo(
+    () => presentedIssues(fixIssues, fixDraft === null ? {} : fixDraft.slots),
     [fixIssues, fixDraft],
   );
+  const fixHints = useMemo(() => hintsForLogged(fixPresented, PARAMETER_SLOTS), [fixPresented]);
+  const fixSubjects = useMemo(() => fixPresented.map((issue) => issue.subject), [fixPresented]);
   const fixFields = useMemo(
     () => rangeFaultsOf(fixIssues, fixDraft === null ? {} : fixDraft.slots),
     [fixIssues, fixDraft],
@@ -364,6 +366,7 @@ export function App({ createService = createDefaultService }: AppProps): React.J
       draft={fixDraft}
       sheets={sheetNames}
       hints={fixHints}
+      subjects={fixSubjects}
       fields={fixFields}
       onEdit={(draft) =>
         dispatch({ type: 'fixNeeded', draft, issues: cellIndex === null ? [] : issuesOfDraft(draft, fixOriginal, cellIndex) })
@@ -423,6 +426,16 @@ export function App({ createService = createDefaultService }: AppProps): React.J
       />
     );
   }
+  // The loaded workbook's file name (spec 1, Requirement 1.4), one line above every Step 2 and Step 3
+  // Screen. On the Landing it shows only with the kept workbook's Findings under a File_Problem, so the
+  // name stays next to what it names; the File_Problem text itself holds no file name (spec 3, 4.9).
+  const nameOf = (fileName: string): React.JSX.Element => (
+    <p className="workbook-name" data-workbook>
+      {fileName}
+    </p>
+  );
+  const nameLine =
+    !onLanding && state.current !== null && formulaCellTotal(state) > 0 ? nameOf(state.current.summary.fileName) : null;
   if (onLanding) {
     const busy = screen === 'loading' ? openKind : null;
     body = (
@@ -439,6 +452,7 @@ export function App({ createService = createDefaultService }: AppProps): React.J
             (spec 3, 4.3 and 4.4; spec 1, 14.1), because Steps 2 and 3 are locked for it. */}
         {screen === 'file_problem' && state.current !== null ? (
           <>
+            {nameOf(state.current.summary.fileName)}
             {landingMacros === null ? null : <MacrosWarning text={landingMacros} />}
             <FindingsPanel findings={state.current.findings} partialLoad={state.partialLoad} />
           </>
@@ -479,6 +493,7 @@ export function App({ createService = createDefaultService }: AppProps): React.J
           : {})}
       />
       <ScreenFrame screen={screen} boundaryKey={onLanding ? 'landing' : 'screen'}>
+        {nameLine}
         {body}
       </ScreenFrame>
       <FooterCredit />

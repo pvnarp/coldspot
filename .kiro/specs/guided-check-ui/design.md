@@ -359,6 +359,10 @@ export type Verdict = 'broken' | 'holds' | "cant_test" | 'needs_fix' | 'not_chec
 
 `FixDraft` holds the template id, the slot strings as typed and, for "Change", the id of the rule being edited. It holds Workbook_Data in memory only and is never serialized.
 
+Workbook file name (spec 1, Requirement 1.4, which this spec does not withdraw; task 17.1, fix round 1). The Workbook summary left the page with the bridge, so `App` shows the loaded workbook's file name as one `p.workbook-name` (a `data-workbook` node) above the Screen of Step 2 and Step 3, in the same place on every one of them (Say_Screen, Fix_Screen, Checking_Screen, Overview, Results_View, Finding_Detail, All_Clear_State). On the Landing it shows only under a File_Problem that keeps a workbook, beside that workbook's Findings, and never inside the File_Problem text (Requirement 4, criterion 9). It is not shown while a load is in flight or when no workbook is loaded.
+
+`FixScreen` takes an optional `subjects: string[]`, one typed text for each hint. Only that text is a `data-workbook` span; the rest of the hint and the Suggested_Fix are fixed copy and are scanned by Property 22. `CheckingScreen` marks only the running Rule_Sentence, not its "Checking:" prefix.
+
 ### Step 3
 
 | Component | File | Props | Calls | Req |

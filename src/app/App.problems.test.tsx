@@ -323,6 +323,10 @@ describe('The Run_Sample_Button and the Guided_Run in the App (task 7.3, Require
     // Step 3 is chosen again and the list must be identical, character for character.
     await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/));
     await waitFor(() => expect(screen.queryByText('Not checked yet')).toBeNull());
+    // Fix round 1 (PR #98): the exact-text query above misses a chip whose node holds more text, so under
+    // a loaded full-suite run the list could be captured while one rule was still unchecked. Wait on the
+    // list text as well; every assertion below is unchanged.
+    await waitFor(() => expect(document.querySelector('.overview-rules')?.textContent ?? '').not.toContain('Not checked yet'));
     const chips = [...document.querySelectorAll('.overview-rule .verdict-text')].map((e) => (e.textContent ?? '').split(',')[0]);
     expect(chips.length).toBeGreaterThan(0);
     const before = document.querySelector('.overview-rules')?.textContent ?? '';

@@ -16,7 +16,12 @@ import { HERO_SAMPLE_ID, SAMPLE_WORKBOOKS } from '../samples/manifest';
 import { FakeWorker } from '../testing/fakeWorker';
 import type { FakeAction } from '../testing/fakeWorker';
 import { App } from './App';
-import { addRuleAndCheck, chooseStep, findSayScreen, openSheetNotes } from '../testing/guidedFlow';
+import { addRuleAndCheck, chooseStep, expectWorkbookName, findSayScreen, openSheetNotes, shownWorkbookNames } from '../testing/guidedFlow';
+
+// A Step_Track entry is a button while its Step is available and plain text while it is not.
+function stepIsAvailable(step: 1 | 2 | 3): boolean {
+  return screen.queryByRole('button', { name: new RegExp(`^${step} `) }) !== null;
+}
 
 const NO_FINDINGS = 'No Findings were found. This does not mean any rule has been tested.';
 const WORKER_ERROR_TEXT = 'The engine stopped because of an internal fault. Open the file again.';
@@ -123,7 +128,9 @@ describe('App with fake workers', () => {
     render(<App createService={r.createService} />);
     drop('plain.xlsx');
     await findSayScreen();
+    expectWorkbookName('plain.xlsx');
     await addRuleAndCheck();
+    expectWorkbookName('plain.xlsx');
     expect(screen.getByText(/^Sheet1: 1 formula cells?, /)).toBeTruthy();
     await openSheetNotes();
     expect(screen.getByTestId('no-findings').textContent).toBe(NO_FINDINGS);
@@ -164,24 +171,45 @@ describe('App with fake workers', () => {
     // workbook is read from the Step_Track (Step 2 stays available) and its Findings from the Sheet notes.
     const banner = await screen.findByRole('alert');
     expect(banner.querySelector('.file-problem-text')?.textContent).toBe(`${describeImportRejection(expected)} Save the sheet as an .xlsx file and open that file.`);
+    // The kept workbook's file name stays on the page next to its Findings (spec 1, 1.4 and 4.3).
+    expectWorkbookName('plain.xlsx');
     chooseStep(3);
+    expectWorkbookName('plain.xlsx');
     await openSheetNotes();
     expect(screen.getByTestId('no-findings').textContent).toBe(NO_FINDINGS);
   });
 
   it('an engine failure empties the screen and shows the failure message', async () => {
-    // The first request (the first load) is answered; the second (the second load) hits an error event.
-    const r = rig((index) => (index === 0 ? 'host' : 'error'));
+    // Loads and runs answer until `failNow` is set; then the next load hits an error event.
+    let failNow = false;
+    const r = rig(() => (failNow ? 'error' : 'host'));
+    r.next.model = VOLATILE;
     render(<App createService={r.createService} />);
-    drop('plain.xlsx');
+    drop('volatile.xlsx');
     await findSayScreen();
+    await addRuleAndCheck();
+    await openSheetNotes();
+    // Before the failure the page holds a file name, a Finding row, and Step 3 is open because a
+    // Rule_Result exists, so the checks after the failure are not vacuous.
+    expectWorkbookName('volatile.xlsx');
+    expect(screen.getAllByTestId('finding-row')).toHaveLength(1);
+    expect(stepIsAvailable(2)).toBe(true);
+    expect(stepIsAvailable(3)).toBe(true);
     chooseStep(1);
-    drop('plain.xlsx');
+    failNow = true;
+    drop('volatile.xlsx');
     // Task 7.1, Requirement 4.5 and 4.6: the Engine_Failure is a File_Problem (role alert) on the Landing with
     // spec 1's text unchanged and then its fixed Suggested_Fix, not the old message banner.
     const banner = await screen.findByRole('alert');
     expect(banner.querySelector('.file-problem-text')?.textContent).toBe(`${WORKER_ERROR_TEXT} Choose the file again.`);
-    expect(screen.queryByRole('region', { name: 'Workbook summary' })).toBeNull();
+    // Spec 1 13.1 and spec 3 1.11: the failure discards the workbook. Step 2 is unavailable (no workbook),
+    // Step 3 is unavailable (no Rule_Result left), no file name shows, and no Finding row remains.
+    // The rules store drops its results in an effect after the failure, so the clearing is awaited.
+    await waitFor(() => {
+      expect(stepIsAvailable(2)).toBe(false);
+      expect(stepIsAvailable(3)).toBe(false);
+    });
+    expect(shownWorkbookNames()).toEqual([]);
     expect(screen.queryByTestId('no-findings')).toBeNull();
     expect(screen.queryAllByTestId('finding-row')).toHaveLength(0);
     expect(errorSpy.mock.calls.map((call) => call[0] as unknown)).toEqual([{ category: 'engine', code: 'worker_error' }]);

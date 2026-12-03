@@ -25,7 +25,7 @@ export function CheckingScreen({ finished, total, runningSentence, budget, reduc
       <p className="checking-progress-text" aria-live="polite">
         {`${finished} of ${total} rules`}
       </p>
-      {runningSentence === null ? null : <p className="checking-running" data-workbook>{`Checking: ${runningSentence}`}</p>}
+      {runningSentence === null ? null : <p className="checking-running">Checking: <span data-workbook>{runningSentence}</span></p>}
       <progress className="checking-bar" value={finished} max={Math.max(total, 1)} />
       <p className="checking-budget">{`Coldspot tries up to ${groupThousands(String(budget))} scenarios for each rule.`}</p>
     </div>

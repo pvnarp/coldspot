@@ -130,6 +130,12 @@ function summaryRegion(page: Page): ReturnType<Page['getByRole']> {
   return page.getByRole('heading', { name: 'Say what should hold' });
 }
 
+// Spec 1 Requirement 1.4 carries forward: the loaded workbook's file name shows above the Step 2 Screen.
+function workbookName(page: Page): ReturnType<Page['locator']> {
+  return page.locator('.workbook-name');
+}
+const SAMPLE_FILE_NAME = 'commission-basic.xlsx';
+
 // Task 6.3, Requirement 2.6: the samples sit in the collapsed "Other sample sheets" disclosure on the Landing.
 async function openSampleDisclosure(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Other sample sheets', exact: true }).click();
@@ -145,6 +151,7 @@ test.describe('sample request', () => {
 
     await openSampleButton(page).click();
     await expect(summaryRegion(page)).toBeVisible();
+    await expect(workbookName(page)).toHaveText(SAMPLE_FILE_NAME);
 
     const requests = await watcher.done();
     expect(requests.map((entry) => `${entry.method} ${entry.path}`)).toEqual([`GET ${SAMPLE_PATH}`]);
@@ -193,12 +200,14 @@ test.describe('sample request', () => {
     await expect(banner.locator('.file-problem-text')).toHaveText(`${FETCH_FAILED_TEXT} Check your connection and choose the sample again.`);
     await expect(banner).toContainText('fetching the sample');
     await expect(summaryRegion(page)).toHaveCount(0);
+    await expect(workbookName(page)).toHaveCount(0);
     expect(calls).toBe(1);
 
     // The failed fetch leaves the button usable. The second selection makes a new request.
     await expect(openSampleButton(page)).toBeEnabled();
     await openSampleButton(page).click();
     await expect(summaryRegion(page)).toBeVisible();
+    await expect(workbookName(page)).toHaveText(SAMPLE_FILE_NAME);
     await expect(banner).toHaveCount(0);
     expect(calls).toBe(2);
 

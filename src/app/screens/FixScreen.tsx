@@ -18,6 +18,11 @@ export interface FixScreenProps {
   draft: FixDraft;
   sheets: string[];
   hints: FixHint[];
+  /**
+   * The text the user typed that each hint names (the issue subject), one for each hint in order. Only that
+   * text is marked as Workbook_Data; the rest of the hint is fixed copy. Without it the whole hint is marked.
+   */
+  subjects?: readonly string[];
   /** The fields of each `{id}.range` slot at fault. Without it, a range slot at fault marks all three fields. */
   fields?: Readonly<Record<string, readonly RangeField[]>>;
   onEdit(draft: FixDraft): void;
@@ -27,7 +32,17 @@ export interface FixScreenProps {
 
 const hintId = (i: number): string => `fix-hint-${i}`;
 
-export function FixScreen({ draft, sheets, hints, fields, onEdit, onAdd, onBack }: FixScreenProps): React.JSX.Element {
+// The hint as three parts: fixed copy, the typed text, fixed copy. Without a subject the whole hint is
+// the data. A subject the hint does not hold as written (a sheet name read out of a cell label) leaves
+// the whole hint as fixed copy.
+function hintParts(hint: string, subject: string | undefined): { before: string; data: string; after: string } {
+  if (subject === undefined) return { before: '', data: hint, after: '' };
+  const at = subject === '' ? -1 : hint.indexOf(subject);
+  if (at < 0) return { before: hint, data: '', after: '' };
+  return { before: hint.slice(0, at), data: subject, after: hint.slice(at + subject.length) };
+}
+
+export function FixScreen({ draft, sheets, hints, subjects, fields, onEdit, onAdd, onBack }: FixScreenProps): React.JSX.Element {
   const root = useRef<HTMLDivElement>(null);
 
   // The focus goes to the first slot or field at fault when the Screen is shown (Requirement 7,
@@ -50,11 +65,19 @@ export function FixScreen({ draft, sheets, hints, fields, onEdit, onAdd, onBack 
     <div className="screen-fix" ref={root}>
       <h1>This rule needs a fix</h1>
       <ul className="fix-hints">
-        {hints.map((hint, i) => (
-          <li key={hintId(i)} id={hintId(i)} className="fix-hint">
-            <span className="fix-hint-text" data-workbook>{hint.hint}</span> <span className="fix-hint-fix">{hint.fix}</span>
-          </li>
-        ))}
+        {hints.map((hint, i) => {
+          const parts = hintParts(hint.hint, subjects === undefined ? undefined : subjects[i]);
+          return (
+            <li key={hintId(i)} id={hintId(i)} className="fix-hint">
+              <span className="fix-hint-text">
+                {parts.before}
+                {parts.data === '' ? null : <span data-workbook>{parts.data}</span>}
+                {parts.after}
+              </span>{' '}
+              <span className="fix-hint-fix">{hint.fix}</span>
+            </li>
+          );
+        })}
       </ul>
       {isTemplateId(draft.templateId) ? (
         <RuleTemplate

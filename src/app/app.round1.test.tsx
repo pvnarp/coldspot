@@ -12,7 +12,8 @@ import { describePartialLoad } from '../model/summary';
 import type { CellModel, SheetModel, WorkbookModel } from '../model/workbook';
 import { CONSOLE_WRITERS } from '../testing/consoleWriters';
 import { FakeWorker } from '../testing/fakeWorker';
-import { addRuleAndCheck, chooseStep, findSayScreen, openSheetNotes } from '../testing/guidedFlow';
+import { addRuleAndCheck, chooseStep, expectWorkbookName, findSayScreen, openSheetNotes } from '../testing/guidedFlow';
+import { problemFor } from './guided/problems';
 import { App } from './App';
 import { FindingsPanel } from './FindingsPanel';
 
@@ -189,20 +190,40 @@ describe('should fix 2 and 4: the partial-load entry in the mounted app', () => 
     render(<App createService={r.createService} />);
     drop('old.xlsx');
     await findSayScreen();
+    // A Rule and a Check first, so the kept workbook has results and its Can't test Finding is in the Sheet notes.
+    await addRuleAndCheck();
     chooseStep(1);
     drop('new.xlsx');
     await screen.findByTestId('partial-load-entry');
     const status = screen.getByRole('status');
     expect(within(status).getByRole('heading').textContent).toBe('new.xlsx');
     expect(status.textContent).toBe(`new.xlsx${PARTIAL_TEXT}`);
-    await findSayScreen();
+    // The kept workbook is still old.xlsx (spec 1, 1.6 and 3.8): its name shows with the Step 2 Screen,
+    // and the entry sits above that Screen's heading.
+    const heading = await findSayScreen();
+    expectWorkbookName('old.xlsx');
+    expect(status.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The retained Can't test group is still in the Sheet notes, below the partial entry (spec 1, 14.6).
+    chooseStep(3);
+    expectWorkbookName('old.xlsx');
+    await openSheetNotes();
+    const notes = await screen.findByRole('region', { name: 'Findings' });
+    const entry = within(notes).getByTestId('partial-load-entry');
+    const group = within(notes).getByTestId('findings-group-cannotTest');
+    expect(within(group).getAllByTestId('finding-row')).toHaveLength(1);
+    expect(entry.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     chooseStep(1);
     drop('third.xlsx');
     await waitFor(() => {
       expect(screen.queryByTestId('partial-load-entry')).toBeNull();
     });
     r.importWorkers[2]?.release();
-    await screen.findByRole('alert');
+    // third.xlsx has no Formula_Cell: the specific outcome is the No_Formulas File_Problem, and the
+    // loaded workbook is now third.xlsx (its name shows on the Landing beside its Findings).
+    const alert = await screen.findByRole('alert');
+    const expectedProblem = problemFor('no_formulas');
+    expect(alert.querySelector('.file-problem-text')?.textContent).toBe(`${expectedProblem.text} ${expectedProblem.fix}`);
+    expectWorkbookName('third.xlsx');
   });
 });
 
