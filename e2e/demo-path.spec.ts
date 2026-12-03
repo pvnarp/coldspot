@@ -6,14 +6,13 @@ import { APP_ORIGIN } from './fixtures';
 // step, from the Landing to the All_Clear_State. The count of steps passing out of 10 is the measure
 // of how far spec 3 is built.
 //
-// Why this file is outside the gate: several steps drive Screens that are not built yet (the
-// Results_View, the Finding_Detail with its copy button, the All_Clear_State on the Overview path),
-// so the file is expected to fail today. playwright.config.ts ignores it, and `npm run test:demo`
-// (playwright.demo.config.ts) runs only this file. It joins `npm run test:e2e` once all ten steps pass.
+// All ten steps pass, so this file is part of the gated suite (`npm run test:e2e`). `npm run test:demo`
+// (playwright.demo.config.ts) still runs only this file.
 //
 // Method: the real production build served by e2e/server.ts, Chromium only, as the other e2e specs.
 // The steps share one page and run in order. A failed step skips the later ones (serial mode). Each
-// step saves a full-page screenshot to test-results/demo/<NN>-<step-name>.png, also when it fails.
+// step saves a full-page screenshot to test-results/demo/<NN>-<step-name>.png before its checks, also
+// when it fails, and a second one, <NN>-<step-name>-done.png, after its checks pass.
 //
 // Texts and roles come from .kiro/specs/guided-check-ui (requirements.md, design.md) and from the
 // components that exist. Where the spec names no exact text or role, the step says so in a comment
@@ -47,6 +46,9 @@ async function runStep(name: string, body: (snap: () => Promise<void>) => Promis
   };
   try {
     await body(snap);
+    // A second picture after every check of the step passed: it shows the state the checks confirmed,
+    // for example the All_Clear_State in step 10, where the first picture still shows the wait.
+    await shot(page, `${name}-done`);
   } finally {
     if (!taken) await shot(page, name);
   }

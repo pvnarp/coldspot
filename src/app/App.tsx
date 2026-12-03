@@ -34,6 +34,10 @@ import type { RuleEntry } from '../rules/state/rulesState';
 import { mapView } from '../rules/view/mapTiles';
 import { testableCount } from '../rules/view/testableCount';
 import { Overview } from './screens/Overview';
+import { FindingDetail } from './screens/FindingDetail';
+import { detailView } from '../rules/view/detailView';
+import { toObserved } from '../rules/compare/observed';
+import type { Observed } from '../rules/types';
 import { ResultsView } from './screens/ResultsView';
 import type { RuleSpec } from '../rules/types';
 import { createDefaultService, useWorkbookService } from './useWorkbookService';
@@ -358,6 +362,47 @@ export function App({ createService = createDefaultService }: AppProps): React.J
         onFix={openRuleToFix}
       />
     ) : null;
+  // The Finding_Detail (task 16.7) leaves the bridge. It shows the Broken result of the rule the view
+  // names; `screenFor` row 7 gives `detail` only while that rule is Broken, so a changed or removed rule
+  // shows the Results_View instead (Requirement 13, criterion 16). For a Bounds or Totals result the
+  // before side needs the Watched_Cell's output at load: one scenario with no inputs written, the same
+  // request the Baseline_Run of the Check sends (design, task 16.5).
+  const detailId = nav.view.step === 3 && typeof nav.view.view === 'object' ? nav.view.view.detail : null;
+  const detailEntry =
+    screen === 'detail' && detailId !== null && !syncing ? rules.rules.rules.find((e) => e.rule.id === detailId) : undefined;
+  const detailRule = detailEntry === undefined ? null : detailEntry.rule;
+  const detailResult = detailEntry === undefined ? null : detailEntry.result;
+  const [loadOutput, setLoadOutput] = useState<{ rule: object; result: object; observed: Observed } | null>(null);
+  useEffect(() => {
+    if (detailRule === null || detailResult === null || detailResult.broken === undefined) return undefined;
+    if (detailRule.spec.kind !== 'bounds' && detailRule.spec.kind !== 'totals') return undefined;
+    const { sheet, address } = detailResult.broken.cell;
+    let cancelled = false;
+    runScenario({ inputs: [], outputs: [{ sheet, address }] })
+      .then((outcome) => {
+        const first = outcome.results[0];
+        if (cancelled || first === undefined) return;
+        const observed = toObserved(first);
+        if (observed !== 'cannotTest') setLoadOutput({ rule: detailRule, result: detailResult, observed });
+      })
+      .catch(() => {
+        // No load output: the before side then holds no value for the Watched_Cell. Nothing is logged.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [detailRule, detailResult, runScenario]);
+  const detailScreen = ((): React.JSX.Element | null => {
+    if (onLanding || detailRule === null || detailResult === null || cellIndex === null) return null;
+    const checked = validateBinding(detailRule.spec, cellIndex);
+    const load =
+      loadOutput !== null && loadOutput.rule === detailRule && loadOutput.result === detailResult ? loadOutput.observed : undefined;
+    const view = detailView(detailRule, detailResult, checked.ok ? checked.binding : undefined, noNumberFormats, load);
+    if (view === null) return null;
+    return (
+      <FindingDetail key={`${detailRule.id}:${detailRule.revision}`} detail={view} onBack={() => dispatch({ type: 'viewChosen', view: 'findings' })} />
+    );
+  })();
   const guidedBody = fixHost && fixDraft !== null && state.current !== null ? (
     <FixScreen
       key={generation.current.count}
@@ -453,6 +498,8 @@ export function App({ createService = createDefaultService }: AppProps): React.J
     body = overviewScreen;
   } else if (resultsScreen !== null) {
     body = resultsScreen;
+  } else if (detailScreen !== null) {
+    body = detailScreen;
   } else {
     body = (
       <LegacyBody

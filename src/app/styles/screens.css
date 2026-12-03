@@ -337,3 +337,34 @@
 .results-group {
   margin-bottom: var(--space-4);
 }
+
+/* The Finding_Detail (task 16.7). The Breaking_Input keeps its spaces and line breaks, so a break
+   between "A B" and "A  B" can be seen (spec 3, Requirement 13, criterion 1). */
+.breaking-input-line {
+  white-space: pre-wrap;
+}
+
+.compare-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.compare-line {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.copy-block {
+  display: block;
+  width: 100%;
+  font-family: var(--font-mono);
+}
+
+.detail-actions {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  margin: var(--space-4) 0;
+}
