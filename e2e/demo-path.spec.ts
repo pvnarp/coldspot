@@ -69,51 +69,27 @@ function overviewHeading(target: Page): Locator {
   return target.getByRole('heading', { level: 1, name: 'Overview', exact: true });
 }
 
-// A label and value pair, in any markup. The label is an element whose whole text is the label, and
-// the value is an element whose whole text is the value (anchored, so $6,701.93 never matches
-// -$6,701.93). They are associated when the value sits inside the widest ancestor of the label that
-// holds no other label of the step's figures (`figureLabels`), so a pair cannot reach into another
-// figure's row. Any one label element and value element that satisfy this make the pair hold; the
-// inputs also appear in the Compare_Row.
-async function expectPair(label: string, value: string, figureLabels: readonly string[]): Promise<void> {
-  const visible = (text: string): Locator => page.getByText(text, { exact: true });
-  await expect(visible(label).first(), `label ${label}`).toBeVisible();
-  await expect(visible(value).first(), `value ${value}`).toBeVisible();
-  await expect
-    .poll(
-      async () =>
-        page.evaluate(
-          ({ label: l, value: v, all }) => {
-            const whole = (el: Element, text: string): boolean => (el.textContent ?? '').trim() === text;
-            const withText = (text: string): Element[] =>
-              Array.from(document.body.querySelectorAll('*')).filter((el) => whole(el, text));
-            const otherLabels = all.filter((x) => x !== l);
-            const holdsOther = (el: Element): boolean =>
-              otherLabels.some((x) => withText(x).some((c) => el.contains(c)));
-            const values = withText(v);
-            return withText(l).some((labelEl) => {
-              let scope: Element = labelEl;
-              while (scope.parentElement !== null && scope.parentElement !== document.body && !holdsOther(scope.parentElement)) {
-                scope = scope.parentElement;
-              }
-              return values.some((valueEl) => valueEl !== labelEl && scope.contains(valueEl));
-            });
-          },
-          { label, value, all: [...figureLabels] },
-        ),
-      { message: `${label} = ${value}` },
-    )
-    .toBe(true);
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-const HERO_LABELS = [
-  'pay before the refund',
-  'pay after the refund and rebooking',
-  'Off by',
-  'Tracker!B19',
-  'Tracker!B20',
-  'Tracker!B21',
-] as const;
+// The rendered text of the Finding_Detail region: the `main` element when the page has one, else the
+// whole body. Runs of spaces and tabs become one space; line breaks stay.
+async function renderedText(target: Page): Promise<string> {
+  const region = (await target.locator('main').count()) > 0 ? target.locator('main').first() : target.locator('body');
+  return (await region.innerText()).replace(/[ \t\u00a0]+/g, ' ');
+}
+
+// A label and value pair, checked on rendered text and not on the markup: the label, then an optional
+// ":" and whitespace (spaces or line breaks only), then the exact value, then the end, whitespace or a
+// character that is not a digit, comma or period. Only whitespace or ":" may sit between label and
+// value, so "-" before "$6,701.93" fails, and a dl with many dt/dd pairs, p or span layouts and
+// adjacent elements all pass. The one layout it does not accept is a table with the labels in a header
+// row and the values in a later row. Task 16.7 confirms this against the real Screen.
+async function expectPair(label: string, value: string): Promise<void> {
+  const pair = new RegExp(`${escapeRegExp(label)}[ \\r\\n]*:?[ \\r\\n]*${escapeRegExp(value)}(?=$|\\s|[^\\d,.])`);
+  await expect.poll(async () => pair.test(await renderedText(page)), { message: `${label} = ${value}` }).toBe(true);
+}
 
 test.describe.configure({ mode: 'serial', timeout: 120_000 });
 
@@ -243,15 +219,16 @@ test.describe('demo path', () => {
       await expect(page.getByRole('heading', { name: brokenSentence, exact: true })).toBeVisible();
       await expect(page.getByText(/^Broken at /)).toBeVisible();
       // Hero figures (Requirement 11 criterion 12, Requirement 13 criterion 17): the owner's numbers.
-      // Each figure is an exact label and value pair in any markup (see expectPair): exact whole-text
-      // matching, and the value must sit in the label's own scope, not another figure's.
-      await expectPair('pay before the refund', '$6,701.93', HERO_LABELS);
-      await expectPair('pay after the refund and rebooking', '$10,052.89', HERO_LABELS);
-      await expectPair('Off by', '$3,350.96', HERO_LABELS);
-      // The Breaking_Input as cell and Money_Number pairs (Requirement 11 criterion 12).
-      await expectPair('Tracker!B19', '$10,000,000.00', HERO_LABELS);
-      await expectPair('Tracker!B20', '-$5,000,000.00', HERO_LABELS);
-      await expectPair('Tracker!B21', '$5,000,000.00', HERO_LABELS);
+      // Each figure is a label and value pair in the rendered text (see expectPair).
+      await expectPair('pay before the refund', '$6,701.93');
+      await expectPair('pay after the refund and rebooking', '$10,052.89');
+      await expectPair('Off by', '$3,350.96');
+      // The Breaking_Input as cell and Money_Number pairs (Requirement 11 criterion 12). B20 is
+      // negative, B19 and B21 are not: only whitespace or ":" may sit between a label and its value,
+      // so a sign before the "$" fails the pair.
+      await expectPair('Tracker!B19', '$10,000,000.00');
+      await expectPair('Tracker!B20', '-$5,000,000.00');
+      await expectPair('Tracker!B21', '$5,000,000.00');
       await expect(page.getByRole('button', { name: 'Copy the breaking input', exact: true })).toBeVisible();
     });
   });
