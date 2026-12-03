@@ -9,12 +9,12 @@ import { cellLabel } from '../sentence/cellLabel';
 import { groupThousands } from '../number/plain';
 import { preciseText } from '../number/precise';
 import type { NumberFormatSource } from '../number/source';
-import type { BrokenDetail, ResolvedBinding, ResolvedCell, ResolvedProbe, Rule, RuleResult, Slot } from '../types';
+import type { BrokenDetail, Observed, ResolvedBinding, ResolvedCell, ResolvedProbe, Rule, RuleResult, Slot } from '../types';
 import { copyText } from './copyText';
 import type { CopyLine } from './copyText';
 import { offBy } from './offBy';
 import { expectedNumber, needsPrecise } from './precision';
-import { buildRuleView, isMoney, show, slotText } from './ruleView';
+import { buildRuleView, isMoney, show, showValue, slotText } from './ruleView';
 import { REFUND_NAMES, whyLine } from './whyLine';
 
 export interface CompareRowLine {
@@ -125,6 +125,7 @@ export function detailView(
   result: RuleResult | null,
   binding: ResolvedBinding | undefined,
   fmt: NumberFormatSource,
+  loadWatched?: Observed,
 ): DetailView | null {
   if (result === null || result.ruleId !== rule.id || result.revision !== rule.revision) return null;
   if (result.status !== 'broken' || result.broken === undefined) return null;
@@ -176,6 +177,11 @@ export function detailView(
     }
     // The resort Reference is the value before the re-sort.
     if (detail.expected.kind === 'observed') beforeWatched = { label: cellLabel(detail.cell), value: expected };
+    // A Bounds or Totals result: the Watched_Cell's output of the load scenario, when the caller
+    // supplies it (Requirement 13, criterion 5). With none, the before side holds no value for it.
+    if ((rule.spec.kind === 'bounds' || rule.spec.kind === 'totals') && loadWatched !== undefined) {
+      beforeWatched = { label: cellLabel(detail.cell), value: showValue(loadWatched, watchedCode, money) };
+    }
   }
 
   const blocks: CopyLine[][] =
