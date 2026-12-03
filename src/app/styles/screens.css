@@ -71,8 +71,8 @@
   display: inline-block;
   width: 1.5rem;
   height: 1.5rem;
+  /* A full ring. An open ring read as the letter "C" because nothing turns it (task 19.1). */
   border: 3px solid var(--color-text);
-  border-right-color: transparent;
   border-radius: 50%;
 }
 
@@ -160,7 +160,7 @@
 .map-frame {
   overflow: auto;
   max-width: 100%;
-  border: 1px solid var(--color-border);
+  border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-1);
   background: var(--color-surface);
 }
@@ -235,6 +235,17 @@
   cursor: pointer;
 }
 
+/* The hit region of a Broken tile exists only at Phone_Width (layout.css). Other tiles take no
+   pointer events, so a hit region drawn over a neighbour still receives the press. */
+.map-hit {
+  display: none;
+  fill: transparent;
+}
+
+.map-svg > .tile {
+  pointer-events: none;
+}
+
 .map-broken-tile:focus-visible {
   outline: var(--focus-ring);
 }
@@ -269,7 +280,7 @@
 .view-switch-button {
   min-height: var(--size-tap);
   padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--color-border);
+  border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-1);
   background: var(--color-surface);
   color: var(--color-text);
@@ -358,6 +369,7 @@
 
 .copy-block {
   display: block;
+  box-sizing: border-box;
   width: 100%;
   font-family: var(--font-mono);
 }
