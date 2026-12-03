@@ -1,0 +1,34 @@
+{
+  "name": "verify-before-ship",
+  "description": "Verify before ship: gate, property tests, demo tests, then a review by the repo's reviewer agent (.kiro/agents/reviewer.json), which is the Kiro Reviewer because the docs define no built-in Kiro Reviewer config.",
+  "inputs": {
+    "issue": "string",
+    "task": "prompt"
+  },
+  "steps": [
+    {
+      "type": "step",
+      "id": "gate",
+      "agent": "shipper",
+      "prompt": "This run is headless. Never use warning severity and never wait for input. Verify the gate for {{issue}} ({{task}}). First run git status; if the tree is not clean, call send_message with severity error and say which paths are dirty. Then run exactly bash local-ci/gate.sh quick on the clean committed head, nothing else. Report the PASS and FAIL lines it prints and the record path. If the gate exit code is not 0, call send_message with severity error and the failing check. Otherwise call send_message with severity success and the PASS lines and record path."
+    },
+    {
+      "type": "step",
+      "id": "properties",
+      "agent": "coldspot",
+      "prompt": "This run is headless. Never use warning severity and never wait for input. Run exactly docker compose run --rm dev npx vitest run src/app/screens/honestText.property.test.tsx src/security/guidedDataStaysInBrowser.property.test.tsx and report the Test Files and Tests lines from its output. Do not edit any test. If any test file or test fails, call send_message with severity error and the failing test names. Otherwise call send_message with severity success and the two lines."
+    },
+    {
+      "type": "step",
+      "id": "demo",
+      "agent": "coldspot",
+      "prompt": "This run is headless. Never use warning severity and never wait for input. Run exactly docker compose run --rm dev npm run test:demo and report how many tests passed out of 10. If fewer than 10 passed or the command exits non-zero, call send_message with severity error and the failing test names. Otherwise call send_message with severity success and the count, for example 10 of 10 passed."
+    },
+    {
+      "type": "step",
+      "id": "review",
+      "agent": "reviewer",
+      "prompt": "This run is headless. Never use warning severity and never wait for input. Review git diff main...HEAD for {{issue}} and {{task}} exactly as your instructions in .kiro/agents/reviewer.json say. End with exactly VERDICT: PASS or VERDICT: NEEDS_CHANGES. If the verdict is NEEDS_CHANGES, call send_message with severity error and the numbered findings. If it is PASS, call send_message with severity success. In both cases the message ends with a four-line summary for the PR body: gate: <PASS or FAIL and record path>, properties: <Test Files and Tests lines>, demo: <N of 10 passed>, reviewer: <VERDICT line>. The previous step reported: {{previous.output}}. Take the gate and properties lines from the earlier steps' reports if you can see them; otherwise write not available for that line."
+    }
+  ]
+}

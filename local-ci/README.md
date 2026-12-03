@@ -30,3 +30,4 @@ It checks the committed HEAD only (a `git archive` snapshot, so ignored and untr
 - To test the gate's control flow with a stub Docker, run `bash local-ci/gate.test.sh` from the repo root on the Mac. It needs bash, git and jq.
 - The secrets scan is pattern based and does not prove a tree is free of secrets.
 - The commit-msg hook runs at commit time only after `git config core.hooksPath .githooks` in each clone. The commits check catches what a clone without it let through.
+- Verify before ship (IAC-730): the Kiro workflow `.kiro/workflows/verify-before-ship.workflow.json` runs the gate, the property tests, the demo tests and the reviewer. Start it with `KIRO_HEADLESS_WORKFLOW_TIMEOUT_SECS=3600 kiro-cli chat --v3 --no-interactive --trust-workspace --trust-all-tools "Run the verify-before-ship workflow with issue <id> and task <task>"`.
