@@ -327,3 +327,13 @@
   padding: var(--space-4);
   margin-bottom: var(--space-4);
 }
+
+.recheck-row {
+  margin-top: var(--space-4);
+  display: grid;
+  gap: var(--space-3);
+}
+
+.results-group {
+  margin-bottom: var(--space-4);
+}

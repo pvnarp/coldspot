@@ -34,6 +34,8 @@ import type { RuleEntry } from '../rules/state/rulesState';
 import { mapView } from '../rules/view/mapTiles';
 import { testableCount } from '../rules/view/testableCount';
 import { Overview } from './screens/Overview';
+import { ResultsView } from './screens/ResultsView';
+import type { RuleSpec } from '../rules/types';
 import { createDefaultService, useWorkbookService } from './useWorkbookService';
 
 export interface AppProps {
@@ -91,6 +93,11 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   const fixBefore = useRef(false);
   // The draft the Fix_Screen last showed, kept while a rejected or partial open leaves `nav` on Step 1.
   const lastFix = useRef<FixDraft | null>(null);
+  // The Recheck_Row (task 14.2; design "Recheck"): the specs of this visit, copied when the file is
+  // dropped, and the carry that waits until the rules store holds the new workbook.
+  const recheckSpecs = useRef<readonly RuleSpec[] | null>(null);
+  const carryWaiting = useRef<{ key: object; specs: readonly RuleSpec[] } | null>(null);
+  const recheckRun = useRef<{ key: object; id: number } | null>(null);
 
   const screen = screenFor(state, rules.rules, nav);
   const reduced = useReducedMotion();
@@ -138,6 +145,15 @@ export function App({ createService = createDefaultService }: AppProps): React.J
     // keep working and the draft is not lost (PR #92 findings 1 and 2).
     const kept =
       before !== null && before.current !== null && state.current !== null && before.current.model === state.current.model;
+    if (pending === 'recheck') {
+      const specs = recheckSpecs.current;
+      recheckSpecs.current = null;
+      // Only a load with a Formula_Cell that replaced the model carries the rules. A rejection or a
+      // file with no formulas drops the copy (Requirement 12, criteria 11 and 12).
+      if (specs !== null && resultOf(state) === 'loaded' && state.current !== null && !kept) {
+        carryWaiting.current = { key: state.current.model, specs };
+      }
+    }
     const draft = lastFix.current;
     if (kept && pending !== 'recheck' && state.engineFailure === null && fixBefore.current && draft !== null) {
       dispatch({ type: 'fixNeeded', draft, issues: [] });
@@ -153,6 +169,55 @@ export function App({ createService = createDefaultService }: AppProps): React.J
     },
     [openFiles, readState],
   );
+  const onRecheck = useCallback(
+    (files: File[]): void => {
+      const before = readState();
+      if (before.current === null) return;
+      recheckSpecs.current = rules.rules.rules.map((e) => e.rule.spec);
+      carryWaiting.current = null;
+      recheckRun.current = null;
+      startState.current = before;
+      setHadWorkbook(true);
+      dispatch({ type: 'openStarted', kind: 'recheck' });
+      openFiles(files);
+    },
+    [openFiles, readState, rules.rules.rules],
+  );
+  const carryTo = rules.carryTo;
+  const startCheck = rules.start;
+  // Carry the copied rules to the new workbook once the rules store holds it, then start one Check.
+  // The Check is started from an effect, so it can start and end before React renders it, and the
+  // "Overview first" effect above would then never see it run. `recheckRun` remembers the check id
+  // the store will give it, and the effect below says `checkEnded` for it.
+  useEffect(() => {
+    const run = recheckRun.current;
+    if (run !== null) {
+      const live = state.current === null ? null : state.current.model;
+      if (live !== run.key || rules.rules.workbookKey !== run.key) {
+        recheckRun.current = null;
+      } else if (rules.rules.check === null && rules.rules.nextCheckId > run.id) {
+        recheckRun.current = null;
+        dispatch({ type: 'checkEnded', id: run.id });
+      }
+    }
+    const waiting = carryWaiting.current;
+    if (waiting === null) return;
+    const live = state.current === null ? null : state.current.model;
+    if (live !== waiting.key) {
+      carryWaiting.current = null;
+      return;
+    }
+    if (rules.rules.workbookKey !== waiting.key || rules.rules.check !== null) return;
+    carryWaiting.current = null;
+    if (waiting.specs.length === 0) {
+      // Nothing to check: the recheck shows the Overview of the new workbook (Requirement 12.8).
+      dispatch({ type: 'viewChosen', view: 'overview' });
+      return;
+    }
+    recheckRun.current = { key: waiting.key, id: rules.rules.nextCheckId };
+    carryTo(waiting.key, waiting.specs);
+    startCheck();
+  }, [rules.rules, state, carryTo, startCheck]);
   const onOpenSample = useCallback(
     (id: SampleId): void => {
       startState.current = readState();
@@ -277,6 +342,22 @@ export function App({ createService = createDefaultService }: AppProps): React.J
         onAddRule={() => dispatch({ type: 'stepChosen', step: 2 })}
       />
     ) : null;
+  const showResults = !onLanding && screen === 'findings' && loaded !== null;
+  const recheckProblem: Problem | null = state.rejection !== null ? problemFor(state.rejection) : null;
+  const resultsScreen =
+    showResults && loaded !== null ? (
+      <ResultsView
+        model={loaded.model}
+        findings={loaded.findings}
+        partialLoad={state.partialLoad}
+        entries={overviewEntries}
+        macros={macrosNotice(loaded.findings)}
+        recheck={{ busy: loading, problem: recheckProblem, onOpen: onRecheck }}
+        onSwitch={(view) => dispatch({ type: 'viewChosen', view })}
+        onDetail={(id) => dispatch({ type: 'detailOpened', id })}
+        onFix={openRuleToFix}
+      />
+    ) : null;
   const guidedBody = fixHost && fixDraft !== null && state.current !== null ? (
     <FixScreen
       key={generation.current.count}
@@ -370,6 +451,8 @@ export function App({ createService = createDefaultService }: AppProps): React.J
     body = <>{checkingScreen}</>;
   } else if (overviewScreen !== null) {
     body = overviewScreen;
+  } else if (resultsScreen !== null) {
+    body = resultsScreen;
   } else {
     body = (
       <LegacyBody
