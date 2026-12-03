@@ -12,6 +12,20 @@ import { FakeWorker } from '../testing/fakeWorker';
 import { addRuleAndCheck, chooseStep, expectWorkbookName, findSayScreen } from '../testing/guidedFlow';
 import { App } from './App';
 
+// Records every event the navigation reducer receives, so the test can see whether `openEnded` has
+// been dispatched yet at the moment Step 3 is pressed.
+const seen = vi.hoisted(() => ({ events: [] as string[] }));
+vi.mock('./guided/navState', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./guided/navState')>();
+  return {
+    ...actual,
+    navReducer: (state: Parameters<typeof actual.navReducer>[0], event: Parameters<typeof actual.navReducer>[1]): ReturnType<typeof actual.navReducer> => {
+      seen.events.push(event.type);
+      return actual.navReducer(state, event);
+    },
+  };
+});
+
 // Fix round 1 for PR #100 (spec 3, Requirement 1, criterion 6: choosing an available Step shows that
 // Step). When an open is rejected, the page shows the File_Problem in the commit that holds the
 // rejection. The "open ended" bookkeeping then ran in a passive effect, a macrotask later. A Step the
@@ -78,15 +92,22 @@ describe('a Step chosen right after a rejected open', () => {
     await addRuleAndCheck();
     chooseStep(1);
     let pressed = false;
+    let endedAtPress: boolean | null = null;
     const observer = new MutationObserver(() => {
       if (pressed || screen.queryByRole('alert') === null) return;
       pressed = true;
+      // The raced ordering: the alert is committed, the passive effect has not run, so `openEnded`
+      // has not been dispatched. If it had, this run is not the race and the test fails below.
+      endedAtPress = seen.events.includes('openEnded') && seen.events.lastIndexOf('openEnded') > seen.events.lastIndexOf('openStarted');
       chooseStep(3);
     });
     observer.observe(document.body, { childList: true, subtree: true });
     try {
+      // The observer runs as a microtask after the commit. React runs passive effects later, from its
+      // scheduler, so the press comes first. `endedAtPress` checks that instead of assuming it.
       drop('notes.txt');
       await waitFor(() => expect(pressed).toBe(true), { timeout: 5000 });
+      expect(endedAtPress).toBe(false);
       await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/), { timeout: 5000 });
       // The choice holds after the end of the open has been processed.
       await new Promise((resolve) => setTimeout(resolve, 50));
