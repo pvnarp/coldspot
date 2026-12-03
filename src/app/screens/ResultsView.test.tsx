@@ -151,6 +151,33 @@ describe('ResultsView row forms (12.3 to 12.6)', () => {
     const { container } = render(<ResultsView {...props([entry(1, 'D1', { status: 'holds' })], {}, [warn])} />);
     expect(container.querySelector('.overview-rule-note')?.textContent).toContain('lookup message');
   });
+
+  it('shows the Lookup_Warning note beside a Can\'t test row (16.3)', () => {
+    const warn: Finding = { kind: 'lookupWarning', cell: { sheet: 'S', address: 'C1' }, formula: 'x', message: 'lookup message' } as unknown as Finding;
+    const { container } = render(<ResultsView {...props([entry(2, 'C1', CANT)], {}, [warn])} />);
+    expect(container.querySelector('.results-group[aria-label="Can\'t test"] .overview-rule-note')?.textContent).toContain('lookup message');
+  });
+
+  it('shows the Lookup_Warning note beside a Needs a fix row whose input fails validation (16.3)', () => {
+    const warn: Finding = { kind: 'lookupWarning', cell: { sheet: 'S', address: 'D1' }, formula: 'x', message: 'lookup message' } as unknown as Finding;
+    const spec: RuleSpec = {
+      kind: 'direction',
+      input: { cell: { sheet: 'Gone', address: 'A1' }, probe },
+      watched: { sheet: 'S', address: 'D1' },
+    };
+    const bad: RuleEntry = {
+      rule: { id: 7, revision: 0, spec },
+      result: {
+        ruleId: 7,
+        revision: 0,
+        scenariosTried: 0,
+        status: 'notRun',
+        notRun: { issues: [{ parameter: 'input', subject: 'Gone', reasons: ['unknown_sheet'] }] },
+      } as unknown as RuleResult,
+    };
+    const { container } = render(<ResultsView {...props([bad], {}, [warn])} />);
+    expect(container.querySelector('.results-group[aria-label="Needs a fix"] .overview-rule-note')?.textContent).toContain('lookup message');
+  });
 });
 
 describe('ResultsView Heat_Button and parts (12.14, 16.3)', () => {

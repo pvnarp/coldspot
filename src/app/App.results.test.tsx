@@ -10,6 +10,14 @@ import type { CellModel, WorkbookModel } from '../model/workbook';
 import { FakeWorker } from '../testing/fakeWorker';
 import { App } from './App';
 import { NO_FORMULAS_TEXT } from './guided/problems';
+import type { Rule } from '../rules/types';
+import { runCheck } from '../rules/check/runCheck';
+
+// Wraps the real runCheck so the test counts exactly how many Checks start, and with which rules.
+vi.mock('../rules/check/runCheck', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../rules/check/runCheck')>();
+  return { ...actual, runCheck: vi.fn(actual.runCheck) };
+});
 
 // Task 14.2 (Requirements 12.1, 12.8, 12.10 to 12.13, 7.11) in the real App: the Results_View and the
 // recheck flow. Limit: jsdom with fake workers and a fake byte reader; no layout is measured, and the
@@ -159,6 +167,52 @@ describe('The recheck flow (Requirement 12, criteria 8 and 10 to 13)', () => {
     const afterOne = r.runs();
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(r.runs()).toBe(afterOne);
+  });
+
+  it('carries a Guided_Run rule and an added rule in order and starts exactly one Check for the recheck', async () => {
+    const DEALS = model('deals.xlsx', 'Deals', [num('A1', 1), num('B13', 1), fx('D1')]);
+    const withStatement: WorkbookModel = {
+      ...DEALS,
+      sheets: [...DEALS.sheets, { name: 'Statement', visibility: 'visible', cells: [fx('C8')] }],
+    };
+    const r = rig(withStatement);
+    const spy = vi.mocked(runCheck);
+    render(<App createService={r.createService} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Other sample sheets' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Planted mistake: more sales, less pay' }));
+    const card = within(await screen.findByRole('group', { name: 'Never goes down' }, SLOW));
+    fireEvent.change(card.getByLabelText('Input cell'), { target: { value: 'A1' } });
+    fireEvent.change(card.getByLabelText('Try values for A1 smallest'), { target: { value: '0' } });
+    fireEvent.change(card.getByLabelText('Try values for A1 largest'), { target: { value: '3' } });
+    fireEvent.change(card.getByLabelText('Try values for A1 step'), { target: { value: '1' } });
+    fireEvent.change(card.getByLabelText('Watched cell'), { target: { value: 'D1' } });
+    fireEvent.click(card.getByRole('button', { name: 'Add rule' }));
+    spy.mockClear();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check rules' }, SLOW));
+    await waitFor(() => expect(document.title).toMatch(overviewOrClear), SLOW);
+    expect(spy).toHaveBeenCalledTimes(1);
+    const first = (spy.mock.calls[0]?.[1] ?? []) as readonly Rule[];
+    expect(first).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Findings' }));
+    await waitFor(() => expect(document.title).toBe('Coldspot: Findings'));
+    spy.mockClear();
+    // A new object: the workbook key is the model's identity, as for a file read again.
+    r.next({ ...withStatement, fileName: 'deals2.xlsx' });
+    drop('deals2.xlsx');
+    await waitFor(() => expect(document.title).toMatch(overviewOrClear), SLOW);
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(spy).toHaveBeenCalledTimes(1);
+    const carried = (spy.mock.calls[0]?.[1] ?? []) as readonly Rule[];
+    expect(carried.map((c) => c.spec)).toEqual(first.map((c) => c.spec));
+    expect(JSON.stringify(carried[0]?.spec)).toContain('B13');
+    expect(JSON.stringify(carried[1]?.spec)).toContain('D1');
+    // Bundled rule first, then the added one, by Rule_Sentence in the Overview.
+    const sentences = Array.from(document.querySelectorAll('.overview-rule-sentence')).map((n) => n.textContent ?? '');
+    expect(sentences).toEqual([
+      'Statement!C8 should never go down when Deals!B13 goes up.',
+      'Deals!D1 should never go down when Deals!A1 goes up.',
+    ]);
   });
 
   it('disables the row and shows "Reading your sheet" while the recheck loads', async () => {

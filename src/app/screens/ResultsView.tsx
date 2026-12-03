@@ -177,13 +177,11 @@ export function ResultsView({
                   ) : null}
                   {group.kind === 'cant_test' ? <CantTestRow view={row.view} /> : null}
                   {group.kind === 'needs_fix' ? <NeedsFixRow row={row} onFix={onFix} /> : null}
-                  {group.kind === 'broken' || group.kind === 'holds'
-                    ? row.view.notes.map((note) => (
-                        <p key={note} className="overview-rule-note" data-workbook>
-                          {note}
-                        </p>
-                      ))
-                    : null}
+                  {row.view.notes.map((note) => (
+                    <p key={note} className="overview-rule-note" data-workbook>
+                      {note}
+                    </p>
+                  ))}
                 </li>
               );
             })}
