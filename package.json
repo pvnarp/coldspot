@@ -12,7 +12,8 @@
     "test": "vitest --run",
     "test:e2e": "playwright test",
     "test:demo": "playwright test --config playwright.demo.config.ts",
-    "test:e2e-rules": "playwright test --config playwright.rules.config.ts"
+    "test:e2e-rules": "playwright test --config playwright.rules.config.ts",
+    "test:e2e-guided": "playwright test --config playwright.guided.config.ts"
   },
   "dependencies": {
     "hyperformula": "3.5.0",
