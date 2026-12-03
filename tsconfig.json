@@ -17,6 +17,6 @@
     "allowImportingTsExtensions": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "scripts", "e2e", "e2e-rules", "vite.config.ts", "vitest.config.ts", "playwright.config.ts", "playwright.rules.config.ts"],
+  "include": ["src", "scripts", "e2e", "e2e-rules", "vite.config.ts", "vitest.config.ts", "playwright.config.ts", "playwright.demo.config.ts", "playwright.rules.config.ts"],
   "exclude": ["node_modules", "dist"]
 }
