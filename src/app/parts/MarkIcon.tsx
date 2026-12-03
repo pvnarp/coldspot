@@ -1,5 +1,5 @@
-// The mark: an inline ghost drawing with no external reference and no xmlns attribute. The path
-// check against public/favicon.svg is task 20.1, once the owner's file is there.
+// The mark: an inline ghost drawing with no external reference and no xmlns attribute. It is the
+// same drawing as public/favicon.svg (path data, circles and colours), checked by pageIcons.test.ts.
 
 export interface MarkIconProps {
   title?: string;
@@ -18,9 +18,9 @@ export function MarkIcon({ title }: MarkIconProps): React.JSX.Element {
       aria-hidden={named ? undefined : 'true'}
       focusable="false"
     >
-      <path className="mark-body" d="M5 28 V14 A11 11 0 0 1 27 14 V28 L22.5 25 L19 28 L16 25 L13 28 L9.5 25 Z" />
-      <circle className="mark-eye" cx="12" cy="14" r="2" />
-      <circle className="mark-eye" cx="20" cy="14" r="2" />
+      <path className="mark-body" fill="#b3261e" d="M5 28 V14 A11 11 0 0 1 27 14 V28 L22.5 25 L19 28 L16 25 L13 28 L9.5 25 Z" />
+      <circle className="mark-eye" fill="#ffffff" cx="12" cy="14" r="2" />
+      <circle className="mark-eye" fill="#ffffff" cx="20" cy="14" r="2" />
     </svg>
   );
 }
