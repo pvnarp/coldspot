@@ -62,7 +62,7 @@
   --ghost-inline-size: 14px;
   --ghost-inline-gap: 6px;
 
-  /* Fonts: system fallback lists. The font files are added by a later task. */
+  /* Fonts: the families from fonts.css first, then system fallback lists. */
   --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 

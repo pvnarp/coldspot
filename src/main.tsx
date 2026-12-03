@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
 import { ROOT_ERROR_OPTIONS } from './app/rootErrors';
+import './app/styles/fonts.css';
 import './app/styles/tokens.css';
 import './app/styles/layout.css';
 import './app/styles/screens.css';
