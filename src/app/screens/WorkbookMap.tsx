@@ -4,11 +4,11 @@
 // Broken tile is a button that opens the Finding_Detail; the other tiles are hidden from assistive
 // technology, and the text summary and the "Broken:" list carry the same facts as words.
 
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent, MouseEvent } from 'react';
 import type { MapSheet, MapTileView, MapView } from '../../rules/view/mapTiles';
 import type { RuleId } from '../../rules/types';
 import { GhostMarker } from '../parts/GhostMarker';
-import { CELL, HIT_SIZE, hitOrigin, markerOrigin } from '../parts/tileShapes';
+import { CELL, HIT_SIZE, hitOrigin, markerOrigin, nearestBrokenTile } from '../parts/tileShapes';
 
 export interface WorkbookMapProps {
   map: MapView;
@@ -52,7 +52,6 @@ function BrokenTile({
   const x = tile.col * CELL;
   const y = tile.row * CELL;
   const marker = markerOrigin(tile.row, tile.col, cols, rows);
-  const hit = hitOrigin(tile.row, tile.col, cols, rows);
   return (
     <g
       className="map-broken-tile"
@@ -62,7 +61,6 @@ function BrokenTile({
       onClick={open}
       onKeyDown={onKeyDown}
     >
-      <rect className="map-hit" x={hit.x} y={hit.y} width={HIT_SIZE} height={HIT_SIZE} aria-hidden="true" />
       <rect className={`tile tile-${tile.cls}`} x={x} y={y} width={CELL} height={CELL} />
       <g transform={`translate(${marker.x} ${marker.y})`}>
         <GhostMarker name="Broken cell" size="tile" />
@@ -71,16 +69,63 @@ function BrokenTile({
   );
 }
 
+/**
+ * The hit regions of every Broken tile in one layer, drawn before every tile, so no hit region
+ * covers another tile's ghost (PR #99 review 2). Where hit regions overlap, a press goes to the
+ * nearest ghost (`nearestBrokenTile`). The regions are pointer targets only: keyboard focus and Enter
+ * or Space stay on each tile's own group.
+ */
+function HitLayer({
+  tiles,
+  cols,
+  rows,
+  onOpen,
+}: {
+  tiles: readonly MapTileView[];
+  cols: number;
+  rows: number;
+  onOpen(id: RuleId): void;
+}): React.JSX.Element {
+  const press = (event: MouseEvent<SVGRectElement>, own: number): void => {
+    const svg = event.currentTarget.ownerSVGElement;
+    // jsdom has no getScreenCTM; there the press stays with the region's own tile.
+    const ctm = svg !== null && 'getScreenCTM' in svg && typeof DOMPoint === 'function' ? svg.getScreenCTM() : null;
+    let index = own;
+    if (ctm !== null) {
+      const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(ctm.inverse());
+      index = nearestBrokenTile({ x: point.x, y: point.y }, tiles, cols, rows) ?? own;
+    }
+    const id = tiles[index]?.ruleId;
+    if (id !== undefined) onOpen(id);
+  };
+  return (
+    <g className="map-hits" aria-hidden="true">
+      {tiles.map((tile, i) => {
+        const hit = hitOrigin(tile.row, tile.col, cols, rows);
+        return (
+          <rect
+            key={`${tile.row},${tile.col}`}
+            className="map-hit" x={hit.x} y={hit.y} width={HIT_SIZE} height={HIT_SIZE}
+            onClick={(event) => press(event, i)}
+          />
+        );
+      })}
+    </g>
+  );
+}
+
 function SheetMap({ sheet, onOpen }: { sheet: MapSheet; onOpen(id: RuleId): void }): React.JSX.Element {
   const width = sheet.cols * CELL;
   const height = sheet.rows * CELL;
   const brokenBlocks = sheet.mode === 'blocks' ? sheet.tiles.filter((t) => t.cls === 'broken') : [];
+  const brokenTiles = sheet.tiles.filter((t) => t.cls === 'broken');
   return (
     <section className="map-sheet">
       <h3 className="map-sheet-name" data-workbook>{sheet.hidden ? `${sheet.name} (hidden)` : sheet.name}</h3>
       <p className="map-summary" data-workbook>{sheet.summary}</p>
       <div className="map-frame" role="group" tabIndex={0} aria-label={`Map of ${sheet.name}`}>
         <svg className="map-svg" viewBox={`0 0 ${width} ${height}`} width={width} height={height}>
+          <HitLayer tiles={brokenTiles} cols={sheet.cols} rows={sheet.rows} onOpen={onOpen} />
           {sheet.tiles.map((tile) =>
             tile.cls === 'broken' ? (
               <BrokenTile key={`${tile.row},${tile.col}`} tile={tile} cols={sheet.cols} rows={sheet.rows} onOpen={onOpen} />

@@ -16,11 +16,6 @@ export const MARKER_WIDTH = 20;
 export const MARKER_HEIGHT = 18;
 
 /**
- * Where the marker box goes for the tile at `row` and `col` of a sheet drawn `cols` by `rows` tiles:
- * centred on the tile, then clamped so it stays inside the viewBox. A sheet narrower than the marker
- * puts it at 0, so the marker can still reach past the right or bottom edge there.
- */
-/**
  * The side of the transparent hit region of a Broken tile at Phone_Width (Requirement 15.5), in
  * tile units. It equals `--size-tap` (2.75rem) at 16 px a rem; `phoneLayout.test.ts` pins that.
  */
@@ -36,6 +31,11 @@ export function hitOrigin(row: number, col: number, cols: number, rows: number):
   };
 }
 
+/**
+ * Where the marker box goes for the tile at `row` and `col` of a sheet drawn `cols` by `rows` tiles:
+ * centred on the tile, then clamped so it stays inside the viewBox. A sheet narrower than the marker
+ * puts it at 0, so the marker can still reach past the right or bottom edge there.
+ */
 export function markerOrigin(row: number, col: number, cols: number, rows: number): { x: number; y: number } {
   const x = col * CELL + (CELL - MARKER_WIDTH) / 2;
   const y = row * CELL + (CELL - MARKER_HEIGHT) / 2;
@@ -43,6 +43,36 @@ export function markerOrigin(row: number, col: number, cols: number, rows: numbe
     x: Math.max(0, Math.min(x, cols * CELL - MARKER_WIDTH)),
     y: Math.max(0, Math.min(y, rows * CELL - MARKER_HEIGHT)),
   };
+}
+
+/**
+ * Which Broken tile a press in the hit layer belongs to (PR #99 review 2). Hit regions of tiles close
+ * together overlap, so a press at `point` (viewBox units) goes to the tile, among those whose hit
+ * region holds the point, whose marker centre is nearest; a tie goes to the earlier tile in `tiles`.
+ * Returns the index into `tiles`, or null when no hit region holds the point. The markers are drawn
+ * above the whole hit layer, so a press on a visible marker never reaches this choice.
+ */
+export function nearestBrokenTile(
+  point: { x: number; y: number },
+  tiles: readonly { row: number; col: number }[],
+  cols: number,
+  rows: number,
+): number | null {
+  let best: number | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  tiles.forEach((tile, index) => {
+    const hit = hitOrigin(tile.row, tile.col, cols, rows);
+    if (point.x < hit.x || point.x > hit.x + HIT_SIZE || point.y < hit.y || point.y > hit.y + HIT_SIZE) return;
+    const marker = markerOrigin(tile.row, tile.col, cols, rows);
+    const dx = point.x - (marker.x + MARKER_WIDTH / 2);
+    const dy = point.y - (marker.y + MARKER_HEIGHT / 2);
+    const distance = dx * dx + dy * dy;
+    if (distance < bestDistance) {
+      best = index;
+      bestDistance = distance;
+    }
+  });
+  return best;
 }
 
 export interface TileShape {
