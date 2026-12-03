@@ -380,3 +380,8 @@
   align-items: center;
   margin: var(--space-4) 0;
 }
+
+/* A formula is shown with its spaces and line breaks as written (task 22.2, IAC-518). */
+.formula-field {
+  white-space: pre-wrap;
+}

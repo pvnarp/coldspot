@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 import type { WorkerHandlers, WorkerLike } from '../client/channel';
@@ -175,7 +177,10 @@ describe('should fix 1: a formula shows its spaces and line breaks', () => {
     render(<FindingsPanel findings={[errorValueFinding({ sheet: 'S', address: 'A1' }, formula, '#DIV/0!')]} partialLoad={null} />);
     const code = screen.getByText((_content, element) => element?.getAttribute('data-field') === 'formula');
     expect(code.textContent).toBe(formula);
-    expect(code.style.whiteSpace).toBe('pre-wrap');
+    expect(code.className).toBe('formula-field');
+    // The class carries the behaviour: its rule in screens.css sets white-space: pre-wrap (no inline style).
+    const css = readFileSync(join(process.cwd(), 'src/app/styles/screens.css'), 'utf8');
+    expect(css).toMatch(/\.formula-field\s*\{[^}]*white-space:\s*pre-wrap\s*;[^}]*\}/);
   });
 });
 
