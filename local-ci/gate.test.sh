@@ -33,6 +33,8 @@ passed=0
 failed=0
 stub_no_summary=0
 stub_e2e_rc=0
+stub_test_out=""
+stub_e2e_out=""
 stub_down_rc=0
 stub_down_fails=""
 stub_marker_fail=0
@@ -45,7 +47,7 @@ fail() { failed=$((failed + 1)); echo "FAIL $1: $2"; }
 tools="$work/tools"
 mkdir -p "$tools"
 # bash is on the list because the commits check runs bash .githooks/commit-msg.
-for tool in bash git jq tar grep sed sort tr tail mktemp mkdir rm mv date cat sleep chmod; do
+for tool in bash git jq tar grep sed awk sort tr tail mktemp mkdir rm mv date cat sleep chmod; do
   real=$(command -v "$tool") || { echo "gate.test: $tool is required" >&2; exit 2; }
   printf '#!/bin/sh\nexec %s "$@"\n' "'$real'" > "$tools/$tool"
   chmod +x "$tools/$tool"
@@ -92,6 +94,14 @@ case " $* " in
     cat > "$fakebin/npm" <<'NPM'
 #!/bin/bash
 printf 'npm %s NO_COLOR=%s\n' "$*" "${NO_COLOR-unset}" >> "${STUB_NPM_LOG:-/dev/null}"
+if [ "$*" = "test" ] && [ -n "${STUB_TEST_OUT:-}" ]; then
+  cat "$STUB_TEST_OUT"
+  exit 1
+fi
+if [ "$*" = "run test:e2e" ] && [ -n "${STUB_E2E_OUT:-}" ]; then
+  cat "$STUB_E2E_OUT"
+  exit 1
+fi
 if [ "$*" = "test" ] && [ "${STUB_NO_SUMMARY:-0}" != "1" ]; then
   # A coloured summary line, as vitest prints it.
   printf '      \033[2m     Tests\033[22m  \033[1m\033[32m3 passed\033[39m\033[22m\033[90m (3)\033[39m\n'
@@ -163,7 +173,7 @@ WRAP
   npm_log="$dir/npm.log"
   : > "$log"
   : > "$npm_log"
-  (cd "$dir/repo" && unset NO_COLOR && PATH="$bin" TMPDIR="$dir/tmp" STUB_DOCKER_LOG="$log" STUB_NPM_LOG="$npm_log" STUB_GATE_OUT="$dir/gate.out" STUB_APP_RC="$stub_app_rc" STUB_E2E_RC="$stub_e2e_rc" STUB_COMPOSE_VERSION_RC="$stub_compose_rc" STUB_NO_SUMMARY="$stub_no_summary" STUB_DOWN_RC="$stub_down_rc" STUB_DOWN_FAILS="$stub_down_fails" COLDSPOT_GATE_RECORDS="$dir/records" \
+  (cd "$dir/repo" && unset NO_COLOR && PATH="$bin" TMPDIR="$dir/tmp" STUB_DOCKER_LOG="$log" STUB_NPM_LOG="$npm_log" STUB_GATE_OUT="$dir/gate.out" STUB_APP_RC="$stub_app_rc" STUB_E2E_RC="$stub_e2e_rc" STUB_COMPOSE_VERSION_RC="$stub_compose_rc" STUB_NO_SUMMARY="$stub_no_summary" STUB_TEST_OUT="$stub_test_out" STUB_E2E_OUT="$stub_e2e_out" STUB_DOWN_RC="$stub_down_rc" STUB_DOWN_FAILS="$stub_down_fails" COLDSPOT_GATE_RECORDS="$dir/records" \
     "$BASH" local-ci/gate.sh quick > "$dir/gate.out" 2>&1)
   gate_rc=$?
   record=$(ls "$dir/records"/*.json 2>/dev/null | head -n 1)
@@ -302,6 +312,11 @@ make_repo "$c/repo" package.json
 stub_app_rc=1; stub_compose_rc=0; run_gate "$c" yes
 expect "package.json, failing stub" 1 1 "step 'lint'"
 expect_npm "package.json, failing stub" "$npm_to_lint"
+if app_field evidence | grep -q -F -- "failing tests"; then
+  fail "package.json, failing stub" "a lint failure carries a failing tests note"
+else
+  pass "package.json, failing stub: a lint failure adds no failing tests note"
+fi
 expect_log "package.json, failing stub" "down -v" yes
 
 # Case 3b: package.json committed, the app run fails at test:e2e. The build step
@@ -313,6 +328,178 @@ stub_e2e_rc=0
 expect "package.json, failing e2e" 1 1 "step 'test:e2e'"
 expect_npm "package.json, failing e2e" "$npm_to_e2e"
 expect_log "package.json, failing e2e" "down -v" yes
+
+# Case 3c: a planted failing vitest run. The evidence names the failed file, the
+# failed case and the assertion line, keeps the step name and the tail lines, and
+# drops the ANSI codes from the names.
+c="$work/vitest-names"
+make_repo "$c/repo" package.json
+esc=$(printf '\033')
+stub_test_out="$c/vitest.out"
+mkdir -p "$c"
+{
+  printf ' %s[31m❯%s[39m src/rules/sum.test.ts %s[2m(3 tests | 1 failed)%s[22m\n' "$esc" "$esc" "$esc" "$esc"
+  printf '   %s[31m×%s[39m sum adds both cells %s[2m4ms%s[22m\n' "$esc" "$esc" "$esc" "$esc"
+  printf '%s[41m%s[1m FAIL %s[22m%s[49m src/rules/sum.test.ts > sum adds both cells\n' "$esc" "$esc" "$esc" "$esc"
+  printf '%s[31mAssertionError: expected 3 to be 4 // Object.is equality%s[39m\n' "$esc" "$esc"
+  printf '\n Test Files  1 failed (1)\n'
+} > "$stub_test_out"
+stub_app_rc=0; stub_compose_rc=0; run_gate "$c" yes
+stub_test_out=""
+expect "failing vitest" 1 1 "step 'test'"
+expect_npm "failing vitest" $'npm ci NO_COLOR=unset\nnpm run typecheck NO_COLOR=unset\nnpm run lint NO_COLOR=unset\nnpm test NO_COLOR=1'
+ev=$(app_field evidence)
+if printf '%s' "$ev" | grep -q -F -- "Test Files  1 failed (1)"; then
+  pass "failing vitest: the tail lines are kept"
+else
+  fail "failing vitest" "evidence '$ev' lacks the tail lines"
+fi
+found="${ev#*failing tests: }"
+for want in "FAIL  src/rules/sum.test.ts > sum adds both cells" "× sum adds both cells 4ms" "AssertionError: expected 3 to be 4"; do
+  if printf '%s' "$found" | grep -q -F -- "$want"; then
+    pass "failing vitest: names hold '$want'"
+  else
+    fail "failing vitest" "names '$found' lack '$want'"
+  fi
+done
+if printf '%s' "$found" | grep -q -F -- "$esc"; then
+  fail "failing vitest" "the names still hold an ANSI escape"
+else
+  pass "failing vitest: no ANSI escape in the names"
+fi
+[ "$(printf '%s' "$ev" | wc -l | tr -d ' ')" = "0" ] && pass "failing vitest: the evidence is one line" || fail "failing vitest" "the evidence spans several lines"
+
+# Case 3d: a planted failing Playwright run.
+c="$work/e2e-names"
+make_repo "$c/repo" package.json
+stub_e2e_out="$c/pw.out"
+mkdir -p "$c"
+cat > "$stub_e2e_out" <<'PW'
+  ✓  1 [chromium] › e2e/smoke.spec.ts:3:1 › loads (0.4s)
+  ✘  2 [chromium] › e2e/ghost.spec.ts:9:1 › shows the ghost (1.2s)
+
+
+  1) [chromium] › e2e/ghost.spec.ts:9:1 › shows the ghost ─────────────
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByText('ghost')
+
+  1 failed
+    [chromium] › e2e/ghost.spec.ts:9:1 › shows the ghost
+  1 passed (2.0s)
+PW
+stub_app_rc=0; stub_compose_rc=0; run_gate "$c" yes
+stub_e2e_out=""
+expect "failing e2e names" 1 1 "step 'test:e2e'"
+expect_npm "failing e2e names" "$npm_to_e2e"
+for want in "failing tests: " "✘  2 [chromium] › e2e/ghost.spec.ts:9:1 › shows the ghost (1.2s)" "1) [chromium] › e2e/ghost.spec.ts:9:1 › shows the ghost" "Error: expect(locator).toBeVisible() failed"; do
+  if printf '%s' "$(app_field evidence)" | grep -q -F -- "$want"; then
+    pass "failing e2e names: evidence holds '$want'"
+  else
+    fail "failing e2e names" "evidence '$(app_field evidence)' lacks '$want'"
+  fi
+done
+
+# Case 3d2: the real vitest 5.1.1 text under NO_COLOR=1 (captured from a throwaway
+# file with two failing cases, trimmed to the relevant lines). Two failures in one
+# file, so both cases must be named.
+c="$work/vitest-real"
+make_repo "$c/repo" package.json
+stub_test_out="$c/vitest.out"
+mkdir -p "$c"
+cat > "$stub_test_out" <<'VT'
+ RUN  v5.1.1 /app
+
+ ❯ src/probe.test.ts (2 tests | 2 failed) 5ms
+   × probe one 4ms
+   × probe two 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/probe.test.ts > probe one
+AssertionError: expected 1 to be 2 // Object.is equality
+
+- Expected
++ Received
+
+- 2
++ 1
+
+ ❯ src/probe.test.ts:2:35
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/probe.test.ts > probe two
+AssertionError: expected 'a' to be 'b' // Object.is equality
+
+Expected: "b"
+Received: "a"
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+ Test Files  1 failed (1)
+      Tests  2 failed (2)
+VT
+stub_app_rc=0; stub_compose_rc=0; run_gate "$c" yes
+stub_test_out=""
+expect "real vitest text" 1 1 "step 'test'"
+for want in "× probe one 4ms" "× probe two 1ms" "FAIL  src/probe.test.ts > probe one" "FAIL  src/probe.test.ts > probe two" "AssertionError: expected 1 to be 2" "AssertionError: expected 'a' to be 'b'"; do
+  if printf '%s' "$(app_field evidence)" | grep -q -F -- "$want"; then
+    pass "real vitest text: evidence holds '$want'"
+  else
+    fail "real vitest text" "evidence '$(app_field evidence)' lacks '$want'"
+  fi
+done
+
+# Case 3d3: the real Playwright 1.64.1 text (captured from a throwaway spec with
+# one failing case, trimmed to the relevant lines). The list reporter prints a
+# cross line, the numbered header and its Error line.
+c="$work/e2e-real"
+make_repo "$c/repo" package.json
+stub_e2e_out="$c/pw.out"
+mkdir -p "$c"
+cat > "$stub_e2e_out" <<'PW'
+Running 1 test using 1 worker
+
+  ✘  1 [chromium] › e2e/probe.spec.ts:2:1 › probe e2e (3ms)
+
+
+  1) [chromium] › e2e/probe.spec.ts:2:1 › probe e2e ───────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 2
+    Received: 1
+
+  1 failed
+    [chromium] › e2e/probe.spec.ts:2:1 › probe e2e ───────────────────
+PW
+stub_app_rc=0; stub_compose_rc=0; run_gate "$c" yes
+stub_e2e_out=""
+expect "real e2e text" 1 1 "step 'test:e2e'"
+for want in "✘  1 [chromium] › e2e/probe.spec.ts:2:1 › probe e2e (3ms)" "1) [chromium] › e2e/probe.spec.ts:2:1 › probe e2e" "Error: expect(received).toBe(expected)"; do
+  if printf '%s' "$(app_field evidence)" | grep -q -F -- "$want"; then
+    pass "real e2e text: evidence holds '$want'"
+  else
+    fail "real e2e text" "evidence '$(app_field evidence)' lacks '$want'"
+  fi
+done
+
+# Case 3e: more than 20 failures. The evidence keeps 20 and says how many more.
+c="$work/vitest-cap"
+make_repo "$c/repo" package.json
+stub_test_out="$c/vitest.out"
+mkdir -p "$c"
+i=1
+: > "$stub_test_out"
+while [ "$i" -le 25 ]; do
+  printf ' FAIL  src/a.test.ts > case %s\nError: boom %s\n' "$i" "$i" >> "$stub_test_out"
+  i=$((i + 1))
+done
+stub_app_rc=0; stub_compose_rc=0; run_gate "$c" yes
+stub_test_out=""
+expect "failing vitest, many" 1 1 "(30 more)"
 
 # Case 4: package.json committed, docker is not on PATH.
 c="$work/no-docker"

@@ -3,6 +3,22 @@
 Owner decisions, newest first, with the date and the owner's words where they were recorded.
 Research and the reasoning behind each live in the project's Notion page and Linear.
 
+## 2026-12-03: Owner calls after task 24 (IAC-727, IAC-728)
+
+Owner's words (Pavan), in the order given:
+
+- "22.2: approved. Kiro changes the one existing test and removes the inline style in FindingsPanel, in its own PR with the normal flow (suite, Codex review, squash merge, Verified, Linear)."
+- "IAC-727: Kiro fixes the gate so the names of failing tests show. This is the next PR after task 24."
+- "IAC-728: handle after task 24, and only if a patched version of that dev-only package exists. If there is none, log it in Linear and leave it. Adding a new dependency is still a hard stop."
+- "Properties 22 and 24: Pavan will run them himself in the Kiro IDE. Before that, confirm that tasks 17.3 and 22.3 have their property tests written and passing under npm test, and put the file names and test names at the top of the log."
+- "The drafts behavior accepted in PR #98 stays as is."
+
+IAC-727 is built in `local-ci/gate.sh`: when the app step `test` or `test:e2e` fails, the evidence
+now also names the failing tests (see `local-ci/README.md`). The conductor confirmed on main 621a4b1
+that 17.3 (Property 22, src/app/screens/honestText.property.test.tsx) and 22.3 (Property 24,
+src/security/guidedDataStaysInBrowser.property.test.tsx) have their property tests written and
+passing under npm test; the file and test names are in the run log.
+
 ## 2026-12-02: Add a shipper agent (IAC-715)
 
 Owner's words: "The builder can't ship, the shipper can't build." Kiro CLI now has three custom
