@@ -51,6 +51,14 @@
   --radius-2: 0.5rem;
   --radius-3: 1rem;
 
+  /* Ghost sizes from the owner's approved mock (design.md, "Shared pieces"; task 13.11) */
+  --ghost-tile-width: 20px;
+  --ghost-tile-height: 18px;
+  --ghost-tile-radius: 4px;
+  --ghost-tile-icon-size: 12px;
+  --ghost-inline-size: 14px;
+  --ghost-inline-gap: 6px;
+
   /* Fonts: system fallback lists. The font files are added by a later task. */
   --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

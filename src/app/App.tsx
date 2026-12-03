@@ -11,6 +11,7 @@ import { hintsForLogged } from './fixHintsLogged';
 import { PARAMETER_SLOTS, issuesOfDraft, presentedIssues, rangeFaultsOf } from './guided/fixCheck';
 import { INITIAL_NAV, navReducer, screenFor } from './guided/navState';
 import type { FixDraft, OpenResult } from './guided/navState';
+import { draftForRule } from './guided/fixSlots';
 import { keepListEntries } from './guided/templates';
 import { macrosNotice, problemFor } from './guided/problems';
 import type { Problem } from './guided/screenTypes';
@@ -30,6 +31,9 @@ import { SayScreen } from './screens/SayScreen';
 import { TopBand } from './screens/TopBand';
 import { useRules } from './useRules';
 import type { RuleEntry } from '../rules/state/rulesState';
+import { mapView } from '../rules/view/mapTiles';
+import { testableCount } from '../rules/view/testableCount';
+import { Overview } from './screens/Overview';
 import { createDefaultService, useWorkbookService } from './useWorkbookService';
 
 export interface AppProps {
@@ -237,6 +241,42 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   useEffect(() => {
     if (screen === 'say' && back !== null) setBack(null);
   }, [screen, back]);
+  // "Fix this rule" on the Overview (task 13.10): the Say_Screen opens with the rule's own values in
+  // its template form, and "Add rule" there calls `change` for it. A sheet the workbook lacks is left
+  // out, so the form falls back to its first sheet.
+  const openRuleToFix = (id: number): void => {
+    const entry = rules.rules.rules.find((e) => e.rule.id === id);
+    if (entry !== undefined) {
+      setBack({ draft: draftForRule(entry.rule.spec, id, sheetNames), added: false });
+    }
+    dispatch({ type: 'stepChosen', step: 2 });
+  };
+  // The Overview (task 13.10) leaves the bridge. Counts and map are made from what the page holds,
+  // with no worker call. Until the rules store holds this workbook, no Rules of the one before show.
+  const loaded = state.current;
+  const overviewEntries = syncing ? NO_ENTRIES : rules.rules.rules;
+  const showOverview = !onLanding && (screen === 'overview' || screen === 'all_clear') && loaded !== null;
+  const overviewData = useMemo(() => {
+    if (!showOverview || loaded === null) return null;
+    const counts = testableCount(loaded.model, loaded.findings);
+    return { counts, map: mapView(loaded.model, loaded.findings, overviewEntries, counts) };
+  }, [showOverview, loaded, overviewEntries]);
+  const overviewScreen =
+    showOverview && loaded !== null && overviewData !== null ? (
+      <Overview
+        model={loaded.model}
+        findings={loaded.findings}
+        entries={overviewEntries}
+        counts={overviewData.counts}
+        map={overviewData.map}
+        macros={macrosNotice(loaded.findings)}
+        onSwitch={(view) => dispatch({ type: 'viewChosen', view })}
+        onDetail={(id) => dispatch({ type: 'detailOpened', id })}
+        onFix={openRuleToFix}
+        onSeeFindings={() => dispatch({ type: 'viewChosen', view: 'findings' })}
+        onAddRule={() => dispatch({ type: 'stepChosen', step: 2 })}
+      />
+    ) : null;
   const guidedBody = fixHost && fixDraft !== null && state.current !== null ? (
     <FixScreen
       key={generation.current.count}
@@ -328,6 +368,8 @@ export function App({ createService = createDefaultService }: AppProps): React.J
     );
   } else if (checkingScreen !== null) {
     body = <>{checkingScreen}</>;
+  } else if (overviewScreen !== null) {
+    body = overviewScreen;
   } else {
     body = (
       <LegacyBody

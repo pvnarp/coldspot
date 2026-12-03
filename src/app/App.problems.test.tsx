@@ -2,7 +2,7 @@
 // Task 7.1 (File_Problems on the Landing, Requirement 4) and task 7.3 (the Run_Sample_Button and the
 // Guided_Run, Requirement 5) in the real App. Limits: jsdom, fake workers and a fake byte reader; no
 // real sample file is fetched and no layout is measured.
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkerHandlers, WorkerLike } from '../client/channel';
 import type { BytesOutcome, BytesSource } from '../client/boundedBytes';
@@ -286,8 +286,12 @@ describe('The Run_Sample_Button and the Guided_Run in the App (task 7.3, Require
     await waitFor(() => expect((screen.getByRole('button', { name: 'Run the sample' }) as HTMLButtonElement).disabled).toBe(true));
     expect(screen.getByText('Opening the sample')).toBeTruthy();
     r.release();
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    // Task 13.10 (Requirement 10.1): after a load the Check shows the Checking_Screen and then the
+    // Overview, so the bridge's "Workbook summary" region is gone. The load has ended when the title
+    // is no longer the Landing's, and the Check has ended when the Overview shows.
+    await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Checking|Overview|All clear)$/));
     await waitFor(() => expect(r.runRequests()).toBeGreaterThan(0));
+    await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/));
     await waitFor(() => expect(screen.queryByText('Not checked yet')).toBeNull());
     expect(r.sources).toEqual([{ kind: 'sample', id: HERO_SAMPLE_ID }]);
   });
@@ -309,20 +313,35 @@ describe('The Run_Sample_Button and the Guided_Run in the App (task 7.3, Require
     const r = rig(heroModel());
     render(<App createService={r.createService} />);
     fireEvent.click(screen.getByRole('button', { name: 'Run the sample' }));
-    await screen.findByRole('region', { name: 'Workbook summary' });
-    // "Not checked yet" clears when the first rule finishes, while the status line ("N of M rules.
-    // Checking: ...") is still shown. The line goes away when the whole Check ends, so wait for that.
-    await waitFor(() => {
-      const panel = within(screen.getByRole('region', { name: 'Rules' }));
-      expect(panel.queryByRole('status')).toBeNull();
-      expect(panel.queryByText('Not checked yet')).toBeNull();
-      expect(panel.getByRole('button', { name: 'Check rules' })).toBeTruthy();
+    // Task 13.10 (Requirement 10.1): the Guided_Run ends on the Overview, which has no "Workbook
+    // summary" region, no old Rules region and no Drop_Zone. The case keeps what it protects: a
+    // rejected file leaves the workbook, its Rules and their results in place.
+    // Task 6.4 rule: the Drop_Zone is on Step 1 only, so the drop goes through Step 1. The old check
+    // was whole-text equality of the Rules region across the rejection. It is restored on the same
+    // Step: the Overview's rules list is captured at Step 3 before the drop and, after the rejection,
+    // Step 3 is chosen again and the list must be identical, character for character.
+    await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/));
+    await waitFor(() => expect(screen.queryByText('Not checked yet')).toBeNull());
+    const chips = [...document.querySelectorAll('.overview-rule .verdict-text')].map((e) => (e.textContent ?? '').split(',')[0]);
+    expect(chips.length).toBeGreaterThan(0);
+    const before = document.querySelector('.overview-rules')?.textContent ?? '';
+    expect(before).not.toBe('');
+    // The App says `checkEnded` from a passive effect that runs after the commit that shows the
+    // results. The Overview and its results can be in the DOM before that effect has run, and an
+    // effect that runs after the click would move the page back to the Overview. Flush the pending
+    // effects so the click below is the last navigation.
+    await act(async () => {
+      await Promise.resolve();
     });
-    expect(screen.queryByText('Not checked yet')).toBeNull();
-    const before = screen.getByRole('region', { name: 'Rules' }).textContent;
+    fireEvent.click(screen.getByRole('button', { name: /1 Open a sheet/ }));
     drop('notes.txt');
     await screen.findByRole('alert');
     expect(screen.getByRole('region', { name: 'Workbook summary' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Rules' }).textContent).toBe(before);
+    const bridge = screen.getByRole('region', { name: 'Rules' }).textContent ?? '';
+    for (const status of chips) expect(bridge).toContain(status ?? '');
+    fireEvent.click(screen.getByRole('button', { name: /3 See what breaks/ }));
+    await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/));
+    expect(document.querySelector('.overview-rules')?.textContent).toBe(before);
+    expect(screen.queryByText('Not checked yet')).toBeNull();
   });
 });
