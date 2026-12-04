@@ -102,9 +102,8 @@ describe('ResultsView groups (12.1, 12.2)', () => {
 });
 
 describe('ResultsView row forms (12.3 to 12.6)', () => {
-  // Edited for 24.2 (L7): the small ghost icon before the chip is gone, and the visible link is "See why"
-  // with "See the details" kept as its accessible name.
-  it('a Broken row shows the sentence with ref chips, the Cell_Label with no ghost icon and "See the details", and no Why_Line (G5, J4)', () => {
+  // Edited for 24.2 (L7): the small ghost icon before the chip is gone, and the visible link is "See why".  // Edited for 24.9 (26.1): its accessible name is its visible text, "See why" (WCAG 2.5.3, label in name).
+  it('a Broken row shows the sentence with ref chips, the Cell_Label with no ghost icon and "See why", and no Why_Line (G5, J4)', () => {
     const onDetail = vi.fn();
     const { container } = render(<ResultsView {...props([entry(3, 'B1', BROKEN)], { onDetail })} />);
     const row = within(container.querySelector('.overview-rule-broken') as HTMLElement);
@@ -113,8 +112,8 @@ describe('ResultsView row forms (12.3 to 12.6)', () => {
     expect(container.querySelector('.overview-rule-why')).toBeNull();
     expect(container.querySelector('.cell-label')?.textContent).toBe('S!B1');
     expect(container.querySelector('.overview-rule-cell .ghost-inline')).toBeNull();
-    expect(row.getByRole('button', { name: 'See the details' }).querySelector('[aria-hidden="true"]')?.textContent).toBe('See why');
-    fireEvent.click(row.getByRole('button', { name: 'See the details' }));
+    expect(row.getByRole('button', { name: 'See why' }).textContent).toBe('See why');
+    fireEvent.click(row.getByRole('button', { name: 'See why' }));
     expect(onDetail).toHaveBeenCalledWith(3);
   });
 

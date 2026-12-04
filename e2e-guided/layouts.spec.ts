@@ -177,7 +177,7 @@ test('a wide sheet scrolls inside its own map frame', async ({ page }) => {
   await card.getByLabel('Try values for A2 smallest').fill('0');
   await card.getByLabel('Try values for A2 largest').fill('10');
   await card.getByLabel('Try values for A2 step').fill('1');
-  await card.getByRole('button', { name: 'Add rule' }).click();
+  await card.getByRole('button', { name: /^Add (another )?rule$/ }).click();
   await page.getByRole('button', { name: 'Check rules', exact: true }).click();
   await expect(overviewHeading(page)).toBeVisible({ timeout: LONG_MS });
 
@@ -268,14 +268,14 @@ test('the Say_Screen shows one template card and the picker at 360', async ({ pa
     });
     if (where === null) break;
     seen.push(where);
-    if (where.label === 'Add rule') break;
+    if (/^Add (another )?rule$/.test(where.label)) break;
   }
   expect(seen.filter((entry) => entry.place === 'hidden-card'), 'focus entered a hidden card').toEqual([]);
   expect(seen.some((entry) => entry.place === 'picker')).toBe(true);
   const cardStops = seen.filter((entry) => entry.place === 'shown-card').map((entry) => entry.label);
   // The shown card is "Never goes down": its slots and its button are all reached.
   expect(cardStops).toEqual(expect.arrayContaining(['Watched cell', 'Input cell']));
-  expect(cardStops).toContain('Add rule');
+  expect(cardStops.some((label) => /^Add (another )?rule$/.test(label))).toBe(true);
   expect(seen.map((entry) => entry.label)).toContain('More kinds of rule');
 });
 

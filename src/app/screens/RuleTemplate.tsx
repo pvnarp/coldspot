@@ -212,14 +212,7 @@ export function RuleTemplate({
               onSubmit(buildSpec(template.id, full()), full());
             }}
           >
-            {addLabel === 'Add rule' ? (
-              'Add rule'
-            ) : (
-              <>
-                <span aria-hidden="true">{addLabel}</span>
-                <span className="vh">Add rule</span>
-              </>
-            )}
+            {addLabel}
           </button>
         ) : (
           <span className="why">{fix.why}</span>

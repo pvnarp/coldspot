@@ -217,7 +217,7 @@ test.describe('the File_Problems', () => {
     await card.getByLabel('Try values for A1 smallest').fill('0');
     await card.getByLabel('Try values for A1 largest').fill('10');
     await card.getByLabel('Try values for A1 step').fill('1');
-    await card.getByRole('button', { name: 'Add rule' }).click();
+    await card.getByRole('button', { name: /^Add (another )?rule$/ }).click();
     const heat = page.locator('[data-heat="true"]');
     await expect(heat).toHaveCount(1);
     await expect(heat).toHaveText('Check rules');

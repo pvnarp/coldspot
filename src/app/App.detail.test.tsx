@@ -11,7 +11,7 @@ import { FakeWorker } from '../testing/fakeWorker';
 import { App } from './App';
 
 // Task 16.7 (Requirements 13.1, 13.5, 13.9, 13.10, 13.15, 16.3): the Finding_Detail in the real App,
-// opened from "See the details" and "See why it breaks". A real in-process engine answers the
+// opened from "See why" and "See why it breaks". A real in-process engine answers the
 // scenarios; the import is a fake. Limit: jsdom; the clipboard is a fake on `navigator`. A rule
 // changed or removed while its detail is open is covered by the `screenFor` row 7 cases in
 // `navState.test.ts`, since the detail page offers no way to change a rule.
@@ -81,10 +81,10 @@ async function openedDirection(): Promise<void> {
 }
 
 describe('The Finding_Detail in the App', () => {
-  it('opens from "See the details" with the Rule_Sentence as the focused heading, and Back returns to the Results_View', async () => {
+  it('opens from "See why" with the Rule_Sentence as the focused heading, and Back returns to the Results_View', async () => {
     await openedDirection();
     fireEvent.click(screen.getByRole('button', { name: 'Findings' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'See the details' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'See why' }));
     expect(document.title).toBe('Coldspot: Finding detail');
     const heading = screen.getByRole('heading', { level: 1 });
     expect(heading.textContent).toMatch(/should never go down|never go down/i);

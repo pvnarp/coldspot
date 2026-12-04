@@ -99,7 +99,7 @@ for (const width of WIDTHS) {
       await card.locator('details.adv > summary').click();
       const columns = await card.locator('.fr.three').first().evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
       expect(columns).toBe(width < 641 ? 1 : 3);
-      await expect(card.locator('.foot').getByRole('button', { name: 'Add rule' })).toBeVisible();
+      await expect(card.locator('.foot').getByRole('button', { name: /^Add (another )?rule$/ })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     });
 
@@ -115,7 +115,7 @@ for (const width of WIDTHS) {
       await card.getByLabel('Try values for A1 smallest').fill('0');
       await card.getByLabel('Try values for A1 largest').fill('10');
       await card.getByLabel('Try values for A1 step').fill('0');
-      await card.getByRole('button', { name: 'Add rule' }).click();
+      await card.getByRole('button', { name: /^Add (another )?rule$/ }).click();
       await expect(page.getByRole('heading', { level: 1, name: 'This rule needs a fix', exact: true })).toBeVisible();
       const form = page.locator('.screen-fix .template-card');
       await expect(form.locator('.slotw.bad')).toHaveCount(1);

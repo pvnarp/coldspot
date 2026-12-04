@@ -117,6 +117,8 @@ export function useGuidedRun(input: GuidedRunInput): GuidedRun {
       const now = latest.current;
       // The user left the sample while Step 2 was held: no Check starts.
       if (now.workbook.state.current === null || now.workbook.state.current.model !== model) return;
+      // A Check already runs (26.3): the hold starts no second one.
+      if (now.rules.rules.check !== null) return;
       now.dispatchNav({ type: 'stepChosen', step: 3 });
       const minMs = now.checkingMinMs ?? GUIDED_CHECKING_MIN_MS;
       const options: GuidedStartOptions =

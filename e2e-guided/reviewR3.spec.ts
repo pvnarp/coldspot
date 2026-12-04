@@ -79,7 +79,7 @@ test('finding 1: placeholders read as hints, an empty field says it is empty, an
   expect(colours.typed).toBe(REF_INK_RGB);
   expect(colours.placeholder).not.toBe(colours.typed);
 
-  await page.getByRole('button', { name: 'Add rule' }).first().click();
+  await page.getByRole('button', { name: /^Add (another )?rule$/ }).first().click();
   await expect(page.getByRole('heading', { level: 1, name: 'This rule needs a fix', exact: true })).toBeVisible();
   const alert = page.locator('.fix-hints');
   await expect(alert).toContainText('cell is empty.');

@@ -140,10 +140,10 @@ describe('D3: How far to test', () => {
 
 describe('D4: the foot row', () => {
   // Edited for 24.0d: "Check rules" is the heat button of the shown card's own foot row, beside the
-  // text button "Add another rule" (its name is still "Add rule", the old text is kept visually hidden).
+  // text button "Add another rule" (24.9: its name is its visible text).
   it('has the text button in the card foot, and "Check rules" as the heat button of the same foot row', () => {
     render(<SayScreen {...sayProps({ entries: [{ rule: { id: 1, revision: 1, spec: GOOD }, result: null }] })} />);
-    const add = within(card('Unchanged when a refund is offset')).getByRole('button', { name: 'Add rule' });
+    const add = within(card('Unchanged when a refund is offset')).getByRole('button', { name: 'Add another rule' });
     expect(add.closest('.foot')).not.toBeNull();
     expect(add.classList.contains('text')).toBe(true);
     expect(add.textContent).toContain('Add another rule');

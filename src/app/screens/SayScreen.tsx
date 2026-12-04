@@ -156,7 +156,7 @@ export function SayScreen({
         {...(seed?.slots === undefined ? {} : { initialSlots: seed.slots })}
         {...(entries.length > 0 ? { addLabel: 'Add another rule' } : {})}
         {...(shown === id && entries.length > 0 && !checking
-          ? { footer: <HeatButton label="Check rules" onClick={onCheck} /> }
+          ? { footer: <HeatButton label="Check rules" onClick={onCheck} disabled={filledNote} /> }
           : {})}
         onSubmit={(spec, slots) => submit(id, spec, slots)}
       />

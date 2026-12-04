@@ -284,7 +284,7 @@ function fillCard(watched: string): void {
   fireEvent.change(card.getByRole('textbox', { name: 'Input cell' }), { target: { value: 'A1' } });
   const spins = card.getAllByRole('spinbutton').slice(-3);
   ['0', '3', '1'].forEach((value, i) => fireEvent.change(spins[i] as HTMLElement, { target: { value } }));
-  fireEvent.click(card.getByRole('button', { name: 'Add rule' }));
+  fireEvent.click(card.getByRole('button', { name: /^Add (another )?rule$/ }));
 }
 
 const overviewOrClear = /^Coldspot: (Overview|All clear)$/;
@@ -350,7 +350,7 @@ async function runCase(input: GuidedCase): Promise<Observed24> {
     await waitFor(() => expect(document.title).toBe('Coldspot: Findings'), SLOW);
     note();
     if (input.broken) {
-      fireEvent.click((await screen.findAllByRole('button', { name: 'See the details' }, SLOW))[0] as HTMLElement);
+      fireEvent.click((await screen.findAllByRole('button', { name: 'See why' }, SLOW))[0] as HTMLElement);
       await waitFor(() => expect(document.title).toBe('Coldspot: Finding detail'), SLOW);
       note();
       fireEvent.click(screen.getByRole('button', { name: 'Copy the breaking input' }));

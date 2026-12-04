@@ -108,6 +108,26 @@ describe('SayScreen parts and order (6.1)', () => {
     const { container } = render(<SayScreen {...props({ entries: [entry(1, GOOD)] })} />);
     expect(container.querySelectorAll('[data-heat]').length).toBeLessThanOrEqual(1);
   });
+
+  it('26.3: "Check rules" is disabled while the sample run holds Step 2, and a press calls nothing', () => {
+    const onCheck = vi.fn();
+    render(<SayScreen {...props({ entries: [entry(1, GOOD)], filledNote: true, onCheck })} />);
+    const button = screen.getByRole('button', { name: 'Check rules' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(onCheck).not.toHaveBeenCalled();
+  });
+
+  it('26.4: collapsing "More kinds of rule" with Totals shown keeps one visible "Check rules"', () => {
+    render(<SayScreen {...props({ entries: [entry(1, GOOD)] })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'More kinds of rule' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Equals the sum of rows/ }));
+    expect(screen.getAllByRole('button', { name: 'Check rules' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'More kinds of rule' }));
+    const check = screen.getAllByRole('button', { name: 'Check rules' });
+    expect(check).toHaveLength(1);
+    expect(check[0]?.closest('[hidden]')).toBeNull();
+  });
 });
 
 describe('the Rule list (6.11)', () => {
@@ -139,7 +159,7 @@ describe('the Rule list (6.11)', () => {
     const c = within(card(DIRECTION));
     expect((c.getByRole('textbox', { name: 'Watched cell' }) as HTMLInputElement).value).toBe('E12');
     expect(card(DIRECTION).getAttribute('data-shown')).toBe('true');
-    fireEvent.click(c.getByRole('button', { name: 'Add rule' }));
+    fireEvent.click(c.getByRole('button', { name: 'Add another rule' }));
     expect(onAdd).not.toHaveBeenCalled();
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange.mock.calls[0]?.[0]).toBe(7);

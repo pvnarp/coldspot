@@ -257,7 +257,7 @@ describe('Overview cover rows (Requirement 32, item 6; was the rule rows, 10.4, 
     expect(container.textContent).not.toContain('Broken: S!B1');
     expect(container.querySelector('.map-broken-list, .overview-rule, .verdict-chip, .overview-rule-cell')).toBeNull();
     expect(screen.queryByText(/Holds, [\d,]+ scenarios? tried/)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'See the details' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^See why/ })).toBeNull();
   });
 
   it('opens the finding when a broken row is pressed, and not for the other rows', () => {
@@ -310,7 +310,7 @@ describe('Overview Heat_Button (10.16, 16.3)', () => {
     const two = [entry(1, 'D1', { status: 'holds' }), entry(2, 'B1', BROKEN), entry(3, 'C1', { ...BROKEN })];
     const { container } = render(<Overview {...props(two, { onDetail })} />);
     expect(container.querySelectorAll('[data-heat]')).toHaveLength(0);
-    expect(screen.queryByRole('button', { name: 'See why it breaks' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^See why/ })).toBeNull();
     fireEvent.click(container.querySelector('.cover li.broken button') as HTMLElement);
     expect(onDetail).toHaveBeenCalledWith(2);
   });
