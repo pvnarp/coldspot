@@ -27,12 +27,13 @@ describe('the gap pass styles', () => {
     expect(block(BASE, '.screen-card')).toMatch(/box-shadow:\s*var\(--sh-2\)/);
   });
 
-  it('the broken tile is white with a cold border, larger than a plain tile, with a frost glow', () => {
-    const tile = block(SCREENS, '.map-broken-tile .tile-broken');
-    expect(tile).toMatch(/fill:\s*var\(--surface\)/);
-    expect(tile).toMatch(/stroke:\s*var\(--cold\)/);
-    expect(tile).toMatch(/scale\(1\.\d+\)/);
-    expect(block(SCREENS, '.map-broken-tile')).toMatch(/drop-shadow\(0 0 \d+px var\(--frost\)\)/);
+  it('the broken cell is the frost ghost cell, with a centred glow and no scale or offset (Requirement 32.4)', () => {
+    const cell = block(SCREENS, '.map i.gh');
+    expect(cell).toMatch(/background:\s*var\(--ghost-map-fill\)/);
+    expect(cell).toMatch(/inset 0 0 0 2px var\(--frost\)/);
+    expect(cell).toMatch(/var\(--map-glow\)/);
+    expect(cell).not.toMatch(/scale\(|translate|drop-shadow/);
+    expect(readFileSync(`${HERE}tokens.css`, 'utf8')).toMatch(/--map-glow:\s*0 0 \d+px \d+px rgba/);
   });
 
   it('the Checking count is regular weight and the meter fill is the gradient', () => {

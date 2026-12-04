@@ -211,9 +211,9 @@ test('the keyboard alone goes from the Landing to the Finding_Detail and the cop
   await page.keyboard.press('Enter');
   await expect(overviewHeading(page)).toBeVisible({ timeout: LONG_MS });
 
-  // The Overview's order puts "See why it breaks" after the map and the list of rules. Focus stays
+  // The Overview.s order puts the broken rule row after the map (J3: the heat button is gone). Focus stays
   // where the real Guided_Run leaves it; Tab goes on from there.
-  await tabTo(page, 'See why it breaks');
+  await tabTo(page, /Rule 1 broke/);
   await page.keyboard.press('Enter');
   const sentence = await page.getByRole('heading', { level: 1 }).innerText();
   expect(sentence).toMatch(/should stay the same/);
@@ -262,19 +262,19 @@ test('a recheck with a revised file carries the rules, runs one Check and ends o
   await expect(page.getByRole('heading', { level: 1, name: 'All clear', exact: true })).toBeVisible({ timeout: LONG_MS });
   expect(await mounts()).toBe(1);
   expect(await baselines(), 'the first Check ran the one rule once').toBe(1);
-  const ruleBefore = await page.locator('ul.overview-rules > li .overview-rule-sentence').allInnerTexts();
+  const ruleBefore = await page.locator('ul.cover > li .rc').allInnerTexts();
   expect(ruleBefore).toHaveLength(1);
 
   await page.locator('.view-switch').getByRole('button', { name: 'Findings', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Findings', exact: true })).toBeVisible();
-  await expect(page.locator('.recheck-row')).toContainText('Fixed the sheet? Drop the new file here to check again with the same rules.');
+  await expect(page.locator('.recheck-row')).toContainText('Fixed it? Drop the new file here to check again with the same rules.');
 
   // The revised file: B1 now falls to 0 when A1 passes 5, so the carried rule breaks.
   await page.locator('.recheck-row input[type="file"]').setInputFiles(breakingRevision());
   await expect(overviewHeading(page)).toBeVisible({ timeout: LONG_MS });
-  await expect(page.getByText('Broken: 1. Holds: 0.', { exact: false })).toBeVisible();
+  await expect(page.getByText('1 of 1 rule broke.', { exact: false })).toBeVisible();
   // The same rule is listed, carried over, and exactly one more Check ran.
-  expect(await page.locator('ul.overview-rules > li .overview-rule-sentence').allInnerTexts()).toEqual(ruleBefore);
+  expect(await page.locator('ul.cover > li .rc').allInnerTexts()).toEqual(ruleBefore);
   expect(await mounts(), 'one Check screen for the recheck').toBe(2);
   expect(await baselines(), 'exactly one more Check of the one rule ran (its Baseline_Run went to the worker once)').toBe(2);
 });

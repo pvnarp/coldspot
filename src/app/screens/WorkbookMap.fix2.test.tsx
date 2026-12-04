@@ -1,72 +1,81 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { MapView } from '../../rules/view/mapTiles';
-import { HIT_SIZE, nearestBrokenTile } from '../parts/tileShapes';
+import type { CoverRule } from '../../rules/view/coverRules';
+import type { MapSheet } from '../../rules/view/mapTiles';
+import { nearestBrokenTile } from '../parts/tileShapes';
 import { WorkbookMap } from './WorkbookMap';
 
-// PR #99 review 2, P2: two Broken tiles close together. The hit regions are drawn in one layer before
-// every tile, so no hit region covers another tile's ghost, and a press where hit regions overlap goes
-// to the nearest ghost. Limit: jsdom checks the markup order and the handlers; e2e/ghost-overlap.spec.ts
-// checks the taps in Chromium.
+// PR #99 review 2, P2: two Broken tiles close together. Requirement 32 (item 4) replaced the svg hit
+// layer with the ghost cell itself. Each ghost has a 44 by 44 press target drawn by CSS
+// (`.map i.gh::after`, pinned in phoneLayout.test.ts), and the targets of adjacent ghosts overlap, so
+// CSS alone does not send a press to the nearer one. WorkbookMap resolves the press from the pointer
+// and the ghost boxes with `ghostForPress` (task 23.7). `nearestBrokenTile` belongs to the old svg hit
+// layer and WorkbookMap no longer calls it; its tests stay as they were.
+// Limit: jsdom has no layout, so the box cases give each ghost a fixed `getClientRects`;
+// e2e/ghost-overlap.spec.ts checks taps on adjacent ghosts in Chromium.
 
 afterEach(cleanup);
 
-function brokenAt(row: number, col: number, id: number): MapView['sheets'][number]['tiles'][number] {
-  return { cls: 'broken', row, col, label: `S!${id}`, ruleId: id };
-}
-
-// 3 columns by 4 rows: the map is 42 by 56, so both hit regions clamp to 0,0.
-const MAP: MapView = {
-  sheets: [
-    {
-      name: 'S',
-      hidden: false,
-      summary: 's',
-      mode: 'cells',
-      cols: 3,
-      rows: 4,
-      blockRows: 1,
-      blockCols: 1,
-      tiles: [brokenAt(0, 0, 1), { cls: 'typed', row: 1, col: 1 }, brokenAt(0, 2, 2)],
-    },
+// 3 columns by 4 rows at A1:C4, with a ghost at A1 and one at C1.
+const SHEET: MapSheet = {
+  name: 'S',
+  hidden: false,
+  summary: 's',
+  mode: 'cells',
+  originCol: 1,
+  originRow: 1,
+  cols: 3,
+  rows: 4,
+  blockRows: 1,
+  blockCols: 1,
+  tiles: [
+    { cls: 'broken', row: 0, col: 0, label: 'S!A1', ruleId: 1, address: 'A1' },
+    { cls: 'typed', row: 1, col: 1, address: 'B2' },
+    { cls: 'broken', row: 0, col: 2, label: 'S!C1', ruleId: 2, address: 'C1' },
   ],
-  broken: [],
 };
 
-describe('the hit layer of close Broken tiles', () => {
-  it('draws every hit region before every tile, outside the tile groups', () => {
-    const { container } = render(<WorkbookMap map={MAP} onOpen={() => undefined} />);
-    const svg = container.querySelector('svg.map-svg');
-    const children = [...(svg?.children ?? [])];
-    expect(children[0]?.getAttribute('class')).toBe('map-hits');
-    expect(children[0]?.querySelectorAll('rect.map-hit')).toHaveLength(2);
-    expect(container.querySelectorAll('.map-broken-tile .map-hit')).toHaveLength(0);
-    expect(children[0]?.getAttribute('aria-hidden')).toBe('true');
-    for (const rect of children[0]?.querySelectorAll('rect.map-hit') ?? []) {
-      expect(rect.getAttribute('width')).toBe(String(HIT_SIZE));
-      expect(rect.getAttribute('tabindex')).toBeNull();
-    }
-  });
+const rule = (id: number, at: string): CoverRule => ({ id, number: id, status: 'broken', watches: [{ sheet: 'S', address: at }], moves: [], notes: [] });
+const RULES = [rule(1, 'A1'), rule(2, 'C1')];
 
-  it('keeps one focusable group per Broken tile, opened by Enter and Space and by a click', () => {
+describe('close ghost cells', () => {
+  it('keeps one focusable button per ghost, opened by Enter and Space and by a click', () => {
     const onOpen = vi.fn();
-    const { container } = render(<WorkbookMap map={MAP} onOpen={onOpen} />);
-    const groups = [...container.querySelectorAll('.map-broken-tile')];
-    expect(groups.map((g) => g.getAttribute('tabindex'))).toEqual(['0', '0']);
-    fireEvent.keyDown(groups[0] as Element, { key: 'Enter' });
-    fireEvent.keyDown(groups[1] as Element, { key: ' ' });
-    fireEvent.click(groups[1]?.querySelector('rect.tile') as Element);
+    const { container } = render(<WorkbookMap sheet={SHEET} rules={RULES} active={null} allClear={false} onOpen={onOpen} />);
+    const ghosts = [...container.querySelectorAll('.map i.gh')];
+    expect(ghosts.map((g) => g.getAttribute('tabindex'))).toEqual(['0', '0']);
+    fireEvent.keyDown(ghosts[0] as Element, { key: 'Enter' });
+    fireEvent.keyDown(ghosts[1] as Element, { key: ' ' });
+    fireEvent.click(ghosts[1] as Element);
     expect(onOpen.mock.calls).toEqual([[1], [2], [2]]);
   });
 
-  it('sends a press on a hit region to its own tile where jsdom has no screen matrix', () => {
+  it('gives a click in the overlap of two adjacent ghosts to the nearer one, by the pointer', () => {
     const onOpen = vi.fn();
-    const { container } = render(<WorkbookMap map={MAP} onOpen={onOpen} />);
-    const hits = [...container.querySelectorAll('rect.map-hit')];
-    fireEvent.click(hits[0] as Element);
-    fireEvent.click(hits[1] as Element);
-    expect(onOpen.mock.calls).toEqual([[1], [2]]);
+    const { container } = render(<WorkbookMap sheet={SHEET} rules={RULES} active={null} allClear={false} onOpen={onOpen} />);
+    const ghosts = [...container.querySelectorAll('.map i.gh')] as HTMLElement[];
+    // A1 at x 0..20, C1 at x 23..43 (the same boxes as ghostPress.test.ts), both 18 high.
+    const boxes = [
+      { left: 0, top: 0, right: 20, bottom: 18 },
+      { left: 23, top: 0, right: 43, bottom: 18 },
+    ];
+    ghosts.forEach((g, i) => {
+      const b = boxes[i] ?? boxes[0]!;
+      g.getClientRects = (): DOMRectList => [{ ...b, x: b.left, y: b.top, width: b.right - b.left, height: b.bottom - b.top, toJSON: () => ({}) }] as unknown as DOMRectList;
+    });
+    // On A1's right half, which the second ghost's target also covers; then in the gap; then on the second ghost.
+    fireEvent.click(ghosts[1] as Element, { clientX: 15, clientY: 9 });
+    fireEvent.click(ghosts[1] as Element, { clientX: 20.5, clientY: 9 });
+    fireEvent.click(ghosts[0] as Element, { clientX: 26, clientY: 9 });
+    fireEvent.click(ghosts[0] as Element, { clientX: 22.5, clientY: 9 });
+    expect(onOpen.mock.calls).toEqual([[1], [1], [2], [2]]);
+  });
+
+  it('draws no hit layer: no svg rect, no hit region', () => {
+    const { container } = render(<WorkbookMap sheet={SHEET} rules={RULES} active={null} allClear={false} onOpen={() => undefined} />);
+    expect(container.querySelector('rect')).toBeNull();
+    expect(container.querySelector('.map-hit, .map-hits')).toBeNull();
   });
 });
 

@@ -62,23 +62,34 @@ describe('CellSlot', () => {
 });
 
 describe('RangeFields', () => {
-  it('writes the line for a cell with three empty required number fields', () => {
+  // Edited for D3 (spec cold-read-design, Requirement 33): the line "from [] to [] in steps of []"
+  // became the Mock's `.fld`: a label "{label}: from, to, step" over a three column row. The fields,
+  // their names, values and the required flag are checked as before.
+  it('labels three empty required number fields for a cell', () => {
     const onChange = vi.fn();
     const { container } = render(<RangeFields lead="Try values for B2" from="" to="" step="" onChange={onChange} />);
-    expect(container.textContent).toBe('Try values for B2 from  to  in steps of .');
+    expect(container.textContent).toBe('Try values for B2: from, to, step');
+    expect(container.querySelector('.fr.three')?.children).toHaveLength(3);
     const fields = screen.getAllByRole('spinbutton') as HTMLInputElement[];
     expect(fields).toHaveLength(3);
     for (const f of fields) {
       expect(f.value).toBe('');
       expect(f.required).toBe(true);
     }
+    expect(fields.map((f) => f.getAttribute('aria-label'))).toEqual([
+      'Try values for B2 smallest',
+      'Try values for B2 largest',
+      'Try values for B2 step',
+    ]);
     fireEvent.change(fields[1] as HTMLInputElement, { target: { value: '9' } });
     expect(onChange).toHaveBeenCalledWith({ to: '9' });
   });
 
-  it('writes the refund amounts line', () => {
-    const { container } = render(<RangeFields lead="Try refund amounts" from="1" to="5" step="1" onChange={vi.fn()} />);
-    expect(container.textContent).toBe('Try refund amounts from  to  in steps of .');
+  it('shows the visible label it is given for the refund amounts', () => {
+    const { container } = render(
+      <RangeFields lead="Try refund amounts" label="Refund amounts" from="1" to="5" step="1" onChange={vi.fn()} />,
+    );
+    expect(container.textContent).toBe('Refund amounts: from, to, step');
     expect((screen.getAllByRole('spinbutton') as HTMLInputElement[]).map((f) => f.value)).toEqual(['1', '5', '1']);
   });
 });
@@ -86,20 +97,33 @@ describe('RangeFields', () => {
 describe('TemplatePicker', () => {
   const options = TEMPLATES.slice(0, 3).map((t) => ({ id: t.id, label: t.label }));
 
-  it('is a fieldset "Kind of rule" with one radio per option it is given', () => {
+  // Edited for D1 and J6: the native radios became the Mock's `.tpl` tiles, buttons with aria-pressed.
+  it('is a group "Kind of rule" with one pressed-state tile per option it is given', () => {
     render(<TemplatePicker options={options} shown="direction" onShow={vi.fn()} />);
     const group = screen.getByRole('group', { name: 'Kind of rule' });
-    const radios = within(group).getAllByRole('radio') as HTMLInputElement[];
-    expect(radios).toHaveLength(3);
-    expect(radios.map((r) => r.checked)).toEqual([false, true, false]);
+    expect(within(group).queryAllByRole('radio')).toHaveLength(0);
+    const tiles = within(group).getAllByRole('button');
+    expect(tiles).toHaveLength(3);
+    expect(tiles.map((t) => t.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
+    expect(tiles.every((t) => t.classList.contains('tpl'))).toBe(true);
   });
 
   it('calls onShow only, with the id', () => {
     const onShow = vi.fn();
     render(<TemplatePicker options={options} shown="direction" onShow={onShow} />);
-    fireEvent.click(screen.getByRole('radio', { name: options[2]?.label ?? '' }));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(options[2]?.label ?? '') }));
     expect(onShow).toHaveBeenCalledTimes(1);
     expect(onShow).toHaveBeenCalledWith('bounds');
+  });
+
+  it('has a "More kinds of rule" tile that reports its state and toggles (D1)', () => {
+    const onToggle = vi.fn();
+    render(<TemplatePicker options={options} shown="direction" onShow={vi.fn()} more={{ open: false, onToggle, controls: 'p' }} />);
+    const more = screen.getByRole('button', { name: 'More kinds of rule' });
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    expect(more.getAttribute('aria-controls')).toBe('p');
+    fireEvent.click(more);
+    expect(onToggle).toHaveBeenCalledWith(true);
   });
 });
 

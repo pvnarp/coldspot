@@ -14,6 +14,7 @@ const BASE: CheckingScreenProps = {
   total: 3,
   runningSentence: 'B1 never goes down when A1 goes up',
   budget: 2000,
+  planned: 2000,
   reduced: false,
 };
 

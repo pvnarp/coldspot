@@ -143,7 +143,7 @@ describe('The Results_View in the App (Requirement 12, criteria 1, 2, 9)', () =>
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Findings');
     expect(screen.getByRole('heading', { level: 2, name: 'Holds (1)' })).toBeTruthy();
     expect(screen.getByText(/^Holds\. Coldspot tried [\d,]+ scenarios? and found no break/)).toBeTruthy();
-    expect(screen.getByText('Fixed the sheet? Drop the new file here to check again with the same rules.')).toBeTruthy();
+    expect(document.querySelector('.recheck-row .recheck-text')?.textContent).toBe('Fixed it? Drop the new file here to check again with the same rules.'); // G9
     expect(screen.getByRole('button', { name: 'Sheet notes' }).getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByRole('region', { name: 'Rules' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Workbook summary' })).toBeNull();
@@ -159,10 +159,10 @@ describe('The recheck flow (Requirement 12, criteria 8 and 10 to 13)', () => {
     r.next(SECOND);
     drop('second.xlsx');
     await waitFor(() => expect(document.title).toMatch(overviewOrClear), SLOW);
-    expect(screen.getByText('Sheet1!B1 should never go down when Sheet1!A1 goes up.')).toBeTruthy();
-    expect(document.querySelectorAll('.overview-rule')).toHaveLength(1);
-    // The new workbook has its two formula cells in the count.
-    expect(screen.getByText('2 of 2 formula cells can be tested')).toBeTruthy();
+    expect(document.querySelector('.cover li .rc')?.textContent).toBe('Watches B1. Moves A1.');
+    expect(document.querySelectorAll('.cover li')).toHaveLength(1);
+    // The new workbook has its two formula cells in the coverage line.
+    expect(document.querySelector('.covstat')?.textContent).toBe('Rules watch 1 of the 2 formula cells on Sheet1. Point at a rule to see its cells.');
     expect(r.runs()).toBeGreaterThan(runsBefore);
     const afterOne = r.runs();
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -207,11 +207,11 @@ describe('The recheck flow (Requirement 12, criteria 8 and 10 to 13)', () => {
     expect(carried.map((c) => c.spec)).toEqual(first.map((c) => c.spec));
     expect(JSON.stringify(carried[0]?.spec)).toContain('B13');
     expect(JSON.stringify(carried[1]?.spec)).toContain('D1');
-    // Bundled rule first, then the added one, by Rule_Sentence in the Overview.
-    const sentences = Array.from(document.querySelectorAll('.overview-rule-sentence')).map((n) => n.textContent ?? '');
+    // Bundled rule first, then the added one, by the cells each cover row names in the Overview.
+    const sentences = Array.from(document.querySelectorAll('.cover li .rc')).map((n) => n.textContent ?? '');
     expect(sentences).toEqual([
-      'Statement!C8 should never go down when Deals!B13 goes up.',
-      'Deals!D1 should never go down when Deals!A1 goes up.',
+      'Watches C8. Moves Deals!B13.',
+      'Watches Deals!D1. Moves Deals!A1.',
     ]);
   });
 

@@ -14,7 +14,7 @@ import type { NavEvent, NavState } from '../app/guided/navState';
 import { useGuidedRun } from '../app/guided/useGuidedRun';
 import type { GuidedRun } from '../app/guided/useGuidedRun';
 import { useRules } from '../app/useRules';
-import type { RulesBinding } from '../app/useRules';
+import type { RulesHook, StartOptions } from '../app/useRules';
 import { FakeScenarioPort } from './fakeScenarioPort';
 
 /** A model that holds the cells of the Hero_Sample's bundled rule. */
@@ -82,11 +82,11 @@ export class FakeSource {
 
 export interface Snapshot {
   guided: GuidedRun;
-  rules: RulesBinding;
+  rules: RulesHook;
   nav: NavState;
   navEvents: NavEvent[];
-  /** Calls of `rules.start` made by the Guided_Run, with the store seen at that moment. */
-  starts: { workbookKeyWasModel: boolean; ruleCount: number }[];
+  /** Calls of `rules.start` or `rules.startWith` made by the Guided_Run, with the store seen at that moment. */
+  starts: { workbookKeyWasModel: boolean; ruleCount: number; options?: StartOptions }[];
   scenarioRuns: number;
 }
 
@@ -94,9 +94,15 @@ export interface HostProps {
   source: FakeSource;
   port: FakeScenarioPort;
   snapshot: { current: Snapshot | null };
+  /** Reduced_Motion for the run. Default false. */
+  reduced?: boolean;
+  /** How long Step 2 is held before the Check (J1). Default 0, so a test need not wait. */
+  holdMs?: number;
+  /** The least time the Checking screen stays up (J1). Default 0. */
+  checkingMinMs?: number;
 }
 
-export function GuidedHost({ source, port, snapshot }: HostProps): React.JSX.Element {
+export function GuidedHost({ source, port, snapshot, reduced = false, holdMs = 0, checkingMinMs = 0 }: HostProps): React.JSX.Element {
   const [state, setState] = useState<WorkbookState>(source.state);
   const [nav, dispatch] = useReducer(navReducer, INITIAL_NAV);
   const navEvents = useRef<NavEvent[]>([]);
@@ -120,6 +126,14 @@ export function GuidedHost({ source, port, snapshot }: HostProps): React.JSX.Ele
       });
       rules.start();
     },
+    startWith: (options: StartOptions): void => {
+      starts.current.push({
+        workbookKeyWasModel: state.current !== null && rules.rules.workbookKey === state.current.model,
+        ruleCount: rules.rules.rules.length,
+        options,
+      });
+      rules.startWith(options);
+    },
   };
   const guided = useGuidedRun({
     workbook: { state, loading: state.phase === 'loading', openSample: source.openSample },
@@ -128,6 +142,9 @@ export function GuidedHost({ source, port, snapshot }: HostProps): React.JSX.Ele
       navEvents.current.push(event);
       dispatch(event);
     },
+    reduced,
+    holdMs,
+    checkingMinMs,
   });
   snapshot.current = {
     guided,

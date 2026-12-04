@@ -1,82 +1,129 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { MapView } from '../../rules/view/mapTiles';
+import type { CoverRule } from '../../rules/view/coverRules';
+import type { MapSheet } from '../../rules/view/mapTiles';
 import { MapKey } from '../parts/MapKey';
-import { TILE_ORDER, TILE_SHAPES } from '../parts/tileShapes';
 import { WorkbookMap } from './WorkbookMap';
 
-// Task 13.9 (Requirements 10.6, 10.8, 10.10, 10.11, 10.12, 15.8, 16.11, 16.12). Limit: jsdom and
-// literal props. It does not show how the map is painted or read aloud.
+// Requirement 32, items 3, 4 and 6 (replaces the svg map tests of task 13.9). Limit: jsdom and literal
+// props. It checks the markup and the class words, not how a browser paints them or reads them aloud.
 
 afterEach(cleanup);
 
-const MAP: MapView = {
-  sheets: [
-    {
-      name: 'Tracker',
-      hidden: false,
-      summary: 'Tracker: 3 formula cells, 2 can be tested, 2 cells used by rules',
-      mode: 'cells',
-      cols: 3,
-      rows: 2,
-      blockRows: 1,
-      blockCols: 1,
-      tiles: [
-        { cls: 'input', row: 0, col: 0 },
-        { cls: 'broken', row: 0, col: 1, label: 'Tracker!C2', ruleId: 7 },
-        { cls: 'cannotTest', row: 0, col: 2 },
-        { cls: 'testable', row: 1, col: 0 },
-        { cls: 'typed', row: 1, col: 1 },
-      ],
-    },
-    {
-      name: 'Old',
-      hidden: true,
-      summary: 'Old: 0 formula cells, 0 can be tested, 0 cells used by rules',
-      mode: 'cells',
-      cols: 1,
-      rows: 1,
-      blockRows: 1,
-      blockCols: 1,
-      tiles: [{ cls: 'typed', row: 0, col: 0 }],
-    },
+/** A 6 by 8 sheet at B5:G12. The rule moves D7 and D8, watches F9; F9 broke. */
+const SHEET: MapSheet = {
+  name: 'Tracker',
+  hidden: false,
+  summary: 'x',
+  mode: 'cells',
+  originCol: 2,
+  originRow: 5,
+  usedRange: 'B5:G12',
+  cols: 6,
+  rows: 8,
+  blockRows: 1,
+  blockCols: 1,
+  tiles: [
+    { cls: 'input', row: 2, col: 2, sheet: 'Tracker', address: 'D7' },
+    { cls: 'input', row: 3, col: 2, sheet: 'Tracker', address: 'D8' },
+    { cls: 'broken', row: 4, col: 4, sheet: 'Tracker', address: 'F9', label: 'Tracker!F9', ruleId: 7 },
+    { cls: 'testable', row: 0, col: 0, sheet: 'Tracker', address: 'B5' },
+    { cls: 'typed', row: 0, col: 1, sheet: 'Tracker', address: 'C5' },
+    { cls: 'cannotTest', row: 1, col: 0, sheet: 'Tracker', address: 'B6' },
   ],
-  broken: [{ label: 'Tracker!C2', ruleId: 7 }],
 };
 
-describe('WorkbookMap (Requirement 10, criteria 6, 10, 11, 12)', () => {
-  it('draws one rect per tile with attributes and no style attribute (10.7, 16.11)', () => {
-    const { container } = render(<WorkbookMap map={MAP} onOpen={() => undefined} />);
-    expect(container.querySelectorAll('rect.tile')).toHaveLength(6);
-    const rect = container.querySelector('rect.tile-input');
-    expect(['x', 'y', 'width', 'height'].every((a) => rect?.hasAttribute(a))).toBe(true);
+const RULE: CoverRule = {
+  id: 7,
+  number: 1,
+  status: 'broken',
+  watches: [{ sheet: 'Tracker', address: 'F9' }],
+  moves: [
+    { sheet: 'Tracker', address: 'D7' },
+    { sheet: 'Tracker', address: 'D8' },
+  ],
+  notes: [],
+};
+
+const noop = (): undefined => undefined;
+
+function cells(container: HTMLElement): { classes: string; row: number; col: number }[] {
+  return [...container.querySelectorAll('.map .mr')]
+    .slice(1)
+    .flatMap((row, r) => [...row.querySelectorAll('i')].map((c, col) => ({ classes: c.className, row: r, col })));
+}
+
+describe('WorkbookMap (Requirement 32, items 3 and 4)', () => {
+  it('draws column letters and row numbers of the crop, hidden from assistive technology', () => {
+    const { container } = render(<WorkbookMap sheet={SHEET} rules={[RULE]} active={null} allClear={false} onOpen={noop} />);
+    const heads = container.querySelectorAll('.map .mr')[0];
+    expect(heads?.getAttribute('aria-hidden')).toBe('true');
+    // Anchors D7 to F9 with 4 rows and 2 columns of margin, inside B5:G12: columns B to G, rows 5 to 12.
+    expect([...(heads?.querySelectorAll('.h') ?? [])].map((h) => h.textContent)).toEqual(['B', 'C', 'D', 'E', 'F', 'G']);
+    const rows = [...container.querySelectorAll('.map .rn')].filter((r) => r.textContent !== '').map((r) => r.textContent);
+    expect(rows).toEqual(['5', '6', '7', '8', '9', '10', '11', '12']);
+    expect([...container.querySelectorAll('.map .rn')].every((r) => r.getAttribute('aria-hidden') === 'true' || r.parentElement?.getAttribute('aria-hidden') === 'true')).toBe(true);
+  });
+
+  it('is a labelled group with no style attribute, no svg map and no pattern (7)', () => {
+    const { container } = render(<WorkbookMap sheet={SHEET} rules={[RULE]} active={null} allClear={false} onOpen={noop} />);
+    const group = container.querySelector('.map');
+    expect(group?.getAttribute('role')).toBe('group');
+    expect(group?.getAttribute('aria-label')).toBe('Map of Tracker');
     expect(container.querySelectorAll('[style]')).toHaveLength(0);
-    expect(container.querySelector('svg')?.hasAttribute('xmlns')).toBe(false);
-    expect(container.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 42 28');
+    expect(container.querySelector('pattern')).toBeNull();
+    expect(container.querySelector('svg.map-svg')).toBeNull();
+    expect(container.querySelector('.map-wrap')?.getAttribute('tabindex')).toBe('0');
   });
 
-  it('shows each sheet in order with its name, "(hidden)" and its text summary (10.6, 10.12)', () => {
-    render(<WorkbookMap map={MAP} onOpen={() => undefined} />);
-    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
-    expect(headings).toEqual(['Tracker', 'Old (hidden)']);
-    expect(screen.getByText('Tracker: 3 formula cells, 2 can be tested, 2 cells used by rules')).toBeTruthy();
+  it('gives each cell the mock classes: typed t, formula f, cannot test ct, moved mv, watched w, ghost gh', () => {
+    const { container } = render(<WorkbookMap sheet={SHEET} rules={[RULE]} active={null} allClear={false} onOpen={noop} />);
+    const at = (row: number, col: number): string => cells(container).find((c) => c.row === row && c.col === col)?.classes ?? '';
+    expect(at(0, 0)).toBe('f'); // B5 formula
+    expect(at(0, 1)).toBe('t'); // C5 typed
+    expect(at(1, 0)).toBe('ct'); // B6 cannot test
+    expect(at(2, 2)).toBe('t mv'); // D7 moved input, typed fill
+    expect(at(3, 2)).toBe('t mv');
+    expect(at(4, 4)).toBe('gh'); // F9 the ghost
+    expect(at(7, 5)).toBe(''); // G12 nothing there
   });
 
-  it('gives the broken tile a button role, its name and a ghost (10.10, 10.11)', () => {
-    const { container } = render(<WorkbookMap map={MAP} onOpen={() => undefined} />);
-    const button = screen.getByRole('button', { name: 'Open details for Tracker!C2' });
+  it('adds w to a watched cell that did not break, and ok to it on the All clear card', () => {
+    const holds: CoverRule = { ...RULE, status: 'holds' };
+    const sheet: MapSheet = { ...SHEET, tiles: SHEET.tiles.map((t) => (t.cls === 'broken' ? { cls: 'testable', row: t.row, col: t.col, address: 'F9' } : t)) };
+    const plain = render(<WorkbookMap sheet={sheet} rules={[holds]} active={null} allClear={false} onOpen={noop} />);
+    expect(cells(plain.container).find((c) => c.row === 4 && c.col === 4)?.classes).toBe('f w');
+    cleanup();
+    const clear = render(<WorkbookMap sheet={sheet} rules={[holds]} active={null} allClear onOpen={noop} />);
+    expect(cells(clear.container).find((c) => c.row === 4 && c.col === 4)?.classes).toBe('f w ok');
+  });
+
+  it('marks the pointed at rule: focus on the map and on on its cells (6)', () => {
+    const { container } = render(<WorkbookMap sheet={SHEET} rules={[RULE]} active={7} allClear={false} onOpen={noop} />);
+    expect(container.querySelector('.map')?.className).toBe('map focus');
+    const on = cells(container).filter((c) => c.classes.split(' ').includes('on'));
+    expect(on.map((c) => `${c.row},${c.col}`)).toEqual(['2,2', '3,2', '4,4']);
+    cleanup();
+    const idle = render(<WorkbookMap sheet={SHEET} rules={[RULE]} active={null} allClear={false} onOpen={noop} />);
+    expect(idle.container.querySelector('.map')?.className).toBe('map');
+    expect(idle.container.querySelectorAll('.on')).toHaveLength(0);
+  });
+
+  it('gives the ghost a button role, a name that says it broke a rule, and the ghost svg (7)', () => {
+    const { container } = render(<WorkbookMap sheet={SHEET} rules={[RULE]} active={null} allClear={false} onOpen={noop} />);
+    const button = screen.getByRole('button', { name: 'Open details for Tracker!F9, which broke a rule' });
+    expect(button.tagName).toBe('I');
     expect(button.getAttribute('tabindex')).toBe('0');
-    expect(button.querySelector('.ghost-tile')).not.toBeNull();
+    expect(button.querySelectorAll('svg')).toHaveLength(1);
+    expect(button.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     expect(container.querySelectorAll('[role="button"]')).toHaveLength(1);
-    expect(button.querySelectorAll('.ghost-tile .ghost-icon')).toHaveLength(1);
-    expect(container.querySelectorAll('.ghost-tile .ghost-icon')).toHaveLength(1);
   });
 
-  it('opens the detail of the rule on click, Enter and Space, and on no other key (10.11)', () => {
+  it('opens the detail of the rule on click, Enter and Space, and on no other key', () => {
     const onOpen = vi.fn();
-    render(<WorkbookMap map={MAP} onOpen={onOpen} />);
-    const button = screen.getByRole('button', { name: 'Open details for Tracker!C2' });
+    render(<WorkbookMap sheet={SHEET} rules={[RULE]} active={null} allClear={false} onOpen={onOpen} />);
+    const button = screen.getByRole('button', { name: /^Open details for Tracker!F9/ });
     fireEvent.click(button);
     fireEvent.keyDown(button, { key: 'Enter' });
     fireEvent.keyDown(button, { key: ' ' });
@@ -84,67 +131,79 @@ describe('WorkbookMap (Requirement 10, criteria 6, 10, 11, 12)', () => {
     expect(onOpen.mock.calls).toEqual([[7], [7], [7]]);
   });
 
-  it('hides the other tiles from assistive technology (10.12)', () => {
-    const { container } = render(<WorkbookMap map={MAP} onOpen={() => undefined} />);
-    const others = [...container.querySelectorAll('rect.tile')].filter((r) => r.closest('[role="button"]') === null);
-    expect(others).toHaveLength(5);
-    expect(others.every((r) => r.getAttribute('aria-hidden') === 'true')).toBe(true);
+  it('hides every other cell from assistive technology', () => {
+    const { container } = render(<WorkbookMap sheet={SHEET} rules={[RULE]} active={null} allClear={false} onOpen={noop} />);
+    const others = [...container.querySelectorAll('.map i')].filter((c) => c.getAttribute('role') !== 'button');
+    expect(others.length).toBe(6 * 8 - 1);
+    expect(others.every((c) => c.getAttribute('aria-hidden') === 'true')).toBe(true);
   });
 
-  it('lists the broken cells as text under the maps (10.10)', () => {
-    render(<WorkbookMap map={MAP} onOpen={() => undefined} />);
-    expect(screen.getByText('Broken: Tracker!C2')).toBeTruthy();
+  it('crops to the cells the rules use, with the window note naming the range', () => {
+    const wide: MapSheet = { ...SHEET, originCol: 1, originRow: 1, cols: 30, rows: 40, usedRange: 'A1:AD40', tiles: [] };
+    const rule: CoverRule = { ...RULE, watches: [{ sheet: 'Tracker', address: 'M21' }], moves: [{ sheet: 'Tracker', address: 'B19' }] };
+    const { container } = render(<WorkbookMap sheet={wide} rules={[rule]} active={null} allClear={false} onOpen={noop} />);
+    const rows = [...container.querySelectorAll('.map .rn')].map((r) => r.textContent).filter((t) => t !== '');
+    expect(rows).toEqual(['15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25']);
+    const letters = [...container.querySelectorAll('.map .h')].map((h) => h.textContent);
+    expect(letters[0]).toBe('A');
+    expect(letters[letters.length - 1]).toBe('AD');
+    expect(container.querySelector('.map-note')?.textContent).toBe(
+      'Showing A15:AD25 of the used range A1:AD40, around the cells the rules use.',
+    );
   });
 
-  it('gives each sheet a focusable, named scroll frame (15.8)', () => {
-    const { container } = render(<WorkbookMap map={MAP} onOpen={() => undefined} />);
-    const frames = container.querySelectorAll('.map-frame');
-    expect(frames).toHaveLength(2);
-    expect(frames[0]?.getAttribute('tabindex')).toBe('0');
-    expect(frames[0]?.getAttribute('aria-label')).toBe('Map of Tracker');
-    expect(frames[0]?.getAttribute('role')).toBe('group');
+  it('says nothing about a crop when the sheet is no bigger than it', () => {
+    const { container } = render(<WorkbookMap sheet={SHEET} rules={[RULE]} active={null} allClear={false} onOpen={noop} />);
+    expect(container.querySelector('.map-note')).toBeNull();
   });
 
-  it('names the range of a block that holds a broken cell (10.13)', () => {
-    const blocks: MapView = {
-      sheets: [
-        {
-          name: 'Big',
-          hidden: false,
-          summary: 'Big: 1 formula cells, 1 can be tested, 2 cells used by rules',
-          mode: 'blocks',
-          cols: 26,
-          rows: 50,
-          blockRows: 200,
-          blockCols: 1,
-          tiles: [{ cls: 'broken', row: 49, col: 25, range: 'Z9801:Z10000', label: 'Big!Z10000', ruleId: 1 }],
-        },
-      ],
-      broken: [{ label: 'Big!Z10000', ruleId: 1 }],
+  it('draws a sheet in blocks without headers, names the block size and keeps the ghost block a button', () => {
+    const blocks: MapSheet = {
+      name: 'Big',
+      hidden: false,
+      summary: 'x',
+      mode: 'blocks',
+      cols: 26,
+      rows: 50,
+      blockRows: 200,
+      blockCols: 1,
+      tiles: [{ cls: 'broken', row: 49, col: 25, range: 'Z9801:Z10000', label: 'Big!Z10000', ruleId: 1 }],
     };
-    render(<WorkbookMap map={blocks} onOpen={() => undefined} />);
-    expect(screen.getByText('Broken block: Z9801:Z10000')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Open details for Big!Z10000' })).toBeTruthy();
+    const { container } = render(<WorkbookMap sheet={blocks} rules={[]} active={null} allClear={false} onOpen={noop} />);
+    expect(container.querySelector('.map .h')).toBeNull();
+    expect(screen.getByText('Drawn as blocks of 200 by 1 cells.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open details for Big!Z10000, which broke a rule' })).toBeTruthy();
   });
 });
 
-describe('MapKey (Requirement 10, criterion 8)', () => {
-  it('names the five classes in order', () => {
+describe('MapKey (Requirement 32, item 4)', () => {
+  it('names the five entries in the mock order, with Broke a rule', () => {
     render(<MapKey />);
-    const names = screen.getAllByRole('listitem').map((li) => li.textContent);
-    expect(names).toEqual(['Broken cell', 'Rule input', "Can't test formula", 'Testable formula', 'Typed-in value']);
-    expect(TILE_ORDER.map((c) => TILE_SHAPES[c].name)).toEqual(names);
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Typed input',
+      'Formula',
+      'A rule moves it',
+      'A rule watches it',
+      'Broke a rule',
+    ]);
   });
 
-  it('draws each class with the same classes as its tile, a different shape each, and defs with patterns', () => {
+  it('reads Held instead of Broke a rule on the All clear card', () => {
+    render(<MapKey allClear />);
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Typed input',
+      'Formula',
+      'A rule moves it',
+      'A rule watches it',
+      'Held',
+    ]);
+  });
+
+  it('draws flat swatches with the k classes, and no svg, pattern or style attribute', () => {
     const { container } = render(<MapKey />);
-    const swatches = [...container.querySelectorAll('rect.tile')].map((r) => r.getAttribute('class'));
-    expect(swatches).toEqual(TILE_ORDER.map((c) => `tile tile-${c}`));
-    const shapes = TILE_ORDER.map((c) => TILE_SHAPES[c].pattern);
-    expect(new Set(shapes.map((s) => String(s))).size).toBeGreaterThanOrEqual(3);
-    for (const p of shapes) if (p !== null) expect(container.querySelector(`defs pattern#${p}`)).not.toBeNull();
-    expect(container.querySelector('[xmlns]')).toBeNull();
+    expect([...container.querySelectorAll('b')].map((b) => b.className)).toEqual(['k-t', 'k-f', 'k-mv', 'k-w', 'k-gh']);
+    expect(container.querySelector('svg')).toBeNull();
+    expect(container.querySelector('pattern')).toBeNull();
     expect(container.querySelectorAll('[style]')).toHaveLength(0);
-    expect(container.innerHTML).not.toMatch(/href="(?!#)|data:/);
   });
 });

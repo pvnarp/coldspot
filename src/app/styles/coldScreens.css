@@ -228,26 +228,6 @@
   font-weight: 400;
 }
 
-/* ===== Overview ===== */
-.overview-counts {
-  display: grid;
-  gap: 4px;
-  padding: 14px 16px;
-  border: 0;
-  border-radius: var(--r-inner);
-  background: var(--surface-2);
-  font-size: var(--fs-13);
-}
-
-.overview-count-total {
-  color: var(--ink);
-  font-family: var(--f-mono);
-  font-weight: 600;
-}
-
-.overview-count-sheet,
-.overview-count-other,
-.overview-count-note,
 .overview-honesty {
   color: var(--ink-2);
   font-size: var(--fs-13);
@@ -256,79 +236,6 @@
 .overview-honesty {
   font-size: var(--fs-12);
   line-height: 1.55;
-}
-
-.workbook-map {
-  gap: 20px;
-}
-
-.map-sheet-name {
-  color: var(--ink-2);
-  font-size: var(--fs-12);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.map-summary,
-.map-blocks-note {
-  color: var(--ink-2);
-  font-size: var(--fs-12);
-}
-
-.map-frame {
-  padding: 14px;
-  border: 0;
-  border-radius: var(--r-inner);
-  background: var(--surface-2);
-}
-
-.tile {
-  stroke: var(--surface-2);
-}
-
-.pat-testable-back {
-  fill: var(--map-formula);
-}
-
-.pat-typed-back {
-  fill: var(--map-typed);
-}
-
-.pat-cannot-test-back {
-  fill: var(--map-cant);
-}
-
-.tile-broken {
-  fill: var(--broken);
-  stroke: var(--frost);
-  stroke-width: 2;
-}
-
-.map-broken-tile {
-  filter: drop-shadow(0 0 4px var(--frost));
-}
-
-/* The glowing ghost tile of the Mock (.map i.gh): cold border, white fill, a frost glow (the
-   drop-shadow form of --glow-cold, which a filter cannot take as a box-shadow), a little larger than
-   a plain tile. The marker keeps its own white backing. */
-.map-broken-tile .tile-broken {
-  fill: var(--surface);
-  stroke: var(--cold);
-  stroke-width: 2;
-  transform-box: fill-box;
-  transform-origin: center;
-  transform: scale(1.3);
-}
-
-.map-broken-tile {
-  filter: drop-shadow(0 0 5px var(--frost)) drop-shadow(0 0 9px var(--frost));
-}
-
-.map-key-list {
-  gap: 6px 14px;
-  color: var(--ink-2);
-  font-size: var(--fs-12);
 }
 
 /* ===== Rules as findings: Overview rule list and Results_View groups ===== */
@@ -558,17 +465,11 @@
 /* ===== Corrections found in the first screenshots ===== */
 .detail-figure,
 .detail-breaking-input,
-.compare-side,
-.map-key {
+.compare-side {
   border: 0;
 }
 
 .detail-breaking-input {
-  padding: 0;
-  background: transparent;
-}
-
-.map-key {
   padding: 0;
   background: transparent;
 }
@@ -581,14 +482,8 @@
 }
 
 .flow .overview-rules,
-.flow .results-cant-cells,
-.flow .map-broken-list {
+.flow .results-cant-cells {
   padding-inline-start: 0;
-}
-
-.flow .map-broken-list {
-  list-style: none;
-  font-size: var(--fs-13);
 }
 
 .add-rule,
@@ -659,119 +554,356 @@
   opacity: 0.75;
 }
 
-/* delta 4.1, 4.5, 8.1, 8.4: the map and the rules sit side by side from 700px; the map is compact. */
+/* ===== Overview card to the mock (Requirement 32). The mock's .f-head, .sheets, .mapgrid, .map-wrap,
+   .map, .maplegend, .cover, .st and .covstat. Flat fills, no pattern, no inline style. ===== */
 .overview-card-title {
   margin: 0;
 }
 
-.overview-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
+.f-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
-.overview-map-col,
-.overview-rules-col {
+.sheets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sheets button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-12);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sheets button[aria-pressed="true"] {
+  background: var(--chip-on-bg);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1.5px var(--cold);
+}
+
+.sheets button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.sheets .d {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+
+.sheets .d.broken {
+  background: var(--broken);
+}
+
+.sheets .d.cant {
+  background: var(--cant);
+}
+
+.sheets .d.holds {
+  background: var(--holds);
+}
+
+.mapgrid {
   display: grid;
-  gap: 16px;
-  align-content: start;
-  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
 }
 
 @media (min-width: 700px) {
-  .overview-grid {
-    grid-template-columns: minmax(0, 1fr) 240px;
+  .mapgrid {
+    grid-template-columns: fit-content(60%) minmax(0, 1fr);
     align-items: start;
   }
 }
 
-.overview-rules-col > h2 {
-  color: var(--ink-2);
-  font-size: var(--fs-12);
-  letter-spacing: 0.08em;
-  line-height: 1.6;
-  text-transform: uppercase;
-}
-
-.overview-rules-col .overview-rules {
-  gap: 10px;
-}
-
-.overview-rules-col .overview-rule,
-.overview-rules-col .overview-rule-broken {
-  gap: 6px;
-  padding: 12px 14px;
-  border: 0;
-  border-radius: 12px;
-  background: var(--surface-2);
-  box-shadow: none;
-}
-
-.overview-rules-col .overview-rule-sentence {
-  font-size: var(--fs-13);
-  font-weight: 600;
-  line-height: 1.45;
-}
-
-.overview-counts {
-  padding: 0;
-  background: transparent;
-}
-
-.map-frame {
-  max-height: 360px;
-  padding: 10px;
-}
-
-/* Requirement 30: real addresses. The frame shrinks to its grid and scrolls inside. Column letters and
-   row numbers are HTML around the svg, one 14px step for each tile (CELL = 14). */
-.map-frame {
-  width: fit-content;
-  max-width: 100%;
-}
-
-.map-addr {
+.mapgrid .stack,
+.mapgrid .stack-lg {
   display: grid;
-  grid-template-columns: 28px auto;
-  grid-template-rows: 14px auto;
-  width: max-content;
+  gap: 12px;
+  align-content: start;
+  min-width: 0;
 }
 
-.map-corner {
-  display: block;
+.mapgrid .stack-lg {
+  gap: 16px;
 }
 
-.map-cols,
-.map-rows {
-  display: flex;
-  color: var(--ink-2);
-  font-family: var(--f-mono);
-  font-size: 9px;
-  line-height: 14px;
-}
-
-.map-rows {
-  flex-direction: column;
-}
-
-.map-cols > span {
-  flex: none;
-  width: 14px;
-  overflow: hidden;
-  text-align: center;
-}
-
-.map-rows > span {
-  flex: none;
-  height: 14px;
-  padding-inline-end: 4px;
-  text-align: right;
-}
-
-.map-window-note {
+.mapgrid .cover-title {
   margin: 0;
   color: var(--ink-2);
   font-size: var(--fs-12);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.map-wrap {
+  overflow-x: auto;
+  padding: 14px;
+  border-radius: var(--r-inner);
+  background: var(--surface-2);
+}
+
+.map {
+  display: grid;
+  gap: 3px;
+  width: max-content;
+  color: var(--ink-2);
+  font-family: var(--f-mono);
+  font-size: 0.62rem;
+}
+
+.map .mr {
+  display: flex;
+  gap: 3px;
+}
+
+.map .h {
+  flex: none;
+  width: 20px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.map .rn {
+  flex: none;
+  box-sizing: border-box;
+  width: 26px;
+  padding-inline-end: 4px;
+  line-height: 18px;
+  text-align: right;
+}
+
+.map i {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--map-empty);
+}
+
+.map i.f {
+  background: var(--map-formula);
+}
+
+.map i.t {
+  background: var(--map-typed);
+}
+
+.map i.ok {
+  background: var(--map-held);
+}
+
+.map i.w {
+  box-shadow: inset 0 0 0 2px var(--cold);
+}
+
+.map i.mv {
+  box-shadow: inset 0 0 0 2px var(--tangerine);
+}
+
+.map i.ct {
+  background: var(--map-cant);
+  box-shadow: inset 0 0 0 2px var(--cant);
+}
+
+.map i.gh {
+  position: relative;
+  z-index: 1;
+  background: var(--ghost-map-fill);
+  box-shadow: inset 0 0 0 2px var(--frost), var(--map-glow);
+  cursor: pointer;
+}
+
+/* A press near the ghost lands on it: a 44 by 44 target around the 20 by 18 cell. */
+.map i.gh::after {
+  content: "";
+  position: absolute;
+  inset: -13px -12px;
+}
+
+.map i.gh svg {
+  width: 12px;
+  height: 12px;
+  color: var(--surface);
+}
+
+.map i.gh .ghost-eye {
+  fill: var(--ghost-icon);
+}
+
+.map i.gh:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Pointing at or focusing a rule row: its cells (.on) stay in full colour with a thicker outline. */
+.map.focus i:not(.on) {
+  opacity: 0.35;
+}
+
+.map i.on {
+  box-shadow: inset 0 0 0 3px var(--cold);
+}
+
+.map i.mv.on {
+  box-shadow: inset 0 0 0 3px var(--tangerine);
+}
+
+.map i.gh.on {
+  box-shadow: inset 0 0 0 3px var(--frost), var(--map-glow);
+}
+
+.map-note {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+}
+
+.mapgrid .maplegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+}
+
+.maplegend b {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-inline-end: 5px;
+  border-radius: 3px;
+  vertical-align: -2px;
+}
+
+.k-f {
+  background: var(--map-formula);
+}
+
+.k-t {
+  background: var(--map-typed);
+}
+
+.k-w {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 2px var(--cold);
+}
+
+.k-mv {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 2px var(--tangerine);
+}
+
+.k-gh {
+  background: var(--frost);
+  box-shadow: var(--map-glow-key);
+}
+
+.k-ok {
+  background: var(--map-held);
+}
+
+.mapgrid .cover {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cover li > button:first-child {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 10px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: var(--r-inner);
+  background: var(--surface-2);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cover li > button:first-child:hover {
+  box-shadow: inset 0 0 0 1.5px var(--cold);
+}
+
+.cover li > button:first-child:focus-visible {
+  outline: var(--focus-ring);
+}
+
+.st {
+  width: 10px;
+  height: 10px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+
+.cover .rt {
+  font-size: var(--fs-13);
+  font-weight: 700;
+}
+
+.cover .rc {
+  grid-column: 2;
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+}
+
+.cover .note {
+  margin: 4px 14px 0;
+}
+
+.cover .broken .st {
+  background: var(--broken);
+  box-shadow: 0 0 0 3px var(--broken-bg);
+}
+
+.cover .holds .st {
+  background: var(--holds);
+  box-shadow: 0 0 0 3px var(--holds-bg);
+}
+
+.cover .cant .st {
+  background: var(--cant);
+  box-shadow: 0 0 0 3px var(--cant-bg);
+}
+
+.covstat {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+
+.covstat b {
+  color: var(--ink);
+  font-family: var(--f-mono);
+  font-weight: 600;
 }
 
 /* delta 5.1: the Broken rule of the Results_View is a finding card: a header row of the solid heat
@@ -932,6 +1064,15 @@
   padding: 18px 24px;
   border-radius: 12px;
   background: var(--surface-2);
+}
+
+/* K3: Change and Remove stay together on one row, at the right of the card (under the sentence at phone width). */
+.say-rule .say-rule-actions {
+  display: inline-flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .actions-note {
@@ -1125,6 +1266,13 @@
 .screen-checking > .checking-progress-text {
   grid-row: 3;
   font-size: 1.25rem;
+  /* Round 4 (F1): the live region stays for assistive technology and is clipped from view. */
+  position: absolute;
+  width: var(--clip-size);
+  height: var(--clip-size);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .screen-checking > .checking-bar {
@@ -1140,7 +1288,21 @@
 }
 
 .screen-checking > .checking-running {
-  grid-row: 4;
+  grid-row: 7;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+
+.checking-running::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--frost);
 }
 
 /* Requirement 30.8 and 30.9: the Mock's count line and meter. The width is a class of a 5 point step
@@ -1217,19 +1379,19 @@
 }
 
 .screen-checking > .checking-budget {
-  display: flex;
-  align-items: center;
-  grid-row: 7;
-  gap: 8px;
+  display: block;
+  grid-row: 8;
+  /* Round 4 (F1): the budget line stays for assistive technology and is clipped from view. */
+  position: absolute;
+  width: var(--clip-size);
+  height: var(--clip-size);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .checking-budget::before {
-  content: "";
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--frost);
+  content: none;
 }
 
 /* ===== Deep review round 3 (cold-read-design, task group 19; docs/design/review-r3/findings.md) ===== */
@@ -1431,14 +1593,8 @@
   font-size: var(--fs-12);
 }
 
-/* Finding 11: the Choose another file button of a bad-file message looks quiet, because the band's
-   "Run the sample" is the screen's one heat button. It stays a Heat_Button in the markup (FileProblem.test.tsx pins it). */
-.file-problem .heat-button {
-  border-color: var(--line);
-  background: var(--surface);
-  box-shadow: none;
-  color: var(--ink);
-}
+/* Finding 11 was a quiet "Choose another file". Round 4, C1, replaced it: the button is the heat
+   button of the Mock's `.problem` foot row again, and the band's "Run the sample" is plain there. */
 
 /* Finding 14: "See the details" has no underline until hover or focus. */
 .screen-results .overview-rule-broken > .link-button {
@@ -1499,6 +1655,628 @@
 .template-picker-option {
   border-radius: var(--r-inner);
   background: var(--surface-2);
+}
+
+/* ===== Round 4: flow, Step 2, rule errors and file problems (cold-read-design, task group 21;
+   docs/design/review-r4/deltas.md). The Mock's classes are the round 9 artifact's. ===== */
+
+/* A2: focus that the app moves to a heading draws no ring. Controls keep theirs: the rule names
+   headings with tabindex -1 only, which Tab never reaches. */
+h1[tabindex="-1"]:focus,
+h1[tabindex="-1"]:focus-visible {
+  outline-color: transparent;
+  box-shadow: none;
+}
+
+/* Shared Mock pieces. */
+.cap {
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.stack {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.stack-lg {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.btn.text,
+.template-card .add-rule.btn.text {
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--color-link);
+  box-shadow: none;
+}
+
+.btn.text:hover,
+.template-card .add-rule.btn.text:hover {
+  border-color: transparent;
+  background: transparent;
+  text-decoration: underline;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.foot .why {
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+
+.foot .btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-left: auto;
+}
+
+/* J1: the line of the sample run on Step 2. */
+.filled {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: var(--r-inner);
+  background: var(--filled-bg);
+  color: var(--ref-ink);
+  font-size: var(--fs-13);
+  font-weight: 600;
+}
+
+.filled .spin {
+  flex: none;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--filled-line);
+  border-top-color: var(--cold);
+  border-radius: 50%;
+}
+
+/* D1: the kinds of rule as tiles, at every width (layout.css hid the old picker on desktop). */
+.screen-say .tpls.template-picker,
+.tpls {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.tpl,
+.screen-say .tpl {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 4px;
+  min-height: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-inner);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tpl[aria-pressed="true"] {
+  border-color: var(--cold);
+  box-shadow: 0 0 0 1px var(--cold) inset;
+  background: var(--tpl-on-bg);
+}
+
+.tpl .ti {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: var(--ref-bg);
+  color: var(--cold);
+  font-size: 0.9rem;
+  font-weight: 800;
+}
+
+.tpl[aria-pressed="true"] .ti {
+  background: var(--cold);
+  color: var(--surface);
+}
+
+.tpl b {
+  font-size: var(--fs-13);
+  line-height: 1.4;
+}
+
+.tpl small {
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+}
+
+.tpl.morebtn {
+  place-items: center;
+  justify-items: center;
+  text-align: center;
+  background: transparent;
+  color: var(--color-link);
+  box-shadow: inset 0 0 0 1.5px var(--line);
+  border-color: transparent;
+}
+
+.tpl.morebtn[aria-expanded="true"] {
+  color: var(--ink-2);
+}
+
+/* D1: one card shows, the chosen kind's; its name is on the tile, so the card heading is clipped. */
+.screen-say .template-card[data-shown="false"] {
+  display: none;
+}
+
+.template-card .template-heading {
+  position: absolute;
+  width: var(--clip-size);
+  height: var(--clip-size);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.say-more-cards {
+  display: contents;
+}
+
+.say-more-cards[hidden] {
+  display: none;
+}
+
+/* D2: the sentence with inline slot chips and a caret. */
+.template-sentence-parts.sentence {
+  display: block;
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: var(--r-inner);
+  background: var(--surface-2);
+  font-size: var(--fs-18);
+  font-weight: 600;
+  line-height: 2.3;
+}
+
+.slotw {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: baseline;
+  line-height: 1.2;
+}
+
+.slotw::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  margin-top: -2px;
+  border: 4px solid transparent;
+  border-top-color: var(--cold);
+  pointer-events: none;
+}
+
+.slotw.bad::after {
+  border-top-color: var(--broken);
+}
+
+.flow .slotw input,
+.flow .template-sentence-parts .slotw input {
+  box-sizing: border-box;
+  width: 12ch;
+  height: auto;
+  min-height: 0;
+  padding: 4px 24px 4px 10px;
+  border: 1.5px solid var(--chip-line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--ref-ink);
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.flow .slotw.num input {
+  width: 8ch;
+}
+
+.flow .slotw.bad input,
+.flow .slotw input[aria-invalid="true"] {
+  border-color: var(--broken);
+  background: var(--bad-bg);
+  color: var(--broken-ink);
+}
+
+/* D3: "How far to test". */
+.adv {
+  display: grid;
+  gap: 12px;
+}
+
+.adv > summary {
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.adv .def {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+}
+
+.fld {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+}
+
+.fld > span:first-child {
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  font-weight: 700;
+}
+
+.fr {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.fr.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.flow .range-fields .fr input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+/* E1: a problem line under the sentence, and the error line under a range. One line each (E2). */
+.hint {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  line-height: 1.5;
+}
+
+.hint::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--frost);
+}
+
+.hint.warn {
+  color: var(--broken-ink);
+  font-weight: 600;
+}
+
+.hint.warn::before {
+  background: var(--broken);
+}
+
+.screen-fix .fix-hints {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.screen-fix .fix-hint,
+.screen-fix .fix-hint-text,
+.screen-fix .fix-hint-fix {
+  display: inline;
+  grid-column: auto;
+}
+
+.screen-fix .fix-hint.hint {
+  display: flex;
+}
+
+.err {
+  display: flex;
+  align-items: start;
+  gap: 6px;
+  color: var(--broken-ink);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.err::before {
+  content: "!";
+  content: "!" / "";
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--broken);
+  color: var(--surface);
+  font-size: 0.65rem;
+  font-weight: 800;
+}
+
+/* J10 minor: a disabled heat button reads as disabled. */
+.foot .heat-button:disabled {
+  background: var(--disabled-bg);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+/* C1: the file problem panel inside the "Open a sheet" card. */
+.problem-wrap {
+  display: grid;
+  gap: 10px;
+}
+
+.problem,
+.file-problem.problem {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 16px 18px;
+  margin: 0;
+  padding: 24px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.problem .pi {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--cant-bg);
+  color: var(--cant-ink);
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.problem .pi::before {
+  content: "!";
+  content: "!" / "";
+}
+
+.problem.info .pi {
+  background: var(--ref-bg);
+  color: var(--cold-ink);
+}
+
+.problem.info .pi::before {
+  content: "i";
+  content: "i" / "";
+}
+
+.problem .pt {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+}
+
+.problem .file-problem-text {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.problem .ptitle {
+  font-size: var(--fs-18);
+  letter-spacing: -0.01em;
+}
+
+.problem .todo {
+  font-size: var(--fs-15);
+}
+
+.problem .said {
+  order: 3;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
+}
+
+.problem .problem-foot {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.problem-detail {
+  display: grid;
+  gap: 12px;
+}
+
+/* C3: the macros note on Step 2 is the Mock's info panel. */
+.macros-warning.problem {
+  padding: 16px 18px;
+  align-items: center;
+}
+
+.macros-warning .pt.todo {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* B1: the drop zone of the Landing, centred with the upload tile. */
+.drop-zone-landing {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.drop-zone-landing::before {
+  display: none;
+}
+
+.drop-zone-landing .ico {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  background: var(--ref-bg);
+  color: var(--cold);
+}
+
+.drop-zone-landing .drop-zone-text,
+.drop-zone-landing .drop-zone-phone-text {
+  order: 1;
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-15);
+  font-weight: 700;
+}
+
+.drop-zone-landing .drop-zone-limit {
+  order: 2;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+
+.drop-zone-landing .drop-zone-button {
+  order: 3;
+  justify-self: center;
+}
+
+.drop-zone-landing .drop-zone-busy {
+  order: 4;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .filled .spin {
+    animation: checking-pulse 200ms ease-in-out infinite alternate;
+  }
+}
+
+/* Round 4 group 22, phone rules (a separate block, before the Phone block below, with the specificity
+   they need to win over it). */
+@media (max-width: 640px) {
+  /* G2: the view switch fills the card, in two equal halves. */
+  .vswitch {
+    display: flex;
+    width: 100%;
+    max-width: none;
+  }
+
+  .vswitch .view-switch-button {
+    flex: 1 1 0;
+    justify-content: center;
+    text-align: center;
+  }
+
+  /* G3: the pills sit after the first label, on its row. */
+  .screen-card-body .group-head > .count-pills {
+    position: static;
+    justify-content: flex-start;
+  }
+
+  /* G4: two columns, Expected and Actual, with Off by below at the left. */
+  .screen-card .finding-figures,
+  .screen-card .detail-figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .screen-card .finding-figures > :nth-child(3),
+  .screen-card .detail-figures > :nth-child(3) {
+    grid-column: 1;
+  }
+
+  /* G6: "See the details" stays in the header row at the right, also on a phone. */
+  .screen-results .results-group .overview-rule-broken {
+    grid-template-columns: auto auto minmax(0, 1fr);
+  }
+
+  .screen-results .results-group .overview-rule-broken > .overview-rule-cell {
+    grid-column: 2;
+  }
+
+  .screen-results .results-group .overview-rule-broken > .link-button {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  /* G9: the quiet button sits left aligned under the text. */
+  .app-page .recheck-row .drop-zone-button {
+    grid-column: 2;
+    justify-self: start;
+    width: auto;
+  }
+
+  /* H4: the copy row stacks. */
+  .foot.detail-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .foot.detail-actions .btns {
+    margin-left: 0;
+  }
+
+  /* A4, J8: the band's two buttons are full width and stacked. */
+  .band-cta {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .band-cta .heat-button,
+  .band-cta .btn.onband,
+  .band-cta .run-sample-plain {
+    align-self: stretch;
+    justify-content: center;
+    width: 100%;
+  }
+
+  .footer-credit.appfoot {
+    padding-inline: 12px;
+  }
 }
 
 /* ===== Phone ===== */
@@ -1611,5 +2389,408 @@
 
   .template-sentence-parts {
     padding: 16px;
+  }
+
+  /* Round 4 (task group 21). D1 and J6: the same tiles at phone width, one column. */
+  .screen-say .tpls.template-picker {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0;
+  }
+
+  .flow .slotw input,
+  .flow .template-sentence-parts .slotw input {
+    font-size: var(--size-field-text);
+  }
+
+  .fr.three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .foot .btns {
+    width: 100%;
+  }
+
+  .problem,
+  .file-problem.problem {
+    padding: 18px;
+    gap: 12px 14px;
+  }
+
+  /* J7: the current step tile fills the row; done tiles are translucent; the others show the mark only. */
+  .cold-band .step-item.step-current .step-button,
+  .cold-band .step-item.step-current .step-plain {
+    width: 100%;
+  }
+
+  .cold-band .step-done:not(.step-current) .step-button,
+  .cold-band .step-done:not(.step-current) .step-plain {
+    background: var(--band-done-tile);
+  }
+}
+
+/* ===== Round 4, results, detail, checking, all clear and the shell (cold-read-design, task group 22;
+   Requirement 34; docs/design/review-r4/deltas.md, sections A, F, G, H, I and J) ===== */
+
+/* J2, G1: the verdict card. The sentence is the h1 of the Overview; the Results_View keeps its h1
+   "Findings" as a small label above it. The ghost tile of .overview-summary stays. */
+.flow .verdict-box .verdict-big {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+}
+
+.flow .verdict-box .verdict-label {
+  margin: 0 0 4px;
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  font-variant-caps: all-small-caps;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.4;
+}
+
+.verdict-box .verdict-small {
+  margin: 6px 0 0;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  font-weight: 400;
+  letter-spacing: normal;
+  line-height: 1.5;
+}
+
+/* G5, H1: a cell address in a sentence is the Mock's .ref chip. */
+.ref {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--ref-bg);
+  color: var(--ref-ink);
+  font-family: var(--f-mono);
+  font-size: 0.92em;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+/* G3: the count pills sit on the heading row of the first group, at the right of the card on desktop. */
+.group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.group-head > h2 {
+  margin: 0;
+}
+
+.group-head > .count-pills {
+  position: absolute;
+  top: 28px;
+  right: 32px;
+  z-index: 1;
+}
+
+/* G7, H4: the foot row. */
+.foot .why {
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+
+.foot .btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.heat-button:has(.btn-icon) {
+  display: inline-flex;
+  align-items: center;
+}
+
+.btn-icon {
+  display: inline-flex;
+  margin-inline-end: 8px;
+}
+
+/* G8: the typed cell of the preview grid is --ink on the typed tint. */
+.sheet-preview td.in {
+  background: var(--preview-typed);
+  color: var(--ink);
+}
+
+/* G9: the "Fixed it?" card: the upload tile at the left, bold lead. */
+.recheck-row .drop-zone-recheck::before {
+  content: none;
+}
+
+.recheck-row .ico {
+  display: grid;
+  grid-column: 1;
+  grid-row: 1;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--ref-bg);
+  color: var(--cold);
+}
+
+.recheck-row .ico svg {
+  width: 18px;
+  height: 18px;
+}
+
+.recheck-row .recheck-text strong {
+  color: var(--ink);
+}
+
+.redrop {
+  position: relative;
+}
+
+.detail-figure-off {
+  grid-column: auto;
+}
+
+/* H1: the detail opens with the text button, then the pill row, the means sentence at 20px, and the
+   rule as the small muted h1. */
+.detail-top {
+  display: flex;
+}
+
+.detail-top .detail-back {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cold-ink);
+  font-size: var(--fs-13);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.detail-top .detail-back:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.flow .detail-summary-card .detail-means {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.45;
+}
+
+.flow .detail-summary-card h1.detail-rq {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  font-weight: 400;
+  line-height: 1.6;
+}
+
+.flow .detail-summary-card .detail-why {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  font-weight: 400;
+}
+
+/* H2: the Before and After cards show the inputs as muted lines and the watched value as .res. */
+.compare-line:not(.compare-watched) {
+  color: var(--ink-2);
+}
+
+.compare-watched dd {
+  font-family: var(--f-mono);
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.compare-side:last-child .compare-watched dd {
+  color: var(--broken);
+}
+
+/* H3: the Breaking_Input rows: a ref chip with its role under it at the left, the value at the right. */
+.detail-breaking-input ul.inputs .breaking-input-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-family: var(--f-sans);
+}
+
+.breaking-input-line .bi-cell {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+}
+
+.breaking-input-line .role {
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  font-weight: 400;
+}
+
+.breaking-input-line .bi-value {
+  margin-left: auto;
+  font-family: var(--f-mono);
+  text-align: right;
+}
+
+/* A1: the footer as the Mock's .appfoot. */
+.footer-credit.appfoot {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.appfoot .appfoot-row {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+}
+
+.appfoot .credit {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.appfoot a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 4px;
+  color: var(--cold-ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.appfoot a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.appfoot .links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+
+.appfoot .logo-slot {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 1.5px dashed var(--drop-line);
+  border-radius: 6px;
+}
+
+.appfoot .runs-pill {
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  box-shadow: var(--sh-1);
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  font-weight: 600;
+}
+
+.appfoot .appfoot-fine {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 0.6875rem;
+  line-height: 1.5;
+}
+
+/* A3: the file line is the Mock's .wbline: a green dot, the name in mono, the detail, and an unlined
+   "Change". Step 2 keeps the name in sans (a first use of mono there fetches a font file). */
+.flow .file-line {
+  color: var(--ink);
+  font-family: var(--f-mono);
+  font-weight: 500;
+}
+
+.flow .file-line.file-line-plain {
+  font-family: var(--f-sans);
+}
+
+.flow .file-line::before {
+  background: var(--holds);
+}
+
+.flow .file-row .file-change {
+  color: var(--cold-ink);
+  font-size: var(--fs-13);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.flow .file-row .file-change:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* I2: the "What next" card. */
+.what-next {
+  display: grid;
+  gap: 12px;
+}
+
+.what-next h2,
+.what-next .what-next-line {
+  margin: 0;
+}
+
+.what-next .what-next-line {
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+
+.what-next .foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+/* J10: the toast is the Mock's dark pill at the bottom centre. */
+.toast .toast-text {
+  padding: 9px 16px;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  box-shadow: var(--cta-shadow);
+  color: var(--surface);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.toast .toast-dismiss {
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  color: var(--surface);
+  font-size: var(--fs-12);
+  font-weight: 700;
+}
+
+/* J6: a slot takes "Sheet!A1" as text, so the per-slot sheet select is hidden under 560px. */
+@media (max-width: 559px) {
+  .flow .cell-slot select {
+    display: none;
   }
 }

@@ -27,7 +27,7 @@ export function CellSlot({
   onSheetChange,
 }: CellSlotProps): React.JSX.Element {
   return (
-    <span className="cell-slot">
+    <span className={`cell-slot slotw${invalid ? ' bad' : ''}`}>
       {sheets.length > 1 ? (
         <select aria-label={`${role} sheet`} value={sheet} onChange={(e) => onSheetChange(e.target.value)}>
           {sheets.map((name) => (

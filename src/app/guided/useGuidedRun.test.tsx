@@ -35,10 +35,15 @@ function press(): void {
 }
 
 describe('useGuidedRun', () => {
-  it('asks only for the Hero_Sample and moves the view to step 3 when run starts (criteria 5.1, 5.9, 2.5)', () => {
+  // Edited for J1 (spec cold-read-design, Requirement 33): the sample run now shows Step 2 with the
+  // filled rule first, so a press says only `openStarted`; Step 3 follows when the Check starts.
+  it('asks only for the Hero_Sample, and moves the view to step 3 when the Check starts (criteria 5.1, 5.9, 2.5; J1)', async () => {
     const { source, snap } = setup();
     press();
     expect(source.requests).toEqual([HERO_SAMPLE_ID]);
+    expect(now(snap).navEvents).toEqual([{ type: 'openStarted', kind: 'guided' }]);
+    act(() => source.load(heroModel()));
+    await waitFor(() => expect(now(snap).starts).toHaveLength(1));
     expect(now(snap).navEvents).toEqual([
       { type: 'openStarted', kind: 'guided' },
       { type: 'stepChosen', step: 3 },
@@ -61,7 +66,8 @@ describe('useGuidedRun', () => {
     const model = heroModel();
     act(() => source.load(model));
     await waitFor(() => expect(now(snap).starts).toHaveLength(1));
-    expect(now(snap).starts[0]).toEqual({ workbookKeyWasModel: true, ruleCount: 1 });
+    // Edited for J1: the start now asks for the whole scenario budget.
+    expect(now(snap).starts[0]).toEqual({ workbookKeyWasModel: true, ruleCount: 1, options: { exhaustBudget: true } });
     // The Check ends on its own; the Overview move on its end is the App's nav effect (a later task).
     await waitFor(() => expect(now(snap).rules.rules.check).toBeNull());
     expect(now(snap).rules.rules.rules[0]?.result).not.toBeNull();

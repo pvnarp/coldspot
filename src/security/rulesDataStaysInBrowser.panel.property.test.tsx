@@ -250,13 +250,26 @@ function itemsOf(region: HTMLElement): PanelItem[] {
   });
 }
 
-// Task 13.10: the items of the Overview's rule list, in the shape of `itemsOf`.
+// Task 13.10, as drawn by Requirement 32 (item 6): the items of the Overview's cover rows, in the shape of
+// `itemsOf`. A cover row has no rule sentence: its cells line names cells on the sheet the map shows, and
+// the map's label names that sheet, so the label and the cells line stand for the sentence. The status
+// is read from the row title ("Rule 1 held" is "Holds", "Rule 2 needs a fix" is "Not run").
+const COVER_STATUS: readonly [RegExp, string][] = [
+  [/ broke$/, 'Broken'],
+  [/ held$/, 'Holds'],
+  [/ could not be tested$/, "Can't test"],
+  [/ needs a fix$/, 'Not run'],
+];
 function overviewItemsOf(list: HTMLElement): PanelItem[] {
-  return [...list.querySelectorAll(':scope > li')].map((item) => ({
-    sentence: item.querySelector('.overview-rule-sentence')?.textContent ?? null,
-    status: (item.querySelector('.verdict-text')?.textContent ?? '').split(',')[0] ?? null,
-    text: item.textContent ?? '',
-  }));
+  const label = list.closest('.screen-card')?.querySelector('.map')?.getAttribute('aria-label') ?? '';
+  return [...list.querySelectorAll(':scope > li')].map((item) => {
+    const title = item.querySelector('.rt')?.textContent ?? '';
+    return {
+      sentence: `${label}. ${item.querySelector('.rc')?.textContent ?? ''}`,
+      status: COVER_STATUS.find(([pattern]) => pattern.test(title))?.[1] ?? null,
+      text: item.textContent ?? '',
+    };
+  });
 }
 
 async function runPanelCase(input: PanelCase): Promise<PanelObserved> {
@@ -296,7 +309,7 @@ async function runPanelCase(input: PanelCase): Promise<PanelObserved> {
     // replaces the bridge's Rules region. The status is the chip's first word ("Holds, 2,000 scenarios
     // tried" is read as "Holds"), so the oracle below is unchanged. A vanished list still fails the case.
     const region = screen.queryByRole('region', { name: 'Rules' });
-    const list = document.querySelector<HTMLElement>('.overview-rules');
+    const list = document.querySelector<HTMLElement>('.cover');
     // Item 7 of the PR #94 fix round 1: the text read on the clean path is the whole Overview root
     // (counts, map, broken list and Rules list), so sheet names and labels outside the list are in it.
     const root = document.querySelector<HTMLElement>('.screen-overview');
@@ -462,9 +475,10 @@ describe(TITLE, () => {
     // Not vacuous: the marker sheet reaches the page through the rule and the Fix_Screen, and the valid rule ran.
     expect(observed.panelText).toContain(sheetOf(input.tag));
     expect(observed.fixText).toContain(`${sheetOf(input.tag)}_missing`);
-    expect(observed.panelText).toContain('Holds');
-    // The scanned text is the whole Overview root, not only the rules list: the counts line is outside it.
-    expect(observed.panelText).toMatch(/formula cells? can be tested/);
+    expect(observed.panelText).toContain('Rule 1 held'); // J3: the honesty line with "Holds" is gone
+    // The scanned text is the whole Overview root, not only the cover rows: the coverage line is outside them.
+    // Requirement 32, item 1: the coverage line replaced the "can be tested" count lines.
+    expect(observed.panelText).toMatch(/Rules watch \d+ of the \d+ formula cells? on /);
     expectRuleItems(input, observed, false);
     expectNoLeak(input, observed);
   });

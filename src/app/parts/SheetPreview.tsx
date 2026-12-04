@@ -16,7 +16,7 @@ export function SheetPreview({ detail }: { detail: DetailView }): React.JSX.Elem
   return (
     <div className="sheet-preview-block">
       <h3 className="preview-heading">{PREVIEW_HEADING}</h3>
-      <div className="sheet-preview-frame">
+      <div className="sheet-preview-frame" tabIndex={0} role="group" aria-label="Where it breaks, scrolls sideways">
         <table className="sheet-preview" aria-label="Where it breaks: the breaking input cells and the broken cell">
           <thead>
             <tr>

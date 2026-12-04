@@ -54,6 +54,8 @@ export interface DetailView {
   offBy: string | null;
   compare: { before: CompareSide; after: CompareSide };
   inputs: string[];
+  /** The Breaking_Input as rows: the cell, a role label where the rule names one, and the value. */
+  inputRows: { cell: string; role: string | null; value: string }[];
   narrowingNote: string | null;
   notAProof: string;
   tried: TriedView;
@@ -66,6 +68,18 @@ export const OTHER_NOT_TRIED = 'Other inputs were not tried.';
 
 function sameCell(a: ResolvedCell, b: ResolvedCell): boolean {
   return a.sheet === b.sheet && a.address === b.address;
+}
+
+/** The role an Offsetting_Pair rule names for a cell: Base, Refund or Rebooking. Null for any other rule or cell. */
+function roleOf(rule: Rule, cell: ResolvedCell): string | null {
+  const spec = rule.spec;
+  if (spec.kind !== 'unchanged' || spec.pattern !== 'offsettingPair') return null;
+  const is = (c: { sheet: string; address: string }): boolean =>
+    c.sheet.toLowerCase() === cell.sheet.toLowerCase() && c.address === cell.address;
+  if (is(spec.base.cell)) return 'Base';
+  if (is(spec.refund)) return 'Refund';
+  if (is(spec.rebooking)) return 'Rebooking';
+  return null;
 }
 
 /** The number a ConstantValue holds, as the Slot it was written as; an error value is its code text. */
@@ -207,6 +221,11 @@ export function detailView(
       after: { title: 'after', rows: afterRows, watched: { label: cellLabel(detail.cell), value: actual } },
     },
     inputs: view.inputs,
+    inputRows: detail.inputs.map((input) => ({
+      cell: cellLabel(input.cell),
+      role: isOffsetting ? roleOf(rule, input.cell) : null,
+      value: written(input.cell, input.value),
+    })),
     narrowingNote: view.narrowingNote,
     notAProof: view.notAProof,
     tried: {

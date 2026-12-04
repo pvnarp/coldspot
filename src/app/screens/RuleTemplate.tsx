@@ -1,19 +1,23 @@
-// One Rule_Template card (spec 3, design "Step 2", Requirement 6, criteria 4 to 8 and 14). The slot
-// text lives in this component's own state, so it is kept while the card is hidden (`data-shown`
-// "false") and the card stays mounted. Slots render in sentence order, so the focus order follows
-// the sentence. The live sentence is spec 2's `ruleSentence` for a draft that binds.
+// One Rule_Template card (spec 3, design "Step 2", Requirement 6, criteria 4 to 8 and 14; spec
+// cold-read-design, Requirement 33, D2 to D4). The slot text lives in this component's own state, so
+// it is kept while the card is hidden (`data-shown` "false") and the card stays mounted. Slots render
+// in sentence order as inline chips (`.slotw`), so the focus order follows the sentence. The live
+// sentence is spec 2's `ruleSentence` for a draft that binds. The Probe_Ranges sit in the "How far
+// to test" disclosure, which opens by itself when a range is at fault. The foot row holds "Add rule"
+// on the left and the caller's `footer` (the heat button) on the right.
 // Props beyond the design's `{ template, sheets, initial, onSubmit }`: `index` (to bind the draft),
 // `shown`, and `initialSlots` (slot text to start from, for Change and a return from the Fix_Screen).
-// Task 10.3: `fix` is the Fix_Screen's form mode (aria-invalid and hint links on the card).
+// Task 10.3: `fix` is the Fix_Screen's form mode (aria-invalid and hints on the card).
 
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { validateBinding } from '../../rules/binding/validate';
 import type { CellIndex } from '../../rules/cellIndex';
 import { noNumberFormats } from '../../rules/number/source';
 import { ruleSentence } from '../../rules/sentence/ruleSentence';
 import type { RuleSpec } from '../../rules/types';
 import { buildSpec, slotsOf } from '../guided/templates';
-import type { TemplateDef } from '../guided/templates';
+import type { ProbeDef, TemplateDef } from '../guided/templates';
 import { CellSlot } from '../parts/CellSlot';
 import { RangeFields } from '../parts/RangeFields';
 import type { RangeField } from '../parts/RangeFields';
@@ -32,6 +36,12 @@ export interface FixMode {
    */
   fields?: Readonly<Record<string, readonly RangeField[]>>;
   onEdit(slots: Record<string, string>): void;
+  /** The `.hint.warn` lines under the sentence (spec cold-read-design, E1). */
+  hints?: ReactNode;
+  /** For a `{id}.range` slot, the `.err` line under its fields. Its id is the one in `describedBy`. */
+  rangeErrors?: Readonly<Record<string, ReactNode>>;
+  /** The left text of the foot row, for example "Fix the 2 marked parts to check this rule.". */
+  why?: ReactNode;
 }
 
 export interface RuleTemplateProps {
@@ -44,10 +54,37 @@ export interface RuleTemplateProps {
   fix?: FixMode;
   /** Called with the built spec and the slot text as typed (sheets filled in). */
   onSubmit(spec: RuleSpec, slots: Record<string, string>): void;
+  /** The heat button on the right of the foot row. */
+  footer?: ReactNode;
+  /** The text of the left button of the foot row. Default "Add rule" (round 4, 24.0d). */
+  addLabel?: string;
 }
 
-export function RuleTemplate({ template, sheets, index, shown, initialSlots, fix, onSubmit }: RuleTemplateProps): React.JSX.Element {
+function rangeLabel(probe: ProbeDef, cellText: string): string {
+  if (probe.id === 'base') return 'Base amounts';
+  if (probe.cellSlot === null) return 'Refund amounts';
+  return cellText === '' ? 'Values to try' : `Values for ${cellText}`;
+}
+
+export function RuleTemplate({
+  template,
+  sheets,
+  index,
+  shown,
+  initialSlots,
+  fix,
+  onSubmit,
+  footer,
+  addLabel = 'Add rule',
+}: RuleTemplateProps): React.JSX.Element {
   const [typed, setTyped] = useState<Record<string, string>>(initialSlots ?? {});
+  // The app has no default range (spec 2 criterion 1.8). Round 4 (24.0d): "How far to test" starts
+  // closed, with a short note beside the summary while a range is empty, and opens by itself when a
+  // range is at fault or "Add rule" is pressed with a range empty.
+  const [advOpen, setAdvOpen] = useState(false);
+  const rangesEmpty = template.probes.some((p) =>
+    ['min', 'max', 'step'].some((k) => (typed[`${p.id}.${k}`] ?? '').trim() === ''),
+  );
   const slots = slotsOf(template);
   const sheetIn = (from: Record<string, string>, id: string): string => from[`${id}.sheet`] ?? sheets[0] ?? '';
   const sheetOf = (id: string): string => sheetIn(typed, id);
@@ -78,26 +115,30 @@ export function RuleTemplate({ template, sheets, index, shown, initialSlots, fix
     const result = validateBinding(buildSpec(template.id, full()), index);
     if (result.ok) sentence = ruleSentence(result.binding, noNumberFormats);
   }
+  const rangeAtFault = template.probes.some((p) => fault(`${p.id}.range`).invalid);
 
   return (
     <section className="template-card sentence-card" role="group" aria-label={template.label} data-shown={shown ? 'true' : 'false'}>
-      <h3>{template.label}</h3>
-      <p className="template-sentence-parts">
+      <h3 className="template-heading">{template.label}</h3>
+      <span className="cap">{fix === undefined ? '2. Point it at cells' : 'Point it at cells'}</span>
+      <p className="template-sentence-parts sentence">
         {template.parts.map((part, i) =>
           'text' in part ? (
             <span key={i}>{part.text}</span>
           ) : (
             <span key={i}>
               {part.slot.kind === 'number' ? (
-                <input
-                  type="text"
-                  aria-label={part.slot.role}
-                  placeholder={part.slot.placeholder}
-                  value={typed[part.slot.id] ?? ''}
-                  {...(fault(part.slot.id).invalid ? { 'aria-invalid': true } : {})}
-                  {...(fault(part.slot.id).hintId === undefined ? {} : { 'aria-describedby': fault(part.slot.id).hintId })}
-                  onChange={(e) => set(part.slot.id, e.target.value)}
-                />
+                <span className={`slotw num${fault(part.slot.id).invalid ? ' bad' : ''}`}>
+                  <input
+                    type="text"
+                    aria-label={part.slot.role}
+                    placeholder={part.slot.placeholder}
+                    value={typed[part.slot.id] ?? ''}
+                    {...(fault(part.slot.id).invalid ? { 'aria-invalid': true } : {})}
+                    {...(fault(part.slot.id).hintId === undefined ? {} : { 'aria-describedby': fault(part.slot.id).hintId })}
+                    onChange={(e) => set(part.slot.id, e.target.value)}
+                  />
+                </span>
               ) : (
                 <CellSlot
                   {...fault(part.slot.id)}
@@ -114,35 +155,77 @@ export function RuleTemplate({ template, sheets, index, shown, initialSlots, fix
           ),
         )}
       </p>
-      {template.probes.map((probe) => {
-        const cellText = probe.cellSlot === null ? '' : (typed[probe.cellSlot] ?? '').trim();
-        const lead =
-          probe.cellSlot === null ? 'Try refund amounts' : `Try values for ${cellText === '' ? 'the cell' : cellText}`;
-        return (
-          <RangeFields
-            key={probe.id}
-            lead={lead}
-            from={typed[`${probe.id}.min`] ?? ''}
-            to={typed[`${probe.id}.max`] ?? ''}
-            step={typed[`${probe.id}.step`] ?? ''}
-            {...(fault(`${probe.id}.range`).invalid
-              ? { invalid: [...(fix?.fields?.[`${probe.id}.range`] ?? (['from', 'to', 'step'] as RangeField[]))] }
-              : {})}
-            {...(fault(`${probe.id}.range`).hintId === undefined ? {} : { hintId: fault(`${probe.id}.range`).hintId })}
-            onChange={(patch) => {
-              if (patch.from !== undefined) set(`${probe.id}.min`, patch.from);
-              if (patch.to !== undefined) set(`${probe.id}.max`, patch.to);
-              if (patch.step !== undefined) set(`${probe.id}.step`, patch.step);
-            }}
-          />
-        );
-      })}
+      {fix === undefined || fix.hints === undefined ? null : fix.hints}
+      {template.probes.length === 0 ? null : (
+        <details
+          className="adv"
+          open={advOpen || rangeAtFault}
+          onToggle={(e) => setAdvOpen(e.currentTarget.open)}
+        >
+          <summary>
+            How far to test
+            {rangesEmpty ? <span className="adv-note">needs ranges</span> : null}
+          </summary>
+          <div className="stack-lg">
+            <p className="def">
+              Coldspot tries values from the smallest to the largest, one step apart. Each range needs all three.
+            </p>
+            {template.probes.map((probe) => {
+              const cellText = probe.cellSlot === null ? '' : (typed[probe.cellSlot] ?? '').trim();
+              const lead =
+                probe.cellSlot === null ? 'Try refund amounts' : `Try values for ${cellText === '' ? 'the cell' : cellText}`;
+              const rangeKey = `${probe.id}.range`;
+              const error = fix?.rangeErrors?.[rangeKey];
+              return (
+                <RangeFields
+                  key={probe.id}
+                  lead={lead}
+                  label={rangeLabel(probe, cellText)}
+                  from={typed[`${probe.id}.min`] ?? ''}
+                  to={typed[`${probe.id}.max`] ?? ''}
+                  step={typed[`${probe.id}.step`] ?? ''}
+                  {...(fault(rangeKey).invalid
+                    ? { invalid: [...(fix?.fields?.[rangeKey] ?? (['from', 'to', 'step'] as RangeField[]))] }
+                    : {})}
+                  {...(fault(rangeKey).hintId === undefined ? {} : { hintId: fault(rangeKey).hintId })}
+                  {...(error === undefined ? {} : { error })}
+                  onChange={(patch) => {
+                    if (patch.from !== undefined) set(`${probe.id}.min`, patch.from);
+                    if (patch.to !== undefined) set(`${probe.id}.max`, patch.to);
+                    if (patch.step !== undefined) set(`${probe.id}.step`, patch.step);
+                  }}
+                />
+              );
+            })}
+          </div>
+        </details>
+      )}
       {sentence === null ? null : <p className="template-sentence">{sentence}</p>}
-      {fix === undefined ? (
-        <button type="button" className="add-rule" onClick={() => onSubmit(buildSpec(template.id, full()), full())}>
-          Add rule
-        </button>
-      ) : null}
+      <div className="foot">
+        {fix === undefined ? (
+          <button
+            type="button"
+            className="add-rule btn text"
+            onClick={() => {
+              // Round 4, 24.0d: with a range still empty, "How far to test" opens so nothing required stays hidden.
+              if (rangesEmpty) setAdvOpen(true);
+              onSubmit(buildSpec(template.id, full()), full());
+            }}
+          >
+            {addLabel === 'Add rule' ? (
+              'Add rule'
+            ) : (
+              <>
+                <span aria-hidden="true">{addLabel}</span>
+                <span className="vh">Add rule</span>
+              </>
+            )}
+          </button>
+        ) : (
+          <span className="why">{fix.why}</span>
+        )}
+        {footer === undefined ? null : <span className="btns">{footer}</span>}
+      </div>
     </section>
   );
 }

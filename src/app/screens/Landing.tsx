@@ -2,6 +2,7 @@
 // File_Problem (task 7.1) shows above the Drop_Zone when `problem` is given.
 
 import { useRef } from 'react';
+import type { ReactNode } from 'react';
 import { DropZone } from '../DropZone';
 import type { BusyText } from '../DropZone';
 import { SampleList } from '../SampleList';
@@ -42,6 +43,8 @@ export interface LandingProps {
   config: SiteConfig;
   onOpenFiles(files: File[]): void;
   onOpenSample(id: SampleId): void;
+  /** What the kept workbook shows with a File_Problem (its name, notices and Findings), inside the card (C2). */
+  problemDetail?: ReactNode;
 }
 
 export function busyTextFor(busy: 'file' | 'sample' | null): BusyText | null {
@@ -50,11 +53,14 @@ export function busyTextFor(busy: 'file' | 'sample' | null): BusyText | null {
   return null;
 }
 
-export function Landing({ problem, busy, config, onOpenFiles, onOpenSample }: LandingProps): React.JSX.Element {
+export function Landing({ problem, busy, config, onOpenFiles, onOpenSample, problemDetail }: LandingProps): React.JSX.Element {
   const links = judgeLinks(config);
   const picker = useRef<HTMLInputElement>(null);
+  // Round 4, 24.5: the compact layout (hero, second drop zone and samples link hidden) is for a problem
+  // with a file. A failed sample fetch keeps the whole Landing, because the retry is "choose the sample again".
+  const fileProblem = problem !== null && !/choose the sample again/i.test(problem.fix);
   return (
-    <div className="screen-landing">
+    <div className="screen-landing" {...(fileProblem ? { 'data-problem': 'true' } : {})}>
       <h1 className="landing-headline">{LANDING_TEXT.headline}</h1>
       <p className="landing-audience">{LANDING_TEXT.audience}</p>
       <TintedCard tint="neutral" heading={LANDING_TEXT.cardHeading} extraClass="loop">
@@ -69,7 +75,10 @@ export function Landing({ problem, busy, config, onOpenFiles, onOpenSample }: La
       <TintedCard tint="neutral" heading={OPEN_HEADING} extraClass="open-card">
         {problem === null ? null : (
           <>
-            <FileProblem problem={problem} onChoose={() => picker.current?.click()} />
+            {problemDetail}
+            <div className="problem-wrap">
+              <FileProblem problem={problem} onChoose={() => picker.current?.click()} />
+            </div>
             <input
               ref={picker}
               type="file"

@@ -127,8 +127,8 @@ describe('the Say_Screen in the App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check rules' }));
     await waitFor(() => expect(r.runs()).toBeGreaterThan(0));
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Say what should hold' })).toBeNull());
-    // Task 13.10 (Requirements 10.4, 10.5): the Overview shows "Holds, N scenarios tried" for the rule.
-    await screen.findByText(/^Holds, [\d,]+ scenarios? tried$/);
+    // Requirement 32, item 6: the Overview shows "Rule 1 held" for the rule (was "Holds, N scenarios tried").
+    await screen.findByText('Rule 1 held');
   });
 
   it('Remove takes the rule off the list', async () => {
@@ -148,7 +148,8 @@ describe('the Say_Screen in the App', () => {
     await screen.findByRole('heading', { name: 'Say what should hold' });
     fillDirection('A1');
     fireEvent.click(direction().getByRole('button', { name: 'Add rule' }));
-    fireEvent.click(screen.getByRole('button', { name: /^Change/ }));
+    // Edited for 24.0d (the file line now has a "Change" button on Step 2): the rule's Change is read in the rule list.
+    fireEvent.click(within(document.querySelector('.say-rules') as HTMLElement).getByRole('button', { name: /^Change/ }));
     expect((direction().getByLabelText('Input cell') as HTMLInputElement).value).toBe('A1');
     // Changed in task 10.3 (Requirement 6, criterion 10; rule of task 6.4). Old edit: the watched cell was
     // set to A1, the same cell as the input, which fails the binding check; the interim path kept it

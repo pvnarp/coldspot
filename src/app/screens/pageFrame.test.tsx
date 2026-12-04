@@ -111,18 +111,22 @@ describe('MarkIcon', () => {
 });
 
 describe('FooterCredit', () => {
+  // A1 (Requirement 34, criterion 19): the second, smaller line holds the app's sentence; the links are new.
   const TEXT =
-    'Coldspot is open source under GPLv3. Built by Pavan Aripakula for Kiroween 2026 with Kiro. Sample sheets are invented test material.';
+    'Coldspot is open source under GPLv3. Built by Pavan Aripakula for Kiroween 2026. Sample sheets are invented test material.';
 
-  it('holds the fixed text exactly', () => {
+  it('holds the fixed sentence as its second line, after "Built with Kiro" and the source link', () => {
     expect(FOOTER_CREDIT_TEXT).toBe(TEXT);
     const { container } = render(<FooterCredit />);
-    expect(container.textContent).toBe(TEXT);
+    expect(container.querySelector('.appfoot-fine')?.textContent).toBe(TEXT);
+    expect(container.textContent).toBe(`Built with KiroSource on GitHubRuns in your browser${TEXT}`);
   });
 
-  it('holds no link, image, script or style attribute', () => {
+  it('holds exactly the two named links, and no image, script or style attribute', () => {
     const { container } = render(<FooterCredit />);
-    expect(container.querySelectorAll('a, img, script, svg, [href], [src]')).toHaveLength(0);
+    const hrefs = Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href'));
+    expect(hrefs).toEqual(['https://kiro.dev', 'https://github.com/pvnarp/coldspot']);
+    expect(container.querySelectorAll('img, script, svg, [src]')).toHaveLength(0);
     noStyle(container);
   });
 });

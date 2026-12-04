@@ -74,14 +74,15 @@ describe('Property 21: A Guided_Run gives the Check you would start by hand', ()
           hand.source.openSample(HERO_SAMPLE_ID);
           hand.source.load(heroModel('a.xlsx'));
         });
-        act(() => state(hand.snap).rules.start());
+        // The hand Check asks for the whole budget, as the Guided_Run does (J1), so both are the same Check.
+        act(() => state(hand.snap).rules.startWith({ exhaustBudget: true }));
         await waitFor(() => {
           expect(state(hand.snap).rules.rules.check).toBeNull();
           expect(resultsOf(hand.snap).every((r) => r !== null)).toBe(true);
         });
         expect(state(hand.snap).starts).toHaveLength(0);
         expect(resultsOf(hand.snap)).toEqual(guidedResults);
-        expect(hand.port.log.length).toBe(guidedRuns);
+        expect(guidedRuns).toBe(hand.port.log.length);
         expect(state(guided.snap).starts).toHaveLength(1);
         cleanup();
       }),

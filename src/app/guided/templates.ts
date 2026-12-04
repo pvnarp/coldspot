@@ -8,6 +8,7 @@
 // binding check of spec 2 judges it, never this file.
 
 import type { InputListEntry, ProbeRangeInput, RuleSpec } from '../../rules/types';
+import { splitSheetText } from './slotSheet';
 
 export type TemplateId = 'offsetting_pair' | 'direction' | 'bounds' | 'totals' | 'resort';
 
@@ -152,14 +153,15 @@ export function slotsOf(template: TemplateDef): SlotDef[] {
 type Slots = Readonly<Record<string, string>>;
 
 const at = (slots: Slots, key: string): string => slots[key] ?? '';
-const cellOf = (slots: Slots, id: string): { sheet: string; address: string } => ({
-  sheet: at(slots, `${id}.sheet`),
-  address: at(slots, id),
-});
-const rangeOf = (slots: Slots, id: string): { sheet: string; range: string } => ({
-  sheet: at(slots, `${id}.sheet`),
-  range: at(slots, id),
-});
+// A slot's text may name its sheet ("Tracker!B20"); a bare address uses the slot's chosen sheet.
+const cellOf = (slots: Slots, id: string): { sheet: string; address: string } => {
+  const split = splitSheetText(at(slots, id));
+  return { sheet: split.sheet ?? at(slots, `${id}.sheet`), address: split.rest };
+};
+const rangeOf = (slots: Slots, id: string): { sheet: string; range: string } => {
+  const split = splitSheetText(at(slots, id));
+  return { sheet: split.sheet ?? at(slots, `${id}.sheet`), range: split.rest };
+};
 
 // A blank or unreadable number becomes NaN, which `validateBinding` rejects as not finite.
 function numberOf(value: string): number {

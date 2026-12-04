@@ -287,12 +287,14 @@ describe('The Run_Sample_Button and the Guided_Run in the App (task 7.3, Require
     await waitFor(() => expect((screen.getByRole('button', { name: 'Run the sample' }) as HTMLButtonElement).disabled).toBe(true));
     expect(screen.getByText('Opening the sample')).toBeTruthy();
     r.release();
-    // Task 13.10 (Requirement 10.1): after a load the Check shows the Checking_Screen and then the
-    // Overview, so the bridge's "Workbook summary" region is gone. The load has ended when the title
-    // is no longer the Landing's, and the Check has ended when the Overview shows.
-    await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Checking|Overview|All clear)$/));
+    // Edited for J1 (spec cold-read-design, Requirement 33): the sample run first shows Step 2 with the
+    // filled rule and the `.filled` line for about 2.2 s, then the Checking_Screen for at least about
+    // 2.4 s, then the Overview. The waits are longer for that reason; what they wait for is unchanged.
+    await waitFor(() => expect(document.title).toBe('Coldspot: Say what should hold'));
+    expect(document.querySelector('.filled')?.textContent).toBe('Coldspot filled this rule for the sample. Checking it next.');
+    await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Checking|Overview|All clear)$/), { timeout: 4000 });
     await waitFor(() => expect(r.runRequests()).toBeGreaterThan(0));
-    await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/));
+    await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/), { timeout: 5000 });
     await waitFor(() => expect(screen.queryByText('Not checked yet')).toBeNull());
     expect(r.sources).toEqual([{ kind: 'sample', id: HERO_SAMPLE_ID }]);
   });
@@ -321,15 +323,21 @@ describe('The Run_Sample_Button and the Guided_Run in the App (task 7.3, Require
     // was whole-text equality of the Rules region across the rejection. It is restored on the same
     // Step: the Overview's rules list is captured at Step 3 before the drop and, after the rejection,
     // Step 3 is chosen again and the list must be identical, character for character.
-    await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/));
+    // Edited for J1: the sample run reaches the Overview after Step 2 and Checking, about 4.6 s, so this
+    // wait is longer. What it waits for is unchanged.
+    await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/), { timeout: 9000 });
     await waitFor(() => expect(screen.queryByText('Not checked yet')).toBeNull());
     // Fix round 1 (PR #98): the exact-text query above misses a chip whose node holds more text, so under
     // a loaded full-suite run the list could be captured while one rule was still unchecked. Wait on the
     // list text as well; every assertion below is unchanged.
-    await waitFor(() => expect(document.querySelector('.overview-rules')?.textContent ?? '').not.toContain('Not checked yet'));
-    const chips = [...document.querySelectorAll('.overview-rule .verdict-text')].map((e) => (e.textContent ?? '').split(',')[0]);
+    await waitFor(() => {
+      const text = document.querySelector('.cover')?.textContent ?? '';
+      expect(text).not.toBe('');
+      expect(text).not.toContain('is not checked yet');
+    });
+    const chips = [...document.querySelectorAll('.cover .rt')].map((e) => (e.textContent ?? '').split(',')[0]);
     expect(chips.length).toBeGreaterThan(0);
-    const before = document.querySelector('.overview-rules')?.textContent ?? '';
+    const before = document.querySelector('.cover')?.textContent ?? '';
     expect(before).not.toBe('');
     // The App says `checkEnded` from a passive effect that runs after the commit that shows the
     // results. The Overview and its results can be in the DOM before that effect has run, and an
@@ -349,7 +357,7 @@ describe('The Run_Sample_Button and the Guided_Run in the App (task 7.3, Require
     // workbook, Rules and results are read from the Overview below, which must be identical.
     fireEvent.click(screen.getByRole('button', { name: /3 See what breaks/ }));
     await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/));
-    expect(document.querySelector('.overview-rules')?.textContent).toBe(before);
+    expect(document.querySelector('.cover')?.textContent).toBe(before);
     expect(screen.queryByText('Not checked yet')).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { dropZoneInput, formulaWorkbook, horizontalOverflow, LONG_MS, overviewHeading, runSampleButton, walkScreens, wideWorkbook } from './helpers';
+import { dropZoneInput, formulaWorkbook, horizontalOverflow, kindTile, LONG_MS, overviewHeading, runSampleButton, walkScreens, wideWorkbook } from './helpers';
 
 // Screen size tests (spec 3, task 24.2; requirements 15.1 to 15.10, 13.6 and 20.4).
 //
@@ -16,15 +16,15 @@ import { dropZoneInput, formulaWorkbook, horizontalOverflow, LONG_MS, overviewHe
 //    that card and hides the first; "More kinds of rule" adds two radio choices; the Tab key visits
 //    the picker and the shown card's slots only and no control of a hidden card. At 1280 the three
 //    first cards show and the picker is hidden.
-//  - The Workbook_Map frame (`.map-frame`) is focusable (tabindex 0) and named ("Map of {sheet}") on
+//  - The map frame (`.map-wrap`) is focusable (tabindex 0) and holds the group named ("Map of {sheet}") on
 //    the Hero_Sample's Overview at 360. The Hero_Sample's map is 196 units wide and fits, so a second
 //    test builds an invented workbook 40 columns wide, checks it and shows that its frame scrolls
 //    inside itself while the page does not.
 //
 // Limits: Chromium only; the sizes are bounding boxes and computed styles, not a look at pixels. The
 // 44 by 44 check covers visible native buttons, elements with role button, links, the Step_Track's
-// buttons and, for a Broken map tile, its 44 by 44 hit region (the tile's own group is the 20 by 18
-// ghost; the hit region is the tap area, see tapTargetsTooSmall). Links appear only when the owner fills in a Site_Config address, which is not the
+// buttons and, for a Broken map cell, the 44 by 44 area of its `::after` (the cell itself is the 20 by 18
+// ghost; the pseudo-element is the tap area, see tapTargetsTooSmall). Links appear only when the owner fills in a Site_Config address, which is not the
 // case in this build, so no link was measured. Screens are reached by the walk above in one session
 // per size, so a Screen state that the walk does not reach is not measured. The Checking_Screen is
 // held on show by delaying the page's `run` messages to the Engine_Worker (helpers.holdRuns).
@@ -54,12 +54,18 @@ async function visibleBoxes(locator: Locator): Promise<{ text: string; width: nu
 }
 
 async function tapTargetsTooSmall(page: Page): Promise<string[]> {
-  // A Broken map tile's pointer target is its hit region (`.map-hit`, 44 by 44 units, layout.css), a
-  // separate aria-hidden layer. The tile's own group is only the 20 by 18 ghost, kept for the keyboard
-  // and the accessible name, so the tile is measured through its hit region (PR #99 review 2).
-  const targets = page.locator('button, [role="button"]:not(.map-broken-tile), .step-track button, a[href], .map-hit');
+  // A Broken map cell's pointer target is its `::after` area (`.map i.gh::after`, 44 by 44, coldScreens.css;
+  // Requirement 32, item 4). The cell itself is the 20 by 18 ghost, which a neighbour never covers because it
+  // paints above the row, so the ghost is measured through the used size of its pseudo-element.
+  const targets = page.locator('button, [role="button"]:not(.gh), .step-track button, a[href]');
   const boxes = await visibleBoxes(targets);
-  return boxes.filter((box) => box.width < 44 || box.height < 44).map((box) => `${box.text}: ${box.width.toFixed(1)} by ${box.height.toFixed(1)}`);
+  const ghosts = await page.locator('.map i.gh').evaluateAll((cells) =>
+    cells.map((cell) => {
+      const after = getComputedStyle(cell, '::after');
+      return { text: (cell.getAttribute('aria-label') ?? '').slice(0, 40), width: parseFloat(after.width), height: parseFloat(after.height) };
+    }),
+  );
+  return [...boxes, ...ghosts].filter((box) => box.width < 44 || box.height < 44).map((box) => `${box.text}: ${box.width.toFixed(1)} by ${box.height.toFixed(1)}`);
 }
 
 async function smallFields(page: Page): Promise<string[]> {
@@ -127,15 +133,15 @@ test('the Compare_Row is stacked at 360 and the map frame is named and reachable
   await runSampleButton(page).click();
   await expect(overviewHeading(page)).toBeVisible({ timeout: LONG_MS });
 
-  // The map frame: focusable, named, and scrolling inside itself when the sheet is wider.
-  const frames = page.locator('.map-frame');
+  // The map frame (`.map-wrap`, Requirement 32): focusable, holding the named group, and scrolling inside itself when the sheet is wider.
+  const frames = page.locator('.map-wrap');
   await expect(frames.first()).toBeVisible();
   await expect.poll(() => frames.count()).toBeGreaterThan(0);
   const frameCount = await frames.count();
   for (let i = 0; i < frameCount; i += 1) {
     const frame = frames.nth(i);
     await expect(frame).toHaveAttribute('tabindex', '0');
-    await expect(frame).toHaveAttribute('aria-label', /^Map of .+/);
+    await expect(frame.locator('.map')).toHaveAttribute('aria-label', /^Map of .+/);
   }
   await expect(page.getByRole('group', { name: /^Map of / }).first()).toBeVisible();
   await frames.first().focus();
@@ -143,7 +149,7 @@ test('the Compare_Row is stacked at 360 and the map frame is named and reachable
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 
   // The Compare_Row on the Finding_Detail.
-  await page.getByRole('button', { name: 'See why it breaks', exact: true }).click();
+  await page.locator('.cover li.broken button').click(); // J3
   await expect(page.getByRole('button', { name: 'Copy the breaking input', exact: true })).toBeVisible();
   const before = await page.locator('.compare-side').nth(0).boundingBox();
   const after = await page.locator('.compare-side').nth(1).boundingBox();
@@ -161,10 +167,13 @@ test('a wide sheet scrolls inside its own map frame', async ({ page }) => {
   await page.goto('/');
   await dropZoneInput(page).setInputFiles(wideWorkbook());
   await expect(page.getByRole('heading', { level: 1, name: 'Say what should hold', exact: true })).toBeVisible({ timeout: LONG_MS });
-  await page.getByRole('radio', { name: 'Never goes down' }).check();
+  // Edited for D1 and J6: the kind is a tile at every width.
+  await kindTile(page, 'Never goes down').click();
   const card = page.locator('section.template-card[aria-label="Never goes down"]');
   await card.getByLabel('Watched cell', { exact: true }).fill('A1');
   await card.getByLabel('Input cell', { exact: true }).fill('A2');
+  // Edited for 24.0d: "How far to test" starts closed, so it is opened first.
+  await card.locator('details.adv > summary').click();
   await card.getByLabel('Try values for A2 smallest').fill('0');
   await card.getByLabel('Try values for A2 largest').fill('10');
   await card.getByLabel('Try values for A2 step').fill('1');
@@ -172,9 +181,9 @@ test('a wide sheet scrolls inside its own map frame', async ({ page }) => {
   await page.getByRole('button', { name: 'Check rules', exact: true }).click();
   await expect(overviewHeading(page)).toBeVisible({ timeout: LONG_MS });
 
-  const frame = page.locator('.map-frame').first();
+  const frame = page.locator('.map-wrap').first();
   await expect(frame).toHaveAttribute('tabindex', '0');
-  await expect(frame).toHaveAttribute('aria-label', /^Map of .+/);
+  await expect(frame.locator('.map')).toHaveAttribute('aria-label', /^Map of .+/);
   const sizes = await frame.evaluate((element) => ({ scroll: element.scrollWidth, client: element.clientWidth }));
   expect(sizes.scroll, 'the map is wider than its frame').toBeGreaterThan(sizes.client);
   expect(await horizontalOverflow(page), 'the page itself does not scroll sideways').toBeLessThanOrEqual(0);
@@ -204,6 +213,12 @@ async function openSay(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { level: 1, name: 'Say what should hold', exact: true })).toBeVisible({ timeout: LONG_MS });
 }
 
+// Edited for D1 and J6 (spec cold-read-design, Requirement 33): the picker's native radios became the
+// Mock's kind tiles, at every width, and one card shows at 1280 too. These two tests press tiles where
+// they checked radios; what they check is otherwise unchanged, and the 1280 test now checks one card
+// and the tiles, where it checked three cards and no picker.
+const kindTiles = (page: Page): Locator => page.locator('.screen-say .tpls .tpl:not(.morebtn)');
+
 test('the Say_Screen shows one template card and the picker at 360', async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 360, height: 640 });
@@ -211,13 +226,15 @@ test('the Say_Screen shows one template card and the picker at 360', async ({ pa
 
   const picker = page.locator('.screen-say .template-picker');
   await expect(picker).toBeVisible();
-  const radios = picker.getByRole('radio');
+  await expect(picker.getByRole('radio')).toHaveCount(0);
+  const radios = kindTiles(page);
   await expect(radios).toHaveCount(3);
   const first = await shownCards(page);
   expect(first).toHaveLength(1);
 
-  // Choosing another radio shows that card and hides the first.
-  await picker.getByRole('radio', { name: 'Never goes down' }).check();
+  // Choosing another tile shows that card and hides the first.
+  await kindTile(page, 'Never goes down').click();
+  await expect(kindTile(page, 'Never goes down')).toHaveAttribute('aria-pressed', 'true');
   const second = await shownCards(page);
   expect(second).toEqual(['Never goes down']);
   expect(second[0]).not.toBe(first[0]);
@@ -229,8 +246,9 @@ test('the Say_Screen shows one template card and the picker at 360', async ({ pa
   expect(await shownCards(page)).toHaveLength(1);
 
   // The keyboard reaches the picker and the shown card's slots only. Start from the heading and press
-  // Tab through the page, noting where each focused control sits.
-  await picker.getByRole('radio', { name: 'Never goes down' }).check();
+  // Tab through the page, noting where each focused control sits. The "More kinds of rule" tile is in
+  // the picker, before the card, so the walk ends at the card's "Add rule".
+  await kindTile(page, 'Never goes down').click();
   await page.locator('.screen-say h1').evaluate((heading) => {
     heading.setAttribute('tabindex', '-1');
     (heading as HTMLElement).focus();
@@ -250,7 +268,7 @@ test('the Say_Screen shows one template card and the picker at 360', async ({ pa
     });
     if (where === null) break;
     seen.push(where);
-    if (where.label === 'More kinds of rule') break;
+    if (where.label === 'Add rule') break;
   }
   expect(seen.filter((entry) => entry.place === 'hidden-card'), 'focus entered a hidden card').toEqual([]);
   expect(seen.some((entry) => entry.place === 'picker')).toBe(true);
@@ -261,10 +279,11 @@ test('the Say_Screen shows one template card and the picker at 360', async ({ pa
   expect(seen.map((entry) => entry.label)).toContain('More kinds of rule');
 });
 
-test('the Say_Screen shows three template cards and no picker at 1280', async ({ page }) => {
+test('the Say_Screen shows one template card and the kind tiles at 1280', async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 800 });
   await openSay(page);
-  await expect(page.locator('.screen-say .template-picker')).toBeHidden();
-  expect(await shownCards(page)).toEqual(['Unchanged when a refund is offset', 'Never goes down', 'Stays between two numbers']);
+  await expect(page.locator('.screen-say .template-picker')).toBeVisible();
+  await expect(kindTiles(page)).toHaveCount(3);
+  expect(await shownCards(page)).toEqual(['Unchanged when a refund is offset']);
 });

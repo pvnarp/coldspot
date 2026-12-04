@@ -1,80 +1,93 @@
 // @vitest-environment jsdom
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { MapView, TileClass } from '../../rules/view/mapTiles';
+import type { CoverRule } from '../../rules/view/coverRules';
+import type { MapSheet } from '../../rules/view/mapTiles';
 import { MapKey } from '../parts/MapKey';
-import { TILE_ORDER } from '../parts/tileShapes';
 import { WorkbookMap } from './WorkbookMap';
 
-// PR #94 fix round 1, items 1 and 2 (task 13.11 and 13.9). Limit: jsdom and literal props. It checks
-// attributes and markup, not how a browser paints them.
+// PR #94 fix round 1, items 1 and 2, as drawn by Requirement 32 (item 4). The ghost is the grid cell
+// itself, so it is centred by the grid and carries no svg offset; the legend has a flat box for each
+// entry, told apart by fill and outline, not by a pattern. Limit: jsdom and literal props. It checks
+// markup, not how a browser paints it; e2e-guided/overviewCard.spec.ts measures the glow centre.
 
 afterEach(cleanup);
 
-function brokenAt(row: number, col: number, id: number): MapView['sheets'][number]['tiles'][number] {
-  return { cls: 'broken', row, col, label: `S!${id}`, ruleId: id };
-}
-
-const MAP: MapView = {
-  sheets: [
-    {
-      name: 'S',
-      hidden: false,
-      summary: 's',
-      mode: 'cells',
-      cols: 5,
-      rows: 4,
-      blockRows: 1,
-      blockCols: 1,
-      tiles: [brokenAt(0, 0, 1), brokenAt(1, 2, 2), brokenAt(3, 4, 3), brokenAt(0, 4, 4), brokenAt(3, 0, 5)],
-    },
+const SHEET: MapSheet = {
+  name: 'S',
+  hidden: false,
+  summary: 's',
+  mode: 'cells',
+  originCol: 1,
+  originRow: 1,
+  cols: 5,
+  rows: 4,
+  blockRows: 1,
+  blockCols: 1,
+  tiles: [
+    { cls: 'broken', row: 0, col: 0, label: 'S!A1', ruleId: 1, address: 'A1' },
+    { cls: 'broken', row: 3, col: 4, label: 'S!E4', ruleId: 2, address: 'E4' },
   ],
-  broken: [],
 };
+const rule = (id: number, at: string): CoverRule => ({ id, number: id, status: 'broken', watches: [{ sheet: 'S', address: at }], moves: [], notes: [] });
 
-describe('item 1: the marker is centred on its tile and kept inside the viewBox', () => {
-  it('translates the marker to the centre of the tile, clamped at the edges', () => {
-    const { container } = render(<WorkbookMap map={MAP} onOpen={() => undefined} />);
-    const origins = [...container.querySelectorAll('.map-broken-tile > g')].map((g) => g.getAttribute('transform'));
-    // CELL 14, marker 20 by 18, viewBox 70 by 56. Centre x = col*14+7-10, y = row*14+7-9.
-    expect(origins).toEqual([
-      'translate(0 0)', // first column and row: -3 and -2 clamp to 0
-      'translate(25 12)', // centred, no clamp
-      'translate(50 38)', // last column and row: 53 and 40 clamp to 70-20 and 56-18
-      'translate(50 0)', // last column, first row
-      'translate(0 38)', // first column, last row
-    ]);
+describe('item 1: the ghost is centred in its own cell', () => {
+  it('is the cell, with the ghost svg as its only child and no transform, offset or style', () => {
+    const { container } = render(
+      <WorkbookMap sheet={SHEET} rules={[rule(1, 'A1'), rule(2, 'E4')]} active={null} allClear={false} onOpen={() => undefined} />,
+    );
+    const ghosts = [...container.querySelectorAll('.map i.gh')];
+    expect(ghosts).toHaveLength(2);
+    for (const ghost of ghosts) {
+      expect(ghost.children).toHaveLength(1);
+      expect(ghost.firstElementChild?.tagName.toLowerCase()).toBe('svg');
+      expect(ghost.hasAttribute('style')).toBe(false);
+      expect(ghost.querySelector('[transform]')).toBeNull();
+    }
   });
 });
 
-describe('item 2: every Map_Key class has a shape of its own, not only a colour', () => {
-  function signatures(container: HTMLElement): string[] {
-    const items = [...container.querySelectorAll('.map-key-item')];
-    return TILE_ORDER.map((cls: TileClass, i) => {
-      const swatch = items[i]?.querySelector('svg');
-      const rect = swatch?.querySelector('rect.tile');
-      const fill = /tile-(\w+)/.exec(rect?.getAttribute('class') ?? '')?.[1];
-      const ghost = swatch?.querySelector('.ghost-icon, .ghost-marker') !== null && swatch?.querySelector('.ghost-icon, .ghost-marker') !== undefined;
-      const pattern = fill === 'broken' ? null : container.querySelector(`defs pattern#pat-${fill === 'cannotTest' ? 'cannot-test' : fill}`);
-      // Geometry only: tag names and drawing attributes of the pattern's children, never a class (colour).
-      const marks = [...(pattern?.children ?? [])]
-        .filter((c) => c.tagName !== 'rect')
-        .map((c) => `${c.tagName}:${c.getAttribute('d') ?? ''}${c.getAttribute('cx') ?? ''}`)
-        .join('|');
-      return `${cls}:ghost=${ghost};marks=${marks}`;
-    });
-  }
-
-  it('gives each class an encoding that differs from every other by more than fill', () => {
+describe('item 2: every legend entry is a flat box of its own', () => {
+  it('gives each entry its own k class and no two entries share one', () => {
     const { container } = render(<MapKey />);
-    const sigs = signatures(container).map((s) => s.slice(s.indexOf(':') + 1));
-    expect(new Set(sigs).size).toBe(5);
+    const classes = [...container.querySelectorAll('b')].map((b) => b.className);
+    expect(new Set(classes).size).toBe(5);
+    expect(container.querySelector('pattern, svg')).toBeNull();
   });
 
-  it('draws the ghost on the Broken swatch, as on the map, and on no other swatch', () => {
-    const { container } = render(<MapKey />);
-    const items = [...container.querySelectorAll('.map-key-item')];
-    const withGhost = items.map((li) => li.querySelector('.ghost-icon') !== null);
-    expect(withGhost).toEqual([true, false, false, false, false]);
+  // Task 23.10. Flat fills are the owner's order, so the legend swatches carry no pattern. Typed and
+  // formula cells must still not be told apart by colour alone: each cell holds its kind as text.
+  it('names the kind of every map cell as text, with the address, and the legend names the kinds in words', () => {
+    const sheet: MapSheet = {
+      ...SHEET,
+      tiles: [
+        { cls: 'broken', row: 0, col: 0, label: 'S!A1', ruleId: 1, address: 'A1' },
+        { cls: 'typed', row: 1, col: 1, address: 'B2' },
+        { cls: 'testable', row: 1, col: 2, address: 'C2' },
+        { cls: 'cannotTest', row: 2, col: 1, address: 'B3' },
+        { cls: 'input', row: 2, col: 2, address: 'C3' },
+        { cls: 'typed', row: 3, col: 4, address: 'E4' },
+      ],
+    };
+    const covering: CoverRule = { ...rule(1, 'A1'), moves: [{ sheet: 'S', address: 'C3' }, { sheet: 'S', address: 'E4' }] };
+    const { container } = render(
+      <>
+        <WorkbookMap sheet={sheet} rules={[covering]} active={null} allClear={false} onOpen={() => undefined} />
+        <MapKey />
+      </>,
+    );
+    const titles = [...container.querySelectorAll('.map i[title]')].map((i) => i.getAttribute('title'));
+    expect(titles).toEqual([
+      'B2, typed input',
+      'C2, formula',
+      "B3, formula that can't be tested",
+      'C3, typed input, a rule moves it',
+      'E4, typed input, a rule moves it',
+    ]);
+    // The ghost is told apart by its own label, and a typed cell and a formula cell differ in text.
+    expect(container.querySelector('.map i.gh')?.getAttribute('aria-label')).toContain('A1');
+    expect(titles[0]).not.toBe(titles[1]);
+    const legend = [...container.querySelectorAll('.maplegend li')].map((li) => li.textContent);
+    expect(legend).toEqual(['Typed input', 'Formula', 'A rule moves it', 'A rule watches it', 'Broke a rule']);
   });
 });

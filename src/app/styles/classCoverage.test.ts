@@ -216,7 +216,7 @@ describe('class coverage', () => {
     expect(uses.length).toBeGreaterThan(150);
     const names = uses.map((u) => u.name);
     for (const expected of [
-      'app-page', 'step-track', 'card', 'tint-cant_test', 'tile-cannotTest', 'verdict-needs-fix',
+      'app-page', 'step-track', 'card', 'tint-cant_test', 'maplegend', 'verdict-needs-fix',
       'overview-rule-cant-test', 'drop-zone-recheck', 'step-current', 'step-unavailable', 'drop-zone-over',
     ]) {
       expect(names, expected).toContain(expected);

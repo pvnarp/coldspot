@@ -83,7 +83,9 @@ describe('The Overview in the App', () => {
     expect(document.querySelectorAll('[data-heat]')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Findings' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Rules' })).toBeNull();
-    expect(screen.queryByTestId('drop-zone')).toBeNull();
+    // J3: the only drop zone is the one in the Fixed it? row.
+    expect(screen.getAllByTestId('drop-zone')).toHaveLength(1);
+    expect(screen.getByTestId('drop-zone').closest('.recheck-row')).not.toBeNull();
     expect(document.querySelectorAll('[style]')).toHaveLength(0);
   });
 

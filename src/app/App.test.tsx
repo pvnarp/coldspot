@@ -131,7 +131,7 @@ describe('App with fake workers', () => {
     expectWorkbookName('plain.xlsx');
     await addRuleAndCheck();
     expectWorkbookName('plain.xlsx');
-    expect(screen.getByText(/^Sheet1: 1 formula cells?, /)).toBeTruthy();
+    expect(document.querySelector('.covstat')?.textContent).toMatch(/^Rules watch \d+ of the \d+ formula cells? on Sheet1\./);
     await openSheetNotes();
     expect(screen.getByTestId('no-findings').textContent).toBe(NO_FINDINGS);
     expect(screen.queryByTestId('message-banner')).toBeNull();

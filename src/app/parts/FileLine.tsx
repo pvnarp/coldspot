@@ -23,14 +23,16 @@ export const FileExtrasContext = createContext<FileExtras>({ detail: null, onCha
 export interface FileLineProps {
   /** Shows the detail and the "Change" link when the App provides them. */
   withChange?: boolean;
+  /** Keeps the name in the page's sans font. Step 2 uses it, because a first use of mono there fetches a font file. */
+  plain?: boolean;
 }
 
-export function FileLine({ withChange = false }: FileLineProps): React.JSX.Element | null {
+export function FileLine({ withChange = false, plain = false }: FileLineProps): React.JSX.Element | null {
   const name = useContext(FileNameContext);
   const extras = useContext(FileExtrasContext);
   if (name === null) return null;
   const nameLine = (
-    <p className="workbook-name file-line" data-workbook>
+    <p className={`workbook-name file-line${plain ? ' file-line-plain' : ''}`} data-workbook>
       {name}
     </p>
   );

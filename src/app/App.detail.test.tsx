@@ -98,13 +98,13 @@ describe('The Finding_Detail in the App', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Findings' })).toBeTruthy();
   });
 
-  it('opens from "See why it breaks" on the Overview, and from the first broken map tile', async () => {
+  it('opens from the broken rule row on the Overview (J3), and from the first broken map tile', async () => {
     await openedDirection();
-    fireEvent.click(screen.getByRole('button', { name: 'See why it breaks' }));
+    fireEvent.click(document.querySelector('.cover li.broken button') as HTMLElement);
     expect(document.title).toBe('Coldspot: Finding detail');
     fireEvent.click(screen.getByRole('button', { name: 'Back to findings' }));
     fireEvent.click(screen.getByRole('button', { name: 'Overview' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Open details for Sheet1!B1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open details for Sheet1!B1, which broke a rule' }));
     expect(document.title).toBe('Coldspot: Finding detail');
   });
 
@@ -112,7 +112,7 @@ describe('The Finding_Detail in the App', () => {
     const writeText = vi.fn(() => Promise.resolve());
     setClipboard({ writeText });
     await openedDirection();
-    fireEvent.click(screen.getByRole('button', { name: 'See why it breaks' }));
+    fireEvent.click(document.querySelector('.cover li.broken button') as HTMLElement);
     expect(writeText).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Copy the breaking input' }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Copied the breaking input'));
@@ -124,7 +124,7 @@ describe('The Finding_Detail in the App', () => {
   it('shows the failure Toast and the CopyBlock when the clipboard API is missing', async () => {
     setClipboard(undefined);
     await openedDirection();
-    fireEvent.click(screen.getByRole('button', { name: 'See why it breaks' }));
+    fireEvent.click(document.querySelector('.cover li.broken button') as HTMLElement);
     fireEvent.click(screen.getByRole('button', { name: 'Copy the breaking input' }));
     await waitFor(() =>
       expect(screen.getByRole('status').textContent).toBe('Could not copy. Select the text below and copy it yourself.'),
@@ -135,7 +135,7 @@ describe('The Finding_Detail in the App', () => {
   it('shows the same failure when the write is refused', async () => {
     setClipboard({ writeText: () => Promise.reject(new Error('denied')) });
     await openedDirection();
-    fireEvent.click(screen.getByRole('button', { name: 'See why it breaks' }));
+    fireEvent.click(document.querySelector('.cover li.broken button') as HTMLElement);
     fireEvent.click(screen.getByRole('button', { name: 'Copy the breaking input' }));
     await screen.findByRole('textbox', { name: 'Breaking input to copy' }, SLOW);
   });
@@ -153,7 +153,7 @@ describe('The Finding_Detail in the App', () => {
     fireEvent.click(card.getByRole('button', { name: 'Add rule' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Check rules' }, SLOW));
     await waitFor(() => expect(document.title).toBe('Coldspot: Overview'), SLOW);
-    fireEvent.click(screen.getByRole('button', { name: 'See why it breaks' }));
+    fireEvent.click(document.querySelector('.cover li.broken button') as HTMLElement);
     const before = within(await screen.findByRole('region', { name: 'before' }));
     // A1 loads at 1, so C1 is 2 before the break.
     await waitFor(() => expect(before.getByText('Sheet1!C1')).toBeTruthy(), SLOW);

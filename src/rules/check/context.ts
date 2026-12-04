@@ -49,6 +49,11 @@ export interface CheckDeps {
   readonly report: (event: CheckEvent) => void;
   /** The id of this Check. The design's `runCheck(deps, rules)` has no id and events need one. */
   readonly checkId: number;
+  /**
+   * True for the sample run: after the first break a rule still sends the rest of its Probe_Budget,
+   * so the scenario count that the Checking screen shows is real. The finding does not change.
+   */
+  readonly exhaustBudget?: boolean;
 }
 
 export type CheckEnd = 'finished' | 'stale' | 'engineFailed';

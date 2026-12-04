@@ -30,6 +30,7 @@ export function TopBand({ steps, onStep, runSample, lines, ownWorkbook }: TopBan
             <MarkIcon />
           </span>
           <span className="top-band-name">Coldspot</span>
+          <span className="runs-pill band-pill">Runs in your browser</span>
         </div>
       </div>
       {runSample === undefined ? null : (

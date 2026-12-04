@@ -467,6 +467,10 @@ Decided by the owner on 2026-12-04, by the owner's rule "match the mock; core fu
 | `--broken-glow` | `0 18px 40px -22px rgba(214,31,91,.55)` | `.finding.broken` shadow, round 1 |
 | `--muted-cell` | `#a5b8c6` | `.grid td.muted` |
 | `--pill-broken` | `linear-gradient(115deg, #ff7a3d, #d61f5b)` | Broken pill fill |
+| `--band-done-tile` | `rgba(255,255,255,.08)` | `.stepper li` done tile fill (round 4, J7) |
+| `--filled-bg` | `#e3f5fc` | `.filled` fill (round 4, J1) |
+| `--filled-line` | `#bfe6f6` | `.filled .spin` ring (round 4, J1) |
+| `--preview-typed` | `#fff4ec` | `.grid td.in` typed cell tint (round 4, G8) |
 
 ### Aliases that keep their old value
 
@@ -565,4 +569,10 @@ Source: `docs/design/review-r3/findings.md`. Styles sit in `coldScreens.css` und
 - **Landing inset.** The page grid inherited a 24px column gap. It is 0 now, and 24px again from 900px, where the hero columns were drawn with it.
 - **Ink.** `--color-text` keeps its value (a test pins its ratio). Usages moved to `--ink`.
 - **Skipped:** footer links (pinned text and no-link tests, no repository URL on file) and the link colour (fails AA on `--bg`).
+
+## Overview card to the mock (Requirement 32, tasks group 20)
+
+The SVG map, its pattern key and its hit layer are replaced by the mock's HTML grid. `WorkbookMap` renders `.map-wrap > .map`: a grid of flex rows (a header row of column letters, then a row number and one `i` for each cell), 20px columns and 18px cells with a 3px gap, from the stylesheet. Flex rows replace a `repeat(N, 20px)` template because N changes with the sheet and a `style` attribute is not allowed. The crop (`mapCrop.ts`) keeps every drawn column and the rows within 4 of the cells the rules use, so a wide grid scrolls sideways in `.map-wrap` and a tall one grows the card with no inner scroll. `mapTiles.ts` is unchanged: it already windows to 50 by 50 and carries origins and addresses. `coverRules.ts` gives each rule its status, the cells it watches and moves (from `validateBinding`) and its notes; `mapCells.ts` turns a sheet, those rules, the pointed-at rule and the all-clear flag into cell class words (`t`, `f`, `ct`, `mv`, `w`, `ok`, `gh`, `on`). Pointing at or focusing a cover row sets the pointed-at rule in `OverviewCard` state; the map gets `focus` and that rule's cells get `on`, and the stylesheet dims the rest. The ghost is the grid cell with the ghost svg centred by the grid and its glow a plain `box-shadow` on the cell, so no offset exists. Its press target is a 44 by 44 `::after`. Its name is "Open details for Tracker!M21, which broke a rule". Sheet pills come from the model's sheets; a pill's dot is broken, then holds, then can't test, then plain, by the sheet of each rule's watched cell. Blocks mode keeps its blocks as cells with the same classes and no headers.
+
+Kept though the mock lacks them: the "Rules" label above the cover rows, the honesty line, the Heat_Button, a rule's notes (a lookup warning on a held rule) and a "Fix this rule" button on a rule that could not run. Deviations from the mock: map header text is `--ink-2` because `coldReadContrast.test.ts` forbids `--ink-3` as text; a cannot-test cell uses the mock's `.ct` look but has no legend entry, because the mock's legend has none. The old `tileShapes.ts` geometry and the `GhostMarker` tile form stay in the code, because other tests pin them, but the map no longer uses them.
 

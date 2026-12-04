@@ -37,6 +37,8 @@ function renderOverview(name: string | null): void {
         onFix={() => undefined}
         onSeeFindings={() => undefined}
         onAddRule={() => undefined}
+        onTryAnother={() => undefined}
+        recheck={{ busy: false, problem: null, onOpen: () => undefined }}
       />
     </FileNameContext.Provider>,
   );
@@ -48,17 +50,54 @@ describe('the Overview cards', () => {
     const root = document.querySelector('.screen-overview');
     expect(root).not.toBeNull();
     const kids = Array.from(root?.children ?? []);
-    expect(kids.map((k) => k.className)).toEqual(['screen-card screen-card-lead', 'view-switch vswitch', 'screen-card screen-card-body']);
-    expect(kids[0]?.contains(screen.getByRole('heading', { name: 'Overview' }))).toBe(true);
+    expect(kids.map((k) => k.className)).toEqual([
+      'screen-card screen-card-lead',
+      'view-switch vswitch',
+      'screen-card screen-card-body',
+      'recheck-row redrop',
+    ]);
+    expect(kids[0]?.contains(screen.getByRole('heading', { level: 1 }))).toBe(true);
     const line = document.querySelector('.workbook-name');
     expect(line?.textContent).toBe('sheet.xlsx');
     expect(kids[0]?.contains(line ?? null)).toBe(true);
-    expect(kids[2]?.querySelector('.workbook-map')).not.toBeNull();
+    expect(kids[2]?.querySelector('.map')).not.toBeNull();
+    expect(kids[2]?.querySelector('.f-head h2')?.textContent).toBe('Workbook overview');
   });
 
   it('draws no file line without a name', () => {
     renderOverview(null);
     expect(document.querySelector('.workbook-name')).toBeNull();
+  });
+
+  // Task 23.11 (was 10.12 on the old map): a hidden sheet's chip says so, a visible one's does not.
+  it('labels a hidden sheet "(hidden)" in the sheet chips and no other sheet', () => {
+    const model: WorkbookModel = {
+      ...MODEL,
+      sheets: [
+        { name: 'S', visibility: 'visible', cells: [fx('B1')] },
+        { name: 'Old', visibility: 'hidden', cells: [fx('B1')] },
+      ],
+    };
+    const counts = testableCount(model, []);
+    render(
+      <Overview
+        model={model}
+        findings={[]}
+        entries={[]}
+        counts={counts}
+        map={mapView(model, [], [], counts)}
+        macros={null}
+        onSwitch={() => undefined}
+        onDetail={() => undefined}
+        onFix={() => undefined}
+        onSeeFindings={() => undefined}
+        onAddRule={() => undefined}
+        onTryAnother={() => undefined}
+        recheck={{ busy: false, problem: null, onOpen: () => undefined }}
+      />,
+    );
+    const chips = [...document.querySelectorAll('.sheets button')].map((b) => b.textContent);
+    expect(chips).toEqual(['S', 'Old (hidden)']);
   });
 });
 

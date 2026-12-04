@@ -56,6 +56,8 @@ function props(entries: RuleEntry[], over: Partial<OverviewProps> = {}): Overvie
     onFix: () => undefined,
     onSeeFindings: () => undefined,
     onAddRule: () => undefined,
+    onTryAnother: () => undefined,
+    recheck: { busy: false, problem: null, onOpen: () => undefined },
     ...over,
   };
 }
@@ -119,22 +121,29 @@ describe('the Overview shows the All_Clear_State only when every rule holds (14.
     expect(screen.queryByText(/can't be tested, so no rule can check them/)).toBeNull();
   });
 
-  it('shows the summary line instead of the All_Clear_State when a rule is Not_Run', () => {
+  it('shows the verdict sentence instead of the All_Clear_State when a rule is Not_Run (J2)', () => {
     render(<Overview {...props([entry(1, 'holds'), entry(2, 'notRun')])} />);
-    expect(screen.getByText(/^Broken: 0\. Holds: 1\./)).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Overview');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/^0 of 2 rules broke\./);
   });
 });
 
 describe('what the All_Clear_State keeps (14.3, 14.4, 16.3)', () => {
-  it('keeps the View_Switch, the Testable_Count, the map without a ghost, and the rule list with its chip', () => {
+  it('keeps the View_Switch, the coverage line, the map without a ghost, and the cover row (Requirement 32, items 1, 4 and 6)', () => {
     const { container } = render(<Overview {...props([entry(1, 'holds', 2000)])} />);
     expect(screen.getByRole('button', { name: 'Findings' })).toBeTruthy();
-    expect(screen.getByText('2 of 2 formula cells can be tested')).toBeTruthy();
-    expect(container.querySelector('svg')).not.toBeNull();
-    expect(container.querySelector('.ghost-tile')).toBeNull();
+    expect(container.querySelector('.covstat')?.textContent).toBe('Rules watch 1 of the 2 formula cells on S. Point at a rule to see its cells.');
+    expect(container.querySelector('.map')).not.toBeNull();
+    expect(container.querySelector('.map i.gh')).toBeNull();
     expect(container.querySelector('.ghost-inline')).toBeNull();
-    expect(screen.getByText('Holds, 2,000 scenarios tried')).toBeTruthy();
+    expect(container.querySelector('.cover li.holds .rt')?.textContent).toBe('Rule 1 held');
+  });
+
+  it('draws the watched cell held (ok) and ends the legend with Held, not Broke a rule (Requirement 32, item 4)', () => {
+    const { container } = render(<Overview {...props([entry(1, 'holds', 2000)])} />);
+    expect(container.querySelectorAll('.map i.ok.w')).toHaveLength(1);
+    const legend = [...container.querySelectorAll('.maplegend li')].map((li) => li.textContent);
+    expect(legend[legend.length - 1]).toBe('Held');
+    expect(legend).not.toContain('Broke a rule');
   });
 
   it('keeps a Lookup_Warning note beside a Holds rule (14.3)', () => {
@@ -150,7 +159,7 @@ describe('what the All_Clear_State keeps (14.3, 14.4, 16.3)', () => {
     const { container } = render(
       <Overview {...props(entries, { findings: [finding], counts: count, map: mapView(MODEL, [finding], entries, count) })} />,
     );
-    const row = container.querySelector('.overview-rule-holds') as HTMLElement;
+    const row = container.querySelector('.cover li.holds') as HTMLElement;
     expect(within(row).getByText(/This lookup can match the wrong row/)).toBeTruthy();
   });
 

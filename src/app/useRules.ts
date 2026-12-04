@@ -4,6 +4,8 @@ import { logFault } from '../log/safeLog';
 import type { Finding } from '../model/findings';
 import type { ScenarioOutcome, ScenarioRequest } from '../model/results';
 import { buildCellIndex } from '../rules/cellIndex';
+import { validateBinding } from '../rules/binding/validate';
+import { plannedRuns } from '../rules/probe/plannedRuns';
 import type { CheckDeps } from '../rules/check/context';
 import { runCheck } from '../rules/check/runCheck';
 import { initialRulesState, rulesReducer } from '../rules/state/rulesState';
@@ -38,6 +40,13 @@ export interface RulesBinding {
   start: () => void;
 }
 
+/** What a Check start may ask for. `exhaustBudget` is the sample run's: send the whole budget. */
+export interface StartOptions {
+  exhaustBudget?: boolean;
+  /** Keeps the Check shown as running for at least this long, so a quick run still shows its count. */
+  minDurationMs?: number;
+}
+
 /**
  * What the hook returns: the binding plus the Recheck_Row's carry. It is a separate type so the
  * old panel tests, which build a `RulesBinding` by hand, stay unchanged.
@@ -45,6 +54,8 @@ export interface RulesBinding {
 export interface RulesHook extends RulesBinding {
   /** Puts these specs on the loaded workbook with new ids (the Recheck_Row). Starts no Check. */
   carryTo: (model: object, specs: readonly RuleSpec[]) => void;
+  /** `start` with options: the sample run's whole-budget Check (spec cold-read-design, J1). */
+  startWith: (options: StartOptions) => void;
 }
 
 const NO_FINDINGS: readonly Finding[] = [];
@@ -103,7 +114,7 @@ export function useRules(source: RulesSource): RulesHook {
     };
   }, []);
 
-  const start = useCallback((): void => {
+  const startWith = useCallback((options?: StartOptions): void => {
     const workbook = live().current;
     // The store must hold this workbook's rules before anything changes: a press while another
     // workbook is live, and the store has not caught up, clears nothing (PR #53 review round 2,
@@ -114,9 +125,35 @@ export function useRules(source: RulesSource): RulesHook {
     if (started.check === null || started.workbookKey !== workbook.model) return;
     const checkId = started.check.id;
     const list = started.rules.map((e) => e.rule);
+    const index = buildCellIndex(workbook.model);
+    const minMs = options !== undefined && typeof options.minDurationMs === 'number' ? options.minDurationMs : 0;
+    const startedAt = clock();
+    // The sample run's pace (J1): each real run that ends ahead of an even spread of the planned runs
+    // over `minMs` waits for its place, so the count and the meter move through real runs. Only waits
+    // of more than one frame are taken, so the run is not slowed by timer clamping. The plan sets the
+    // timing only; every count on screen is a run that was answered.
+    const expectedRuns =
+      minMs <= 0
+        ? 1
+        : Math.max(
+            1,
+            list.reduce((sum, rule) => {
+              const bound = validateBinding(rule.spec, index);
+              return sum + (bound.ok ? plannedRuns(bound.binding, defaultCheckConfig.probeBudget) : 0);
+            }, 0),
+          );
+    let answered = 0;
+    const paced = async (request: ScenarioRequest): Promise<ScenarioOutcome> => {
+      const outcome = await latest.current.runScenario(request);
+      if (minMs <= 0) return outcome;
+      answered += 1;
+      const wait = startedAt + (minMs * Math.min(1, answered / expectedRuns)) - clock();
+      if (wait > 16) await new Promise<void>((resolve) => setTimeout(resolve, wait));
+      return outcome;
+    };
     const deps: CheckDeps = {
-      port: createEnginePort({ runScenario: (request) => latest.current.runScenario(request) }),
-      index: buildCellIndex(workbook.model),
+      port: createEnginePort({ runScenario: paced }),
+      index,
       config: defaultCheckConfig,
       clock,
       yieldToPage,
@@ -137,8 +174,21 @@ export function useRules(source: RulesSource): RulesHook {
         store.current.workbookKey === workbook.model &&
         store.current.check !== null &&
         store.current.check.id === checkId,
-      report: dispatch,
+      report: (event) => {
+        // The sample run keeps the Checking screen up for at least `minDurationMs`, so the end is held back.
+        if (event.type === 'checkEnded' && minMs > 0) {
+          const wait = minMs - (clock() - startedAt);
+          if (wait > 0) {
+            setTimeout(() => {
+              if (alive.current) dispatch(event);
+            }, wait);
+            return;
+          }
+        }
+        dispatch(event);
+      },
       checkId,
+      ...(options !== undefined && options.exhaustBudget === true ? { exhaustBudget: true } : {}),
     };
     runCheck(deps, list).catch(() => {
       logFault({ category: 'rules', code: 'rules_exception' });
@@ -158,9 +208,10 @@ export function useRules(source: RulesSource): RulesHook {
     [dispatch],
   );
 
+  const start = useCallback((): void => startWith(), [startWith]);
   const findings = current === null ? NO_FINDINGS : current.findings;
   return useMemo(
-    () => ({ rules, phase, findings, add, change, remove, carryTo, start }),
-    [rules, phase, findings, add, change, remove, carryTo, start],
+    () => ({ rules, phase, findings, add, change, remove, carryTo, start, startWith }),
+    [rules, phase, findings, add, change, remove, carryTo, start, startWith],
   );
 }

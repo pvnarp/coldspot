@@ -287,11 +287,13 @@ function overviewOf(s: Shared, entries: RuleEntry[]): ReactElement {
     counts,
     map: mapView(model, findings, entries, counts),
     macros: macrosOf(s),
+    recheck: { busy: false, problem: null, onOpen: none },
     onSwitch: none,
     onDetail: none,
     onFix: none,
     onSeeFindings: none,
     onAddRule: none,
+    onTryAnother: none,
   });
 }
 
@@ -390,6 +392,7 @@ const checking: fc.Arbitrary<ScreenCase> = fc
       total: Math.max(a, b),
       runningSentence: running,
       budget: 2000,
+      planned: 78,
       reduced,
     }),
   }));
@@ -422,6 +425,7 @@ const results: fc.Arbitrary<ScreenCase> = fc.tuple(arbShared, arbProblem, fc.boo
     onSwitch: none,
     onDetail: none,
     onFix: none,
+    onAddRule: none,
   }),
 }));
 

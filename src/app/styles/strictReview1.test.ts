@@ -58,9 +58,9 @@ describe('strict review round 1: stylesheet text', () => {
     expect(rule(base, '.btn.onband')).toContain('min-height: 41px');
   });
 
-  it('17.16: the compact map has a limited frame and the rules sit beside it from 700px', () => {
-    expect(rule(screens, '.map-frame')).toContain('max-height: 360px');
-    expect(screens).toMatch(/@media \(min-width: 700px\) \{\s*\.overview-grid \{\s*grid-template-columns: minmax\(0, 1fr\) 240px/);
+  it('17.16: the map has no fixed height frame and the rules sit beside it from 700px (Requirement 32, items 3 and 5)', () => {
+    expect(screens).not.toMatch(/max-height:\s*360px/);
+    expect(screens).toMatch(/@media \(min-width: 700px\) \{\s*\.mapgrid \{\s*grid-template-columns: fit-content\(60%\) minmax\(0, 1fr\)/);
   });
 
   it('17.19: "(current)" is clipped, never display: none, and the switch is 46px tall', () => {

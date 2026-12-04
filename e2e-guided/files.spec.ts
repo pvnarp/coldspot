@@ -4,6 +4,7 @@ import {
   LONG_MS,
   dropZoneInput,
   formulaWorkbook,
+  kindTile,
   macrosWorkbook,
   noFormulasWorkbook,
   overviewHeading,
@@ -206,10 +207,13 @@ test.describe('the File_Problems', () => {
 
     // Its Heat_Button: the Say_Screen has none until a rule exists, then exactly one, "Check rules".
     await expect(page.locator('[data-heat="true"]')).toHaveCount(0);
-    await page.getByRole('radio', { name: 'Never goes down' }).check({ timeout: 1000 }).catch(() => undefined);
+    // Edited for D1: the kind is a tile, and only the chosen card shows.
+    await kindTile(page, 'Never goes down').click();
     const card = page.locator('section.template-card[aria-label="Never goes down"]');
     await card.getByLabel('Watched cell', { exact: true }).fill('B1');
     await card.getByLabel('Input cell', { exact: true }).fill('A1');
+    // Edited for 24.0d: "How far to test" starts closed, so it is opened first.
+    await card.locator('details.adv > summary').click();
     await card.getByLabel('Try values for A1 smallest').fill('0');
     await card.getByLabel('Try values for A1 largest').fill('10');
     await card.getByLabel('Try values for A1 step').fill('1');
@@ -221,7 +225,7 @@ test.describe('the File_Problems', () => {
 
     // The warning shows on the Overview as well, which still has one Heat_Button.
     await heat.click();
-    await expect(page.getByRole('heading', { level: 1, name: /^(Overview|All clear)$/ })).toBeVisible({ timeout: LONG_MS });
+    await expect(page.locator('.screen-overview h1')).toBeVisible({ timeout: LONG_MS });
     await expect(page.locator('.macros-warning')).toHaveText(MACROS);
     await expect(page.getByRole('alert')).toHaveCount(0);
     await expect(page.locator('[data-heat="true"]')).toHaveCount(1);

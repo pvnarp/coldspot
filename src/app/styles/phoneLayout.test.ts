@@ -117,14 +117,13 @@ describe('layout.css Phone_Width blocks', () => {
     expect(readFileSync(join(STYLES, 'tokens.css'), 'utf8')).toMatch(/--size-field-text:\s*16px/);
   });
 
-  it('puts "Choose a file" first in the Drop_Zone and the Recheck_Row, stacks the Compare_Row, cards the rules and scrolls the map', () => {
+  it('puts "Choose a file" first in the Drop_Zone and the Recheck_Row, stacks the Compare_Row and cards the rules', () => {
     const all = phoneBlocks.map((b) => b.body).join('\n');
     expect(all).toMatch(/\.drop-zone-button \{\s*order: 0;/);
     expect(all).toMatch(/\.drop-zone-phone-text \{\s*display: block;\s*order: 1;/);
     expect(all).toMatch(/\.recheck-row \.drop-zone \{\s*order: 0;/);
     expect(all).toMatch(/\.screen-detail \.compare-row \{\s*grid-template-columns: 1fr;/);
     expect(all).toMatch(/\.screen-results \.overview-rule \{[^}]*border:/);
-    expect(all).toMatch(/\.screen-overview \.map-frame \{[^}]*overflow: auto/);
   });
 
   it('shows the "Choose an .xlsx or .xlsm file" text in the DropZone markup, and the Step_Track phone line and numbers', () => {
@@ -175,16 +174,15 @@ describe('Phone_Width hit areas, box sizing and tokens (Requirement 15.3, 15.5, 
     }
   });
 
-  it('draws a transparent 44 by 44 hit region in each Broken tile, shown only at phone width', () => {
+  it('draws a 44 by 44 press target around each ghost cell (Requirement 32, item 4; was a hit region in the svg)', () => {
     const map = readFileSync(join(APP, 'screens', 'WorkbookMap.tsx'), 'utf8');
-    expect(map).toContain('className="map-hit"');
-    expect(map).toMatch(/className="map-hit"[^>]*width=\{HIT_SIZE\} height=\{HIT_SIZE\}/);
+    expect(map).not.toContain('map-hit');
     expect(HIT_SIZE).toBe(44);
     expect(HIT_SIZE).toBe(2.75 * 16);
     expect(tokens).toMatch(/--size-tap:\s*2\.75rem/);
-    expect(screensCss).toMatch(/\.map-hit \{\s*display: none;\s*fill: transparent;/);
-    expect(phoneText).toMatch(/\.screen-overview \.map-hit \{\s*display: inline;\s*pointer-events: all;/);
-    expect(screensCss).toMatch(/\.map-svg > \.tile \{\s*pointer-events: none;/);
+    const cells = readFileSync(join(STYLES, 'coldScreens.css'), 'utf8');
+    // The ghost cell is 20 by 18; inset -13px -12px adds 26 and 24 to make 44 by 44.
+    expect(cells).toMatch(/\.map i\.gh::after \{[^}]*inset: -13px -12px/);
   });
 
   it('keeps the hit region of a Broken tile inside the map where the map is big enough', () => {

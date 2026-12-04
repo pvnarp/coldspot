@@ -27,7 +27,7 @@ export interface UploadFile {
 }
 
 export function overviewHeading(page: Page): Locator {
-  return page.getByRole('heading', { level: 1, name: 'Overview', exact: true });
+  return page.locator('.screen-overview h1'); // J2: the h1 is the verdict sentence
 }
 
 export function runSampleButton(page: Page): Locator {
@@ -249,13 +249,22 @@ export function volatileWorkbook(): UploadFile {
   ]);
 }
 
+/** The kind tile of the Say_Screen named `label` (D1). */
+export function kindTile(page: Page, label: string): Locator {
+  return page.locator('.screen-say .tpls .tpl').filter({ has: page.locator('b', { hasText: new RegExp(`^${label}$`) }) });
+}
+
 /** On the Say_Screen at 360 or wider: adds a "Never goes down" rule for `watched` with `input` tried from 0 to 10. */
 export async function addDirectionRule(page: Page, watched: string, input: string): Promise<void> {
-  const radio = page.getByRole('radio', { name: 'Never goes down' });
-  if (await radio.isVisible()) await radio.check();
+  // Edited for D1 (spec cold-read-design, Requirement 33): the kinds are tiles at every width and only
+  // the chosen kind's card shows, so the tile is pressed first.
+  await kindTile(page, 'Never goes down').click();
   const card = page.locator('section.template-card[aria-label="Never goes down"]');
   await card.getByLabel('Watched cell', { exact: true }).fill(watched);
   await card.getByLabel('Input cell', { exact: true }).fill(input);
+  // Edited for 24.0d (Requirement 36, criterion 4): "How far to test" starts closed, so it is opened first.
+  const advanced = card.locator('details.adv');
+  if (!(await advanced.evaluate((el) => (el as HTMLDetailsElement).open))) await advanced.locator('summary').click();
   await card.getByLabel(`Try values for ${input} smallest`).fill('0');
   await card.getByLabel(`Try values for ${input} largest`).fill('10');
   await card.getByLabel(`Try values for ${input} step`).fill('1');
@@ -341,6 +350,11 @@ export async function walkScreens(page: Page, visit: ScreenVisit): Promise<void>
   await dropZoneInput(page).setInputFiles(textFile());
   await expect(page.getByRole('alert')).toBeVisible();
   await visit('file-problem');
+
+  // Edited for 24.5 (Requirement 36, criterion 10): while a file problem shows, the second drop zone and
+  // the samples link are hidden, so the walk goes on from a fresh Landing.
+  await page.goto('/');
+  await expect(runSampleButton(page)).toBeVisible();
 
   // Loading: hold the sample request until the Loading text has been seen.
   let release: () => void = () => undefined;

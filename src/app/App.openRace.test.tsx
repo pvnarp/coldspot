@@ -133,6 +133,7 @@ describe('a Step chosen right after a rejected open', () => {
       // The choice holds after the end of the open has been processed.
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/);
+      // A rejected open from Step 1 is not a drop on the Fixed it? row, so no alert shows on the Overview.
       expect(screen.queryByRole('alert')).toBeNull();
       expect(dispatched.types.slice(mark).filter((type) => type === 'openEnded')).toHaveLength(1);
       expectWorkbookName('plain.xlsx');

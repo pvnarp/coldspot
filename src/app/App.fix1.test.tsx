@@ -83,10 +83,10 @@ async function notRunOverview(): Promise<void> {
 }
 
 describe('"Fix this rule" on the Overview (App level)', () => {
-  it('shows the Not_Run rule with the chip "Needs a fix"', async () => {
+  it('shows the Not_Run rule as a cover row that needs a fix (Requirement 32, item 6; was the chip "Needs a fix")', async () => {
     await notRunOverview();
     expect(document.title).toBe('Coldspot: Overview');
-    expect(document.querySelector('.overview-rule .verdict-text')?.textContent).toBe('Needs a fix');
+    expect(document.querySelector('.cover li.fix .rt')?.textContent).toBe('Rule 1 needs a fix');
   });
 
   it("opens the Say_Screen on the rule's template with its own values, and saving edits that rule", async () => {

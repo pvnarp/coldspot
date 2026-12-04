@@ -65,6 +65,7 @@ function props(entries: RuleEntry[], over: Partial<ResultsViewProps> = {}, findi
     onSwitch: () => undefined,
     onDetail: () => undefined,
     onFix: () => undefined,
+    onAddRule: () => undefined,
     ...over,
   };
 }
@@ -101,14 +102,18 @@ describe('ResultsView groups (12.1, 12.2)', () => {
 });
 
 describe('ResultsView row forms (12.3 to 12.6)', () => {
-  it('a Broken row shows the sentence, the Why_Line, the Cell_Label with the ghost and "See the details"', () => {
+  // Edited for 24.2 (L7): the small ghost icon before the chip is gone, and the visible link is "See why"
+  // with "See the details" kept as its accessible name.
+  it('a Broken row shows the sentence with ref chips, the Cell_Label with no ghost icon and "See the details", and no Why_Line (G5, J4)', () => {
     const onDetail = vi.fn();
     const { container } = render(<ResultsView {...props([entry(3, 'B1', BROKEN)], { onDetail })} />);
     const row = within(container.querySelector('.overview-rule-broken') as HTMLElement);
-    expect(row.getByText("S!B1 should never go down when S!A1 goes up.")).toBeTruthy();
-    expect(container.querySelector('.overview-rule-why')?.textContent).toMatch(/went down from/);
+    expect(container.querySelector('.overview-rule-sentence')?.textContent).toBe('S!B1 should never go down when S!A1 goes up.');
+    expect(Array.from(container.querySelectorAll('.overview-rule-sentence .ref')).map((r) => r.textContent)).toEqual(['S!B1', 'S!A1']);
+    expect(container.querySelector('.overview-rule-why')).toBeNull();
     expect(container.querySelector('.cell-label')?.textContent).toBe('S!B1');
-    expect(container.querySelector('.overview-rule-cell .ghost-inline')).not.toBeNull();
+    expect(container.querySelector('.overview-rule-cell .ghost-inline')).toBeNull();
+    expect(row.getByRole('button', { name: 'See the details' }).querySelector('[aria-hidden="true"]')?.textContent).toBe('See why');
     fireEvent.click(row.getByRole('button', { name: 'See the details' }));
     expect(onDetail).toHaveBeenCalledWith(3);
   });
@@ -181,18 +186,21 @@ describe('ResultsView row forms (12.3 to 12.6)', () => {
 });
 
 describe('ResultsView Heat_Button and parts (12.14, 16.3)', () => {
-  it('offers "See why it breaks" for the first Broken rule, as the only Heat_Button', () => {
-    const onDetail = vi.fn();
-    const { container } = render(<ResultsView {...props([entry(1, 'D1', { status: 'holds' }), entry(3, 'B1', BROKEN), entry(7, 'B1', BROKEN)], { onDetail })} />);
+  it('offers "Add a rule" as the only Heat_Button, in the foot, and no "See why it breaks" (G7)', () => {
+    const onAddRule = vi.fn();
+    const { container } = render(<ResultsView {...props([entry(1, 'D1', { status: 'holds' }), entry(3, 'B1', BROKEN), entry(7, 'B1', BROKEN)], { onAddRule })} />);
     expect(container.querySelectorAll('[data-heat]')).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'See why it breaks' }));
-    expect(onDetail).toHaveBeenCalledWith(3);
+    expect(screen.queryByRole('button', { name: 'See why it breaks' })).toBeNull();
+    expect(container.querySelector('.foot .why')?.textContent).toBe('Want to test something else too?');
+    fireEvent.click(screen.getByRole('button', { name: 'Add a rule' }));
+    expect(onAddRule).toHaveBeenCalledOnce();
   });
 
-  it('offers no Heat_Button with no Broken rule, even beside a File_Problem', () => {
+  it('offers exactly one Heat_Button, Add a rule, with no Broken rule beside a File_Problem (G7)', () => {
     const problem = { text: 'The file could not be read.', fix: 'Save a copy.' };
     const { container } = render(<ResultsView {...props([entry(1, 'D1', { status: 'holds' })], { recheck: { busy: false, problem, onOpen: () => undefined } })} />);
-    expect(container.querySelectorAll('[data-heat]')).toHaveLength(0);
+    expect(container.querySelectorAll('[data-heat]')).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Add a rule' })).toHaveLength(1);
   });
 
   it('calls onSwitch with the chosen view', () => {
@@ -226,7 +234,8 @@ describe('Sheet notes (12.9)', () => {
 describe('RecheckRow (12.7, 12.11, 12.13)', () => {
   it('holds the fixed text and a "Choose a file" button', () => {
     render(<RecheckRow busy={false} problem={null} onOpen={() => undefined} />);
-    expect(screen.getByText('Fixed the sheet? Drop the new file here to check again with the same rules.')).toBeTruthy();
+    expect(document.querySelector('.recheck-row .recheck-text')?.textContent).toBe('Fixed it? Drop the new file here to check again with the same rules.'); // G9
+    expect(document.querySelector('.recheck-row .recheck-text strong')?.textContent).toBe('Fixed it?');
     expect((screen.getByRole('button', { name: 'Choose a file' }) as HTMLButtonElement).disabled).toBe(false);
   });
 

@@ -62,43 +62,96 @@ export function FixScreen({ draft, sheets, hints, subjects, fields, onEdit, onAd
     describedBy[hint.slotId] = now === undefined ? hintId(i) : `${now} ${hintId(i)}`;
   });
 
+  // One line per problem (E2): the hint, then its fix. A hint of a range sits under its fields as the
+  // Mock's `.err` line; every other hint sits under the sentence as a `.hint.warn` line (E1).
+  const line = (hint: FixHint, i: number): React.JSX.Element => {
+    const parts = hintParts(hint.hint, subjects === undefined ? undefined : subjects[i]);
+    return (
+      <>
+        <span className="fix-hint-text">
+          {parts.before}
+          {parts.data === '' ? null : <span data-workbook>{parts.data}</span>}
+          {parts.after}
+        </span>{' '}
+        <span className="fix-hint-fix">{hint.fix}</span>
+      </>
+    );
+  };
+  // A hint of a range the card draws goes under its fields; any other hint, also one whose slot the
+  // card does not draw, goes under the sentence, so no hint is ever dropped.
+  const probeIds = isTemplateId(draft.templateId) ? templateOf(draft.templateId).probes.map((p) => `${p.id}.range`) : [];
+  const isRange = (hint: FixHint): boolean => probeIds.includes(hint.slotId);
+  const sentenceHints = hints.map((hint, i) => ({ hint, i })).filter(({ hint }) => !isRange(hint));
+  const rangeErrors: Record<string, React.ReactNode> = {};
+  hints.forEach((hint, i) => {
+    if (!isRange(hint)) return;
+    rangeErrors[hint.slotId] = (
+      <>
+        {rangeErrors[hint.slotId]}
+        <span id={hintId(i)} className="fix-hint err">
+          {line(hint, i)}
+        </span>
+      </>
+    );
+  });
+  const why =
+    hints.length === 0
+      ? null
+      : hints.length === 1
+        ? 'Fix the marked part to check this rule.'
+        : `Fix the ${hints.length} marked parts to check this rule.`;
+
   return (
     <div className="screen-fix" ref={root}>
       <h1>This rule needs a fix</h1>
       <FileLine />
-      <ul className="fix-hints">
-        {hints.map((hint, i) => {
-          const parts = hintParts(hint.hint, subjects === undefined ? undefined : subjects[i]);
-          return (
-            <li key={hintId(i)} id={hintId(i)} className="fix-hint">
-              <span className="fix-hint-text">
-                {parts.before}
-                {parts.data === '' ? null : <span data-workbook>{parts.data}</span>}
-                {parts.after}
-              </span>{' '}
-              <span className="fix-hint-fix">{hint.fix}</span>
-            </li>
-          );
-        })}
-      </ul>
       {isTemplateId(draft.templateId) ? (
         <RuleTemplate
           template={templateOf(draft.templateId)}
           sheets={sheets}
           shown
           initialSlots={draft.slots}
-          fix={{ describedBy, ...(fields === undefined ? {} : { fields }), onEdit: (slots) => onEdit({ ...draft, slots }) }}
+          fix={{
+            describedBy,
+            ...(fields === undefined ? {} : { fields }),
+            onEdit: (slots) => onEdit({ ...draft, slots }),
+            hints:
+              sentenceHints.length === 0 ? undefined : (
+                <ul className="fix-hints">
+                  {sentenceHints.map(({ hint, i }) => (
+                    <li key={hintId(i)} id={hintId(i)} className="fix-hint hint warn">
+                      {line(hint, i)}
+                    </li>
+                  ))}
+                </ul>
+              ),
+            rangeErrors,
+            why,
+          }}
           onSubmit={() => undefined}
+          footer={
+            <HeatButton
+              label="Add rule"
+              disabled={hints.length > 0}
+              onClick={() => {
+                if (isTemplateId(draft.templateId)) onAdd(buildSpec(draft.templateId, draft.slots));
+              }}
+            />
+          }
         />
-      ) : null}
-      <HeatButton
-        label="Add rule"
-        disabled={hints.length > 0 || !isTemplateId(draft.templateId)}
-        onClick={() => {
-          if (isTemplateId(draft.templateId)) onAdd(buildSpec(draft.templateId, draft.slots));
-        }}
-      />
-      <button type="button" className="fix-back" onClick={onBack}>
+      ) : (
+        <>
+          <ul className="fix-hints">
+            {hints.map((hint, i) => (
+              <li key={hintId(i)} id={hintId(i)} className="fix-hint hint warn">
+                {line(hint, i)}
+              </li>
+            ))}
+          </ul>
+          <HeatButton label="Add rule" disabled onClick={() => undefined} />
+        </>
+      )}
+      <button type="button" className="fix-back btn text" onClick={onBack}>
         Back to the rules
       </button>
     </div>
