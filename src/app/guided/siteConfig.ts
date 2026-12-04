@@ -13,8 +13,7 @@ export const SITE_CONFIG: SiteConfig = { videoUrl: '', writeupUrl: '' };
 /** The single share image address of Requirement 18, criterion 6. */
 export const OG_IMAGE_URL = 'https://coldspot-app.netlify.app/og-image.png';
 
-/** The two links of the footer (cold-read-design, Requirement 34, criterion 19). */
-export const KIRO_URL = 'https://kiro.dev';
+/** The source link of the footer (cold-read-design, Requirement 37; the Kiro link was dropped). */
 export const SOURCE_URL = 'https://github.com/pvnarp/coldspot';
 
 export interface JudgeLink {

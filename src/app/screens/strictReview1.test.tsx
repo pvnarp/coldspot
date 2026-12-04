@@ -248,10 +248,10 @@ describe('17.16 (delta 4.1) the compact map (Requirement 32, item 3)', () => {
 });
 
 describe('17.5 (delta 1.5) the footer row', () => {
-  it('keeps the credit sentence as the second line of the footer element (A1)', () => {
-    const { container } = render(<FooterCredit />);
+  it('keeps the credit sentence in the fine print, the second child of the footer element (round 5)', () => {
+    const { container } = render(<FooterCredit onStart={() => undefined} />);
     const footer = container.querySelector('footer.footer-credit');
-    expect(footer?.querySelector('.appfoot-fine')?.textContent).toBe(FOOTER_CREDIT_TEXT);
+    expect(footer?.querySelector('.appfoot-fine .appfoot-credit')?.textContent).toBe(FOOTER_CREDIT_TEXT);
     expect(footer?.children).toHaveLength(2);
   });
 });

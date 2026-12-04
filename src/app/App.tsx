@@ -588,7 +588,7 @@ export function App({ createService = createDefaultService }: AppProps): React.J
           </ScreenFrame>
         </FileExtrasContext.Provider>
       </FileNameContext.Provider>
-      <FooterCredit />
+      <FooterCredit onStart={() => onStep(1)} />
     </div>
   );
 }

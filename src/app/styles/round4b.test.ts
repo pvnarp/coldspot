@@ -97,9 +97,9 @@ describe('round 4b styles', () => {
     expect(n).toContain('font-weight: 600');
   });
 
-  it('A1: the footer has a logo slot, links in the cold ink without underline, and a smaller second line', () => {
-    expect(blocks(screens, '.appfoot .logo-slot')).toContain('width: 20px');
+  it('A1 (round 5): the footer has links in the cold ink without underline, a 44px start button and a smaller fine print', () => {
     expect(blocks(screens, '.appfoot a')).toContain('text-decoration: none');
+    expect(blocks(screens, '.appfoot a')).toContain('min-height: 44px');
     expect(blocks(screens, '.appfoot .appfoot-fine')).toContain('font-size: 0.6875rem');
   });
 

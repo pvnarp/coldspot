@@ -356,3 +356,133 @@
     padding-inline: 0;
   }
 }
+
+/* Round 5 (cold-read-design, task group 25; Requirement 37). The header brand is one button styled as
+   the old brand: same box, with a hover and a focus-visible state from the existing tokens. */
+.brand-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: inherit;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.brand-link:hover .top-band-name {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.brand-link:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 3px;
+}
+
+.runs-pill {
+  white-space: nowrap;
+}
+
+.appfoot .appfoot-privacy,
+.appfoot .appfoot-credit {
+  overflow-wrap: anywhere;
+}
+
+/* The footer: brand left, links right, a fine print row below (the Mock footer tokens). */
+.appfoot .appfoot-brand {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.appfoot .brand-mark {
+  background: var(--deep);
+}
+
+.appfoot .appfoot-name {
+  color: var(--ink);
+  font-family: var(--f-sans);
+  font-size: var(--fs-15);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.appfoot .appfoot-tagline {
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+
+.appfoot .links {
+  justify-content: flex-end;
+}
+
+.appfoot .foot-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--cold-ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.appfoot .foot-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.appfoot .foot-link:focus-visible,
+.appfoot a:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.appfoot .appfoot-fine {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.appfoot .appfoot-fine p {
+  margin: 0;
+}
+
+@media (max-width: 559px) {
+  .appfoot .appfoot-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .appfoot .appfoot-brand {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .appfoot .links {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 0;
+  }
+
+  .appfoot .foot-link,
+  .appfoot a {
+    justify-content: flex-start;
+  }
+}

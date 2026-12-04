@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Landing } from '../app/screens/Landing';
 import { arbScreenProps } from '../testing/arbScreenProps';
 import { scanRendered } from '../testing/renderedScan';
-import { KIRO_URL, SOURCE_URL } from '../app/guided/siteConfig';
+import { SOURCE_URL } from '../app/guided/siteConfig';
 import type { RenderedRule } from '../testing/renderedScan';
 
 // Task 22.2 (spec 3, Requirements 3.7, 16.11, 17.1 and 17.3; design, "Scans", rendered scan). One test
@@ -42,7 +42,7 @@ describe('rendered scan of every Screen state', () => {
       // Task 22.2 (IAC-518): the formula field of the FindingsPanel carries a class, not a style
       // attribute, so no element is exempt. The count only checks that the sample reached the field.
       withFormulaField += container.querySelectorAll('code[data-field="formula"]').length;
-      expect(scanRendered(container, { judgeHrefs: [KIRO_URL, SOURCE_URL] }), name).toEqual([]);
+      expect(scanRendered(container, { judgeHrefs: [SOURCE_URL] }), name).toEqual([]);
       unmount();
     }
     expect(withFormulaField, 'the sample reached the formula field').toBeGreaterThan(0);

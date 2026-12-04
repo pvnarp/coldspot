@@ -585,6 +585,17 @@ Conventions that apply to every task:
   - [x] 24.9 Tests: `e2e-guided/round4d.spec.ts` (new). Test edits: `round4.test.tsx` (D3 and D4 now pin the closed disclosure, the note and the shared foot row, 24.0d), `ResultsView.test.tsx` (no ghost icon and "See why", 24.2), `App.fix.test.tsx` and `App.say.test.tsx` (the rule's Change is read in the rule list, because Step 2 now has the file line's Change, 24.0d), `e2e-guided/helpers.ts`, `layouts.spec.ts`, `round4.spec.ts`, `files.spec.ts`, `e2e/ghost-overlap.spec.ts` (open "How far to test" first, 24.0d), `round4.spec.ts` (closed disclosure), `round4b.spec.ts` (18px at phone, 24.3), `helpers.ts` `walkScreens` (fresh Landing after the file problem, 24.5).
   - [x] 24.10 Checkpoint. typecheck 0 errors; `eslint src e2e e2e-guided` clean; npm test 408 files and 4904 tests passed (2 todo); build passed; test:e2e-guided 80 passed and 1 skipped; test:e2e 52 passed.
 
+- [x] 25. Header brand link and footer (Requirement 37; IAC-739)
+
+  Source: the owner's small change, branch `iac-739-brand-footer`. Visual and navigation polish only. Limit: jsdom markup, and Chromium boxes and computed styles at 390 and 1440px, not a pixel diff.
+
+  - [x] 25.1 Header brand (37.1): `TopBand.tsx` (the mark and name are one `button.brand-link`, aria-label "Coldspot, back to start", it calls `onStep(1)`, the path of the Step 1 tracker button), `coldAfterPass.css` (same box, hover underline, `--focus-ring` on focus-visible).
+  - [x] 25.2 Footer (37.2 to 37.5): `FooterCredit.tsx` (new `onStart` prop, wired in `App.tsx` to `onStep(1)`), `siteConfig.ts` (`KIRO_URL` removed, `SOURCE_URL` kept), `coldScreens.css` (logo slot, pill and credit rules removed), `coldAfterPass.css` (new footer rules, stacked under 560px, 44px links). Privacy line: checked against the code before it was kept (see the report).
+  - [x] 25.3 Tests (37.6): `App.brand.test.tsx` (new: brand and footer button from Step 2 and Findings), `pageFrame.test.tsx`, `TopBand` cases.
+  - [x] 25.4 Browser test (37.6): `e2e-guided/brandFooter.spec.ts` (new: brand and footer button from the Overview, brand box unchanged on hover and focus, 44px links, stacked at 390, brand left and links right at 1440, a 390px screenshot of the header and footer in `local/design-shots/`).
+  - [x] 25.5 Existing tests updated to the new footer (item 2 edits): `pageFrame.test.tsx` (the FooterCredit cases: new text order, one anchor and one button, the mark is the one allowed svg, the `Page` helper passes `onStart`), `strictReview1.test.tsx` (the credit sentence is in `.appfoot-fine .appfoot-credit`, still two children), `round4b.test.tsx` (A1: mark, button, link, privacy and credit lines), `styles/round4b.test.ts` (A1: the logo slot case is replaced by the 44px link case), `renderedScan.test.tsx` (the kiro.dev address leaves the allow list), `App.guided.test.tsx` (the name is read with the `.top-band-name` selector, because the footer also says "Coldspot"), `src/testing/arbScreenProps.ts` (the footer case gets `onStart`), `e2e-guided/round4b.spec.ts` (A1: no Kiro link or pill, the start button and the privacy line). No assertion on accessibility, the CSP or privacy was weakened.
+  - [x] 25.6 Checkpoint. typecheck 0 errors; eslint src e2e e2e-guided clean; npm test 409 files and 4911 tests passed (2 todo); build passed; test:e2e-guided 84 passed and 1 skipped; test:e2e 52 passed. Limit: Chromium, jsdom, boxes and computed styles, no pixel diff.
+
 ## Task dependency graph
 
 ```json
@@ -636,7 +647,10 @@ Conventions that apply to every task:
     { "id": 43, "tasks": ["23.12"] },
     { "id": 44, "tasks": ["24.0", "24.0b", "24.0c", "24.0d", "24.1", "24.2", "24.3", "24.4", "24.5", "24.6", "24.7", "24.8"] },
     { "id": 45, "tasks": ["24.9"] },
-    { "id": 46, "tasks": ["24.10"] }
+    { "id": 46, "tasks": ["24.10"] },
+    { "id": 47, "tasks": ["25.1", "25.2"] },
+    { "id": 48, "tasks": ["25.3", "25.4", "25.5"] },
+    { "id": 49, "tasks": ["25.6"] }
   ]
 }
 ```

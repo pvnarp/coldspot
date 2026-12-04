@@ -2658,12 +2658,6 @@ h1[tabindex="-1"]:focus-visible {
   gap: 10px 20px;
 }
 
-.appfoot .credit {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .appfoot a {
   display: inline-flex;
   align-items: center;
@@ -2686,24 +2680,6 @@ h1[tabindex="-1"]:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 16px;
-}
-
-.appfoot .logo-slot {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  border: 1.5px dashed var(--drop-line);
-  border-radius: 6px;
-}
-
-.appfoot .runs-pill {
-  padding: 3px 10px;
-  border-radius: var(--r-pill);
-  background: var(--surface);
-  box-shadow: var(--sh-1);
-  color: var(--ink-2);
-  font-size: var(--fs-12);
-  font-weight: 600;
 }
 
 .appfoot .appfoot-fine {

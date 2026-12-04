@@ -111,22 +111,44 @@ describe('MarkIcon', () => {
 });
 
 describe('FooterCredit', () => {
-  // A1 (Requirement 34, criterion 19): the second, smaller line holds the app's sentence; the links are new.
+  // Round 5 (Requirement 37): brand and tagline, two links, then the fine print rows.
   const TEXT =
-    'Coldspot is open source under GPLv3. Built by Pavan Aripakula for Kiroween 2026. Sample sheets are invented test material.';
+    'Open source under GPLv3. Built by Pavan Aripakula for Kiroween 2026 with Kiro. Sample sheets are invented test material.';
+  const PRIVACY = 'Runs in your browser. Your sheet never leaves your device.';
 
-  it('holds the fixed sentence as its second line, after "Built with Kiro" and the source link', () => {
+  it('holds the brand, the tagline, the two links and the fine print rows in order', () => {
     expect(FOOTER_CREDIT_TEXT).toBe(TEXT);
-    const { container } = render(<FooterCredit />);
-    expect(container.querySelector('.appfoot-fine')?.textContent).toBe(TEXT);
-    expect(container.textContent).toBe(`Built with KiroSource on GitHubRuns in your browser${TEXT}`);
+    const { container } = render(<FooterCredit onStart={() => undefined} />);
+    expect(container.querySelector('.appfoot-credit')?.textContent).toBe(TEXT);
+    expect(container.querySelector('.appfoot-privacy')?.textContent).toBe(PRIVACY);
+    expect(container.textContent).toBe(
+      `ColdspotAI writes the sheet, Coldspot tests it.Start a checkSource on GitHub${PRIVACY}${TEXT}`,
+    );
   });
 
-  it('holds exactly the two named links, and no image, script or style attribute', () => {
-    const { container } = render(<FooterCredit />);
+  it('has one anchor, the source link, and a Start a check button that calls onStart', () => {
+    const onStart = vi.fn();
+    const { container } = render(<FooterCredit onStart={onStart} />);
     const hrefs = Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href'));
-    expect(hrefs).toEqual(['https://kiro.dev', 'https://github.com/pvnarp/coldspot']);
-    expect(container.querySelectorAll('img, script, svg, [src]')).toHaveLength(0);
+    expect(hrefs).toEqual(['https://github.com/pvnarp/coldspot']);
+    fireEvent.click(screen.getByRole('button', { name: 'Start a check' }));
+    expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('names each link as it reads', () => {
+    render(<FooterCredit onStart={() => undefined} />);
+    for (const label of ['Start a check', 'Source on GitHub']) {
+      const link = screen.getByRole(label === 'Start a check' ? 'button' : 'link', { name: label });
+      expect(link.textContent).toBe(label);
+      expect(link.getAttribute('aria-label')).toBeNull();
+    }
+  });
+
+  it('holds only the ghost mark as an svg, and no image, script, src or style attribute', () => {
+    const { container } = render(<FooterCredit onStart={() => undefined} />);
+    expect(container.querySelectorAll('svg')).toHaveLength(1);
+    expect(container.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    expect(container.querySelectorAll('img, script, [src]')).toHaveLength(0);
     noStyle(container);
   });
 });
@@ -138,6 +160,17 @@ describe('TopBand', () => {
     expect(screen.getByText('Coldspot')).toBeTruthy();
     expect(screen.getAllByRole('listitem')).toHaveLength(3);
     noStyle(container);
+  });
+
+  it('makes the mark and the name one button named "Coldspot, back to start" that chooses Step 1', () => {
+    const onStep = vi.fn();
+    render(<TopBand steps={steps()} onStep={onStep} />);
+    const brand = screen.getByRole('button', { name: 'Coldspot, back to start' });
+    expect(brand.textContent).toBe('Coldspot');
+    expect(brand.getAttribute('aria-label')).toBe('Coldspot, back to start');
+    expect(brand.querySelector('.brand-mark svg')).not.toBeNull();
+    fireEvent.click(brand);
+    expect(onStep).toHaveBeenCalledWith(1);
   });
 
   it('has no Run_Sample_Button without the runSample prop', () => {
@@ -174,7 +207,7 @@ describe('the page frame as one page', () => {
         <ScreenFrame screen="landing">
           <h1>{heading}</h1>
         </ScreenFrame>
-        <FooterCredit />
+        <FooterCredit onStart={() => undefined} />
       </>
     );
   }
