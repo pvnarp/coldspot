@@ -495,7 +495,7 @@
   margin: 0;
 }
 
-/* ===== Strict review round 1 (cold-read-design, group 17; docs/design/review-r1/deltas.md) ===== */
+/* ===== Strict review round 1 (cold-read-design, group 17; the round 1 review (kept outside the repo)) ===== */
 
 /* delta 4.2: the verdict type is the Mock's (about 20px, weight 800) on an inner panel with --sh-1. */
 .overview-summary,
@@ -1394,7 +1394,7 @@
   content: none;
 }
 
-/* ===== Deep review round 3 (cold-read-design, task group 19; docs/design/review-r3/findings.md) ===== */
+/* ===== Deep review round 3 (cold-read-design, task group 19; the round 3 review (kept outside the repo)) ===== */
 
 /* Finding 1: a placeholder reads as a hint, not as a filled value. It stays AA (--ink-2), and the
    delta 2.4 rule above is left as it is. An invalid field takes the Mock's raspberry border and wash. */

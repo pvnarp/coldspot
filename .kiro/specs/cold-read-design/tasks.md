@@ -410,9 +410,9 @@ Conventions that apply to every task:
     - Open: the shipper commits, runs the Gate and opens the pull request after the record of 16.3.
     - Report: what is done and verified, what is not, the open points of design.md, and any test that blocked a task. The shipper then commits, runs the Gate on the clean head and opens the pull request.
 
-- [x] 17. Strict review round 1 (Requirement 29; `docs/design/review-r1/deltas.md`)
+- [x] 17. Strict review round 1 (Requirement 29; the round 1 review (kept outside the repo))
 
-  One fix pass. The subtasks follow the numbered deltas of deltas.md ("delta s.i" is section s, item i). The build order is by visibility: 17.6 (delta 2.1) first, then sections 1, 3, 4, 5, 6, 7 and 8, then the rest of section 2. A subtask that would change behaviour or an existing test is skipped, and the reason is written on its line. No existing test is edited. New tests go in new files: `src/app/styles/strictReview1.test.ts` (CSS text scans), `src/app/screens/strictReview1.test.tsx` (screens), `src/app/parts/sheetPreview.test.ts`, `src/app/parts/findingCard.test.tsx`, and extra cases in e2e-guided/coldread.shots.spec.ts. The new tests are in strictReview1.test.ts and strictReview1.test.tsx only. Limit of every visual subtask: it was checked by tests and screenshots at 1440px in Chromium, by eye, not by a pixel diff.
+  One fix pass. The subtasks follow the numbered deltas of that review ("delta s.i" is section s, item i). The build order is by visibility: 17.6 (delta 2.1) first, then sections 1, 3, 4, 5, 6, 7 and 8, then the rest of section 2. A subtask that would change behaviour or an existing test is skipped, and the reason is written on its line. No existing test is edited. New tests go in new files: `src/app/styles/strictReview1.test.ts` (CSS text scans), `src/app/screens/strictReview1.test.tsx` (screens), `src/app/parts/sheetPreview.test.ts`, `src/app/parts/findingCard.test.tsx`, and extra cases in e2e-guided/coldread.shots.spec.ts. The new tests are in strictReview1.test.ts and strictReview1.test.tsx only. Limit of every visual subtask: it was checked by tests and screenshots at 1440px in Chromium, by eye, not by a pixel diff.
 
   - [x] 17.1 Band content width (delta 1.1): `coldBase.css` (`.cold-band` padding, step list, Landing grid). Test: `strictReview1.test.ts`. Done 2026-12-04: .cold-band padding is 28px 32px 104px and the Landing grid has 32px sides, so band content runs the page width. Looked at in the 1440px shot, not measured to the pixel.
   - [x] 17.2 Tracker step height (delta 1.2): `coldBase.css` (tile min-height 64px, circle 28px). Test: `strictReview1.test.ts`. Done 2026-12-04: tile min-height 64px, content centred when a tile has no small line. The current circle was already 28px with the heat fill.
@@ -458,7 +458,7 @@ Conventions that apply to every task:
   - [x] 17.41 All clear rules list (delta 8.4): done by 17.20. Done 2026-12-04: by 17.20.
   - [x] 17.42 Checkpoint: typecheck, lint, `npm test`, `npm run build`, `npm run test:e2e-guided`, `npm run test:e2e`. Report each result and its limits. Done 2026-12-04: typecheck 0 errors, lint clean, npm test 387 files and 4723 tests passed (2 todo), build passed, test:e2e-guided 39 passed and 1 skipped (the 1440 Mock shot), test:e2e 50 passed. Limit: Chromium, jsdom, 1440px by eye.
 
-- [x] 18. Map addresses and live progress (Requirement 30; `docs/design/review-r2/remaining.md`, Overview 1 and Checking 1)
+- [x] 18. Map addresses and live progress (Requirement 30; the round 2 review (kept outside the repo), Overview 1 and Checking 1)
 
   No existing test is edited. New tests go in new files. Limit of every visual subtask: checked by tests and by the production build in Chromium, not by a pixel diff.
 
@@ -469,7 +469,7 @@ Conventions that apply to every task:
   - [x] 18.5 Browser test of the partial meter (30.11, 30.12): `e2e-guided/checking.progress.spec.ts`. Done 2026-12-04: measured on the production build in Chromium, the Checking screen is on screen for about 7 to 8 ms in 7 runs, and the meter shows only 0. The hero sample check sends 3 run messages in all, because the first probe already breaks the rule, so even a slow run fills at most 5 of 100 before the rule ends. The real-run test asserts a partial value only when the screen shows for 300 ms or more. A second test delays each run message by 250 ms in the test harness, not the app, and sees 0, 5, 100. No delay was added to the app.
   - [x] 18.6 Checkpoint. Done 2026-12-04: typecheck 0 errors, lint clean, npm test 393 files and 4755 tests passed (2 todo), build passed, test:e2e-guided 42 passed and 1 skipped (the 1440 Mock shot, skipped before this group), test:e2e 50 passed and 1 failed in each of three full runs: e2e/band-keyboard.spec.ts (no file chooser after Enter). That file passed alone three times and with smoke and demo-path, and failed with csp-canary.spec.ts, which runs after it. Neither file touches what this group changed. Not fixed and not edited. Open for the owner.
 
-- [x] 19. Deep review round 3 (Requirement 31; `docs/design/review-r3/findings.md`)
+- [x] 19. Deep review round 3 (Requirement 31; the round 3 review (kept outside the repo))
 
   Source: Claude Code's review of the live site against the round 9 mock, measured with computed styles at 1440 and 390px. Same branch and PR as group 18. No existing test is edited. New tests go in new files: `src/rules/view/fixHints.empty.test.ts`, `src/app/styles/reviewR3.test.ts`, `src/app/screens/reviewR3.test.tsx`, `e2e-guided/reviewR3.spec.ts`. Limit of every visual subtask: checked by stylesheet scans, jsdom and Chromium computed styles and boxes, not by a pixel diff. CSS for the group sits in `coldScreens.css` under "Deep review round 3", except the Landing grid and the font reset (`coldBase.css`) and the ink usage (`layout.css`, `screens.css`, `guided.css`).
 
@@ -606,6 +606,15 @@ Conventions that apply to every task:
   - [x] 26.4 "Check rules" after collapsing "More kinds of rule": not a defect. `toggleMore` in `SayScreen.tsx` moves the shown card back to the first kind when the panel closes, and the foot row with "Check rules" belongs to the shown card, so it never sits in the hidden panel. Pinned by a `SayScreen.test.tsx` case. No code change.
   - [ ] 26.5 Checkpoint. Fill in after the full runs.
 
+- [ ] 27. Public-ready cleanup (IAC-741; submission steering, "Submission check", `docs/rules.md`)
+
+  Source: the owner's cleanup pass before the repo goes public. No new requirement, no app behaviour change, no deploy. Branch `iac-741-public-ready`. Claude Code backed up all of `docs/design/` outside the repo before any delete. Limit: a repo change only; the checks below are greps and file reads, not a legal review.
+
+  - [ ] 27.1 Remove `docs/design/review-r1/`, `review-r2/` and `review-r3/` (screenshots and notes from earlier design reviews). Each reference to them in `requirements.md`, `design.md`, `tasks.md`, `strictReview1.test.tsx` and `coldScreens.css` is reworded the way 26.2 did ("the round N review (kept outside the repo)"). Comments and spec text only. `docs/design/README.md` and `cold-read-mock.html` stay.
+  - [ ] 27.2 Remove stale or redundant files only when no import, config include, README, doc, steering or spec reference them. Anything uncertain stays and is listed with the reason in the task report.
+  - [ ] 27.3 Public-ready checks, each reported pass or fail with evidence: `.kiro/` committed and not ignored by `.gitignore`, `.kiroignore` or any `.dockerignore`; LICENSE (GPLv3) present and named in the README; font licence files in `public/fonts`; no em or en dash in tracked text; no employer, customer or colleague name, internal URL or private data; README placeholders for the video, teaser and Devpost links still present.
+  - [ ] 27.4 Checkpoint. Fill in after the unit suite, typecheck, `eslint src e2e e2e-guided` and build.
+
 ## Task dependency graph
 
 ```json
@@ -663,7 +672,9 @@ Conventions that apply to every task:
     { "id": 49, "tasks": ["25.6"] },
     { "id": 50, "tasks": ["26.1", "26.2"] },
     { "id": 51, "tasks": ["26.3", "26.4"] },
-    { "id": 52, "tasks": ["26.5"] }
+    { "id": 52, "tasks": ["26.5"] },
+    { "id": 53, "tasks": ["27.1", "27.2", "27.3"] },
+    { "id": 54, "tasks": ["27.4"] }
   ]
 }
 ```

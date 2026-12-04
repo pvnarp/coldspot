@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Cold Read group 17 (strict review round 1, docs/design/review-r1/deltas.md): the markup parts of the
+// Cold Read group 17 (strict review round 1, the round 1 review (kept outside the repo)): the markup parts of the
 // fixes. Limit: jsdom applies no CSS, so sizes and positions are covered by strictReview1.test.ts (text
 // scans) and by the guided browser spec, not here.
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
