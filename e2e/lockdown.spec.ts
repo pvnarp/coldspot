@@ -52,6 +52,9 @@ import { DISABLED_NETWORK_APIS } from '../src/worker/lockdown';
 
 const MARKER = 'lockdown-marker-5c1e';
 const GENERIC_ENGINE_TEXT = 'The engine stopped because of an internal fault. Open the file again.';
+// Task 7.1, Requirement 4.5: the fixed Suggested_Fix of each code (src/app/guided/problems.ts).
+const GENERIC_ENGINE_FIX = 'Choose the file again.';
+const UNREADABLE_FIX = 'Check that the file opens in your spreadsheet program, save a fresh copy as .xlsx and open that copy.';
 const UNREADABLE_TEXT = 'The file could not be read.';
 const SENTINEL = 'lockdown-sentinel-';
 // A path the server does not serve, on the app's own origin. A request to it would be recorded and
@@ -297,19 +300,30 @@ async function appLines(page: Page): Promise<string[]> {
     .filter((line) => line !== '');
 }
 
-// The rendered app shows the expected banner and nothing else that was not there before the open:
-// no marker, no API name, no fault code.
-async function expectOnlyBanner(page: Page, baseline: string[], kind: 'engineFailure' | 'importRejection', text: string, workbook: MarkerWorkbook): Promise<void> {
-  const banner = page.getByTestId('message-banner');
-  await expect(banner).toHaveCount(1);
-  await expect(banner).toHaveAttribute('data-kind', kind);
-  await expect(banner).toHaveText(text);
-  // Shown, not only present: a hidden banner keeps its text in the tree but not on the screen
+// Task 7.1, Requirement 4.5 and 4.6 (replaces the task 6.4 bridge list): the page after a file or
+// engine failure on a first load is the Landing with its File_Problem. The Landing is the same as the
+// one before the open, so the expected lines are the baseline with the File_Problem paragraph and its
+// "Choose another file" button added above the Drop_Zone text.
+const PICKER_LINE = 'Choose another file';
+const DROP_ZONE_LINE = 'Drop an .xlsx or .xlsm file here, or choose one';
+
+// The rendered app shows the expected File_Problem and nothing else that was not there before the
+// open: no marker, no API name, no fault code. `text` is the unchanged spec 1 text and `fix` is the
+// fixed Suggested_Fix.
+async function expectOnlyProblem(page: Page, baseline: string[], text: string, fix: string, workbook: MarkerWorkbook): Promise<void> {
+  const alert = page.getByRole('alert');
+  await expect(alert).toHaveCount(1);
+  const problemLine = `${text} ${fix}`;
+  await expect(alert.locator('.file-problem-text')).toHaveText(problemLine);
+  // Shown, not only present: a hidden alert keeps its text in the tree but not on the screen
   // (PR #61 review round 2, blocking 1). The visible text holds the message exactly once.
-  await expect(banner).toBeVisible();
+  await expect(alert).toBeVisible();
   const lines = await appLines(page);
-  expect(lines.filter((line) => line === text)).toHaveLength(1);
-  expect(lines.filter((line) => line !== text)).toEqual(baseline);
+  expect(lines.filter((line) => line === problemLine)).toHaveLength(1);
+  const at = baseline.indexOf(DROP_ZONE_LINE);
+  expect(at).toBeGreaterThan(0);
+  const expected = [...baseline.slice(0, at), problemLine, PICKER_LINE, ...baseline.slice(at)];
+  expect(lines).toEqual(expected);
   const all = lines.join('\n');
   for (const word of [MARKER, ...workbook.markers, ...DISABLED_NETWORK_APIS, 'network_disabled', 'worker_error', 'NetworkDisabledError']) {
     expect(all).not.toContain(word);
@@ -444,7 +458,7 @@ test.describe('worker lockdown in a real browser', () => {
     }, workbook.scenario(3));
     expect(failure).toEqual({ kind: 'fault', code: 'network_disabled' });
 
-    await expectOnlyBanner(page, baseline, 'engineFailure', GENERIC_ENGINE_TEXT, workbook);
+    await expectOnlyProblem(page, baseline, GENERIC_ENGINE_TEXT, GENERIC_ENGINE_FIX, workbook);
     await log.flush(page);
     await expectOneRecord(log, { category: 'engine', code: 'network_disabled' }, workbook);
 
@@ -483,7 +497,7 @@ test.describe('worker lockdown in a real browser', () => {
       { marker: MARKER, target: probeUrl },
     );
 
-    await expectOnlyBanner(page, baseline, 'engineFailure', GENERIC_ENGINE_TEXT, workbook);
+    await expectOnlyProblem(page, baseline, GENERIC_ENGINE_TEXT, GENERIC_ENGINE_FIX, workbook);
     // The client terminated the worker after its error.
     await closed;
     await log.flush(page);
@@ -528,7 +542,7 @@ test.describe('worker lockdown in a real browser', () => {
     const state = await opened;
     expect(state).toEqual({ phase: 'empty', rejection: { code: 'unreadable' } });
 
-    await expectOnlyBanner(page, baseline, 'importRejection', UNREADABLE_TEXT, workbook);
+    await expectOnlyProblem(page, baseline, UNREADABLE_TEXT, UNREADABLE_FIX, workbook);
     await log.flush(page);
     await expectOneRecord(log, { category: 'import', code: 'network_disabled' }, workbook);
 
@@ -572,7 +586,7 @@ test.describe('worker lockdown in a real browser', () => {
     // The held request goes nowhere: the client already terminated the worker.
     await releaseImport(page);
 
-    await expectOnlyBanner(page, baseline, 'importRejection', UNREADABLE_TEXT, workbook);
+    await expectOnlyProblem(page, baseline, UNREADABLE_TEXT, UNREADABLE_FIX, workbook);
     await log.flush(page);
     await expectOneRecord(log, { category: 'import', code: 'worker_error' }, workbook);
 

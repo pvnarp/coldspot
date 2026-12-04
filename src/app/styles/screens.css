@@ -3,27 +3,32 @@
    their underscore. The tokens keep hyphens: --tint-cant-test and --tint-needs-fix. */
 .tint-neutral {
   background: var(--tint-neutral);
-  color: var(--color-text);
+  color: var(--ink);
 }
 
 .tint-broken {
   background: var(--tint-broken);
-  color: var(--color-text);
+  color: var(--ink);
 }
 
 .tint-holds {
   background: var(--tint-holds);
-  color: var(--color-text);
+  color: var(--ink);
 }
 
 .tint-cant_test {
   background: var(--tint-cant-test);
-  color: var(--color-text);
+  color: var(--ink);
 }
 
 .tint-needs_fix {
   background: var(--tint-needs-fix);
-  color: var(--color-text);
+  color: var(--ink);
+}
+
+/* Drop_Zone while a file is dragged over it (spec 3, Requirement 3, criterion 2). */
+.drop-zone-over {
+  background: var(--tint-needs-fix);
 }
 
 /* Focus ring on every control the keyboard can reach. */
@@ -43,4 +48,216 @@
   .tint-needs_fix {
     transition: background-color 150ms ease-out, color 150ms ease-out;
   }
+
+  /* The Checking_Screen spinner (task 12.1). The markup has no spinner at all under reduced motion.
+     Every duration stays at 200 ms or less (Requirement 16, criterion 10), so it pulses. */
+  .checking-spinner {
+    animation: checking-pulse 200ms ease-in-out infinite alternate;
+  }
+
+  @keyframes checking-pulse {
+    from {
+      opacity: 1;
+    }
+
+    to {
+      opacity: 0.35;
+    }
+  }
+}
+
+/* The Checking_Screen (task 12.1). */
+.checking-spinner {
+  display: inline-block;
+  width: 1.5rem;
+  height: 1.5rem;
+  /* A full ring. An open ring read as the letter "C" because nothing turns it (task 19.1). */
+  border: 3px solid var(--color-text);
+  border-radius: 50%;
+}
+
+.checking-bar {
+  display: block;
+  width: 100%;
+  max-width: 28rem;
+}
+
+/* The Heat_Button: the one strongest-coloured button of a Screen (task 13.11; Requirement 16,
+   criterion 3). */
+.heat-button {
+  background: var(--color-heat);
+  color: var(--color-on-heat);
+  border: 0;
+  border-radius: var(--radius-1);
+  padding: var(--space-2) var(--space-4);
+  min-height: var(--size-tap);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.heat-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* The Ghost_Marker (task 13.11; Requirement 10, criterion 10; Requirement 13, criterion 1). The
+   sizes are the Design_Tokens of the owner's approved mock; the pixel values live in tokens.css only. */
+.ghost-marker {
+  color: var(--tile-broken);
+}
+
+.ghost-eye {
+  fill: var(--color-surface);
+}
+
+/* The marker on a Map_Tile, with the ghost icon inside it. The tile is filled with --tile-broken, so the
+   marker has its own backing and a body in --color-text. The painted backing is the .ghost-backing rect
+   below, not the box background: a browser paints no background or border-radius on a nested svg, so the
+   background and border-radius here only size and round the box for the scans of task 13.11. The token
+   contrast test lists --color-text on --color-surface (the body on the backing) and --color-surface on
+   --tile-broken (the backing edge), each at 3 to 1 or more (Requirement 16.5). It checks token values,
+   not a painted colour. */
+.ghost-tile {
+  background: var(--color-surface);
+  color: var(--color-text);
+  width: var(--ghost-tile-width);
+  height: var(--ghost-tile-height);
+  border-radius: var(--ghost-tile-radius);
+}
+
+.ghost-backing {
+  fill: var(--color-surface);
+  width: var(--ghost-tile-width);
+  height: var(--ghost-tile-height);
+  rx: var(--ghost-tile-radius);
+}
+
+.ghost-tile .ghost-icon {
+  width: var(--ghost-tile-icon-size);
+  height: var(--ghost-tile-icon-size);
+}
+
+/* The ghost beside a Cell_Label or a value, with a gap before the value. */
+.ghost-inline {
+  width: var(--ghost-inline-size);
+  height: var(--ghost-inline-size);
+  margin-inline-end: var(--ghost-inline-gap);
+  vertical-align: middle;
+}
+
+/* The Overview (task 13.10) and the All_Clear_State (task 17.1, All_Clear part). */
+.view-switch {
+  display: flex;
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
+}
+
+.view-switch-button {
+  min-height: var(--size-tap);
+  padding: var(--space-2) var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-1);
+  background: var(--color-surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.view-switch-current {
+  font-weight: 600;
+}
+
+.overview-rules {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.overview-rule {
+  background: var(--tint-neutral);
+  border-radius: var(--radius-2);
+  padding: var(--space-3);
+}
+
+.overview-rule-broken {
+  background: var(--tint-broken);
+}
+
+.overview-rule-holds {
+  background: var(--tint-holds);
+}
+
+.overview-rule-cant-test {
+  background: var(--tint-cant-test);
+}
+
+.overview-rule-needs-fix {
+  background: var(--tint-needs-fix);
+}
+
+.link-button {
+  background: none;
+  border: 0;
+  padding: var(--space-2) 0;
+  min-height: var(--size-tap);
+  color: var(--color-link);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.all-clear {
+  border-radius: var(--radius-2);
+  padding: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.recheck-row {
+  margin-top: var(--space-4);
+  display: grid;
+  gap: var(--space-3);
+}
+
+.results-group {
+  margin-bottom: var(--space-4);
+}
+
+/* The Finding_Detail (task 16.7). The Breaking_Input keeps its spaces and line breaks, so a break
+   between "A B" and "A  B" can be seen (spec 3, Requirement 13, criterion 1). */
+.breaking-input-line {
+  white-space: pre-wrap;
+}
+
+.compare-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.compare-line {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.copy-block {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  font-family: var(--font-mono);
+}
+
+.detail-actions {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  margin: var(--space-4) 0;
+}
+
+/* A formula is shown with its spaces and line breaks as written (task 22.2, IAC-518). */
+.formula-field {
+  white-space: pre-wrap;
 }

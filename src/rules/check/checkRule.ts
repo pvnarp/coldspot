@@ -254,13 +254,19 @@ async function runProbes(
   outputs: OutputCell[],
   onProbe: (probe: Probe, results: readonly CellResult[]) => 'continue' | 'stop',
 ): Promise<Halt | undefined> {
+  let found = false;
   for (const probe of probeStream(binding, ctx.deps.config.probeBudget)) {
     const sent = await ctx.send(toRequest(binding, probe, outputs), 'probe');
     if (sent.kind === 'stale' || sent.kind === 'engineFailed') return { kind: sent.kind };
+    // After the first break, an exhaustive run only sends the rest of the budget, so the count is real.
+    if (found) continue;
     if (sent.kind === 'rejected') return { kind: 'rejected', rejection: sent.rejection };
     const cells = cannotTestCells(outputs, sent.outcome.results);
     if (cells.length > 0) return { kind: 'cannotTest', cells };
-    if (onProbe(probe, sent.outcome.results) === 'stop') return undefined;
+    if (onProbe(probe, sent.outcome.results) === 'stop') {
+      if (!ctx.deps.exhaustBudget) return undefined;
+      found = true;
+    }
   }
   return undefined;
 }
@@ -292,8 +298,12 @@ async function offsettingPath(
       // A new X needs the Reference and one changed run.
       if (budget - used() < 2) break;
       const sentRef = await ctx.send(toRequest(binding, { x: probe.x, r: 0 }, outputs), 'reference');
-      if (sentRef.kind !== 'outcome') return haltResult(env, sentRef);
+      if (sentRef.kind !== 'outcome') {
+        if (found !== undefined && sentRef.kind !== 'stale' && sentRef.kind !== 'engineFailed') break;
+        return haltResult(env, sentRef);
+      }
       if (cannotTestCells(outputs, sentRef.outcome.results).length > 0) {
+        if (found !== undefined) break;
         return haltResult(env, { kind: 'cannotTest', cells: cannotTestCells(outputs, sentRef.outcome.results) });
       }
       reference = observedAt(sentRef.outcome.results, 0);
@@ -303,13 +313,21 @@ async function offsettingPath(
     }
 
     const sent = await ctx.send(toRequest(binding, probe, outputs), 'probe');
-    if (sent.kind !== 'outcome') return haltResult(env, sent);
+    if (sent.kind !== 'outcome') {
+      if (found !== undefined && sent.kind !== 'stale' && sent.kind !== 'engineFailed') break;
+      return haltResult(env, sent);
+    }
     const cells = cannotTestCells(outputs, sent.outcome.results);
-    if (cells.length > 0) return haltResult(env, { kind: 'cannotTest', cells });
+    if (cells.length > 0) {
+      if (found !== undefined) break;
+      return haltResult(env, { kind: 'cannotTest', cells });
+    }
+    if (found !== undefined) continue;
     const judgement = judgeUnchanged(observedAt(sent.outcome.results, 0), reference);
-    if (judgement.broken) {
+    if (judgement.broken && found === undefined) {
       found = { x: probe.x, r: probe.r, judgement };
-      break;
+      // An exhaustive run keeps sending the rest of the budget; the first break is the one reported.
+      if (!ctx.deps.exhaustBudget) break;
     }
   }
   if (found === undefined) return holdsResult(env);

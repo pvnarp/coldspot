@@ -1,35 +1,173 @@
-/* Design_Tokens: every colour, size, space and radius is defined here once. */
+/* Design_Tokens: every colour, size, space and radius is defined here once.
+   Order: Locked tokens (copied from docs/design/cold-read-mock.html, never changed), Derived tokens
+   (raw values the Mock writes inline, named here so no other file holds a colour), Companion tokens
+   (AA stand-ins, not in the Mock), the old names kept as aliases, then the non-colour tokens that
+   existing tests read. */
 :root {
   color-scheme: light;
 
-  /* Page and text */
-  --color-page: #faf8f5;
-  --color-surface: #ffffff;
+  /* ===== Locked: colour ===== */
+  --ink: #0c2132;
+  --ink-2: #4c6679;
+  --ink-3: #8aa1b2;
+  --bg: #edf2f7;
+  --surface: #ffffff;
+  --surface-2: #f3f7fb;
+  --line: #d7e2eb;
+  --frost: #47c6f0;
+  --cold: #1d6fe0;
+  --raspberry: #f0287a;
+  --tangerine: #ff7a3d;
+  --deep: #0c2a4d;
+  --broken: #d61f5b;
+  --broken-bg: #fde8ef;
+  --holds: #0f8a60;
+  --holds-bg: #def4ea;
+  --cant: #ad6800;
+  --cant-bg: #fff0d8;
+  --ref-bg: #e7f1f8;
+  --ref-ink: #0b4f6e;
+
+  /* ===== Locked: gradients ===== */
+  --thermal: linear-gradient(115deg, #0c2a4d 0%, #1d6fe0 36%, #f0287a 74%, #ff7a3d 100%);
+  --heat: linear-gradient(115deg, #ff7a3d 0%, #f0287a 100%);
+  --ring: linear-gradient(115deg, #47c6f0, #1d6fe0 40%, #f0287a 80%, #ff7a3d);
+
+  /* ===== Locked: type ===== */
+  --f-sans: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --fs-12: .75rem;
+  --fs-13: .8125rem;
+  --fs-15: .9375rem;
+  --fs-18: 1.125rem;
+  --fs-24: 1.5rem;
+  --fs-34: 2.125rem;
+
+  /* ===== Locked: space, radius, depth ===== */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 20px;
+  --s6: 24px;
+  --s8: 32px;
+  --r-card: 18px;
+  --r-inner: 12px;
+  --r-field: 10px;
+  --r-pill: 999px;
+  --sh-1: 0 1px 2px rgba(12,33,50,.06);
+  --sh-2: 0 1px 2px rgba(12,33,50,.05), 0 16px 40px -22px rgba(12,33,50,.35);
+  --sh-heat: 0 12px 26px -12px rgba(240,40,122,.6);
+  --glow-cold: 0 0 18px 4px rgba(71,198,240,.55);
+  --map-glow: 0 0 12px 2px rgba(71,198,240,.55);
+  --map-glow-key: 0 0 6px 1px rgba(71,198,240,.7);
+
+  /* ===== Locked: motion ===== */
+  --t-fast: 150ms;
+  --t-base: 300ms;
+  --t-enter: 450ms;
+  --stagger: 120ms;
+  --ease: cubic-bezier(.2,.7,.2,1);
+
+  /* ===== Derived: raw values the Mock writes inline ===== */
+  --field-bg: #fbfdfe;
+  --drop-line: #bfd3e1;
+  --bad-bg: #fff7fa;
+  --grid-head: #eef4f8;
+  --grid-gap-bg: #f6f9fb;
+  --grid-in-bg: #fff6ef;
+  --grid-in-ink: #8a3b12;
+  --ghost-ink: #083a57;
+  --ghost-icon: #0b6a94;
+  --chip-line: #9cc7e4;
+  --tpl-on-bg: #eaf3ff;
+  --chip-on-bg: #e3effc;
+  --disabled-bg: #c9d6e0;
+  --map-empty: #e2eaf0;
+  --map-formula: #cde2f4;
+  --map-typed: #ffd8c0;
+  --map-held: #bfe9d4;
+  --map-cant: #ffe3b0;
+  --strip-held: #ffb98f;
+  --strip-cold: #8fd8f2;
+  --tag-ink: #a0124d;
+  --tag-bg: rgba(255,255,255,.75);
+  --demo-bg: linear-gradient(135deg, #fff2ec 0%, #fde6f0 55%, #eaf2ff 100%);
+  --demo-line: #f3cddb;
+  --verdict-bg: linear-gradient(120deg, #fff1f5, #fde6ef 60%, #eef6ff);
+  --verdict-line: #f5c9d8;
+  --verdict-ok-bg: linear-gradient(120deg, #e6f7ef, #eef8f3 60%, #eef6ff);
+  --ok-ring: #7fd1ac;
+  --ghost-fill: radial-gradient(circle, rgba(71,198,240,.55), rgba(71,198,240,.15) 72%);
+  --ghost-cell-fill: radial-gradient(circle at 50% 50%, rgba(71,198,240,.38), rgba(71,198,240,.08) 72%);
+  --ghost-map-fill: radial-gradient(circle, rgba(71,198,240,.7), rgba(71,198,240,.2) 75%);
+  --meter-fill: linear-gradient(90deg, var(--frost), var(--cold) 60%, var(--raspberry));
+  --broken-shadow: 0 22px 44px -26px rgba(214,31,91,.5);
+  --focus-glow: 0 0 0 3px rgba(29,111,224,.18);
+  --band-mark: rgba(255,255,255,.18);
+  --band-line: rgba(255,255,255,.55);
+  --band-done: rgba(255,255,255,.92);
+  --band-text: rgba(255,255,255,.9);
+  --band-scrim: rgba(12,33,50,.32);
+  --band-shadow: 0 12px 26px -14px rgba(0,0,0,.55);
+  --cta-shadow: 0 14px 30px -14px rgba(12,33,50,.6);
+  --means-bg: #f2f8ff;
+  --means-line: #cfe1f7;
+  --flag-bg: #ffe9a8;
+  --flag-ink: #6b4a00;
+  --broken-glow: 0 18px 40px -22px rgba(214,31,91,.55);
+  --muted-cell: #a5b8c6;
+  --pill-broken: linear-gradient(115deg, #ff7a3d, #d61f5b);
+  /* Round 4 (cold-read-design, task group 21): raw values the round 9 artifact writes inline. */
+  --band-done-tile: rgba(255,255,255,.08);
+  --filled-bg: #e3f5fc;
+  --filled-line: #bfe6f6;
+  /* Round 4 (cold-read-design, task group 22): the typed cell of the preview grid, `.grid td.in`. */
+  --preview-typed: #fff4ec;
+  /* ===== Companion: AA stand-ins, not in the Mock. Each names the token it replaces. ===== */
+  /* Replaces --tangerine as the solid start of a fill under white text. White on it: 4.80. */
+  --heat-aa-a: #d4380d;
+  /* Replaces --raspberry as the solid end of a fill under white text. White on it: 4.84. */
+  --heat-aa-b: #d6246e;
+  /* Replaces --heat under white text where a test needs it. Not used by the buttons (owner decision, 2026-12-04). */
+  --heat-aa: linear-gradient(115deg, var(--heat-aa-a) 0%, var(--heat-aa-b) 100%);
+  /* Replaces --broken as small text. 5.77 on --broken-bg. */
+  --broken-ink: #b3144a;
+  /* Replaces --holds as small text. 5.67 on --holds-bg. */
+  --holds-ink: #0b6b4a;
+  /* Replaces --cant as small text. 5.64 on --cant-bg. */
+  --cant-ink: #8a5300;
+  /* Replaces --cold as small text. 5.17 or more on surface, bg and the tints. */
+  --cold-ink: #1a5fc4;
+  /* Replaces --line as the boundary of a text field and the old border token. 3.38 or more on the tints. */
+  --control-line: #6b8396;
+
+  /* ===== Old names, kept as aliases of the tokens above ===== */
+  --color-page: var(--bg);
+  --color-surface: var(--surface);
+  /* Kept at the old value: ghostBacking.fix2.test.ts pins the ratio of this token on --color-surface at 15.8. */
   --color-text: #1f2328;
-  --color-text-muted: #4a5260;
-  --color-border: #6b7280;
-  --color-link: #1a4fb8;
-  --color-focus: #1a4fb8;
+  --color-text-muted: var(--ink-2);
+  --color-border: var(--control-line);
+  --color-link: var(--cold-ink);
+  --color-focus: var(--cold);
+  --color-heat: var(--heat-aa-a);
+  --color-on-heat: var(--surface);
 
-  /* Heat_Button */
-  --color-heat: #b3261e;
-  --color-on-heat: #ffffff;
+  --tint-neutral: var(--surface-2);
+  --tint-broken: var(--broken-bg);
+  --tint-holds: var(--holds-bg);
+  --tint-cant-test: var(--cant-bg);
+  --tint-needs-fix: var(--ref-bg);
 
-  /* Tints: one for each verdict, one neutral */
-  --tint-neutral: #f3f4f6;
-  --tint-broken: #fdecea;
-  --tint-holds: #e8f5e9;
-  --tint-cant-test: #fff4d6;
-  --tint-needs-fix: #e8eefc;
-
-  /* Tile colours for the Workbook_Map */
+  /* Kept at the old value: ghostBacking.fix2.test.ts pins white on this token at 5.44. */
   --tile-broken: #c0392b;
-  --tile-holds: #2e7d32;
-  --tile-cant-test: #8a6d00;
-  --tile-needs-fix: #3b5bb5;
-  --tile-neutral: #6b7280;
+  --tile-holds: var(--holds);
+  --tile-cant-test: var(--cant);
+  --tile-needs-fix: var(--cold);
+  --tile-neutral: var(--ink-2);
 
-  /* Space */
+  /* ===== Space, size and radius that existing tests and rules read ===== */
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -38,20 +176,31 @@
   --space-6: 2rem;
   --space-7: 3rem;
 
-  /* Size */
   --size-text: 1rem;
   --size-small: 0.875rem;
   --size-large: 1.25rem;
   --size-title: 1.75rem;
   --size-page-width: 72rem;
   --size-tap: 2.75rem;
+  --size-field-text: 16px;
+  --border-width: 1px;
+  --border-width-strong: 2px;
+  --clip-size: 1px;
 
-  /* Radius */
   --radius-1: 0.25rem;
   --radius-2: 0.5rem;
   --radius-3: 1rem;
 
-  /* Fonts: system fallback lists. The font files are added by a later task. */
+  /* Ghost sizes from the owner's approved mock (design.md, "Shared pieces"; task 13.11) */
+  --ghost-tile-width: 20px;
+  --ghost-tile-height: 18px;
+  --ghost-tile-radius: 4px;
+  --ghost-tile-icon-size: 12px;
+  --ghost-inline-size: 14px;
+  --ghost-inline-gap: 6px;
+
+  /* Fonts: the families from fonts.css first, then system fallback lists. Written out, not aliased:
+     styles.test.ts reads these two lines for the system fallback. Same families as --f-sans and --f-mono. */
   --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 

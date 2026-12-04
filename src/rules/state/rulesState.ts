@@ -21,6 +21,15 @@ export interface CheckProgress {
   finished: number;
   running: RuleId | null;
   paused: boolean;
+  /** Scenarios sent so far for the running rule (Requirement 30.7). Absent before the first report. */
+  scenarios?: { id: RuleId; tried: number; total: number };
+}
+
+function withoutScenarios(check: CheckProgress): CheckProgress {
+  if (check.scenarios === undefined) return check;
+  const copy: CheckProgress = { ...check };
+  delete copy.scenarios;
+  return copy;
 }
 
 export interface RulesState {
@@ -39,6 +48,9 @@ export type RulesEvent =
   | { type: 'ruleChanged'; id: RuleId; spec: RuleSpec }
   | { type: 'ruleRemoved'; id: RuleId }
   | { type: 'checkStarted' }
+  // The Recheck_Row's carry-over (guided-check-ui Requirement 12, criterion 8): the exception to
+  // criterion 3.4 of spec 2, which discards the rules of a replaced workbook.
+  | { type: 'rulesCarried'; key: object; specs: readonly RuleSpec[] }
   | CheckEvent;
 
 export const initialRulesState: RulesState = {
@@ -151,6 +163,16 @@ export function rulesReducer(state: RulesState, event: RulesEvent): RulesState {
         nextCheckId: state.nextCheckId + 1,
       };
     }
+    case 'rulesCarried': {
+      // Only for the workbook the store holds, and never during a Check. Fresh ids mean no late
+      // report of an old Check can land on a carried rule.
+      if (state.workbookKey === null || state.workbookKey !== event.key || state.check !== null) return state;
+      const rules: RuleEntry[] = event.specs.map((spec, i) => ({
+        rule: { id: state.nextRuleId + i, revision: 0, spec },
+        result: null,
+      }));
+      return { ...state, rules, nextRuleId: state.nextRuleId + rules.length };
+    }
     case 'ruleStarted': {
       const check = state.check;
       if (check === null || check.id !== event.checkId) return state;
@@ -158,7 +180,14 @@ export function rulesReducer(state: RulesState, event: RulesEvent): RulesState {
       // A rule changed, removed or added since the Check started is not part of it, so the panel
       // never names it as running (PR #64 review round 2, blocking 1).
       if (!check.ruleIds.includes(event.id)) return state;
-      return { ...state, check: { ...check, running: event.id } };
+      return { ...state, check: { ...withoutScenarios(check), running: event.id } };
+    }
+    case 'ruleProgress': {
+      const check = state.check;
+      if (check === null || check.id !== event.checkId || check.running !== event.id) return state;
+      if (!Number.isFinite(event.tried) || !Number.isFinite(event.total) || event.total < 1) return state;
+      const tried = Math.max(0, Math.min(event.tried, event.total));
+      return { ...state, check: { ...check, scenarios: { id: event.id, tried, total: event.total } } };
     }
     case 'ruleChecked': {
       const check = state.check;
@@ -174,7 +203,7 @@ export function rulesReducer(state: RulesState, event: RulesEvent): RulesState {
         rules: state.rules.map((e) =>
           e.rule.id === event.id ? { rule: e.rule, result: event.result } : e,
         ),
-        check: { ...check, finished: check.finished + 1, running: null },
+        check: { ...withoutScenarios(check), finished: check.finished + 1, running: null },
       };
     }
     case 'checkPaused': {

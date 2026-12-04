@@ -17,6 +17,15 @@
       },
       {
         "capability": "shell",
+        "match": [
+          "git diff *--output*", "git log *--output*", "git show *--output*",
+          "git diff *--ext-diff*", "git log *--ext-diff*", "git show *--ext-diff*",
+          "git diff *--textconv*", "git log *--textconv*", "git show *--textconv*"
+        ],
+        "effect": "deny"
+      },
+      {
+        "capability": "shell",
         "match": ["*"],
         "exclude": [
           "git status", "git status *",

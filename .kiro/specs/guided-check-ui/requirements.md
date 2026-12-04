@@ -401,7 +401,7 @@ Terms of spec 1 and spec 2 are used with the meaning given in their glossaries. 
 
 #### Acceptance Criteria
 
-1. THE Coldspot_App SHALL define each colour, size and space it uses once as a Design_Token in a stylesheet file, and SHALL use the Tokens by name.
+1. THE Coldspot_App SHALL define each colour, size and space it uses once as a Design_Token in a stylesheet file, and SHALL use the Tokens by name, and SHALL give every class name that a component uses a rule in the stylesheet files.
 2. THE Coldspot_App SHALL set each card on a Tint from the Design_Tokens, and SHALL use one Tint for each verdict: one for Broken, one for Holds, one for Can't test, one for Needs a fix, and one neutral Tint for the other cards.
 3. THE Coldspot_App SHALL show at most one Heat_Button on each Screen, and SHALL show it on the Landing (Run_Sample_Button), the File_Problem, the Say_Screen ("Check rules" or "Add rule"), the Fix_Screen ("Add rule"), the Overview, the Results_View, the Finding_Detail and the All_Clear_State as these requirements state, and SHALL show none on the Checking_Screen.
 4. THE Verdict_Chip SHALL always carry its text label and a shape that is different for each verdict, so that no verdict depends on colour alone.

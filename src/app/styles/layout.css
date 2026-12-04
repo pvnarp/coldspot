@@ -1,8 +1,8 @@
-/* Page frame and grid. The phone layout blocks are added by later tasks. */
+/* Page frame and grid. The Phone_Width blocks are at the end of this file. */
 body {
   margin: 0;
   background: var(--color-page);
-  color: var(--color-text);
+  color: var(--ink);
   font-family: var(--font-body);
   font-size: var(--size-text);
   line-height: 1.5;
@@ -23,4 +23,261 @@ body {
 
 .mono {
   font-family: var(--font-mono);
+}
+
+/* Phone_Width (spec 3, Requirement 15). No code reads a width: everything below is a media query.
+   Outside the blocks the phone-only parts are hidden, so the desktop layout does not change. */
+.step-phone,
+.drop-zone-phone-text,
+.template-picker {
+  display: none;
+}
+
+/* The page frame, Top_Band, Step_Track, Drop_Zone and Recheck_Row. */
+@media (max-width: 640px) {
+  .page-frame {
+    padding: var(--space-3);
+  }
+
+  .step-list {
+    display: flex;
+    gap: var(--space-2);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .step-button,
+  .step-plain {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--size-tap);
+    min-height: var(--size-tap);
+  }
+
+  /* One clipped span holds the label, the separator and the state, so the accessible name is one
+     run of text: "1 Open a sheet, current". Its children stay inline. */
+  .step-text {
+    position: absolute;
+    width: var(--clip-size);
+    height: var(--clip-size);
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .step-phone {
+    display: block;
+    margin: var(--space-2) 0;
+  }
+
+  .step-list {
+    counter-reset: step;
+  }
+
+  .step-item {
+    counter-increment: step;
+  }
+
+  /* The visible number. The empty alternative text keeps it out of the accessible name. */
+  .step-button::before,
+  .step-plain::before {
+    content: counter(step) / "";
+  }
+
+  .top-band {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .top-band button,
+  .heat-button,
+  .link-button,
+  .run-sample-plain {
+    min-width: var(--size-tap);
+    min-height: var(--size-tap);
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: var(--size-field-text);
+  }
+
+  .drop-zone,
+  .recheck-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .drop-zone-button {
+    order: 0;
+    min-height: var(--size-tap);
+  }
+
+  .drop-zone-phone-text {
+    display: block;
+    order: 1;
+    margin: 0;
+  }
+
+  .drop-zone-text {
+    display: none;
+  }
+
+  .drop-zone-limit,
+  .drop-zone-busy {
+    order: 2;
+  }
+
+  .recheck-row .drop-zone {
+    order: 0;
+  }
+
+  .recheck-text {
+    order: 1;
+  }
+
+  .recheck-row .file-problem {
+    order: 2;
+  }
+}
+
+@media (max-width: 640px) {
+  .screen-landing {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .screen-landing a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--size-tap);
+  }
+
+  .screen-landing button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--size-tap);
+    min-height: var(--size-tap);
+  }
+}
+
+@media (max-width: 640px) {
+  .screen-say {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .screen-say button,
+  .screen-say .template-picker-option {
+    min-height: var(--size-tap);
+  }
+
+  .screen-say .template-picker {
+    display: block;
+  }
+
+  .screen-say .template-picker-option {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .screen-say .template-card[data-shown="false"] {
+    display: none;
+  }
+
+  .screen-say .template-sentence,
+  .screen-say .template-sentence-parts {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 640px) {
+  .screen-fix {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .screen-fix button {
+    min-height: var(--size-tap);
+  }
+}
+
+@media (max-width: 640px) {
+  .screen-checking {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .screen-checking .checking-bar {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .screen-overview {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .screen-overview button,
+  .screen-overview a,
+  .screen-overview .view-switch-button {
+    min-height: var(--size-tap);
+  }
+
+}
+
+@media (max-width: 640px) {
+  .screen-results {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .screen-results button,
+  .screen-results li a {
+    min-height: var(--size-tap);
+  }
+
+  .screen-results .overview-rule {
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-2);
+    padding: var(--space-3);
+  }
+}
+
+@media (max-width: 640px) {
+  .screen-detail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .screen-detail button {
+    min-height: var(--size-tap);
+  }
+
+  .screen-detail .compare-row {
+    grid-template-columns: 1fr;
+  }
+
+  .screen-detail .detail-actions {
+    flex-wrap: wrap;
+  }
 }

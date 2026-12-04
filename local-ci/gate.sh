@@ -8,7 +8,7 @@
 # interrupt (INT or TERM) cleans up, writes a record marked interrupted and
 # exits 130 or 143.
 #
-# Needs bash, git, grep, tar and jq, plus Docker with Compose for the hooks
+# Needs bash, git, grep, tar, awk and jq, plus Docker with Compose for the hooks
 # and app checks.
 set -u
 
@@ -203,6 +203,53 @@ check_kiro() {
   esac
 }
 
+# failing_test_names <step: test|test:e2e> <app output>: prints the names of the
+# failing tests on one line, joined by " | ", or nothing when none are found.
+# Only the output of the last gate-step is read (set -e stops at the first
+# failure, so that is the failed step). ANSI escapes are stripped first.
+# For "test" (vitest) it keeps lines that start with "FAIL " and the case lines
+# that start with a cross; for "test:e2e" (Playwright) the lines that start with
+# a cross and the numbered "1) [chromium]" headers. After a FAIL line or a
+# numbered header it also keeps the next non-empty line when it holds "Error" or
+# "expected". Repeats are dropped. At most 20 lines are kept, then "(N more)".
+# The text is bounded: each kept line is cut to 300 bytes and ends with "..."
+# when cut, and the whole text is cut to 4000 bytes and ends with " (truncated)".
+# awk and sed run with LC_ALL=C so the cuts count bytes on GNU awk, mawk and
+# BSD awk alike. A cut can leave half of a UTF-8 character, so the result goes
+# through iconv -c, which drops invalid bytes. Without iconv the half character
+# stays, and jq turns it into U+FFFD instead of failing.
+failing_test_names() {
+  local esc
+  esc=$(printf '\033')
+  {
+    printf '%s\n' "$2" | LC_ALL=C sed "s/${esc}\[[0-9;]*[A-Za-z]//g" | LC_ALL=C awk -v step="$1" -v max=20 -v linemax=300 -v totalmax=4000 '
+    function add(s) {
+      if (length(s) > linemax) s = substr(s, 1, linemax) "..."
+      if (!(s in seen)) { seen[s] = 1; names[++n] = s }
+    }
+    BEGIN { n = 0; want = 0 }
+    /^gate-step: / { n = 0; want = 0; delete seen; next }
+    {
+      line = $0
+      sub(/^[ \t]+/, "", line)
+      sub(/[ \t\r]+$/, "", line)
+    }
+    line == "" { next }
+    step == "test" && line ~ /^FAIL / { add(line); want = 1; next }
+    step == "test" && line ~ /^(×|✗|✘) / { add(line); want = 0; next }
+    step == "test:e2e" && line ~ /^✘/ { add(line); want = 0; next }
+    step == "test:e2e" && line ~ /^[0-9]+\) \[/ { add(line); want = 1; next }
+    want { if (line ~ /(Error|expected)/) add(line); want = 0 }
+    END {
+      out = ""
+      for (i = 1; i <= n && i <= max; i++) out = out (i > 1 ? " | " : "") names[i]
+      if (n > max) out = out " | (" (n - max) " more)"
+      if (length(out) > totalmax) out = substr(out, 1, totalmax) " (truncated)"
+      if (out != "") print out
+    }'
+  } | if command -v iconv >/dev/null 2>&1; then iconv -c -f UTF-8 -t UTF-8 2>/dev/null || true; else cat; fi
+}
+
 # The app checks. While the repo holds no package.json or src/ the check
 # passes. Otherwise it runs npm ci, typecheck, lint, tests, the Playwright smoke
 # test (test:e2e) and build inside the dev
@@ -212,7 +259,7 @@ check_kiro() {
 # It fails when Docker or Compose is missing: a gate must not pass on code it
 # never ran.
 check_app() {
-  local code out rc step summary esc down_note down_failed=0
+  local code out rc step summary esc down_note down_failed=0 names
   # NUL-separated output is never quoted, so a path such as src/café.ts is seen
   # as it is (plain git ls-files quotes non-ASCII paths and hides the src/ prefix).
   code=$(git ls-files -z | tr '\0' '\n' | grep -E '^(package\.json$|src/)')
@@ -251,7 +298,14 @@ check_app() {
   down_note=$(remove_project) || { down_failed=1; down_note=" ; $down_note"; }
   if [ "$rc" -ne 0 ]; then
     step=$(printf '%s\n' "$out" | grep '^gate-step: ' | tail -n 1 | sed 's/^gate-step: //')
-    echo "app checks failed at step '${step:-container start}' (exit $rc): $(printf '%s' "$out" | tail -n 8 | tr '\n' ' ')$down_note"
+    names=""
+    case "$step" in
+      test|test:e2e)
+        names=$(failing_test_names "$step" "$out")
+        names=" ; failing tests: ${names:-none found in the output}"
+        ;;
+    esac
+    echo "app checks failed at step '${step:-container start}' (exit $rc): $(printf '%s' "$out" | tail -n 8 | tr '\n' ' ')$names$down_note"
     return 1
   fi
   if [ "$down_failed" -eq 1 ]; then

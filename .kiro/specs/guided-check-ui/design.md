@@ -326,7 +326,7 @@ export type Verdict = 'broken' | 'holds' | "cant_test" | 'needs_fix' | 'not_chec
 | `TintedCard` | `{ tint: 'neutral' \| 'broken' \| 'holds' \| 'cant_test' \| 'needs_fix'; heading?: string; children }` | A `section` whose class is `tint-{tint}`, so the classes are `tint-neutral`, `tint-broken`, `tint-holds`, `tint-cant_test` and `tint-needs_fix`, with the underscores of the prop values. The five Tints are Design_Tokens, and the tokens keep hyphens (`--tint-cant-test`, `--tint-needs-fix`). | 16.2 |
 | `Disclosure` | `{ label: string; defaultOpen?: false; children }` | A button with `aria-expanded` and `aria-controls`, and a panel. Used by "Other sample sheets", "More kinds of rule", "Sheet notes" and the Tried_Strip. Keyboard: Enter and Space (native button). | 2.6, 6.3, 12.9, 13.13 |
 | `VerdictChip` | `{ verdict: Verdict; text: string }` | Text label plus one inline SVG shape per verdict (Broken: cross in a diamond, Holds: tick in a circle, Can't test: slash in a square, Needs a fix: bar in a triangle, Not checked yet: empty circle). The text comes from the caller, so "Holds, 2,000 scenarios tried" needs no change here. | 10.4, 16.4 |
-| `GhostMarker` | `{ name: string; size?: 'tile' \| 'inline' }` | Inline SVG ghost with `role="img"` and `aria-label={name}` (for example "Broken cell"). Used on map tiles and beside a Cell_Label. A text label always sits next to it. | 10.10, 13.1 |
+| `GhostMarker` | `{ name: string; size?: 'tile' \| 'inline' }` | Inline SVG ghost with `role="img"` and `aria-label={name}` (for example "Broken cell"). Used on map tiles and beside a Cell_Label. A text label always sits next to it. Sizes come from the owner's approved mock and are Design_Tokens in `tokens.css`, never literals in a rule or a component [D]: `.ghost-tile` is the map marker, `--ghost-tile-width` 20px by `--ghost-tile-height` 18px with `--ghost-tile-radius` 4px, and the ghost icon inside it is `--ghost-tile-icon-size` 12px by 12px; `.ghost-inline` is the ghost icon inside a sheet cell, `--ghost-inline-size` 14px by 14px, with `--ghost-inline-gap` 6px between the icon and the value. The Crew run that builds task 13.11 must use these tokens. | 10.10, 13.1 |
 | `ViewSwitch` | `{ current: 'overview' \| 'findings'; onChoose(v): void }` | Two buttons with `aria-current="true"` on the current one and the text of Requirement 10, criterion 3. | 10.3 |
 | `Toast` | `{ message: string \| null; onDismiss(): void }` | `role="status"`. Holds fixed text only (the caller passes one of a closed set of constants, typed as a string-literal union `ToastText`). A 6 second timer in an effect; one message at a time. File: `screens/Toast.tsx` per part 1; kept there. | 6.9, 13.9, 13.10, 13.12 |
 | `CompareRow` | `{ before: CompareSide; after: CompareSide }` with `CompareSide = { title: string; rows: { label: string; value: string }[]; watched: { label: string; value: string } }` | Two `dl` blocks. Side by side or stacked is a CSS media query only. The caller builds both sides with the figures already written. | 13.5, 13.6, 15.9 |
@@ -358,6 +358,10 @@ export type Verdict = 'broken' | 'holds' | "cant_test" | 'needs_fix' | 'not_chec
 | `FixScreen` | `screens/FixScreen.tsx` | `{ draft: FixDraft; hints: FixHint[]; onEdit(draft: FixDraft): void; onAdd(spec: RuleSpec): void; onBack(): void }` | `FixHint = { slotId: string; hint: string; fix: string }`. `hintsFor(issues: BindingIssue[], names)` in `rules/view/fixHints.ts` maps each reason code to one fixed hint and one fixed fix (a total, injective table). On every `onEdit`, `App` runs `validateBinding` again and recomputes hints. Focuses the first slot at fault on mount. The one `HeatButton` is "Add rule", enabled when no hint is left. | 7.1 to 7.13 |
 
 `FixDraft` holds the template id, the slot strings as typed and, for "Change", the id of the rule being edited. It holds Workbook_Data in memory only and is never serialized.
+
+Workbook file name (spec 1, Requirement 1.4, which this spec does not withdraw; task 17.1, fix round 1). The Workbook summary left the page with the bridge, so `App` shows the loaded workbook's file name as one `p.workbook-name` (a `data-workbook` node) above the Screen of Step 2 and Step 3, in the same place on every one of them (Say_Screen, Fix_Screen, Checking_Screen, Overview, Results_View, Finding_Detail, All_Clear_State). On the Landing it shows only under a File_Problem that keeps a workbook, beside that workbook's Findings, and never inside the File_Problem text (Requirement 4, criterion 9). It is not shown while a load is in flight or when no workbook is loaded.
+
+`FixScreen` takes an optional `subjects: string[]`, one typed text for each hint. Only that text is a `data-workbook` span; the rest of the hint and the Suggested_Fix are fixed copy and are scanned by Property 22. `CheckingScreen` marks only the running Rule_Sentence, not its "Checking:" prefix.
 
 ### Step 3
 
@@ -496,7 +500,7 @@ export function mapView(model: WorkbookModel, findings: readonly Finding[], entr
 - `summary` is "{sheet}: {n} formula cells, {t} can be tested, {r} cells used by rules" with `r` the count of `input` and `broken` cells on the sheet [R 10.12].
 - `broken` lists "Broken: {Cell_Label}" targets in Rule order [R 10.10]. A Broken Rule whose cell is on a sheet with no tile (cannot happen for a resolved binding) is still listed.
 
-Drawing [D]. Each sheet is one inline `<svg>` with `viewBox="0 0 {cols*CELL} {rows*CELL}"`, `CELL = 14` units, and a `<rect>` per tile with `x`, `y`, `width`, `height` attributes and `className={'tile tile-' + cls}`. Fill and the shape difference of each class come from CSS (`fill: var(--tile-broken)` and `fill: url(#pat-cannot-test)`), and the `<pattern>` elements sit in one `<defs>` block inside the Map_Key's SVG on the page and are referenced by fragment. The ghost marker is a `<use href="#ghost">` or a `GhostMarker` child at the tile's position. One caveat in "Site and assets" below. Tile positions are attributes and need no `style`.
+Drawing [D]. Each sheet is one inline `<svg>` with `viewBox="0 0 {cols*CELL} {rows*CELL}"`, `CELL = 14` units, and a `<rect>` per tile with `x`, `y`, `width`, `height` attributes and `className={'tile tile-' + cls}`. Fill and the shape difference of each class come from CSS (`fill: var(--tile-broken)` and `fill: url(#pat-cannot-test)`), and the `<pattern>` elements sit in one `<defs>` block inside the Map_Key's SVG on the page and are referenced by fragment. The ghost marker is a `<use href="#ghost">` or a `GhostMarker` child at the tile's position. One caveat in "Site and assets" below. Tile positions are attributes and need no `style`. The ghost marker on a tile is the `.ghost-tile` marker, 20px wide by 18px tall with a 4px radius, holding a 12px by 12px ghost icon; these are the tokens `--ghost-tile-width`, `--ghost-tile-height`, `--ghost-tile-radius` and `--ghost-tile-icon-size` of `tokens.css` (see "Shared pieces"), and the Crew run must use the tokens and not the literals. The ghost beside a Cell_Label or a value in a sheet cell is `.ghost-inline`, 14px by 14px (`--ghost-inline-size`) with a 6px gap to the value (`--ghost-inline-gap`).
 
 ### NavState and Screen
 
@@ -566,7 +570,7 @@ One block per scenario, in Rule_Cell_Order, one line `{Cell_Label} = {value}` pe
 
 ### Styles and fonts (Requirements 15, 16, 17)
 
-Four stylesheet files in `src/app/styles/`, imported once from `src/main.tsx` so Vite writes them as `.css` files that `style-src 'self'` allows [D]:
+Five stylesheet files in `src/app/styles/`, imported once from `src/main.tsx` so Vite writes them as `.css` files that `style-src 'self'` allows [D]:
 
 | File | Holds |
 | --- | --- |
@@ -574,6 +578,9 @@ Four stylesheet files in `src/app/styles/`, imported once from `src/main.tsx` so
 | `fonts.css` | Two `@font-face` families, `font-display: swap`, `src: url('/fonts/<file>.woff2') format('woff2')`, with a system-font fallback stack in the tokens. |
 | `layout.css` | Page frame, grid, and one `@media (max-width: 640px)` block per Screen class [R 15.11]. |
 | `screens.css` | Component classes, tint classes, tile classes and patterns, focus ring, and every transition inside `@media (prefers-reduced-motion: no-preference)` at 200 ms or less. No `prefers-color-scheme` rule [R 1.9]. |
+| `guided.css` | The page column (`app-page`, `screen-frame`), Top_Band, Step_Track, cards, shared buttons, Verdict_Chip, the per-Screen pieces and the Workbook_Map text. Tokens only. It sets no value that a Phone_Width rule of `layout.css` sets differently, or sits in a `min-width: 641px` block. Task 27 [D]. |
+
+Class coverage (Requirement 16, criterion 1) [D]: every class a `.tsx` file under `src/app` puts on an element, with each template prefix expanded to its values, has a selector in `src/app/styles/*.css`. `classCoverage.test.ts` checks it. A class used only by a test or script still gets the smallest rule that is true of it.
 
 Fonts [R 16.7, 16.8]: Plus Jakarta Sans (one variable `.woff2`, weights 400 to 700) and IBM Plex Mono (regular and medium `.woff2`). The owner copies the files and the OFL 1.1 text into `public/fonts/` (`OFL.txt`; the exact file names are fixed by the font task after it lists the folder). `fonts.css` names those files. Vite does not process `url('/fonts/...')` that points into `public/`, so it cannot inline them as `data:` addresses; a build test scans `dist/**/*.css` for `data:` to confirm [R 17.3]. No font package is added. The font task refuses to start while a file or the licence is missing.
 

@@ -23,7 +23,11 @@ playwright-report/
 .claude/settings.local.json
 .DS_Store
 *.log
+# the pull request body the shipper agent writes; never committed
+/.kiro-pr-body.tmp.md
 
 # recordings go to YouTube, not git
 *.mp4
+# the README teaser is the one committed clip
+!docs/media/*.mp4
 *.mov

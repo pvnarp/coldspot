@@ -1,0 +1,1274 @@
+/* Cold Read design, shared parts (cold-read-design, tasks 1.4 and 3 to 6). Loaded after guided.css, so
+   at equal specificity these rules win over the older ones that tests read as text.
+   Rules of this file: colours are var(--name) only; no @container, no @import; transitions and
+   animations only inside (prefers-reduced-motion: no-preference), at --t-fast (150ms) because
+   styles.test.ts caps every duration at 200ms; no `outline: none`; phone rules in one block at the end.
+   Holds: body, the page column, the band and Step_Track, cards, buttons, fields, chips, the drop
+   zone, samples and disclosure, the view switch, the footer. */
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--f-sans);
+  font-size: var(--fs-15);
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-page {
+  display: block;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Buttons, fields and selects take the page font. Without this a button draws in the browser's Arial
+   with `line-height: normal` ("Use my own workbook" did; review round 3, finding 3). */
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+/* ===== Band ===== */
+.cold-band {
+  display: grid;
+  gap: 20px;
+  padding: 28px 32px 104px;
+  border-bottom: 0;
+  background: var(--thermal);
+  color: var(--surface);
+}
+
+.cold-band :focus-visible {
+  outline-color: var(--surface);
+}
+
+.band-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.cold-band .top-band-brand {
+  gap: 10px;
+  font-weight: 800;
+  font-size: 1.2rem;
+  letter-spacing: -0.02em;
+}
+
+.cold-band .top-band-name {
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+}
+
+.brand-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--band-mark);
+}
+
+.brand-mark .mark-icon {
+  width: 19px;
+  height: 19px;
+}
+
+.brand-mark .mark-body {
+  fill: var(--surface);
+}
+
+.brand-mark .mark-eye {
+  fill: var(--deep);
+}
+
+/* ===== The Landing hero in the band (design.md, "The hero in the band", option B) =====
+   The headline stays in <main>, because e2e/lockdown.spec.ts waits for `main h1`. On the Landing the
+   page becomes one grid: the band header, <main> and the Landing wrapper are `display: contents`, so
+   their children are placed in the Mock's order (brand, hero, audience, call to action, Step_Track,
+   line) and a ::before item paints the thermal band behind those six rows and 104px below them. */
+.app-page:has(.screen-landing) {
+  display: grid;
+  grid-template-columns: [full-start] 32px [content-start] minmax(0, 1fr) [content-end] 32px [full-end];
+  row-gap: 0;
+  column-gap: 0;
+  overflow-x: clip;
+}
+
+.app-page:has(.screen-landing)::before {
+  content: "";
+  grid-column: full;
+  grid-row: 1 / 7;
+  margin-bottom: -104px;
+  background: var(--thermal);
+}
+
+.app-page:has(.screen-landing) > *,
+.app-page:has(.screen-landing) .cold-band > *,
+.app-page:has(.screen-landing) .flow > *,
+.app-page:has(.screen-landing) .screen-landing > * {
+  grid-column: content;
+  box-sizing: border-box;
+  width: min(712px, 100%);
+  margin: 24px 0 0;
+  justify-self: center;
+}
+
+.app-page:has(.screen-landing) .cold-band,
+.app-page:has(.screen-landing) .flow,
+.app-page:has(.screen-landing) .screen-landing {
+  display: contents;
+}
+
+.app-page:has(.screen-landing) .cold-band > *,
+.app-page:has(.screen-landing) .screen-landing > .landing-headline,
+.app-page:has(.screen-landing) .screen-landing > .landing-audience {
+  width: 100%;
+  justify-self: stretch;
+}
+
+.app-page:has(.screen-landing) .band-row {
+  grid-row: 1;
+  margin-top: 28px;
+}
+
+.app-page:has(.screen-landing) .screen-landing > .landing-headline {
+  grid-row: 2;
+  max-width: 20ch;
+  margin-top: 32px;
+  color: var(--surface);
+  font-size: clamp(1.5rem, 4.4vw, 2.6rem);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+
+.app-page:has(.screen-landing) .screen-landing > .landing-audience {
+  grid-row: 3;
+  max-width: 64ch;
+  margin-top: 14px;
+  color: var(--band-text);
+  font-size: var(--fs-15);
+  line-height: 1.55;
+}
+
+.app-page:has(.screen-landing) .band-cta {
+  grid-row: 4;
+  margin: 22px 0 0;
+}
+
+.app-page:has(.screen-landing) .cold-band .step-track {
+  grid-row: 5;
+  margin-top: 28px;
+}
+
+.app-page:has(.screen-landing) .step-line {
+  grid-row: 6;
+  margin-top: 14px;
+}
+
+.app-page:has(.screen-landing) .screen-landing > .card {
+  margin-top: 32px;
+}
+
+.app-page:has(.screen-landing) > .footer-credit {
+  margin: 32px 0 0;
+  padding: 0 0 40px;
+}
+
+.band-cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  margin-bottom: 8px;
+}
+
+.band-cta .heat-button {
+  gap: 10px;
+  min-height: 50px;
+  padding: 0 24px;
+  font-size: var(--fs-15);
+  box-shadow: var(--cta-shadow);
+}
+
+/* The play icon before "Run the sample": a CSS triangle, no markup. */
+.band-cta .heat-button::before {
+  content: "";
+  flex: none;
+  width: 0;
+  height: 0;
+  border-block: 6px solid transparent;
+  border-inline-start: 10px solid currentColor;
+}
+
+/* "Use my own workbook": a button that opens the Landing's file input, a pill with a white outline. */
+.btn.onband {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 41px;
+  padding: 9px 16px;
+  border: 1.5px solid var(--band-line);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--surface);
+  font-size: var(--fs-13);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn.onband:hover {
+  background: var(--band-scrim);
+}
+
+/* A real button now, so the 44px touch target of the phone layout applies. */
+@media (max-width: 640px) {
+  .btn.onband {
+    min-height: 44px;
+  }
+}
+
+.btn.onband:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.band-cta .run-sample-plain {
+  background: transparent;
+  color: var(--surface);
+  border-color: var(--band-line);
+}
+
+/* The two-column hero (delta 3.1): from 900px the headline, intro and buttons take the left column and
+   the "What a check finds" card, as the loop card, takes the right one (1.25fr and 1fr, 40px gap). */
+@media (min-width: 900px) {
+  .app-page:has(.screen-landing) {
+    column-gap: var(--s6);
+    grid-template-columns: [full-start] 32px [content-start] minmax(0, 1.25fr) [hero-end] 40px [loop-start] minmax(0, 1fr) [content-end] 32px [full-end];
+  }
+
+  .app-page:has(.screen-landing) .screen-landing > .landing-headline,
+  .app-page:has(.screen-landing) .screen-landing > .landing-audience,
+  .app-page:has(.screen-landing) .band-cta {
+    grid-column: content-start / hero-end;
+  }
+
+  .app-page:has(.screen-landing) .screen-landing > .card.loop {
+    grid-column: loop-start / content-end;
+    grid-row: 2 / 5;
+    align-self: start;
+    width: 100%;
+    margin-top: 32px;
+    gap: 14px;
+    padding: 20px;
+    border-radius: 18px;
+  }
+}
+
+.card.loop .card-heading {
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.6;
+  text-transform: uppercase;
+}
+
+.card.loop .landing-finds {
+  gap: 8px;
+}
+
+.card.loop .landing-finds li {
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  font-size: var(--fs-13);
+}
+
+.card.loop .landing-finds li::before {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  font-size: var(--fs-12);
+}
+
+/* ===== Step_Track: the number, the name and the small line are drawn by CSS from data attributes.
+   The clipped .step-text stays in the DOM as the one accessible name (never display: none). ===== */
+.step-text,
+.cold-band .step-phone {
+  position: absolute;
+  width: var(--clip-size);
+  height: var(--clip-size);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.cold-band .step-track {
+  display: block;
+  margin-top: 8px;
+}
+
+.cold-band .step-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 10px;
+}
+
+.cold-band .step-item {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  color: var(--band-text);
+}
+
+.cold-band .step-item + .step-item::before {
+  display: none;
+}
+
+.cold-band .step-button,
+.cold-band .step-plain {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--band-scrim);
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-13);
+  text-align: left;
+}
+
+.cold-band .step-item[data-line] .step-button,
+.cold-band .step-item[data-line] .step-plain {
+  padding-bottom: 26px;
+}
+
+.cold-band .step-item:not([data-line]) .step-button,
+.cold-band .step-item:not([data-line]) .step-plain {
+  align-content: center;
+}
+
+.cold-band .step-button::before,
+.cold-band .step-plain::before {
+  content: attr(data-no);
+  content: attr(data-no) / "";
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--band-line);
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.cold-band .step-button::after,
+.cold-band .step-plain::after {
+  content: attr(data-name);
+  content: attr(data-name) / "";
+  align-self: start;
+  min-width: 0;
+  font-size: var(--fs-13);
+  font-weight: 700;
+  line-height: 28px;
+}
+
+.cold-band .step-item[data-line]::after {
+  content: attr(data-line);
+  content: attr(data-line) / "";
+  position: absolute;
+  bottom: 12px;
+  left: 52px;
+  right: 14px;
+  overflow: hidden;
+  font-size: var(--fs-12);
+  line-height: 1.3;
+  opacity: 0.88;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.cold-band .step-done:not(.step-current) .step-button::before,
+.cold-band .step-done:not(.step-current) .step-plain::before {
+  content: "\2713";
+  content: "\2713" / "";
+  border-color: transparent;
+  background: var(--band-done);
+  color: var(--cold);
+}
+
+.cold-band .step-current .step-button,
+.cold-band .step-current .step-plain {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--band-shadow);
+  font-weight: 700;
+}
+
+.cold-band .step-current .step-button::before,
+.cold-band .step-current .step-plain::before {
+  border-color: transparent;
+  background: var(--heat);
+  color: var(--surface);
+}
+
+.cold-band .step-current[data-line]::after {
+  color: var(--ink-2);
+  opacity: 1;
+}
+
+.cold-band .step-unavailable .step-plain {
+  border-style: none;
+  background: var(--band-scrim);
+  color: var(--band-text);
+  opacity: 0.8;
+}
+
+.cold-band .step-button:hover {
+  background: var(--band-scrim);
+}
+
+.cold-band .step-current .step-button:hover {
+  background: var(--surface);
+}
+
+.step-line {
+  height: 4px;
+  margin-top: -6px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--band-mark);
+}
+
+.step-line i {
+  display: block;
+  width: 33.33%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--surface);
+}
+
+.step-line i.at1 {
+  width: 33.33%;
+}
+
+.step-line i.at2 {
+  width: 66.66%;
+}
+
+.step-line i.at3 {
+  width: 100%;
+}
+
+/* ===== Page column and cards ===== */
+.flow {
+  position: relative;
+  display: grid;
+  box-sizing: border-box;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  max-width: 760px;
+  margin: -72px auto 0;
+  padding: 0 24px 56px;
+}
+
+.flow > .workbook-name {
+  justify-self: start;
+  margin: 0;
+  padding: 4px 12px;
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  box-shadow: var(--sh-1);
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  font-weight: 600;
+}
+
+.flow h1,
+.flow h2,
+.flow .card-heading {
+  margin: 0;
+  font-size: var(--fs-24);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.6;
+}
+
+.flow h3 {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.card,
+.screen-say,
+.screen-fix,
+.screen-checking,
+.screen-overview,
+.screen-results,
+.screen-detail {
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--sh-2);
+  padding: 32px;
+  min-width: 0;
+}
+
+.card {
+  display: grid;
+  gap: 24px;
+  align-content: start;
+}
+
+.card.tint-neutral {
+  background: var(--surface);
+}
+
+.screen-say,
+.screen-fix,
+.screen-checking,
+.screen-overview,
+.screen-results,
+.screen-detail {
+  gap: 24px;
+}
+
+.flow .screen-landing {
+  gap: 24px;
+}
+
+.fine {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  line-height: 1.55;
+}
+
+.landing-privacy {
+  justify-self: start;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+}
+
+/* "What a check finds": the list becomes numbered tiles by CSS counters, so no text is added. */
+.landing-finds {
+  counter-reset: point;
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.flow .landing-finds {
+  padding-inline-start: 0;
+}
+
+.landing-finds li {
+  counter-increment: point;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  font-size: var(--fs-15);
+  font-weight: 600;
+}
+
+.landing-finds li::before {
+  content: counter(point);
+  content: counter(point) / "";
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--ref-bg);
+  color: var(--cold);
+  font-size: var(--fs-13);
+  font-weight: 800;
+}
+
+.landing-finds li:nth-child(1)::before {
+  background: var(--broken-bg);
+  color: var(--broken);
+}
+
+.landing-finds li:nth-child(3)::before {
+  background: var(--holds-bg);
+  color: var(--holds);
+}
+
+/* ===== Buttons ===== */
+.btn,
+.disclosure-button,
+.drop-zone-button,
+.run-sample-plain,
+.screen-error-button,
+.toast-dismiss,
+.add-rule,
+.template-card button,
+.say-rule button,
+.heat-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-13);
+  font-weight: 700;
+}
+
+.btn.quiet,
+.drop-zone-button,
+.run-sample-plain,
+.screen-error-button,
+.toast-dismiss,
+.add-rule,
+.template-card button,
+.say-rule button {
+  padding: 9px 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.btn.quiet:hover,
+.drop-zone-button:hover,
+.run-sample-plain:hover,
+.screen-error-button:hover,
+.toast-dismiss:hover,
+.add-rule:hover,
+.template-card button:hover,
+.say-rule button:hover {
+  border-color: var(--cold);
+  background: var(--surface);
+}
+
+.band-cta .run-sample-plain:hover {
+  background: transparent;
+}
+
+.heat-button,
+.heat-button.btn.heat {
+  padding: 9px 16px;
+  border: 1px solid transparent;
+  background: var(--heat);
+  color: var(--surface);
+  box-shadow: var(--sh-heat);
+}
+
+.heat-button:disabled {
+  background: var(--disabled-bg);
+  box-shadow: none;
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.detail-back,
+.fix-back,
+.link-button {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-link);
+  font-size: var(--fs-13);
+  font-weight: 700;
+}
+
+.detail-back:hover,
+.fix-back:hover {
+  background: transparent;
+  text-decoration: underline;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .btn,
+  .heat-button,
+  .add-rule,
+  .drop-zone-button,
+  .view-switch-button {
+    transition: transform var(--t-fast) ease-out, box-shadow var(--t-fast) ease-out, border-color var(--t-fast);
+  }
+
+  .heat-button:not(:disabled):hover {
+    transform: translateY(-1px);
+  }
+}
+
+/* ===== Fields ===== */
+.flow .cell-slot input,
+.flow .cell-slot select,
+.flow .range-fields input,
+.flow .template-sentence-parts > span > input {
+  border: 1px solid var(--control-line);
+  border-radius: var(--r-field);
+  background: var(--field-bg);
+  color: var(--ink);
+  font-size: var(--fs-13);
+  padding: 8px 10px;
+}
+
+/* Sans, not the Mock's mono: e2e/sample-and-responsiveness.spec.ts allows no request after a sample
+   opens except the sample and the workers, and a first use of mono on Step 2 fetches its font files. */
+.flow .cell-slot input {
+  color: var(--ref-ink);
+  font-weight: 600;
+}
+
+.flow input:focus-visible,
+.flow select:focus-visible {
+  border-color: var(--cold);
+  box-shadow: var(--focus-glow);
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--broken);
+  border-width: 1px;
+  background: var(--bad-bg);
+}
+
+/* ===== Chips and pills ===== */
+.verdict-chip {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: var(--r-pill);
+  color: var(--ink);
+  font-size: var(--fs-12);
+  font-weight: 700;
+}
+
+.verdict-broken .verdict-shape {
+  color: var(--broken);
+}
+
+.verdict-holds .verdict-shape {
+  color: var(--holds);
+}
+
+.verdict-cant-test .verdict-shape {
+  color: var(--cant);
+}
+
+.verdict-needs-fix .verdict-shape {
+  color: var(--cold);
+}
+
+.cell-label {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--ref-bg);
+  color: var(--ref-ink);
+  font-size: 0.86em;
+  white-space: nowrap;
+}
+
+/* ===== Drop zone ===== */
+.drop,
+.sentence-card {
+  box-sizing: border-box;
+}
+.drop-zone {
+  gap: 10px;
+  border: 1.5px dashed var(--drop-line);
+  border-radius: var(--r-inner);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+
+.drop-zone::before {
+  content: "\2191";
+  content: "\2191" / "";
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  background: var(--ref-bg);
+  color: var(--cold);
+  font-size: 1.3rem;
+  font-weight: 800;
+}
+
+.drop-zone-landing {
+  padding: 28px 24px;
+  border-radius: var(--r-inner);
+  background: transparent;
+}
+
+.drop-zone-recheck {
+  padding: 16px 20px;
+  border-radius: 16px;
+}
+
+.drop-zone.drop-zone-over {
+  border-color: var(--cold);
+  background: var(--tint-needs-fix);
+}
+
+.drop-zone-limit,
+.drop-zone-busy {
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+}
+
+.recheck-text {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+
+/* ===== Samples and disclosure ===== */
+.flow .samples {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: 1fr; /* K1: every card has the one height of the tallest */
+  align-items: stretch;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sample {
+  display: grid;
+  align-content: start; /* K2: extra card height stays below the content, never inside a row */
+  gap: 3px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-inner);
+  background: var(--surface);
+}
+
+.sample .sn {
+  justify-self: start;
+  align-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-13);
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sample .src {
+  justify-self: start;
+  align-self: start;
+  margin-top: 3px;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.sample .sd {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+
+.disclosure {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.disclosure .disclosure-button {
+  display: inline-flex;
+  width: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-link);
+  font-size: var(--fs-13);
+  font-weight: 700;
+}
+
+.disclosure .disclosure-button:hover,
+.disclosure .disclosure-button[aria-expanded="true"] {
+  background: transparent;
+}
+
+.disclosure-button::before {
+  content: "+";
+  content: "+" / "";
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  background: var(--ref-bg);
+  font-size: 0.85rem;
+}
+
+.disclosure-button[aria-expanded="true"]::before {
+  content: "\2212";
+  content: "\2212" / "";
+}
+
+.disclosure-panel {
+  padding: 10px 0 0;
+}
+
+/* The Landing's disclosure of the other samples sits inside the open card; its samples are white tiles. */
+.open-card .disclosure {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.open-card .sample {
+  border-radius: 12px;
+}
+
+/* ===== View switch ===== */
+.vswitch {
+  display: inline-flex;
+  justify-self: start;
+  gap: 4px;
+  margin: 0;
+  padding: 4px;
+  border-radius: 99px;
+  background: var(--surface-2);
+}
+
+.vswitch .view-switch-button {
+  border: 0;
+  border-radius: 99px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  font-weight: 700;
+  padding: 8px 16px;
+}
+
+.vswitch .view-switch-button.view-switch-current {
+  background: var(--ink);
+  color: var(--surface);
+}
+
+.vswitch .view-switch-mark {
+  color: inherit;
+  font-weight: 600;
+}
+
+/* ===== Messages ===== */
+.file-problem {
+  padding: 20px 24px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--broken-bg);
+}
+
+.macros-warning {
+  border: 0;
+  border-radius: var(--r-inner);
+  background: var(--cant-bg);
+}
+
+.screen-error {
+  border: 0;
+  border-radius: 20px;
+  background: var(--broken-bg);
+}
+
+.toast-text {
+  border: 0;
+  border-radius: var(--r-inner);
+  box-shadow: var(--sh-2);
+}
+
+/* ===== Footer ===== */
+.footer-credit {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  box-sizing: border-box;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 0 24px 40px;
+  border-top: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+}
+
+/* ===== Phone ===== */
+@media (min-width: 641px) {
+  .flow .samples {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .drop-zone-recheck {
+    gap: 14px;
+  }
+}
+
+@media (max-width: 640px) {
+  .app-page:has(.screen-landing) {
+    grid-template-columns: [full-start] 16px [content-start] minmax(0, 1fr) [content-end] 16px [full-end];
+  }
+
+  .app-page:has(.screen-landing)::before {
+    margin-bottom: -88px;
+  }
+
+  .app-page:has(.screen-landing) .band-row {
+    margin-top: 20px;
+  }
+
+  .app-page:has(.screen-landing) .screen-landing > .landing-headline {
+    margin-top: 20px;
+  }
+
+  .app-page:has(.screen-landing) .band-cta,
+  .app-page:has(.screen-landing) .cold-band .step-track {
+    margin-top: 16px;
+  }
+
+  .app-page:has(.screen-landing) .screen-landing > .card {
+    margin-top: 24px;
+  }
+
+  /* One phone inset (review round 3, finding 10): the band text sits 16px in, as on the other screens,
+     and the cards run 12px from the edge, as their cards do. */
+  .app-page:has(.screen-landing) .screen-landing > .card {
+    grid-column: full;
+    width: auto;
+    margin-inline: 12px;
+    justify-self: stretch;
+  }
+
+  .app-page:has(.screen-landing) > *,
+  .app-page:has(.screen-landing) .flow > *,
+  .app-page:has(.screen-landing) .screen-landing > * {
+    margin-top: 16px;
+  }
+
+  .cold-band {
+    gap: 14px;
+    padding: 20px 16px 88px;
+  }
+
+  .cold-band .step-list {
+    display: flex;
+    gap: 8px;
+  }
+
+  .cold-band .step-item {
+    flex: none;
+  }
+
+  .cold-band .step-item.step-current {
+    flex: 1 1 auto;
+  }
+
+  .cold-band .step-button,
+  .cold-band .step-plain {
+    width: auto;
+    padding: 8px;
+  }
+
+  .cold-band .step-item[data-line] .step-button,
+  .cold-band .step-item[data-line] .step-plain {
+    padding-bottom: 8px;
+  }
+
+  .cold-band .step-item[data-line]::after {
+    display: none;
+  }
+
+  .cold-band .step-item:not(.step-current) .step-button,
+  .cold-band .step-item:not(.step-current) .step-plain {
+    grid-template-columns: auto;
+  }
+
+  .cold-band .step-item:not(.step-current) .step-button::after,
+  .cold-band .step-item:not(.step-current) .step-plain::after {
+    display: none;
+  }
+
+  .flow {
+    gap: 16px;
+    margin-top: -64px;
+    padding: 0 12px 28px;
+  }
+
+  .card,
+  .screen-say,
+  .screen-fix,
+  .screen-checking,
+  .screen-overview,
+  .screen-results,
+  .screen-detail {
+    gap: 20px;
+    padding: 22px 20px;
+  }
+
+  .flow h1,
+  .flow h2,
+  .flow .card-heading {
+    font-size: var(--fs-18);
+  }
+
+  .screen-landing > .disclosure {
+    padding: 16px 20px;
+  }
+
+  .vswitch {
+    justify-self: stretch;
+  }
+
+  /* Field text stays at 16px at phone width (layout.css rule); the desktop sizes above are more specific. */
+  .flow input,
+  .flow select,
+  .flow textarea,
+  .flow .cell-slot input,
+  .flow .cell-slot select,
+  .flow .range-fields input,
+  .flow .template-sentence-parts > span > input,
+  .flow .copy-block {
+    font-size: var(--size-field-text);
+  }
+
+  .footer-credit {
+    padding: 0 12px 28px;
+  }
+}
+
+/* ===== Cold Read gap pass (task 16.3 side-by-side) ===== */
+
+/* The Overview and the Findings Screen stack separate cards on the page, as the Mock does: the first
+   card holds the heading, file line and verdict, the View_Switch sits on the page background, and
+   the second card holds the rest. The Screen root is then only the stack. */
+.flow .screen-overview,
+.flow .screen-results {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  gap: 24px;
+}
+
+.screen-card {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 32px;
+  gap: 24px;
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--sh-2);
+}
+
+.screen-card-lead,
+.screen-card-body {
+  align-content: start;
+}
+
+/* The inline pill of the Mock (.vswitch): sized to its two buttons, on the page background. */
+.flow .screen-overview > .vswitch,
+.flow .screen-results > .vswitch {
+  align-self: flex-start;
+  background: var(--surface);
+  box-shadow: var(--sh-2);
+}
+
+/* The file line inside the first card: a small status dot, then the file name in muted text. */
+.flow .file-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.flow .file-line::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--frost);
+}
+
+/* Cell slots in the Step 2 sentence: compact chips at desktop width. The phone block keeps the
+   44px tap height and the 16px field text. Sans stays: the Mock mono would fetch a font file. */
+@media (min-width: 641px) {
+  .flow .cell-slot input,
+  .flow .cell-slot select,
+  .flow .template-sentence-parts > span > input {
+    min-height: 0;
+    height: 30px;
+    padding: 0 10px;
+    border-width: 1.5px;
+    border-radius: 8px;
+    background: var(--ref-bg);
+  }
+
+  .flow .cell-slot input {
+    width: 7rem;
+  }
+
+  .flow .template-sentence-parts > span > input {
+    width: 5rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .screen-card {
+    gap: 20px;
+    padding: 22px 20px;
+  }
+
+  .flow .screen-overview,
+  .flow .screen-results {
+    gap: 16px;
+  }
+
+  .flow .screen-overview > .vswitch,
+  .flow .screen-results > .vswitch {
+    align-self: stretch;
+  }
+}

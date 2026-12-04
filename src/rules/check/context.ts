@@ -21,6 +21,8 @@ export interface ScenarioPort {
 /** The members of the rules state's `RulesEvent` that a check reports. */
 export type CheckEvent =
   | { type: 'ruleStarted'; checkId: number; id: RuleId }
+  /** Scenarios sent so far for the running rule, and the Probe_Budget. At most one per 100 ms (Requirement 30.7). */
+  | { type: 'ruleProgress'; checkId: number; id: RuleId; tried: number; total: number }
   | { type: 'ruleChecked'; checkId: number; id: RuleId; revision: number; result: RuleResult }
   | { type: 'checkPaused'; checkId: number; paused: boolean }
   | { type: 'checkEnded'; checkId: number };
@@ -47,6 +49,11 @@ export interface CheckDeps {
   readonly report: (event: CheckEvent) => void;
   /** The id of this Check. The design's `runCheck(deps, rules)` has no id and events need one. */
   readonly checkId: number;
+  /**
+   * True for the sample run: after the first break a rule still sends the rest of its Probe_Budget,
+   * so the scenario count that the Checking screen shows is real. The finding does not change.
+   */
+  readonly exhaustBudget?: boolean;
 }
 
 export type CheckEnd = 'finished' | 'stale' | 'engineFailed';
@@ -74,6 +81,8 @@ export type SendResult =
 
 /** The time between yields to the page, in milliseconds (design Decision R1). */
 export const YIELD_INTERVAL_MS = 50;
+/** The least time between two progress reports of one rule, in milliseconds (Requirement 30.7). */
+export const PROGRESS_INTERVAL_MS = 100;
 
 type CachedResult = Extract<PortResult, { kind: 'outcome' | 'rejected' }>;
 
@@ -144,6 +153,7 @@ export class CheckContext {
   private readonly cache: RunCache;
   private inFlight = false;
   private lastYield: number;
+  private lastProgress: number;
 
   constructor(
     readonly deps: CheckDeps,
@@ -153,10 +163,34 @@ export class CheckContext {
   ) {
     this.cache = cache;
     this.lastYield = deps.clock();
+    this.lastProgress = this.lastYield;
   }
 
   private current(): boolean {
     return this.deps.isCheckCurrent() && this.deps.isCurrent(this.ruleId, this.revision);
+  }
+
+  /**
+   * Reports the scenarios sent so far, at most once every PROGRESS_INTERVAL_MS by the injected clock
+   * (Requirement 30.7). It sends no cell value, and a failure here never changes a run.
+   */
+  private reportProgress(): void {
+    try {
+      const now = this.deps.clock();
+      if (now - this.lastProgress < PROGRESS_INTERVAL_MS) return;
+      this.lastProgress = now;
+      if (!this.current()) return;
+      const { baseline, probe, reference } = this.counts;
+      this.deps.report({
+        type: 'ruleProgress',
+        checkId: this.deps.checkId,
+        id: this.ruleId,
+        tried: baseline + probe + reference,
+        total: this.deps.config.probeBudget,
+      });
+    } catch {
+      // Progress is a display aid. The run goes on without it.
+    }
   }
 
   /**
@@ -202,6 +236,7 @@ export class CheckContext {
       const result = await sending;
       if (result.kind === 'engineFailed') return { kind: 'engineFailed' };
 
+      this.reportProgress();
       const now = this.deps.clock();
       if (now - this.lastYield >= YIELD_INTERVAL_MS) {
         await this.deps.yieldToPage();

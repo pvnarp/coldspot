@@ -164,37 +164,53 @@ function createService(): WorkbookService {
   });
 }
 
-function type(label: string, value: string): void {
-  fireEvent.change(screen.getByLabelText(label), { target: { value } });
-}
-
 describe('RulesPanel in the App', () => {
   it('runs a Check only on the button and shows the result in the Rules panel, not the Findings panel', async () => {
     render(<App createService={createService} />);
-    expect(screen.getByText('There are no rules to check.')).toBeTruthy();
     fireEvent.drop(screen.getByTestId('drop-zone'), { dataTransfer: { files: [new File(['x'], 'rules.xlsx')] } });
-    await screen.findByRole('region', { name: 'Workbook summary' });
+    await screen.findByRole('heading', { name: 'Say what should hold' });
+    // Task 17.1: the bridge's "Workbook summary" region is gone, so the load is read from the Say_Screen.
+    // Task 9.4 (Requirements 6.1, 6.9, 6.11, 6.13): the Say_Screen replaces the bridge's RulesPanel for
+    // adding. Its empty list replaces the text "There are no rules to check.", and the rule is added
+    // through the "Never goes down" card instead of the old editor's labelled fields. Every other
+    // assertion (no Check from a load or an add, a Check only on the button, the result in the Rules
+    // panel and not in the Findings panel) is unchanged. New tests: SayScreen.test.tsx, App.say.test.tsx.
+    expect(document.querySelectorAll('.say-rule')).toHaveLength(0);
     // A load adds no rule and starts no Check.
     expect(screen.queryByRole('button', { name: 'Check rules' })).toBeNull();
 
-    type('Input cell sheet', 'Sheet1');
-    type('Input cell cell', 'A1');
-    type('Input cell probe min', '0');
-    type('Input cell probe max', '3');
-    type('Input cell probe resolution', '1');
-    type('Watched cell sheet', 'Sheet1');
-    type('Watched cell cell', 'B1');
-    fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    const card = within(screen.getByRole('group', { name: 'Never goes down' }));
+    const typeIn = (label: string, value: string): void => {
+      fireEvent.change(card.getByLabelText(label), { target: { value } });
+    };
+    typeIn('Input cell', 'A1');
+    typeIn('Try values for A1 smallest', '0');
+    typeIn('Try values for A1 largest', '3');
+    typeIn('Try values for A1 step', '1');
+    typeIn('Watched cell', 'B1');
+    fireEvent.click(card.getByRole('button', { name: 'Add rule' }));
 
     // Adding a rule starts no Check: the rule shows as not checked yet.
     expect(screen.getByText('Not checked yet')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Check rules' }));
 
-    const holds = await screen.findByText('Holds');
-    const panel = screen.getByRole('region', { name: 'Rules' });
-    expect(panel.contains(holds)).toBe(true);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Check rules' })).toBeTruthy());
+    // Requirement 32, item 6 (was "Holds, N scenarios tried"): the result shows in the Overview's cover
+    // rows as "Rule 1 held", not in the old Rules panel. The
+    // Check has ended when the Overview shows, which is what the "Check rules" button coming back said.
+    // Unchanged: no Finding row, and no Rule_Result in the Findings panel (checked below on that view).
+    const holds = await screen.findByText('Rule 1 held');
+    expect(document.querySelector('.cover')?.contains(holds)).toBe(true);
+    await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/));
+    // The Findings panel is still reachable through the View_Switch (the bridge renders it). The
+    // original assertions run there: no Finding row, the no-findings text, and no Rule_Result in it.
+    fireEvent.click(screen.getByRole('button', { name: 'Findings' }));
+    await waitFor(() => expect(document.title).toBe('Coldspot: Findings'));
+    // Task 14.2 (rule of task 6.4, Requirement 12.9): the Findings panel now sits in the collapsed
+    // "Sheet notes" disclosure of the Results_View, so the disclosure is opened first. Same assertions.
+    fireEvent.click(screen.getByRole('button', { name: 'Sheet notes' }));
+    const findingsPanel = screen.getByRole('region', { name: 'Findings' });
     expect(screen.queryAllByTestId('finding-row')).toHaveLength(0);
-    expect(screen.getByTestId('no-findings').textContent).not.toContain('Holds');
+    expect(within(findingsPanel).getByTestId('no-findings')).toBeTruthy();
+    expect(findingsPanel.textContent).not.toMatch(/Holds|scenarios? tried|Not checked yet/);
   });
 });

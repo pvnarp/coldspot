@@ -91,7 +91,7 @@ async function addBoundsRule(page: Page, max: string): Promise<void> {
   await fillByLabel(page, 'Input 1 probe min', '0');
   await fillByLabel(page, 'Input 1 probe max', max);
   await fillByLabel(page, 'Input 1 probe resolution', '1');
-  await page.getByRole('button', { name: 'Add rule' }).click();
+  await page.getByRole('button', { name: /^Add (another )?rule$/ }).click();
 }
 
 test.describe('rules check responsiveness', () => {
@@ -109,7 +109,7 @@ test.describe('rules check responsiveness', () => {
     );
     expect(state.phase).toBe('ready');
 
-    await expect(page.getByRole('button', { name: 'Add rule' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: /^Add (another )?rule$/ })).toBeEnabled();
     await addBoundsRule(page, '1000000');
     await expect(page.locator('.rule-result')).toHaveCount(1);
     await addBoundsRule(page, '2000000');

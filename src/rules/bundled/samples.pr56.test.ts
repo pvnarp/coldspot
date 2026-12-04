@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { importWorkbook } from '../../import/importWorkbook';
 import type { WorkbookModel } from '../../model/workbook';
-import { SAMPLE_WORKBOOKS, type SampleId } from '../../samples/manifest';
+import { SAMPLE_WORKBOOKS, SOURCE_NOTES, type SampleId } from '../../samples/manifest';
 import { createInProcessEnginePort, type InProcessEnginePort } from '../../testing/inProcessEnginePort';
 import { findBreakingPairs } from '../../testing/plantedSweep';
 import { EQUALITY_TOLERANCE } from '../types';
@@ -110,8 +110,8 @@ describe('PR #56 review round 1, should fix 3 and 4: the three-tier table and th
   }
 
   for (const id of ['commission-ai-built', 'commission-correct'] as const) {
-    it(`${id} says it is built on a public commission plan`, () => {
-      expect(SAMPLE_WORKBOOKS.find((s) => s.id === id)?.description).toContain('Built on a public commission plan');
+    it(`${id} says in SOURCE_NOTES that it is built on a public commission plan (K1)`, () => {
+      expect(SOURCE_NOTES[id]).toContain('Built on a public commission plan');
     });
   }
 });

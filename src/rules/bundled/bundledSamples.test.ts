@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { importWorkbook } from '../../import/importWorkbook';
 import type { CellModel, WorkbookModel } from '../../model/workbook';
-import { SAMPLE_WORKBOOKS, type SampleId } from '../../samples/manifest';
+import { SAMPLE_WORKBOOKS, SOURCE_NOTES, type SampleId } from '../../samples/manifest';
 import { validateBinding } from '../binding/validate';
 import { buildCellIndex } from '../cellIndex';
 import { BUNDLED_RULES } from './bundledRules';
@@ -56,8 +56,8 @@ describe('manifest labels of the four bundled samples (Requirement 18, criteria 
   }
 
   for (const id of ['commission-ai-built', 'commission-correct'] as const) {
-    it(`${id} carries the Source_Plan description and the date it was read`, () => {
-      const text = manifestEntry(id).description;
+    it(`${id} carries the Source_Plan credit and the date it was read in SOURCE_NOTES (K1)`, () => {
+      const text = SOURCE_NOTES[id] ?? '';
       expect(text).toContain('Exhibit 10.7');
       expect(text).toContain('"2008 Sales Commission Plan"');
       expect(text).toContain('EX-10.7');

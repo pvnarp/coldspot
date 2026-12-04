@@ -48,8 +48,8 @@ const OVERVIEW: View = { step: 3, view: 'overview' };
 // File_Problem shows beside the Recheck_Row (Requirement 12, criterion 11). Any other rejection goes
 // to step 1 so the File_Problem shows. A loaded workbook with no Formula_Cell is reported as
 // `no_formulas` and always goes to step 1 (Requirement 12, criterion 12). A load moves by the kind
-// of open: a file or a sample opens the Say_Screen, the Guided_Run shows the Overview, a recheck
-// stays where it is.
+// of open: a file or a sample opens the Say_Screen, the Guided_Run opens the Say_Screen with the
+// filled rule (J1) and then runs the Check, a recheck stays where it is.
 function openEnded(state: NavState, result: OpenResult): NavState {
   if (result === 'no_formulas') return { ...state, view: { step: 1 }, pendingOpen: null };
   if (result === 'rejected') {
@@ -61,7 +61,9 @@ function openEnded(state: NavState, result: OpenResult): NavState {
     case 'sample':
       return { ...state, view: { step: 2, fix: null }, pendingOpen: null };
     case 'guided':
-      return { ...state, view: OVERVIEW, pendingOpen: null };
+      // The sample run shows Step 2 with the filled rule first; under Reduced_Motion the run has moved
+      // to Step 3 already and stays there (J1).
+      return { ...state, view: state.view.step === 3 ? state.view : { step: 2, fix: null }, pendingOpen: null };
     case 'recheck':
       return { ...state, pendingOpen: null };
     case null:
