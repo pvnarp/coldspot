@@ -9,6 +9,7 @@ import { AllClear } from '../screens/AllClear';
 import { CheckingScreen } from '../screens/CheckingScreen';
 import { Landing } from '../screens/Landing';
 import { TopBand } from '../screens/TopBand';
+import { WhatNext } from '../screens/WhatNext';
 
 afterEach(cleanup);
 
@@ -37,12 +38,12 @@ describe('one heat button for each Screen', () => {
   });
 
   it('the All_Clear_State', () => {
-    const { container } = render(<AllClear scenarios={10} rules={1} unreachable={0} onAddRule={vi.fn()} />);
+    const { container } = render(<><AllClear scenarios={10} rules={1} unreachable={0} /><WhatNext onAddRule={vi.fn()} onTryAnother={vi.fn()} /></>);
     expect(heat(container)).toBe(1);
   });
 
   it('the Checking_Screen', () => {
-    const { container } = render(<CheckingScreen finished={0} total={1} runningSentence={null} budget={2000} reduced={false} />);
+    const { container } = render(<CheckingScreen finished={0} total={1} runningSentence={null} budget={2000} planned={78} reduced={false} />);
     expect(heat(container)).toBe(0);
   });
 });

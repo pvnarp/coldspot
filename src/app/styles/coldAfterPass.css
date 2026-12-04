@@ -1,0 +1,358 @@
+/* Round 4 after-pass (cold-read-design, task group 24; Requirement 36;
+   docs/design/review-r4/deltas.md, section L). Loaded after coldScreens.css. Layout and look only:
+   colours are var(--name), no `style` attribute, and the phone rules sit in one block at the end. */
+
+/* A visually hidden part: still in the page for assistive technology and for tests. */
+.vh {
+  position: absolute;
+  width: var(--clip-size);
+  height: var(--clip-size);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* L1: the Results_View keeps its h1 "Findings" for screen readers; the card shows no label. */
+.flow .verdict-box .verdict-label {
+  position: absolute;
+  width: var(--clip-size);
+  height: var(--clip-size);
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* L2: the coverage note under the map is read by assistive technology only; the cover rows' line is the one coverage line. */
+.map-note.vh {
+  margin: 0;
+}
+
+/* L3: the map takes the width its legend needs, the rule column stays narrow (the Mock's `auto minmax(0, 1fr)`). */
+@media (min-width: 700px) {
+  .mapgrid {
+    grid-template-columns: fit-content(80%) minmax(0, 1fr);
+  }
+}
+
+/* L4, Step 2: the kind tiles are compact rows with the icon on the left (the Mock's `.flow .tpl`). */
+.flow .tpl {
+  grid-template-columns: auto minmax(0, 1fr);
+  min-height: 44px;
+  align-content: center;
+  align-items: center;
+  justify-items: start;
+  gap: 0 12px;
+  padding: 12px 14px;
+  border: 0;
+  background: var(--surface-2);
+}
+
+.flow .tpl[aria-pressed="true"] {
+  background: var(--tpl-on-bg);
+  box-shadow: inset 0 0 0 2px var(--cold);
+}
+
+.flow .tpl .ti {
+  grid-row: span 2;
+  width: 28px;
+  height: 28px;
+}
+
+.flow .tpl.morebtn {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--line);
+}
+
+/* L4: "How far to test" is closed by default, with a short note beside it while a range is empty. */
+.adv > summary .adv-note {
+  margin-inline-start: 10px;
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  font-weight: 400;
+}
+
+/* L4: the card of the chosen kind is not a bordered card inside the Step 2 card; one foot row ends it. */
+.screen-say .template-card {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.screen-say .template-card > .foot {
+  flex-wrap: nowrap;
+}
+
+.screen-say .template-card > .foot .btns {
+  flex: none;
+  width: auto;
+  margin-left: auto;
+}
+
+/* L4: the saved rule of Step 2 shows no "Broken" pill; the pill stays in the page, visually hidden (SayScreen). */
+
+/* L6, Checking: the label never breaks inside a word; one line of hint, one spinner, a tight gap. */
+.screen-checking > .checking-progress-text,
+.screen-checking > .bignum,
+.screen-checking > .bigmeter,
+.screen-checking > .checking-running,
+.screen-checking > .checking-bar,
+.screen-checking > .checking-budget {
+  grid-row: auto;
+}
+
+.screen-checking > .file-line::before {
+  display: none;
+}
+
+.screen-checking > .checking-running {
+  position: relative;
+  display: block;
+  padding-inline-start: 16px;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.screen-checking > .checking-running::before {
+  position: absolute;
+  top: 0.5em;
+  left: 0;
+}
+
+/* L5, L7, Findings: no gap inside the card, a one line header, one line stat labels. */
+.screen-card-body > .actions-note {
+  flex: none;
+}
+
+.screen-results .overview-rule-broken > .link-button {
+  white-space: nowrap;
+}
+
+.screen-results .overview-rule-broken > .overview-rule-cell {
+  min-width: 0;
+}
+
+.finding-figure dt,
+.detail-figure dt {
+  white-space: nowrap;
+}
+
+.screen-results .results-group + .actions-note,
+.screen-results .actions-row {
+  margin-top: 0;
+}
+
+/* L8, Detail: the preview scrolls inside its own frame; a focused frame shows a ring. */
+.sheet-preview-frame {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.sheet-preview-frame:focus-visible {
+  outline: 2px solid var(--cold);
+  outline-offset: 2px;
+}
+
+.detail-input-card,
+.detail-summary-card {
+  min-width: 0;
+}
+
+/* L8: the sentence that repeats the figure boxes stays for screen readers only. */
+.flow .detail-summary-card .detail-why {
+  position: absolute;
+  width: var(--clip-size);
+  height: var(--clip-size);
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* L9, Rule errors: one line per error, the message and then its hint under it at full width. */
+.screen-fix .fix-hint.hint,
+.screen-fix .fix-hint.err {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: 8px;
+}
+
+.screen-fix .fix-hint::before {
+  grid-row: 1 / span 2;
+}
+
+.screen-fix .fix-hint-text,
+.screen-fix .fix-hint-fix {
+  display: block;
+  grid-column: 2;
+}
+
+.screen-fix .fix-hint-text [data-workbook] {
+  font-family: var(--f-mono);
+}
+
+/* L9: the current step's text sits on the centre line of its pill. */
+.cold-band .step-button::after,
+.cold-band .step-plain::after {
+  align-self: center;
+}
+
+/* L10, File problems: the problem panel sits right under the stepper. The hero, the "What a check
+   finds" card, the second drop zone, the samples link and the band's buttons are visually hidden for
+   that state. They stay in the page (e2e/lockdown.spec.ts pins its text) and show when focused. */
+.app-page:has(.screen-landing[data-problem]) .screen-landing > .landing-headline,
+.app-page:has(.screen-landing[data-problem]) .screen-landing > .landing-audience,
+.app-page:has(.screen-landing[data-problem]) .screen-landing > .card.loop,
+.app-page:has(.screen-landing[data-problem]) .band-cta:not(:focus-within),
+.screen-landing[data-problem] .open-card > .drop-zone:not(:focus-within),
+.screen-landing[data-problem] .open-card > .disclosure:not(:focus-within) {
+  position: absolute;
+  width: var(--clip-size);
+  height: var(--clip-size);
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* L10: a too-large problem reads "This file is too big to check here." and the sizes small under it. */
+.problem .ptitle-sizes {
+  order: 2;
+  color: var(--ink-2);
+  font-family: var(--f-mono);
+  font-size: var(--fs-12);
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+.problem .ptitle-sizes::before {
+  content: "This file is too big to check here.";
+  display: block;
+  margin-bottom: 8px;
+  color: var(--ink);
+  font-family: var(--f-sans);
+  font-size: var(--fs-18);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+/* L13: the "Runs in your browser" pill beside the logo, from tablet width. */
+.cold-band .band-pill {
+  display: none;
+}
+
+@media (min-width: 700px) {
+  .cold-band .top-band-brand {
+    gap: 12px;
+  }
+
+  .cold-band .band-pill {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: var(--r-pill);
+    background: var(--band-scrim);
+    color: var(--band-text);
+    font-size: var(--fs-12);
+    font-weight: 600;
+  }
+}
+
+/* ===== Phone ===== */
+@media (max-width: 640px) {
+  /* L1: the ghost tile sits above the sentence, which is 18px/700 as the Mock's verdict class. */
+  .verdict-box.overview-summary {
+    padding: 18px;
+  }
+
+  .verdict-box.overview-summary::before {
+    position: static;
+    display: block;
+    width: 48px;
+    height: 48px;
+    margin: 0 0 12px;
+  }
+
+  .verdict-box.overview-summary::after {
+    top: 30px;
+    left: 31px;
+    margin-top: 0;
+  }
+
+  .flow .verdict-box .verdict-big {
+    font-size: var(--fs-18);
+    font-weight: 700;
+    line-height: 1.4;
+  }
+
+  /* L12, All clear: the check tile above the sentence, the sentence at the same size. */
+  .all-clear {
+    padding: 18px;
+  }
+
+  .all-clear::before {
+    position: static;
+    margin: 0 0 12px;
+  }
+
+  .all-clear-lead {
+    font-size: var(--fs-18);
+    font-weight: 700;
+    line-height: 1.4;
+  }
+
+  .what-next .foot {
+    flex-wrap: nowrap;
+  }
+
+  .what-next .foot .btns {
+    flex: none;
+    width: auto;
+    margin-left: auto;
+  }
+
+  .what-next .foot .link-button {
+    text-decoration: none;
+  }
+
+  /* L5: the foot of the Findings card is one row at phone width too. */
+  .screen-results .actions-row {
+    flex-wrap: nowrap;
+  }
+
+  .screen-results .actions-row .btns {
+    flex: none;
+    width: auto;
+    margin-left: auto;
+  }
+
+  .screen-results .actions-row .why {
+    min-width: 0;
+  }
+
+  /* L8: the headline at the Mock's size, "Off by" across the card, a tighter preview grid. */
+  .flow .detail-summary-card .detail-means {
+    font-size: var(--fs-18);
+  }
+
+  .screen-card .detail-figures > .detail-figure-off {
+    grid-column: 1 / -1;
+  }
+
+  .sheet-preview th,
+  .sheet-preview td {
+    padding: 6px 8px;
+  }
+
+  /* L4: the foot row of Step 2 keeps its two buttons on one line. */
+  .screen-say .template-card > .foot .add-rule {
+    padding-inline: 0;
+  }
+}

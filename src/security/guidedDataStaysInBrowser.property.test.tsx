@@ -417,7 +417,7 @@ function renderDetail(input: GuidedCase, actual: Observed, formats: NumberFormat
 // prefix of every figure), and a Finding_Detail whose actual result is text holding a marker.
 function renderLiteralScreens(input: GuidedCase): LiteralScreens {
   const m = marker(input.tag);
-  render(createElement(CheckingScreen, { finished: 1, total: 3, runningSentence: `${m}_R should never go down`, budget: 2000, reduced: false }));
+  render(createElement(CheckingScreen, { finished: 1, total: 3, runningSentence: `${m}_R should never go down`, budget: 2000, planned: 78, reduced: false }));
   const checkingDom = document.body.textContent ?? '';
   cleanup();
   const formats: NumberFormatSource = { formatOf: () => `"${m}_N"#,##0.00` };

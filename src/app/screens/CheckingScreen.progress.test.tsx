@@ -13,6 +13,7 @@ const BASE: CheckingScreenProps = {
   total: 1,
   runningSentence: 'B1 never goes down when A1 goes up',
   budget: 2000,
+  planned: 2000,
   reduced: false,
 };
 
@@ -51,10 +52,10 @@ describe('CheckingScreen meter follows the progress (Requirement 30.8, 30.9)', (
   });
 
   it('counts the finished rules and the running rule, in mono at the left, with the total at the right', () => {
-    const m = meter({ finished: 1, total: 2, triedDone: 300, ruleTried: 1240 });
+    const m = meter({ finished: 1, total: 2, triedDone: 300, ruleTried: 1240, planned: 4000 });
     expect(m.count).toBe('1,540');
     expect(m.of).toBe('of 4,000 scenarios run');
-    expect(m.now).toBe(80);
+    expect(m.now).toBe(40);
   });
 
   it('keeps the per-rule text, one live region, and the native progress with its per-rule value', () => {
@@ -83,9 +84,10 @@ describe('meter scale (Requirement 30.8)', () => {
     expect(meterStep(100)).toBe(100);
   });
 
-  it('counts a running rule by its share of the budget', () => {
+  it('counts the runs answered by their share of the planned runs', () => {
     expect(meterPercent(0, 1, 1000, 2000)).toBe(50);
-    expect(meterPercent(1, 2, 1000, 2000)).toBe(75);
+    expect(meterPercent(1, 2, 1000, 2000)).toBe(50);
+    expect(meterPercent(2, 2, 0, 2000)).toBe(100);
     expect(meterPercent(0, 0, 10, 2000)).toBe(0);
   });
 });

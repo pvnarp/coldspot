@@ -6,7 +6,6 @@
 import { groupThousands } from '../../rules/number/plain';
 import type { RuleEntry } from '../../rules/state/rulesState';
 import type { TestableCount } from '../../rules/view/testableCount';
-import { HeatButton } from '../parts/HeatButton';
 
 export interface AllClearProps {
   /** The sum of the Scenarios_Tried of the Rules. */
@@ -15,10 +14,9 @@ export interface AllClearProps {
   rules: number;
   /** n - t of the Testable_Count: formula cells no rule can check. */
   unreachable: number;
-  onAddRule(): void;
 }
 
-export type AllClearData = Omit<AllClearProps, 'onAddRule'>;
+export type AllClearData = AllClearProps;
 
 /** True if and only if the list is not empty and every status is Holds (Requirement 14, criteria 5 and 7). */
 export function isAllClear(entries: readonly RuleEntry[]): boolean {
@@ -49,16 +47,15 @@ export function allClearUnreachable(data: AllClearData): string | null {
   return `${cells} can't be tested, so no rule can check them.`;
 }
 
-export function AllClear({ scenarios, rules, unreachable, onAddRule }: AllClearProps): React.JSX.Element {
+export function AllClear({ scenarios, rules, unreachable }: AllClearData): React.JSX.Element {
   const data: AllClearData = { scenarios, rules, unreachable };
   const other = allClearUnreachable(data);
   return (
     <section className="all-clear tint-holds">
-      <h1>{ALL_CLEAR_HEADING}</h1>
+      <h1 className="vh">{ALL_CLEAR_HEADING}</h1>
       <p className="all-clear-lead">{ALL_CLEAR_LEAD}</p>
       <p className="all-clear-summary">{allClearSummary(data)}</p>
       {other === null ? null : <p className="all-clear-unreachable">{other}</p>}
-      <HeatButton label="Add a rule" onClick={onAddRule} />
     </section>
   );
 }

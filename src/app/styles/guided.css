@@ -694,32 +694,6 @@ input[aria-invalid="true"] {
   font-weight: 600;
 }
 
-.overview-counts {
-  padding: var(--space-4);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-2);
-  background: var(--color-surface);
-}
-
-.overview-counts p {
-  margin: 0 0 var(--space-1);
-}
-
-.overview-count-total {
-  font-weight: 600;
-}
-
-.overview-count-sheet,
-.overview-count-other {
-  color: var(--color-text-muted);
-}
-
-.overview-count-note {
-  margin-top: var(--space-2);
-  color: var(--color-text-muted);
-  font-size: var(--size-small);
-}
-
 .overview-honesty {
   color: var(--color-text-muted);
   font-size: var(--size-small);
@@ -775,54 +749,6 @@ input[aria-invalid="true"] {
   list-style: none;
   margin: 0;
   padding: 0;
-}
-
-/* Workbook_Map */
-.workbook-map {
-  display: grid;
-  gap: var(--space-4);
-}
-
-.map-sheet {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.map-sheet-name {
-  margin: 0;
-  font-size: var(--size-large);
-}
-
-.map-summary,
-.map-blocks-note {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--size-small);
-}
-
-.map-hits {
-  stroke: none;
-}
-
-.map-broken-list {
-  margin: 0;
-  font-weight: 600;
-}
-
-.map-broken-block {
-  margin: 0;
-  font-weight: 600;
-}
-
-.map-key {
-  padding: var(--space-3) var(--space-4);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-2);
-  background: var(--color-surface);
-}
-
-.map-key-swatch {
-  flex: none;
 }
 
 /* All_Clear_State */

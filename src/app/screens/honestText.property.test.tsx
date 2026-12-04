@@ -140,7 +140,7 @@ describe('the scan on the real Screens (negative controls)', () => {
 
   it('the fixed copy of the Checking_Screen is scanned, the running sentence is not', () => {
     const checking = (running: string | null): ReactElement =>
-      createElement(CheckingScreen, { finished: 0, total: 1, runningSentence: running, budget: 2000, reduced: true });
+      createElement(CheckingScreen, { finished: 0, total: 1, runningSentence: running, budget: 2000, planned: 78, reduced: true });
     const view = render(checking('Data'));
     expect(textOutsideWorkbookData(view.container)).toContain('Checking:');
     view.unmount();

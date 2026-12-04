@@ -5,7 +5,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DetailView } from '../../rules/view/detailView';
-import type { MapView } from '../../rules/view/mapTiles';
+import type { MapSheet } from '../../rules/view/mapTiles';
 import { DropZone } from '../DropZone';
 import type { StepInfo } from '../guided/stepTrack';
 import { FindingEvidence } from '../parts/FindingCard';
@@ -158,6 +158,7 @@ const DETAIL: DetailView = {
   actualLabel: 'Actual',
   actual: '$10,052.89',
   offBy: '+$3,350.96',
+  inputRows: [],
   compare: {
     before: { title: 'before', rows: [], watched: null },
     after: {
@@ -222,39 +223,36 @@ describe('17.22 (delta 5.1) the finding card evidence', () => {
   });
 });
 
-const MAP: MapView = {
-  sheets: [
-    {
-      name: 'Tracker',
-      hidden: false,
-      summary: 'Tracker: 2 formula cells',
-      mode: 'cells',
-      cols: 5,
-      rows: 3,
-      blockRows: 1,
-      blockCols: 1,
-      tiles: [{ cls: 'testable', row: 0, col: 0 }],
-    },
-  ],
-  broken: [],
+const SHEET: MapSheet = {
+  name: 'Tracker',
+  hidden: false,
+  summary: 'Tracker: 2 formula cells',
+  mode: 'cells',
+  originCol: 1,
+  originRow: 1,
+  cols: 5,
+  rows: 3,
+  blockRows: 1,
+  blockCols: 1,
+  tiles: [{ cls: 'testable', row: 0, col: 0, address: 'A1' }],
 };
 
-describe('17.16 (delta 4.1) the compact map', () => {
-  it('keeps the 14px tile (the ghost marker is pinned at 20 by 18 px on it) and the viewBox size', () => {
-    const { container } = render(<WorkbookMap map={MAP} onOpen={() => undefined} />);
-    const svg = container.querySelector('svg.map-svg');
-    expect(svg?.getAttribute('viewBox')).toBe('0 0 70 42');
-    expect(Number(svg?.getAttribute('width')) / 5).toBe(14);
-    expect(Number(svg?.getAttribute('height')) / 3).toBe(14);
+describe('17.16 (delta 4.1) the compact map (Requirement 32, item 3)', () => {
+  it('draws one cell for each place of the crop: 5 columns by 3 rows, with a header row and a row number', () => {
+    const { container } = render(<WorkbookMap sheet={SHEET} rules={[]} active={null} allClear={false} onOpen={() => undefined} />);
+    const rows = container.querySelectorAll('.map .mr');
+    expect(rows).toHaveLength(4);
+    expect([...rows].slice(1).map((r) => r.querySelectorAll('i').length)).toEqual([5, 5, 5]);
+    expect(container.querySelectorAll('.map .h')).toHaveLength(5);
   });
 });
 
 describe('17.5 (delta 1.5) the footer row', () => {
-  it('keeps the credit as one plain sentence in a footer element', () => {
+  it('keeps the credit sentence as the second line of the footer element (A1)', () => {
     const { container } = render(<FooterCredit />);
     const footer = container.querySelector('footer.footer-credit');
-    expect(footer?.textContent).toBe(FOOTER_CREDIT_TEXT);
-    expect(footer?.children).toHaveLength(0);
+    expect(footer?.querySelector('.appfoot-fine')?.textContent).toBe(FOOTER_CREDIT_TEXT);
+    expect(footer?.children).toHaveLength(2);
   });
 });
 

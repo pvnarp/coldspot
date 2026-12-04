@@ -167,10 +167,14 @@ describe('review round 3: findings 9 to 11 and 14 to 16', () => {
     expect(phone).toContain('[full-start] 16px [content-start]');
   });
 
-  it('19.11: the Choose another file button of a bad-file message is drawn quiet', () => {
-    const body = blocks(screens, '.file-problem .heat-button');
-    expect(body).toContain('background: var(--surface)');
-    expect(body).toContain('box-shadow: none');
+  // Edited for C1 (spec cold-read-design, Requirement 33): the owner's round 4 mock draws "Choose
+  // another file" as the heat button of the `.problem` foot row, so the quiet rule of 19.11 is gone.
+  it('19.11, replaced by C1: the Choose another file button of a bad-file message is not drawn quiet', () => {
+    const quiet = [...screens.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) =>
+      (m[1] ?? '').split(',').some((part) => part.trim().endsWith('.file-problem .heat-button')),
+    );
+    expect(quiet).toEqual([]);
+    expect(blocks(screens, '.problem .problem-foot')).toContain('border-top: 0');
   });
 
   it('19.14: "See the details" has no underline until hover or focus', () => {

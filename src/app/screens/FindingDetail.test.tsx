@@ -78,16 +78,16 @@ describe('FindingDetail', () => {
     const d = detail();
     const text = document.body.textContent ?? '';
     const order = [
-      d.heading,
+      'Back to findings', // H1: the text button is first
       d.brokenAt,
       d.why ?? '',
+      d.heading, // H1: the rule sentence follows the lead
       d.expectedLabel,
       d.compare.before.title,
       'Breaking input',
+      'Copy the breaking input', // H4: the foot comes before the caveat
       NOT_PROOF_SENTENCE,
       'What was tried',
-      'Copy the breaking input',
-      'Back to findings',
     ];
     let at = -1;
     for (const part of order) {
@@ -104,8 +104,15 @@ describe('FindingDetail', () => {
     for (const part of ['pay before the refund', '$6,701.93', 'pay after the refund and rebooking', '$10,052.89', 'Off by', '$3,350.96']) {
       expect(body).toContain(part);
     }
-    const lines = Array.from(document.querySelectorAll('.breaking-input-line')).map((li) => li.textContent);
-    expect(lines).toEqual(detail().inputs);
+    // H3: each row is a ref chip, a role label where the rule names one, and the value.
+    const rows = Array.from(document.querySelectorAll('.breaking-input-line')).map((li) => ({
+      cell: li.querySelector('.ref')?.textContent,
+      role: li.querySelector('.role')?.textContent ?? null,
+      value: li.querySelector('.bi-value')?.textContent,
+    }));
+    expect(rows).toEqual(detail().inputRows);
+    expect(rows.map((r) => r.role)).toEqual(['Base', 'Refund', 'Rebooking']);
+    expect(detail().inputs).toHaveLength(3);
     expect(document.querySelector('.detail-narrowing-note')?.textContent).toBe('No narrowing was performed.');
   });
 

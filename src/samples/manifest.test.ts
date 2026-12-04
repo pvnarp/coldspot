@@ -2,7 +2,7 @@ import { existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { SAMPLE_WORKBOOKS } from './manifest';
+import { SAMPLE_WORKBOOKS, SOURCE_NOTES } from './manifest';
 
 const samplesDir: string = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../public/samples');
 
@@ -19,15 +19,18 @@ describe('rules-check sample entries (task 22.2, Requirement 18, criterion 2)', 
     for (const id of ids) expect(entry(id)?.description.startsWith('Invented test material'), id).toBe(true);
   });
 
-  it('gives the two commission entries the Source_Plan description and the date read', () => {
+  it('keeps the Source_Plan credit and the date read in SOURCE_NOTES, not on the card (K1)', () => {
     for (const id of ['commission-ai-built', 'commission-correct']) {
+      const note = SOURCE_NOTES[id] ?? '';
+      expect(note).toContain('Exhibit 10.7, "2008 Sales Commission Plan"');
+      expect(note).toContain('document type EX-10.7');
+      expect(note).toContain('filed 2008-05-09 with a Form 10-Q');
+      expect(note).toContain('accession number 0001193125-08-109389');
+      expect(note).toContain('read 2026-11-13 from sec.gov');
+      expect(note).toContain("Not a real user's sheet.");
       const description = entry(id)?.description ?? '';
-      expect(description).toContain('Exhibit 10.7, "2008 Sales Commission Plan"');
-      expect(description).toContain('document type EX-10.7');
-      expect(description).toContain('filed 2008-05-09 with a Form 10-Q');
-      expect(description).toContain('accession number 0001193125-08-109389');
-      expect(description).toContain('read 2026-11-13 from sec.gov');
-      expect(description).toContain("Not a real user's sheet.");
+      expect(description).not.toMatch(/Exhibit|accession|EX-10|sec\.gov/i);
+      expect(description.length).toBeLessThanOrEqual(100);
     }
   });
 });

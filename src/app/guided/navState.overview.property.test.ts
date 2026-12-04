@@ -59,7 +59,8 @@ function model(state: NavState, event: NavEvent): NavState {
       }
       const p = state.pendingOpen;
       if (p === 'file' || p === 'sample') return { ...state, view: { step: 2, fix: null }, pendingOpen: null };
-      if (p === 'guided') return { ...state, view: { step: 3, view: 'overview' }, pendingOpen: null };
+      // Edited for J1: the sample run opens Step 2 first, unless it already moved to Step 3.
+      if (p === 'guided') return { ...state, view: state.view.step === 3 ? state.view : { step: 2, fix: null }, pendingOpen: null };
       if (p === 'recheck') return { ...state, pendingOpen: null };
       return state;
     }

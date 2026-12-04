@@ -9,6 +9,7 @@ import './app/styles/screens.css';
 import './app/styles/guided.css';
 import './app/styles/coldBase.css';
 import './app/styles/coldScreens.css';
+import './app/styles/coldAfterPass.css';
 
 const container = document.getElementById('root');
 if (container === null) {

@@ -251,23 +251,37 @@ describe('the templates and the picker (6.2, 6.3, 15.9, 15.10)', () => {
     ]);
   });
 
-  it('lists three radio choices, and five while "More kinds of rule" is open', () => {
+  // Edited for D1 and J6 (spec cold-read-design, Requirement 33): the native radios of the picker
+  // became the Mock's `.tpl` tiles, buttons with aria-pressed, at every width. The four cases below
+  // press a tile where they chose a radio; what each one checks is unchanged.
+  const kinds = (): HTMLElement[] =>
+    within(screen.getByRole('group', { name: 'Kind of rule' }))
+      .getAllByRole('button')
+      .filter((b) => !b.classList.contains('morebtn'));
+  const tile = (label: string): HTMLElement => {
+    const found = kinds().find((b) => b.querySelector('b')?.textContent === label);
+    if (found === undefined) throw new Error(`no tile ${label}`);
+    return found;
+  };
+
+  it('lists three kind tiles, and five while "More kinds of rule" is open', () => {
     render(<SayScreen {...props()} />);
-    const radios = (): HTMLElement[] => within(screen.getByRole('group', { name: 'Kind of rule' })).getAllByRole('radio');
-    expect(radios()).toHaveLength(3);
+    expect(within(screen.getByRole('group', { name: 'Kind of rule' })).queryAllByRole('radio')).toHaveLength(0);
+    expect(kinds()).toHaveLength(3);
+    expect(kinds().map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false']);
     fireEvent.click(screen.getByRole('button', { name: 'More kinds of rule' }));
-    expect(radios()).toHaveLength(5);
+    expect(kinds()).toHaveLength(5);
   });
 
-  it('choosing a radio changes data-shown only: no Rule, no slot text, no other call', () => {
+  it('choosing a tile changes data-shown and aria-pressed only: no Rule, no slot text, no other call', () => {
     const p = props();
     render(<SayScreen {...p} />);
     fireEvent.change(within(card(DIRECTION)).getByRole('textbox', { name: 'Watched cell' }), { target: { value: 'E12' } });
-    const group = screen.getByRole('group', { name: 'Kind of rule' });
-    fireEvent.click(within(group).getByRole('radio', { name: DIRECTION }));
-    fireEvent.click(within(group).getByRole('radio', { name: TEMPLATES[2]?.label ?? '' }));
+    fireEvent.click(tile(DIRECTION));
+    fireEvent.click(tile(TEMPLATES[2]?.label ?? ''));
     expect(shownCards()).toEqual([TEMPLATES[2]?.label]);
-    fireEvent.click(within(group).getByRole('radio', { name: DIRECTION }));
+    expect(tile(TEMPLATES[2]?.label ?? '').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(tile(DIRECTION));
     expect((within(card(DIRECTION)).getByRole('textbox', { name: 'Watched cell' }) as HTMLInputElement).value).toBe('E12');
     for (const fn of [p.onAdd, p.onChange, p.onRemove, p.onCheck, p.onFix]) expect(fn).not.toHaveBeenCalled();
   });
@@ -276,7 +290,7 @@ describe('the templates and the picker (6.2, 6.3, 15.9, 15.10)', () => {
     render(<SayScreen {...props()} />);
     const more = screen.getByRole('button', { name: 'More kinds of rule' });
     fireEvent.click(more);
-    fireEvent.click(within(screen.getByRole('group', { name: 'Kind of rule' })).getByRole('radio', { name: TEMPLATES[4]?.label ?? '' }));
+    fireEvent.click(tile(TEMPLATES[4]?.label ?? ''));
     expect(shownCards()).toEqual([TEMPLATES[4]?.label]);
     fireEvent.click(more);
     expect(shownCards()).toEqual([TEMPLATES[0]?.label]);
@@ -286,7 +300,7 @@ describe('the templates and the picker (6.2, 6.3, 15.9, 15.10)', () => {
     render(<SayScreen {...props()} />);
     const more = screen.getByRole('button', { name: 'More kinds of rule' });
     fireEvent.click(more);
-    fireEvent.click(within(screen.getByRole('group', { name: 'Kind of rule' })).getByRole('radio', { name: DIRECTION }));
+    fireEvent.click(tile(DIRECTION));
     fireEvent.click(more);
     expect(shownCards()).toEqual([DIRECTION]);
   });

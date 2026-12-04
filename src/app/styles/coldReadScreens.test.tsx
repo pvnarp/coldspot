@@ -40,9 +40,9 @@ describe('no Style_Attribute on the Screens', () => {
   });
 
   it('the Checking_Screen and the All_Clear_State', () => {
-    const a = render(<CheckingScreen finished={1} total={2} runningSentence="A1 holds" budget={2000} reduced={false} />);
+    const a = render(<CheckingScreen finished={1} total={2} runningSentence="A1 holds" budget={2000} planned={78} reduced={false} />);
     expect(styleAttributes(a.container)).toEqual([]);
-    const b = render(<AllClear scenarios={5} rules={1} unreachable={2} onAddRule={noop} />);
+    const b = render(<AllClear scenarios={5} rules={1} unreachable={2} />);
     expect(styleAttributes(b.container)).toEqual([]);
   });
 

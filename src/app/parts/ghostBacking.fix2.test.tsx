@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { MapView } from '../../rules/view/mapTiles';
+import type { CoverRule } from '../../rules/view/coverRules';
+import type { MapSheet } from '../../rules/view/mapTiles';
 import { WorkbookMap } from '../screens/WorkbookMap';
 import { GhostMarker } from './GhostMarker';
 
@@ -10,25 +11,23 @@ import { GhostMarker } from './GhostMarker';
 
 afterEach(cleanup);
 
-const MAP: MapView = {
-  sheets: [
-    {
-      name: 'Tracker',
-      hidden: false,
-      summary: 'Tracker: 1 formula cell, 1 can be tested, 1 cell used by rules',
-      mode: 'cells',
-      cols: 2,
-      rows: 1,
-      blockRows: 1,
-      blockCols: 1,
-      tiles: [
-        { cls: 'input', row: 0, col: 0 },
-        { cls: 'broken', row: 0, col: 1, label: 'Tracker!C2', ruleId: 7 },
-      ],
-    },
+const SHEET: MapSheet = {
+  name: 'Tracker',
+  hidden: false,
+  summary: 'Tracker: 1 formula cell, 1 can be tested, 1 cell used by rules',
+  mode: 'cells',
+  originCol: 1,
+  originRow: 1,
+  cols: 2,
+  rows: 1,
+  blockRows: 1,
+  blockCols: 1,
+  tiles: [
+    { cls: 'input', row: 0, col: 0, address: 'A1' },
+    { cls: 'broken', row: 0, col: 1, label: 'Tracker!C2', ruleId: 7, address: 'B1' },
   ],
-  broken: [{ label: 'Tracker!C2', ruleId: 7 }],
 };
+const RULE: CoverRule = { id: 7, number: 1, status: 'broken', watches: [{ sheet: 'Tracker', address: 'B1' }], moves: [], notes: [] };
 
 function expectBackingFirst(marker: Element): void {
   const first = marker.firstElementChild;
@@ -59,13 +58,11 @@ describe('the ghost tile form paints its own backing (Requirement 16.5)', () => 
     expect(container.querySelectorAll('.ghost-backing')).toHaveLength(0);
   });
 
-  it('the Workbook_Map broken tile marker holds the backing too', () => {
-    const { container } = render(<WorkbookMap map={MAP} onOpen={() => undefined} />);
-    const button = screen.getByRole('button', { name: 'Open details for Tracker!C2' });
-    const marker = button.querySelector('.ghost-tile');
-    expect(marker).not.toBeNull();
-    expectBackingFirst(marker as Element);
-    expect(container.querySelectorAll('.ghost-backing')).toHaveLength(1);
+  it('the Workbook_Map ghost cell needs no backing: the cell is the backing, with the ghost svg inside (Requirement 32.4)', () => {
+    const { container } = render(<WorkbookMap sheet={SHEET} rules={[RULE]} active={null} allClear={false} onOpen={() => undefined} />);
+    const button = screen.getByRole('button', { name: 'Open details for Tracker!C2, which broke a rule' });
+    expect(button.querySelectorAll('svg')).toHaveLength(1);
+    expect(container.querySelectorAll('.ghost-backing')).toHaveLength(0);
     expect(container.querySelectorAll('[style]')).toHaveLength(0);
   });
 });

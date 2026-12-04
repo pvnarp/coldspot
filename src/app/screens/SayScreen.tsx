@@ -1,6 +1,7 @@
-// The Say_Screen, Step 2 (spec 3, design "Step 2", Requirement 6). It lists the Rules, shows the
-// five Rule_Templates (three, then two more under "More kinds of rule"), a picker that chooses which
-// card is shown, and the Heat_Button "Check rules". It adds no Rule on its own: "Add rule" checks the
+// The Say_Screen, Step 2 (spec 3, design "Step 2", Requirement 6; spec cold-read-design, Requirement
+// 33, D1 to D4 and J1). It lists the Rules, shows "1. Pick a kind of rule" as the Mock's `.tpls`
+// tiles (three, then two more behind "More kinds of rule"), one card for the chosen kind, and the
+// Heat_Button "Check rules" in the foot row. It adds no Rule on its own: "Add rule" checks the
 // binding with spec 2's `validateBinding` first, then calls `onAdd` or `onChange`, or sends the typed
 // text to `onFix`. Rules live in the caller's store, in memory for the visit only (Requirement 6,
 // criterion 12): this file touches no storage.
@@ -8,7 +9,7 @@
 // again on a return from the Fix_Screen), `justAdded` (the Toast after a pass on the Fix_Screen), and
 // the Toast is held here, not by the caller.
 
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import type { Finding } from '../../model/findings';
 import type { WorkbookModel } from '../../model/workbook';
 import { validateBinding } from '../../rules/binding/validate';
@@ -22,7 +23,6 @@ import type { FixDraft } from '../guided/navState';
 import type { Verdict } from '../guided/screenTypes';
 import { TEMPLATES, isTemplateId, keepListEntries, slotsFromSpec } from '../guided/templates';
 import type { TemplateId } from '../guided/templates';
-import { Disclosure } from '../parts/Disclosure';
 import { FileLine } from '../parts/FileLine';
 import { HeatButton } from '../parts/HeatButton';
 import { MacrosWarning } from '../parts/MacrosWarning';
@@ -42,6 +42,8 @@ export interface SayScreenProps {
   draft: FixDraft | null;
   /** True on the return from a pass on the Fix_Screen: the Toast "Rule added" shows at once (Requirement 6, criterion 9). */
   justAdded?: boolean;
+  /** True while the sample run shows its filled rule before the Check (J1): the `.filled` line shows. */
+  filledNote?: boolean;
   onAdd(spec: RuleSpec): void;
   onChange(id: RuleId, spec: RuleSpec): void;
   onRemove(id: RuleId): void;
@@ -52,6 +54,9 @@ export interface SayScreenProps {
 const FIRST: TemplateId = 'offsetting_pair';
 const EXTRA: TemplateId[] = ['totals', 'resort'];
 const VERDICT = { holds: 'holds', broken: 'broken', cantTest: 'cant_test', notRun: 'needs_fix' } as const;
+
+/** The `.filled` line of the sample run (J1, the Mock's wording). */
+export const FILLED_TEXT = 'Coldspot filled this rule for the sample. Checking it next.';
 
 interface Seed {
   /** Changes to restart the card with `slots`. */
@@ -71,6 +76,7 @@ export function SayScreen({
   macros,
   draft,
   justAdded = false,
+  filledNote = false,
   onAdd,
   onChange,
   onRemove,
@@ -78,6 +84,7 @@ export function SayScreen({
   onFix,
 }: SayScreenProps): React.JSX.Element {
   const index = useMemo(() => buildCellIndex(model), [model]);
+  const morePanel = useId();
   const sheets = useMemo(() => model.sheets.map((s) => s.name), [model]);
   const [shown, setShown] = useState<TemplateId>(() => startShown(draft));
   const [moreOpen, setMoreOpen] = useState<boolean>(() => EXTRA.includes(startShown(draft)));
@@ -147,6 +154,10 @@ export function SayScreen({
         index={index}
         shown={shown === id}
         {...(seed?.slots === undefined ? {} : { initialSlots: seed.slots })}
+        {...(entries.length > 0 ? { addLabel: 'Add another rule' } : {})}
+        {...(shown === id && entries.length > 0 && !checking
+          ? { footer: <HeatButton label="Check rules" onClick={onCheck} /> }
+          : {})}
         onSubmit={(spec, slots) => submit(id, spec, slots)}
       />
     );
@@ -157,7 +168,13 @@ export function SayScreen({
   return (
     <div className="screen-say">
       <h1>Say what should hold</h1>
-      <FileLine />
+      <FileLine plain withChange />
+      {filledNote ? (
+        <p className="filled" role="status">
+          <span className="spin" aria-hidden="true" />
+          {FILLED_TEXT}
+        </p>
+      ) : null}
       {macros === null ? null : <MacrosWarning text={macros} />}
       <ol className="say-rules">
         {entries.map((entry) => {
@@ -167,27 +184,34 @@ export function SayScreen({
           return (
             <li key={entry.rule.id} className="say-rule">
               <span className="say-rule-sentence" data-workbook>{view.sentence ?? `Rule ${entry.rule.id}`}</span>{' '}
-              <VerdictChip verdict={verdict} text={view.statusLabel} />
-              <button type="button" onClick={() => change(entry)}>
-                Change
-              </button>
-              <button type="button" onClick={() => remove(entry.rule.id)}>
-                Remove
-              </button>
+              <span className="vh">
+                <VerdictChip verdict={verdict} text={view.statusLabel} />
+              </span>
+              <span className="say-rule-actions">
+                <button type="button" onClick={() => change(entry)}>
+                  Change
+                </button>
+                <button type="button" onClick={() => remove(entry.rule.id)}>
+                  Remove
+                </button>
+              </span>
             </li>
           );
         })}
       </ol>
-      <TemplatePicker options={options} shown={shown} onShow={setShown} />
+      <div className="stack">
+        <span className="cap">1. Pick a kind of rule</span>
+        <TemplatePicker
+          options={options}
+          shown={shown}
+          onShow={setShown}
+          more={{ open: moreOpen, onToggle: toggleMore, controls: morePanel }}
+        />
+      </div>
       {TEMPLATES.filter((t) => !EXTRA.includes(t.id)).map((t) => card(t.id))}
-      <Disclosure label="More kinds of rule" open={moreOpen} onToggle={toggleMore}>
+      <div id={morePanel} className="say-more-cards" hidden={!moreOpen}>
         {EXTRA.map(card)}
-      </Disclosure>
-      {entries.length > 0 && !checking ? (
-        <div className="actions-row actions-row-end">
-          <HeatButton label="Check rules" onClick={onCheck} />
-        </div>
-      ) : null}
+      </div>
       {/* Mounted only while a toast shows, so the page has no empty extra status node. */}
       {toast === null ? null : <Toast message={toast.text} id={toast.id} onDismiss={() => setToast(null)} />}
     </div>

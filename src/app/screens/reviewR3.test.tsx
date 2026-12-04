@@ -118,6 +118,7 @@ describe('Findings count pills (finding 7)', () => {
         onSwitch={() => undefined}
         onDetail={() => undefined}
         onFix={() => undefined}
+        onAddRule={() => undefined}
       />,
     );
     expect(screen.getByText('1 broken').className).toContain('count-pill-broken');

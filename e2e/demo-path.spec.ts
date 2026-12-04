@@ -68,7 +68,7 @@ async function boxOf(locator: Locator): Promise<Box> {
 }
 
 function overviewHeading(target: Page): Locator {
-  return target.getByRole('heading', { level: 1, name: 'Overview', exact: true });
+  return target.locator('.screen-overview h1'); // J2: the h1 is the verdict sentence
 }
 
 function escapeRegExp(text: string): string {
@@ -155,25 +155,23 @@ test.describe('demo path', () => {
       // The step has no action of its own: the wait for the Overview is its action.
       await snap();
       await expect(overviewHeading(page)).toBeVisible();
-      // Workbook_Map: at least one sheet map (class names `map-sheet` and `map-svg`; the spec gives no role).
-      await expect(page.locator('section.map-sheet').first()).toBeVisible();
-      expect(await page.locator('.map-svg').count()).toBeGreaterThanOrEqual(1);
-      // Map_Key: a list named "Map key" with its five tile classes (Requirement 10 criterion 8).
+      // Workbook_Map (Requirement 32): a sheet map in `.map-wrap`, with the labelled group `.map`.
+      await expect(page.locator('.map-wrap').first()).toBeVisible();
+      expect(await page.locator('.map').count()).toBeGreaterThanOrEqual(1);
+      // Map_Key: a list named "Map key" with its five entries (Requirement 32, item 4).
       const key = page.getByRole('list', { name: 'Map key' });
       await expect(key).toBeVisible();
       await expect(key.getByRole('listitem')).toHaveCount(5);
-      // Testable_Count: "{t} of {n} formula cells can be tested" (class name `overview-count-total`).
-      await expect(page.locator('.overview-count-total')).toHaveText(/^[\d,]+ of [\d,]+ formula cells? can be tested$/);
-      // Rules with Verdict_Chips (class `verdict-chip`), and at least one Broken rule.
-      const rules = page.locator('ul.overview-rules > li');
+      // The coverage line (Requirement 32, item 1; was the Testable_Count line).
+      await expect(page.locator('.covstat')).toHaveText(/^Rules watch [\d,]+ of the [\d,]+ formula cells? on .+\. Point at a rule to see its cells\.$/);
+      // The cover rows (Requirement 32, item 6; were rules with Verdict_Chips), and at least one Broken rule.
+      const rules = page.locator('ul.cover > li');
       expect(await rules.count()).toBeGreaterThanOrEqual(1);
-      expect(await page.locator('ul.overview-rules .verdict-chip').count()).toBe(await rules.count());
-      const broken = page.locator('li.overview-rule-broken');
+      expect(await page.locator('ul.cover > li .st').count()).toBe(await rules.count());
+      const broken = page.locator('ul.cover > li.broken');
       expect(await broken.count()).toBeGreaterThanOrEqual(1);
-      await expect(broken.first().locator('.verdict-text')).toHaveText('Broken');
-      brokenSentence = (await broken.first().locator('.overview-rule-sentence').innerText()).trim();
-      expect(brokenSentence.length).toBeGreaterThan(0);
-      overviewRulesText = await page.locator('ul.overview-rules').innerText();
+      await expect(broken.first().locator('.rt')).toHaveText(/^Rule \d+ broke$/);
+      overviewRulesText = await page.locator('ul.cover').innerText();
     });
   });
 
@@ -181,12 +179,12 @@ test.describe('demo path', () => {
     await runStep('04-map-ghost', async (snap) => {
       // No action: the Overview of step 3 is the state under test.
       await snap();
-      // Same measurements as e2e/ghost-geometry.spec.ts: 20 by 18 CSS px (0.5 px), inside the map.
+      // The ghost cell (Requirement 32, item 4): 20 by 18 CSS px (0.5 px), inside the map.
       const tolerance = 0.5;
-      const brokenTile = page.locator('.map-broken-tile').first();
-      await expect(brokenTile).toBeVisible();
-      const marker = brokenTile.locator('svg.ghost-tile');
-      const map = page.locator('.map-svg').filter({ has: brokenTile }).first();
+      const ghost = page.locator('.map i.gh').first();
+      await expect(ghost).toBeVisible();
+      const marker = ghost;
+      const map = page.locator('.map').filter({ has: page.locator('i.gh') }).first();
       const markerBox = await boxOf(marker);
       const mapBox = await boxOf(map);
       expect(Math.abs(markerBox.width - 20)).toBeLessThanOrEqual(tolerance);
@@ -208,6 +206,9 @@ test.describe('demo path', () => {
       // for a group, so any heading that starts with "Broken" counts.
       await expect(page.getByRole('heading', { name: /^Broken/ }).first()).toBeVisible();
       // The broken rule is listed with its Rule_Sentence and the link "See the details" (criterion 3).
+      // The Overview no longer shows the sentence (Requirement 32, item 6), so it is read here.
+      brokenSentence = (await page.locator('li.overview-rule-broken .overview-rule-sentence').first().innerText()).trim();
+      expect(brokenSentence.length).toBeGreaterThan(0);
       await expect(page.getByText(brokenSentence, { exact: true }).first()).toBeVisible();
       await expect(page.getByRole('button', { name: 'See the details' }).or(page.getByRole('link', { name: 'See the details' })).first()).toBeVisible();
     });
@@ -257,7 +258,7 @@ test.describe('demo path', () => {
       await snap();
       await expect(overviewHeading(page)).toBeVisible();
       // No Rule or Rule_Result changed: the rule list reads exactly as it did on the first Overview.
-      expect(await page.locator('ul.overview-rules').innerText()).toBe(overviewRulesText);
+      expect(await page.locator('ul.cover').innerText()).toBe(overviewRulesText);
     });
   });
 
@@ -267,11 +268,14 @@ test.describe('demo path', () => {
       await page.getByRole('navigation', { name: 'Steps' }).getByRole('button', { name: /^2 Say what should hold/ }).click();
       await snap();
       await expect(page.getByRole('heading', { level: 1, name: 'Say what should hold', exact: true })).toBeVisible();
-      // Above 640 px the "Kind of rule" picker is hidden and the first three Rule_Template cards all
-      // show (design, "Phone layouts"; the Say_Screen test plan). A card is a group named by its
-      // template label (RuleTemplate.tsx, templates.ts). The picker must not be required here.
-      for (const label of ['Unchanged when a refund is offset', 'Never goes down', 'Stays between two numbers']) {
-        await expect(page.getByRole('group', { name: label, exact: true })).toBeVisible();
+      // Edited for D1 (spec cold-read-design, Requirement 33): the kinds are tiles at every width and
+      // only the chosen kind's card shows. The step now checks the three tiles and the one card
+      // shown, where it checked three cards. A card is a group named by its template label.
+      const tiles = page.locator('.screen-say .tpls .tpl:not(.morebtn) b');
+      await expect(tiles).toHaveText(['Unchanged when a refund is offset', 'Never goes down', 'Stays between two numbers']);
+      await expect(page.getByRole('group', { name: 'Unchanged when a refund is offset', exact: true })).toBeVisible();
+      for (const label of ['Never goes down', 'Stays between two numbers']) {
+        await expect(page.getByRole('group', { name: label, exact: true })).toBeHidden();
       }
     });
   });

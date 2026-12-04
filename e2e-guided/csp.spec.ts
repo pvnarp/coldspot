@@ -93,20 +93,15 @@ test('no Screen raises a CSP violation or a blocked-resource message', async ({ 
   expect(seen.failed, 'requests that failed as blocked').toEqual([]);
 });
 
-// The classes whose tiles are painted from a pattern in screens.css.
-// The Hero_Sample map must hold all three; the "cannotTest" class has its own test on an invented workbook.
-const PATTERN_CLASSES = ['input', 'testable', 'typed'] as const;
-
 // The distinct colours in the centre of an element, as a sorted text, from a screenshot decoded in the
 // page with createImageBitmap on a Blob (no network request, no data: address). With `hide` the element
 // gets the presentation attribute visibility="hidden" for the screenshot, so the result is what lies
 // behind it.
-async function colourSignature(page: Page, selector: string, hide = false): Promise<string> {
+async function colourSignature(page: Page, selector: string, hide = false, inset = 2): Promise<string> {
   const tile = page.locator(selector).first();
   await tile.scrollIntoViewIfNeeded();
   const box = await tile.boundingBox();
   if (box === null) throw new Error(`no box for ${selector}`);
-  const inset = 2;
   const clip = { x: Math.round(box.x) + inset, y: Math.round(box.y) + inset, width: 10, height: 10 };
   if (hide) await tile.evaluate((element) => element.setAttribute('visibility', 'hidden'));
   const png = await page.screenshot({ clip });
@@ -127,39 +122,44 @@ async function colourSignature(page: Page, selector: string, hide = false): Prom
   }, png.toString('base64'));
 }
 
-test('the map patterns resolve and paint under the production policy', async ({ page }) => {
+// Requirement 32, item 4: the map cells are flat fills from the stylesheet (no pattern). The test checks
+// that the production policy lets each class paint its token colour: the computed background is the token
+// and no pattern element exists, and the 10 by 10 pixel centre of the cell, read from a screenshot, is that
+// Requirement 32, item 4: the map cells are flat fills from the stylesheet (no pattern). The test checks
+// that the production policy lets each class paint its token colour: the computed background has no image
+// and no pattern element exists, and the 10 by 10 pixel centre of the cell, read from a screenshot, is that
+// one colour. The cells chosen carry no outline over the clip.
+const FLAT_CELLS = [
+  { name: 'typed', selector: '.map i.t:not(.mv):not(.w)', rgb: '255,216,192' },
+  { name: 'formula', selector: '.map i.f:not(.w)', rgb: '205,226,244' },
+] as const;
+
+test('the map cells are flat fills that paint under the production policy', async ({ page }) => {
   test.setTimeout(150_000);
   const seen = await watch(page);
   await runTheSample(page);
   await expect(overviewHeading(page)).toBeVisible();
 
+  expect(await page.locator('pattern').count(), 'no pattern element is left on the page').toBe(0);
   const report: string[] = [];
-  let checked = 0;
-  for (const cls of PATTERN_CLASSES) {
-    const selector = `.map-svg rect.tile-${cls}`;
-    expect(await page.locator(selector).count(), `${cls}: the Hero_Sample map has a tile of this class`).toBeGreaterThan(0);
-    const fill = await page.locator(selector).first().evaluate((element) => getComputedStyle(element).fill);
-    const target = /^url\("?#([^")]+)"?\)/.exec(fill)?.[1];
-    expect(target, `${cls}: the computed fill is a reference to a pattern, got ${fill}`).toBeDefined();
-    const patternCount = await page.locator(`pattern[id="${target ?? ''}"]`).count();
-    expect(patternCount, `${cls}: pattern #${target ?? ''} exists in the document`).toBe(1);
-    const painted = await colourSignature(page, selector);
-    const behind = await colourSignature(page, selector, true);
-    report.push(`${cls}: centre ${painted}, behind it ${behind}`);
-    expect(painted, `${cls}: the tile paints something other than what lies behind it (${report.join('; ')})`).not.toBe(behind);
-    checked += 1;
+  for (const cell of FLAT_CELLS) {
+    expect(await page.locator(cell.selector).count(), `${cell.name}: the Hero_Sample map has such a cell`).toBeGreaterThan(0);
+    const image = await page.locator(cell.selector).first().evaluate((element) => getComputedStyle(element).backgroundImage);
+    expect(image, `${cell.name}: a flat fill has no background image`).toBe('none');
+    const painted = await colourSignature(page, cell.selector);
+    report.push(`${cell.name}: ${painted}`);
+    expect(painted, `${cell.name}: the centre paints the one token colour (${report.join('; ')})`).toBe(cell.rgb);
   }
-  expect(checked, `every pattern class of the Hero_Sample map was checked (${report.join('; ')})`).toBe(PATTERN_CLASSES.length);
 
   expect(await violationsOf(page)).toEqual([]);
   expect(seen.console).toEqual([]);
   expect(seen.failed).toEqual([]);
-  test.info().annotations.push({ type: 'pattern-paint', description: report.join('; ') });
+  test.info().annotations.push({ type: 'flat-paint', description: report.join('; ') });
 });
 
-// The Hero_Sample has no tile of the "Can't test formula" class, so an invented workbook with a
-// volatile formula (RAND) covers it.
-test('the "Can\'t test formula" pattern resolves and paints', async ({ page }) => {
+// The Hero_Sample has no cell of the can't-test class, so an invented workbook with a volatile formula
+// (RAND) covers it.
+test('the can\'t test cell paints its token colour under the production policy', async ({ page }) => {
   test.setTimeout(150_000);
   const seen = await watch(page);
   await page.goto('/');
@@ -169,15 +169,12 @@ test('the "Can\'t test formula" pattern resolves and paints', async ({ page }) =
   await page.getByRole('button', { name: 'Check rules', exact: true }).click();
   await expect(overviewHeading(page)).toBeVisible({ timeout: 90_000 });
 
-  const selector = '.map-svg rect.tile-cannotTest';
+  const selector = '.map i.ct';
   await expect(page.locator(selector).first()).toBeVisible();
-  const fill = await page.locator(selector).first().evaluate((element) => getComputedStyle(element).fill);
-  const target = /^url\("?#([^")]+)"?\)/.exec(fill)?.[1];
-  expect(target, `the computed fill is a reference to a pattern, got ${fill}`).toBeDefined();
-  expect(await page.locator(`pattern[id="${target ?? ''}"]`).count()).toBe(1);
-  const painted = await colourSignature(page, selector);
-  const behind = await colourSignature(page, selector, true);
-  expect(painted, `the tile paints something other than what lies behind it (${painted} against ${behind})`).not.toBe(behind);
+  expect(await page.locator('pattern').count()).toBe(0);
+  // The can't test cell has a 2px inset outline, so its clip starts 4px in, clear of the outline's edge.
+  const painted = await colourSignature(page, selector, false, 4);
+  expect(painted, 'the centre paints the can\'t test token colour').toBe('255,227,176');
   expect(await violationsOf(page)).toEqual([]);
   expect(seen.console).toEqual([]);
   expect(seen.failed).toEqual([]);

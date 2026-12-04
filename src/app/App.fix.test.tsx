@@ -162,7 +162,8 @@ describe('fixing and returning (7.10, design "Rule edit")', () => {
     await onSayScreen();
     fillDirection('A1', 'B1');
     fireEvent.click(direction().getByRole('button', { name: 'Add rule' }));
-    fireEvent.click(screen.getByRole('button', { name: /^Change/ }));
+    // Edited for 24.0d (the file line now has a "Change" button on Step 2): the rule's Change is read in the rule list.
+    fireEvent.click(within(document.querySelector('.say-rules') as HTMLElement).getByRole('button', { name: /^Change/ }));
     fireEvent.change(direction().getByLabelText('Watched cell'), { target: { value: 'A1' } });
     fireEvent.click(direction().getByRole('button', { name: 'Add rule' }));
     fixHeading();

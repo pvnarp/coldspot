@@ -4,6 +4,7 @@
 // Results_View, laid out by CSS, so the text that tests read is unchanged.
 
 import type { DetailView } from '../../rules/view/detailView';
+import { FigureLabel } from './FigureLabel';
 import { SheetPreview } from './SheetPreview';
 
 export function FindingEvidence({ detail }: { detail: DetailView }): React.JSX.Element {
@@ -11,11 +12,15 @@ export function FindingEvidence({ detail }: { detail: DetailView }): React.JSX.E
     <div className="finding-evidence">
       <dl className="finding-figures">
         <div className="finding-figure">
-          <dt>{detail.expectedLabel}</dt>
+          <dt>
+            <FigureLabel label={detail.expectedLabel} />
+          </dt>
           <dd data-workbook>{detail.expected}</dd>
         </div>
         <div className="finding-figure finding-figure-actual">
-          <dt>{detail.actualLabel}</dt>
+          <dt>
+            <FigureLabel label={detail.actualLabel} />
+          </dt>
           <dd data-workbook>{detail.actual}</dd>
         </div>
         {detail.offBy === null ? null : (

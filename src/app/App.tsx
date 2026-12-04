@@ -37,6 +37,8 @@ import { testableCount } from '../rules/view/testableCount';
 import { Overview } from './screens/Overview';
 import { FindingDetail } from './screens/FindingDetail';
 import { detailView } from '../rules/view/detailView';
+import { meansSentence } from '../rules/view/verdictSentence';
+import { plannedRuns } from '../rules/probe/plannedRuns';
 import { toObserved } from '../rules/compare/observed';
 import type { Observed } from '../rules/types';
 import { ResultsView } from './screens/ResultsView';
@@ -81,10 +83,12 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   const { state, loading, openFiles, openSample, runScenario, readState, watchState } = useWorkbookService(createService);
   const rules = useRules({ state, runScenario, readState, watchState });
   const [nav, dispatch] = useReducer(navReducer, INITIAL_NAV);
+  const reduced = useReducedMotion();
   const guided = useGuidedRun({
     workbook: { state, loading, openSample },
-    rules: { rules: rules.rules, start: rules.start },
+    rules: { rules: rules.rules, start: rules.start, startWith: rules.startWith },
     dispatchNav: dispatch,
+    reduced,
   });
   // The service state when the open started. The open has ended once the service is idle and the
   // state is a newer object than this one.
@@ -94,9 +98,11 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   const recheckSpecs = useRef<readonly RuleSpec[] | null>(null);
   const carryWaiting = useRef<{ key: object; specs: readonly RuleSpec[] } | null>(null);
   const recheckRun = useRef<{ key: object; id: number } | null>(null);
+  // True when the latest open was a drop on the Fixed it? row. Only then does the row show the
+  // File_Problem of `state.rejection`; a rejected open from Step 1 or a sample shows it on the Landing.
+  const [lastOpenWasRecheck, setLastOpenWasRecheck] = useState(false);
 
   const screen = screenFor(state, rules.rules, nav);
-  const reduced = useReducedMotion();
 
   // The "Overview first" effect (task 12.1; Requirement 8, criterion 6; design "Overview first after
   // every run"). It remembers the running Check and its workbook key. When the Check is gone it says
@@ -172,6 +178,7 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   const onOpenFiles = useCallback(
     (files: File[]): void => {
       startState.current = readState();
+      setLastOpenWasRecheck(false);
       dispatch({ type: 'openStarted', kind: 'file' });
       openFiles(files);
     },
@@ -185,6 +192,7 @@ export function App({ createService = createDefaultService }: AppProps): React.J
       carryWaiting.current = null;
       recheckRun.current = null;
       startState.current = before;
+      setLastOpenWasRecheck(true);
       dispatch({ type: 'openStarted', kind: 'recheck' });
       openFiles(files);
     },
@@ -228,6 +236,7 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   const onOpenSample = useCallback(
     (id: SampleId): void => {
       startState.current = readState();
+      setLastOpenWasRecheck(false);
       dispatch({ type: 'openStarted', kind: 'sample' });
       openSample(id);
     },
@@ -237,6 +246,7 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   const run = guided.run;
   const onRunSample = useCallback((): void => {
     startState.current = readState();
+    setLastOpenWasRecheck(false);
     run();
   }, [run, readState]);
 
@@ -299,6 +309,8 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   // The Overview (task 13.10) leaves the bridge. Counts and map are made from what the page holds,
   // with no worker call. Until the rules store holds this workbook, no Rules of the one before show.
   const loaded = state.current;
+  const recheckProblem: Problem | null =
+    lastOpenWasRecheck && state.rejection !== null ? problemFor(state.rejection) : null;
   const overviewEntries = syncing ? NO_ENTRIES : rules.rules.rules;
   const showOverview = !onLanding && (screen === 'overview' || screen === 'all_clear') && loaded !== null;
   const overviewData = useMemo(() => {
@@ -315,15 +327,16 @@ export function App({ createService = createDefaultService }: AppProps): React.J
         counts={overviewData.counts}
         map={overviewData.map}
         macros={macrosNotice(loaded.findings)}
+        recheck={{ busy: loading, problem: recheckProblem, onOpen: onRecheck }}
         onSwitch={(view) => dispatch({ type: 'viewChosen', view })}
         onDetail={(id) => dispatch({ type: 'detailOpened', id })}
         onFix={openRuleToFix}
         onSeeFindings={() => dispatch({ type: 'viewChosen', view: 'findings' })}
         onAddRule={() => dispatch({ type: 'stepChosen', step: 2 })}
+        onTryAnother={() => onStep(1)}
       />
     ) : null;
   const showResults = !onLanding && screen === 'findings' && loaded !== null;
-  const recheckProblem: Problem | null = state.rejection !== null ? problemFor(state.rejection) : null;
   const resultsScreen =
     showResults && loaded !== null ? (
       <ResultsView
@@ -336,6 +349,7 @@ export function App({ createService = createDefaultService }: AppProps): React.J
         onSwitch={(view) => dispatch({ type: 'viewChosen', view })}
         onDetail={(id) => dispatch({ type: 'detailOpened', id })}
         onFix={openRuleToFix}
+        onAddRule={() => dispatch({ type: 'stepChosen', step: 2 })}
       />
     ) : null;
   // The Finding_Detail (task 16.7) leaves the bridge. It shows the Broken result of the rule the view
@@ -377,10 +391,19 @@ export function App({ createService = createDefaultService }: AppProps): React.J
       loadOutput !== null && loadOutput.rule === detailRule && loadOutput.result === detailResult ? loadOutput.observed : undefined;
     const view = detailView(detailRule, detailResult, checked.ok ? checked.binding : undefined, noNumberFormats, load);
     if (view === null) return null;
+    const means = state.current === null ? null : meansSentence(detailRule, detailResult, view, state.current.model);
     return (
-      <FindingDetail key={`${detailRule.id}:${detailRule.revision}`} detail={view} onBack={() => dispatch({ type: 'viewChosen', view: 'findings' })} />
+      <FindingDetail
+        key={`${detailRule.id}:${detailRule.revision}`}
+        detail={view}
+        means={means}
+        onBack={() => dispatch({ type: 'viewChosen', view: 'findings' })}
+      />
     );
   })();
+  const guidedFirst = guided.filling && !syncing ? rules.rules.rules[0] : undefined;
+  const guidedDraft =
+    guidedFirst === undefined ? null : draftForRule(guidedFirst.rule.spec, guidedFirst.rule.id, sheetNames);
   const guidedBody = fixHost && fixDraft !== null && state.current !== null ? (
     <FixScreen
       key={generation.current.count}
@@ -407,13 +430,14 @@ export function App({ createService = createDefaultService }: AppProps): React.J
     />
   ) : sayHost && state.current !== null ? (
     <SayScreen
-      key={generation.current.count}
+      key={`${generation.current.count}-${guided.filling ? 'filled' : 'own'}`}
       model={state.current.model}
       entries={syncing ? NO_ENTRIES : rules.rules.rules}
       findings={state.current.findings}
       checking={rules.rules.check !== null}
       macros={macrosNotice(state.current.findings)}
-      draft={back === null ? null : back.draft}
+      draft={back !== null ? back.draft : guidedDraft}
+      filledNote={guided.filling}
       justAdded={back !== null && back.added}
       onAdd={rules.add}
       onChange={rules.change}
@@ -428,6 +452,20 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   // The Checking_Screen (task 12.1) leaves the bridge. Its running line is the Rule_Sentence, or
   // "Rule {id}" when the binding does not resolve, as `RulesPanel` shows it. No result is read.
   const check = rules.rules.check;
+  // The second number of the count line: the sum of the planned runs of the rules being checked. A
+  // rule whose binding does not resolve sends no run, so it adds none.
+  const checkIds = check === null ? null : check.ruleIds;
+  const plannedTotal = useMemo(() => {
+    if (checkIds === null || cellIndex === null) return 0;
+    let sum = 0;
+    for (const id of checkIds) {
+      const entry = rules.rules.rules.find((e) => e.rule.id === id);
+      if (entry === undefined) continue;
+      const resolved = validateBinding(entry.rule.spec, cellIndex);
+      if (resolved.ok) sum += plannedRuns(resolved.binding, defaultCheckConfig.probeBudget);
+    }
+    return sum;
+  }, [checkIds, cellIndex, rules.rules.rules]);
   let checkingScreen: React.ReactNode = null;
   if (screen === 'checking' && check !== null && cellIndex !== null && !syncing) {
     const entry = check.running === null ? undefined : rules.rules.rules.find((e) => e.rule.id === check.running);
@@ -443,6 +481,7 @@ export function App({ createService = createDefaultService }: AppProps): React.J
         total={check.ruleIds.length}
         runningSentence={runningSentence}
         budget={defaultCheckConfig.probeBudget}
+        planned={plannedTotal}
         triedDone={rules.rules.rules.reduce((n, e) => n + (e.result === null ? 0 : e.result.scenariosTried), 0)}
         ruleTried={check.scenarios !== undefined && check.scenarios.id === check.running ? check.scenarios.tried : 0}
         reduced={reduced}
@@ -469,17 +508,21 @@ export function App({ createService = createDefaultService }: AppProps): React.J
           config={SITE_CONFIG}
           onOpenFiles={onOpenFiles}
           onOpenSample={onOpenSample}
+          problemDetail={
+            /* A loaded workbook with no formulas keeps its name, Macros_Warning and Findings with the
+               File_Problem (spec 3, 4.3 and 4.4; spec 1, 14.1), inside the card (C2), because Steps 2
+               and 3 are locked for it. */
+            screen === 'file_problem' && state.current !== null ? (
+              <div className="problem-detail">
+                {nameOf(state.current.summary.fileName)}
+                {landingMacros === null ? null : <MacrosWarning text={landingMacros} />}
+                <FindingsPanel findings={state.current.findings} partialLoad={state.partialLoad} />
+              </div>
+            ) : undefined
+          }
         />
-        {/* A partial first load leaves no workbook, so the Landing shows its entry (spec 1, 3.9 and 14.6).
-            A loaded workbook with no formulas keeps its Macros_Warning and Findings under the File_Problem
-            (spec 3, 4.3 and 4.4; spec 1, 14.1), because Steps 2 and 3 are locked for it. */}
-        {screen === 'file_problem' && state.current !== null ? (
-          <>
-            {nameOf(state.current.summary.fileName)}
-            {landingMacros === null ? null : <MacrosWarning text={landingMacros} />}
-            <FindingsPanel findings={state.current.findings} partialLoad={state.partialLoad} />
-          </>
-        ) : state.partialLoad === null ? null : (
+        {/* A partial first load leaves no workbook, so the Landing shows its entry (spec 1, 3.9 and 14.6). */}
+        {screen === 'file_problem' && state.current !== null ? null : state.partialLoad === null ? null : (
           <FindingsPanel findings={null} partialLoad={state.partialLoad} />
         )}
       </>

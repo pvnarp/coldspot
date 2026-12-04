@@ -239,19 +239,6 @@ body {
     min-height: var(--size-tap);
   }
 
-  .screen-overview .map-frame {
-    max-width: 100%;
-    overflow: auto;
-  }
-
-  .screen-overview .map-svg {
-    overflow: visible;
-  }
-
-  .screen-overview .map-hit {
-    display: inline;
-    pointer-events: all;
-  }
 }
 
 @media (max-width: 640px) {

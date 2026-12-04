@@ -222,10 +222,14 @@ describe('navReducer, one case per event', () => {
       pendingOpen: null,
     });
     expect(navReducer({ ...base, pendingOpen: 'sample' }, { type: 'openEnded', result: 'loaded' }).view).toEqual({ step: 2, fix: null });
+    // Edited for J1 (spec cold-read-design, Requirement 33): the sample run opens Step 2 with the
+    // filled rule; a run that is already on Step 3 (Reduced_Motion) stays there.
     expect(navReducer({ ...base, pendingOpen: 'guided' }, { type: 'openEnded', result: 'loaded' }).view).toEqual({
-      step: 3,
-      view: 'overview',
+      step: 2,
+      fix: null,
     });
+    const onThree = nav({ view: { step: 3, view: 'overview' }, pendingOpen: 'guided' });
+    expect(navReducer(onThree, { type: 'openEnded', result: 'loaded' }).view).toEqual({ step: 3, view: 'overview' });
     const recheck = nav({ view: { step: 3, view: 'findings' }, pendingOpen: 'recheck' });
     expect(navReducer(recheck, { type: 'openEnded', result: 'loaded' })).toEqual({ ...recheck, pendingOpen: null });
     expect(navReducer(INITIAL_NAV, { type: 'openEnded', result: 'loaded' })).toBe(INITIAL_NAV);

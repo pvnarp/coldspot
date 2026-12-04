@@ -6,7 +6,7 @@ import { HERO_SAMPLE_PATH, ICON_PATHS, allowedRequests, horizontalOverflow, over
 //
 // Method: the production build served by e2e/server.ts, Chromium only, the default 1280 by 800 desktop
 // viewport. The test opens the Landing, presses "Run the sample" and waits for the Overview. It then
-// checks that the Overview shows one Ghost_Marker on the map (`svg.ghost-tile`) and that the page has
+// checks that the Overview shows one Ghost_Marker on the map (`.map i.gh`) and that the page has
 // no horizontal overflow (`scrollWidth <= clientWidth`).
 //
 // Requests: every request of the page and its workers is recorded from before the first navigation
@@ -56,7 +56,7 @@ test('the Guided_Run reaches the Overview with one ghost marker, no overflow and
   await expect(overviewHeading(page)).toBeVisible({ timeout: 90_000 });
 
   // One Ghost_Marker on the map, and no horizontal overflow of the page.
-  await expect(page.locator('svg.ghost-tile')).toHaveCount(1);
+  await expect(page.locator('.map i.gh')).toHaveCount(1);
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 
   await recorder.settle();
