@@ -92,6 +92,18 @@ describe('Landing', () => {
     expect(onOpenSample).toHaveBeenCalledWith('findings-tour');
   });
 
+  it('opens a sample when the description inside its card is clicked (Requirement 39)', () => {
+    const onOpenSample = vi.fn();
+    show({ onOpenSample });
+    fireEvent.click(screen.getByRole('button', { name: 'Other sample sheets' }));
+    const card = screen.getByRole('button', { name: 'Findings tour' });
+    expect(card.querySelectorAll('a, button, input, select, textarea')).toHaveLength(0);
+    const description = SAMPLE_WORKBOOKS.find((s) => s.id === 'findings-tour')?.description ?? '';
+    expect(card.getAttribute('aria-describedby')).not.toBeNull();
+    fireEvent.click(within(card).getByText(description));
+    expect(onOpenSample).toHaveBeenCalledWith('findings-tour');
+  });
+
   it('shows no Judge_Link with the empty config', () => {
     const container = show();
     expect(container.querySelectorAll('a')).toHaveLength(0);

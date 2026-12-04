@@ -25,11 +25,13 @@ describe('SampleList with a long description', () => {
   it('still shows the label, the mark and the whole description in the same entry', () => {
     render(<SampleList onOpenSample={() => undefined} disabled={false} />);
     const button = screen.getByRole('button', { name: 'Long sample' });
-    expect(button.textContent).toBe('Long sample');
-    // Scoped to the entry, so a mark or description moved elsewhere fails (PR #51 review round 1).
+    // The whole card is the button (Requirement 39): its name is the title, its text holds all three.
+    expect(button.textContent).toContain('Long sample');
     const item = button.closest('li');
     if (item === null) throw new Error('no list item');
-    expect(within(item).getByText('Invented test material')).toBeTruthy();
+    expect(within(button).getByText('Long sample')).toBeTruthy();
+    expect(within(button).getByText('Invented test material')).toBeTruthy();
     expect(within(item).getByText(DESCRIPTION)).toBeTruthy();
+    expect(button.contains(within(item).getByText(DESCRIPTION))).toBe(true);
   });
 });

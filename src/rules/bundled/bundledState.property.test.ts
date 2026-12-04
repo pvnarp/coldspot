@@ -49,7 +49,7 @@ import {
   type RulesState,
 } from '../state/rulesState';
 import { defaultCheckConfig, type Rule, type RuleSpec } from '../types';
-import { BUNDLED_RULES, type BundledRuleEntry } from './bundledRules';
+import { BUNDLED_RULES, PRESET_RULES, type BundledRuleEntry } from './bundledRules';
 
 const RUNS = { numRuns: 100 } as const;
 const SAMPLE_IDS: SampleId[] = SAMPLE_WORKBOOKS.map((s) => s.id);
@@ -135,7 +135,7 @@ function specsOf(state: RulesState): RuleSpec[] {
 
 function tableSpecsFor(sampleId: SampleId | undefined): RuleSpec[] {
   if (sampleId === undefined) return [];
-  return BUNDLED_RULES.filter((b) => b.sampleId === sampleId).map((b) => b.spec);
+  return PRESET_RULES.filter((b) => b.sampleId === sampleId).map((b) => b.spec);
 }
 
 describe('Property 32: bundled rules validate and carry their status', () => {

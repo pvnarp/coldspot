@@ -654,3 +654,17 @@ Source: the owner's small change, IAC-740, and the reviewer's findings on IAC-73
 3. DURING the sample run's Step 2 hold, "Check rules" SHALL be disabled, and a Check SHALL NOT start while the hold is pending or another Check is running. A test SHALL press the button during the hold and show that one Check runs.
 4. COLLAPSING "More kinds of rule" SHALL leave "Check rules" visible. A test SHALL show it.
 5. NO accessibility, CSP or privacy assertion SHALL be weakened. NO `style` attribute, remote load, new dependency, raw colour outside `tokens.css` or dash SHALL be added.
+
+### Requirement 39: Sample cards and preset rules
+
+**User Story:** As a visitor, I want to click anywhere on a sample card and land on Step 2 with rules ready to check, so that I am never stuck on an empty rules step.
+
+Source: the owner's two live-site fixes, IAC-742.
+
+#### Acceptance Criteria
+
+1. EACH card in "Other sample sheets" SHALL be one `button` holding the title, the "Invented test material" tag and the description, with no nested interactive element. ITS accessible name SHALL be the sample's title and the description SHALL be its `aria-describedby`. IT SHALL have a pointer cursor, hover and focus-visible styles from existing tokens, no layout shift and a height of at least 44px.
+2. EVERY sample SHALL open on Step 2 with preset rules for its own sheet and "Check rules" enabled, through the existing bundled rules path (`BUNDLED_RULES`, seeded when the workbook loads). OPENING a list sample SHALL NOT start a Check. ONLY Run the sample runs one, and its path SHALL not change.
+3. THE presets SHALL be: Commission plan, a direction rule (more sales never means less pay) that holds; Findings tour, rules that show a holds result and a can't-test result; AI-built commission sheet, the refund rule (broken); Correct commission sheet, the refund rule (holds); Planted mistake, the direction rule (broken); Planted pair clean copy, the direction rule (holds).
+4. A TEST per sample SHALL show its rules are seeded and its Check result matches criterion 3 on the real engine.
+5. NO `style` attribute, remote load, new dependency, raw colour outside `tokens.css` or dash SHALL be added.

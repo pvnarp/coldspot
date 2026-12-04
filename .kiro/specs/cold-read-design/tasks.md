@@ -615,6 +615,14 @@ Conventions that apply to every task:
   - [ ] 27.3 Public-ready checks, each reported pass or fail with evidence: `.kiro/` committed and not ignored by `.gitignore`, `.kiroignore` or any `.dockerignore`; LICENSE (GPLv3) present and named in the README; font licence files in `public/fonts`; no em or en dash in tracked text; no employer, customer or colleague name, internal URL or private data; README placeholders for the video, teaser and Devpost links still present.
   - [ ] 27.4 Checkpoint. Fill in after the unit suite, typecheck, `eslint src e2e e2e-guided` and build.
 
+- [x] 28. Sample cards and preset rules (Requirement 39; IAC-742)
+
+  Source: the owner's two live-site fixes. Branch `iac-742-sample-cards`. The Run the sample demo path and its tests do not change. Limit: jsdom, the in-process engine port and Chromium, not a pixel diff.
+
+  - [x] 28.1 Sample cards are one button (39.1): `SampleList.tsx` (one `button.sample` per card holding three spans, `aria-label` the title, `aria-describedby` the description), `coldBase.css` (flex column, pointer, hover and focus-visible from tokens, 44px minimum, same border width in every state). Chromium does not lay out a `<button>` as a grid, so the card is a flex column.
+  - [x] 28.2 Preset rules for every sample (39.2 to 39.4): the four bundled samples already seeded their rules through `workbookChanged` with the sample id. `bundledRules.ts` gains `LIST_PRESET_RULES` and `PRESET_RULES` (bundled plus list presets) for `commission-basic` and `findings-tour`, and `rulesState.ts` seeds from `PRESET_RULES`. `BUNDLED_RULES` stays the four, which many tests pin.
+  - [x] 28.3 Tests and checkpoint. New: `src/rules/bundled/presetRules.test.ts` (all six, real engine port), `e2e-guided/samplePresets.spec.ts` (five list samples in Chromium, plus the description click), a Landing description-click case. Edited for the new card shape: `DropZone.test.tsx`, `importPanel.test.tsx`, `sampleDescription.test.tsx`, `sampleLongDescription.test.tsx`. Edited because the two samples now open with rules: `useRules.test.tsx` and `rules.pr53.test.tsx` (remove the presets first), `bundledState.property.test.ts` and `rulesState.property.test.ts` (the reference model reads `PRESET_RULES`). Run: typecheck 0 errors, eslint clean, npm test 411 files and 4925 tests passed (2 todo), build passed, test:e2e-guided 90 passed and 1 skipped, test:e2e 52 passed. Limit: Chromium, jsdom and the in-process engine port.
+
 ## Task dependency graph
 
 ```json
@@ -674,7 +682,9 @@ Conventions that apply to every task:
     { "id": 51, "tasks": ["26.3", "26.4"] },
     { "id": 52, "tasks": ["26.5"] },
     { "id": 53, "tasks": ["27.1", "27.2", "27.3"] },
-    { "id": 54, "tasks": ["27.4"] }
+    { "id": 54, "tasks": ["27.4"] },
+    { "id": 55, "tasks": ["28.1", "28.2"] },
+    { "id": 56, "tasks": ["28.3"] }
   ]
 }
 ```

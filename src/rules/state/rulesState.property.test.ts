@@ -37,7 +37,7 @@ import { SAMPLE_WORKBOOKS } from '../../samples/manifest';
 import type { SampleId } from '../../samples/manifest';
 import { FakeScenarioPort } from '../../testing/fakeScenarioPort';
 import type { FakeScenarioPortOptions } from '../../testing/fakeScenarioPort';
-import { BUNDLED_RULES } from '../bundled/bundledRules';
+import { PRESET_RULES } from '../bundled/bundledRules';
 import { buildCellIndex } from '../cellIndex';
 import type { CheckDeps, CheckEnd } from '../check/context';
 import { runCheck } from '../check/runCheck';
@@ -234,7 +234,7 @@ class Model {
           return;
         }
         this.key = e.key;
-        const bundled = e.sampleId === undefined ? [] : BUNDLED_RULES.filter((b) => b.sampleId === e.sampleId);
+        const bundled = e.sampleId === undefined ? [] : PRESET_RULES.filter((b) => b.sampleId === e.sampleId);
         this.list = bundled.map((b, i) => ({ id: this.nextRule + i, rev: 0, spec: b.spec, res: null }));
         this.nextRule += bundled.length;
         return;
@@ -428,7 +428,7 @@ describe('Property 29: Stale results are never shown (reducer against a referenc
       fc.property(fc.constantFrom(...SAMPLE_IDS), fc.array(arbSpec, { maxLength: 5 }), (sampleId, specs) => {
         let state = rulesReducer(initialRulesState, { type: 'workbookChanged', key: KEYS[0] ?? {}, sampleId });
         for (const spec of specs) state = rulesReducer(state, { type: 'ruleAdded', spec });
-        const bundled = BUNDLED_RULES.filter((b) => b.sampleId === sampleId).map((b) => b.spec);
+        const bundled = PRESET_RULES.filter((b) => b.sampleId === sampleId).map((b) => b.spec);
         expect(state.rules.map((e) => e.rule.spec)).toEqual([...bundled, ...specs]);
         // Any rule, bundled or not, can be changed and removed.
         for (const e of state.rules) {
