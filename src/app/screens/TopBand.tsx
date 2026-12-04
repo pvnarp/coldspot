@@ -16,7 +16,7 @@ export interface TopBandProps {
   runSample?: { onRun(): void; disabled: boolean; heat?: boolean };
   /** The small line under a Step name: the file name for Step 1, the rule count for Step 2. */
   lines?: Partial<Record<StepNumber, string>>;
-  /** Shows "Use my own workbook", a label for the Landing's file input (no wiring). `busy` greys it. */
+  /** Shows "Use my own workbook", a button that clicks the Landing's file input. `busy` disables it. */
   ownWorkbook?: { inputId: string; busy: boolean };
 }
 
@@ -42,9 +42,14 @@ export function TopBand({ steps, onStep, runSample, lines, ownWorkbook }: TopBan
             <HeatButton label="Run the sample" onClick={runSample.onRun} disabled={runSample.disabled} />
           )}
           {ownWorkbook === undefined ? null : (
-            <label htmlFor={ownWorkbook.inputId} className="btn onband" aria-disabled={ownWorkbook.busy ? 'true' : undefined}>
+            <button
+              type="button"
+              className="btn onband"
+              disabled={ownWorkbook.busy}
+              onClick={() => document.getElementById(ownWorkbook.inputId)?.click()}
+            >
               Use my own workbook
-            </label>
+            </button>
           )}
         </div>
       )}

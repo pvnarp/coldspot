@@ -199,7 +199,7 @@ body {
   border-inline-start: 10px solid currentColor;
 }
 
-/* "Use my own workbook": a label tied to the Landing's file input (no wiring), a pill with a white outline. */
+/* "Use my own workbook": a button that opens the Landing's file input, a pill with a white outline. */
 .btn.onband {
   display: inline-flex;
   align-items: center;
@@ -220,7 +220,14 @@ body {
   background: var(--band-scrim);
 }
 
-.btn.onband[aria-disabled="true"] {
+/* A real button now, so the 44px touch target of the phone layout applies. */
+@media (max-width: 640px) {
+  .btn.onband {
+    min-height: 44px;
+  }
+}
+
+.btn.onband:disabled {
   cursor: not-allowed;
   opacity: 0.6;
 }

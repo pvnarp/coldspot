@@ -50,8 +50,8 @@ describe('17.6 (delta 2.1) the step state', () => {
   });
 });
 
-describe('17.12 (delta 3.2) the onband label', () => {
-  it('opens the Landing file input without any handler of its own', () => {
+describe('17.12 (delta 3.2) the onband button', () => {
+  it('opens the Landing file input from its own click handler', () => {
     const picked = vi.fn();
     render(
       <>
@@ -67,12 +67,80 @@ describe('17.12 (delta 3.2) the onband label', () => {
     const input = document.getElementById(LANDING_FILE_INPUT_ID);
     expect(input).not.toBeNull();
     input?.addEventListener('click', picked);
-    const label = screen.getByText('Use my own workbook');
-    expect(label.tagName).toBe('LABEL');
-    expect(label.getAttribute('for')).toBe(LANDING_FILE_INPUT_ID);
-    expect(label.classList.contains('onband')).toBe(true);
-    fireEvent.click(label);
+    const button = screen.getByRole('button', { name: 'Use my own workbook' });
+    expect(button.tagName).toBe('BUTTON');
+    expect(button.getAttribute('type')).toBe('button');
+    expect(button.classList.contains('onband')).toBe(true);
+    fireEvent.click(button);
     expect(picked).toHaveBeenCalledTimes(1);
+  });
+
+  function renderBand(busy: boolean): void {
+    render(
+      <TopBand
+        steps={[info(1, true, false), info(2, false, false), info(3, false, false)]}
+        onStep={vi.fn()}
+        runSample={{ onRun: vi.fn(), disabled: false }}
+        ownWorkbook={{ inputId: LANDING_FILE_INPUT_ID, busy }}
+      />,
+    );
+  }
+
+  it('comes after "Run the sample" in the tab order and takes focus', () => {
+    renderBand(false);
+    const tabbable = Array.from(document.querySelectorAll<HTMLElement>('button, a[href], input, [tabindex]')).filter(
+      (el) => !el.hasAttribute('disabled') && el.tabIndex >= 0,
+    );
+    const names = tabbable.map((el) => el.textContent);
+    const run = names.indexOf('Run the sample');
+    expect(run).toBeGreaterThanOrEqual(0);
+    expect(names[run + 1]).toBe('Use my own workbook');
+    const button = screen.getByRole('button', { name: 'Use my own workbook' });
+    button.focus();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('opens the picker from the keyboard (Enter and Space click a focused button)', () => {
+    // jsdom does not turn a key press into a click, so the test checks the two things it can: the
+    // element is a native button, and its click opens the input. The real Enter press is in
+    // e2e/band-keyboard.spec.ts.
+    const picked = vi.fn();
+    render(
+      <>
+        <TopBand
+          steps={[info(1, true, false), info(2, false, false), info(3, false, false)]}
+          onStep={vi.fn()}
+          runSample={{ onRun: vi.fn(), disabled: false }}
+          ownWorkbook={{ inputId: LANDING_FILE_INPUT_ID, busy: false }}
+        />
+        <DropZone onOpen={vi.fn()} disabled={false} inputId={LANDING_FILE_INPUT_ID} />
+      </>,
+    );
+    document.getElementById(LANDING_FILE_INPUT_ID)?.addEventListener('click', picked);
+    const button = screen.getByRole('button', { name: 'Use my own workbook' });
+    button.focus();
+    fireEvent.click(document.activeElement as HTMLElement);
+    expect(picked).toHaveBeenCalledTimes(1);
+  });
+
+  it('is truly disabled while the app is busy and does not open the picker', () => {
+    const picked = vi.fn();
+    render(
+      <>
+        <TopBand
+          steps={[info(1, true, false), info(2, false, false), info(3, false, false)]}
+          onStep={vi.fn()}
+          runSample={{ onRun: vi.fn(), disabled: true }}
+          ownWorkbook={{ inputId: LANDING_FILE_INPUT_ID, busy: true }}
+        />
+        <DropZone onOpen={vi.fn()} disabled={true} inputId={LANDING_FILE_INPUT_ID} />
+      </>,
+    );
+    document.getElementById(LANDING_FILE_INPUT_ID)?.addEventListener('click', picked);
+    const button = screen.getByRole('button', { name: 'Use my own workbook' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(picked).not.toHaveBeenCalled();
   });
 
   it('is absent when the band does not ask for it', () => {
