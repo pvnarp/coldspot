@@ -21,6 +21,7 @@ import { buildRuleView, type RuleView } from '../../rules/view/ruleView';
 import type { Pair, TestableCount } from '../../rules/view/testableCount';
 import { whyLine } from '../../rules/view/whyLine';
 import type { Verdict } from '../guided/screenTypes';
+import { FileLine } from '../parts/FileLine';
 import { GhostMarker } from '../parts/GhostMarker';
 import { HeatButton } from '../parts/HeatButton';
 import { MacrosWarning } from '../parts/MacrosWarning';
@@ -166,14 +167,21 @@ export function Overview({
 
   return (
     <div className="screen-overview">
-      {clear === null ? <h1>Overview</h1> : null}
-      {macros === null ? null : <MacrosWarning text={macros} />}
-      {clear === null ? (
-        <p className="overview-summary">{`Broken: ${count('broken')}. Holds: ${count('holds')}. Can't test: ${count('cant_test')}. Needs a fix: ${count('needs_fix')}.`}</p>
-      ) : (
-        <AllClear {...clear} onAddRule={onAddRule} />
-      )}
+      <div className="screen-card screen-card-lead">
+        {clear === null ? <h1>Overview</h1> : null}
+        {clear === null ? <FileLine /> : null}
+        {macros === null ? null : <MacrosWarning text={macros} />}
+        {clear === null ? (
+          <p className="overview-summary">{`Broken: ${count('broken')}. Holds: ${count('holds')}. Can't test: ${count('cant_test')}. Needs a fix: ${count('needs_fix')}.`}</p>
+        ) : (
+          <>
+            <AllClear {...clear} onAddRule={onAddRule} />
+            <FileLine />
+          </>
+        )}
+      </div>
       <ViewSwitch current="overview" onChoose={onSwitch} />
+      <div className="screen-card screen-card-body">
       <div className="overview-counts">
         <p className="overview-count-total">{countLine(counts.total)}</p>
         {counts.sheets.map((sheet, i) => (
@@ -196,6 +204,7 @@ export function Overview({
       ) : clear === null ? (
         <HeatButton label="Open the findings" onClick={onSeeFindings} />
       ) : null}
+      </div>
     </div>
   );
 }

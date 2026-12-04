@@ -23,6 +23,7 @@ import type { Verdict } from '../guided/screenTypes';
 import { TEMPLATES, isTemplateId, keepListEntries, slotsFromSpec } from '../guided/templates';
 import type { TemplateId } from '../guided/templates';
 import { Disclosure } from '../parts/Disclosure';
+import { FileLine } from '../parts/FileLine';
 import { HeatButton } from '../parts/HeatButton';
 import { MacrosWarning } from '../parts/MacrosWarning';
 import { TemplatePicker } from '../parts/TemplatePicker';
@@ -156,6 +157,7 @@ export function SayScreen({
   return (
     <div className="screen-say">
       <h1>Say what should hold</h1>
+      <FileLine />
       {macros === null ? null : <MacrosWarning text={macros} />}
       <ol className="say-rules">
         {entries.map((entry) => {

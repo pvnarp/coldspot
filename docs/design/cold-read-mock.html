@@ -1,0 +1,687 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Coldspot, Cold Read mock (round 9 reference)</title>
+<!--
+  Reference copy of the owner's locked round 9 mock ("Coldspot UI Directions", Cold Read design language),
+  transcribed from the owner's artifact on 2026-12-04 so Kiro can read it in the repo. It is a design
+  reference only and is not part of the app build.
+  Kept verbatim: the Cold Read tokens and component CSS, and the screen markup builders.
+  Removed: the review shell, the journey map, the style sheet and brand pages, the phone frames, and the
+  Google Fonts link (the fonts load from public/fonts, as the app does).
+  Content in the mock that is mock data or a review note, not app copy: the "Needs rules-check privacy
+  review" flag, the judges links, the six sample names, the "Rates" and "Summary" sheet chips, the map
+  layout, the 2,540 of 4,096 count, and the holds and can't-test findings. The app keeps its own real text.
+  Open it from a browser at docs/design/cold-read-mock.html. Each screen is a .frame with an id:
+  scr-start, scr-rule, scr-checking, scr-overview, scr-results, scr-detail, scr-all-clear.
+-->
+<style>
+@font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-weight: 200 800; src: url('../../public/fonts/plus-jakarta-sans-latin-wght-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400; src: url('../../public/fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500 600; src: url('../../public/fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2'); }
+* { box-sizing: border-box; }
+body { margin: 0; background: #f2f4f7; padding: 24px 0; }
+.frame { container-type: inline-size; width: 1280px; margin: 0 auto 48px; }
+[hidden] { display: none !important; }
+
+/* ===================== Cold Read design language (locked tokens) ===================== */
+.cr {
+  /* Color */
+  --ink: #0c2132; --ink-2: #4c6679; --ink-3: #8aa1b2;
+  --bg: #edf2f7; --surface: #ffffff; --surface-2: #f3f7fb; --line: #d7e2eb;
+  --frost: #47c6f0; --cold: #1d6fe0; --raspberry: #f0287a; --tangerine: #ff7a3d; --deep: #0c2a4d;
+  --broken: #d61f5b; --broken-bg: #fde8ef; --holds: #0f8a60; --holds-bg: #def4ea; --cant: #ad6800; --cant-bg: #fff0d8;
+  --ref-bg: #e7f1f8; --ref-ink: #0b4f6e;
+  --thermal: linear-gradient(115deg, #0c2a4d 0%, #1d6fe0 36%, #f0287a 74%, #ff7a3d 100%);
+  --heat: linear-gradient(115deg, #ff7a3d 0%, #f0287a 100%);
+  --ring: linear-gradient(115deg, #47c6f0, #1d6fe0 40%, #f0287a 80%, #ff7a3d);
+  /* Type */
+  --f-sans: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --fs-12: .75rem; --fs-13: .8125rem; --fs-15: .9375rem; --fs-18: 1.125rem; --fs-24: 1.5rem; --fs-34: 2.125rem;
+  /* Space, radius, depth */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px;
+  --r-card: 18px; --r-inner: 12px; --r-field: 10px; --r-pill: 999px;
+  --sh-1: 0 1px 2px rgba(12,33,50,.06);
+  --sh-2: 0 1px 2px rgba(12,33,50,.05), 0 16px 40px -22px rgba(12,33,50,.35);
+  --sh-heat: 0 12px 26px -12px rgba(240,40,122,.6);
+  --glow-cold: 0 0 18px 4px rgba(71,198,240,.55);
+  /* Motion */
+  --t-fast: 150ms; --t-base: 300ms; --t-enter: 450ms; --stagger: 120ms;
+  --ease: cubic-bezier(.2,.7,.2,1);
+
+  background: var(--bg); color: var(--ink); font-family: var(--f-sans);
+  font-size: var(--fs-15); line-height: 1.5; font-variant-numeric: tabular-nums;
+  border-radius: 20px; overflow: hidden; border: 1px solid var(--line);
+}
+.cr h1, .cr h2, .cr h3, .cr p { margin: 0; }
+.cr h2 { font-size: var(--fs-18); font-weight: 700; letter-spacing: -0.01em; display: flex; align-items: center; gap: var(--s2); }
+.cr h3, .cap { font-size: var(--fs-12); font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); }
+.ref { font-family: var(--f-mono); font-size: .86em; background: var(--ref-bg); color: var(--ref-ink); padding: 1px 6px; border-radius: 6px; white-space: nowrap; }
+.mono { font-family: var(--f-mono); }
+
+/* Band */
+.band { background: var(--thermal); color: #fff; padding: 20px 24px 76px; display: grid; gap: 14px; }
+.band-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.2rem; letter-spacing: -0.02em; }
+.mark { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: rgba(255,255,255,.18); flex: none; }
+.mark svg { width: 19px; height: 19px; color: #fff; }
+.tagline { color: rgba(255,255,255,.86); font-size: var(--fs-13); flex: 1 1 200px; min-width: 0; }
+.badge { font-size: var(--fs-12); font-weight: 600; padding: 4px 10px; border-radius: var(--r-pill); background: rgba(12,33,50,.32); color: #fff; white-space: nowrap; }
+.hero { font-size: clamp(1.35rem, 3.6cqi, var(--fs-34)); font-weight: 800; letter-spacing: -0.025em; line-height: 1.12; max-width: 22ch; text-wrap: balance; }
+
+/* Page body and cards */
+.body { display: grid; gap: 18px; padding: 0 20px 20px; margin-top: -56px; grid-template-columns: minmax(0, 1fr); }
+.card { background: var(--surface); border-radius: var(--r-card); box-shadow: var(--sh-2); padding: var(--s5); display: grid; gap: 14px; align-content: start; min-width: 0; }
+.count { font-size: var(--fs-12); font-weight: 700; background: var(--surface-2); color: var(--ink-2); padding: 1px 8px; border-radius: var(--r-pill); }
+.num { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--heat); color: #fff; font-size: .7rem; font-weight: 800; flex: none; }
+
+/* Buttons */
+.btn { font: inherit; font-weight: 700; font-size: var(--fs-13); border-radius: var(--r-pill); padding: 9px 16px; cursor: pointer; border: 1px solid transparent; display: inline-flex; align-items: center; gap: 8px; transition: transform var(--t-fast) ease-out, box-shadow var(--t-fast) ease-out, border-color var(--t-fast); }
+.btn.heat { background: var(--heat); color: #fff; box-shadow: var(--sh-heat); }
+.btn.heat:hover { transform: translateY(-1px); }
+.btn.heat[disabled] { background: #c9d6e0; box-shadow: none; cursor: not-allowed; transform: none; }
+.btn.quiet { background: var(--surface); color: var(--ink); border-color: var(--line); }
+.btn.quiet:hover { border-color: var(--cold); }
+.btn.text { background: transparent; color: var(--cold); padding-inline: 4px; }
+.btn svg { width: 15px; height: 15px; }
+
+/* Drop zone */
+.drop { border: 2px dashed #a9c4d6; border-radius: var(--r-inner); background: #f6fafd; padding: 22px; display: grid; justify-items: center; text-align: center; gap: 8px; color: var(--ink-2); transition: border-color var(--t-base), background var(--t-base), transform var(--t-base) var(--ease); }
+.drop:hover { border-color: var(--cold); }
+.drop .ico { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--ref-bg); color: var(--cold); }
+.drop .ico svg { width: 24px; height: 24px; }
+.drop strong { color: var(--ink); font-size: var(--fs-15); }
+.drop .sub { font-size: var(--fs-13); }
+.drop .active { display: none; }
+
+/* Loaded workbook */
+.okdot { width: 8px; height: 8px; border-radius: 50%; background: var(--holds); box-shadow: 0 0 0 3px var(--holds-bg); flex: none; }
+.spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--ref-bg); border-top-color: var(--cold); animation: rot .8s linear infinite; flex: none; }
+@keyframes rot { to { transform: rotate(360deg); } }
+
+/* Samples */
+.samples { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+@container (min-width: 560px) { .samples { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.sample { width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-inner); padding: 11px 13px; display: grid; gap: 3px; }
+.sample .sn { font-weight: 700; font-size: var(--fs-13); }
+.sample .sd { color: var(--ink-2); font-size: var(--fs-13); }
+.sample .src { justify-self: start; font-size: .7rem; font-weight: 700; color: var(--ink-2); background: var(--surface-2); padding: 2px 8px; border-radius: var(--r-pill); margin-top: 3px; }
+.fine { font-size: var(--fs-12); color: var(--ink-2); line-height: 1.55; }
+details.more { border-top: 1px solid var(--line); padding-top: 10px; }
+details.more summary { cursor: pointer; font-weight: 700; font-size: var(--fs-13); color: var(--cold); list-style: none; display: flex; align-items: center; gap: 6px; }
+details.more summary::-webkit-details-marker { display: none; }
+details.more summary::before { content: "+"; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 6px; background: var(--ref-bg); font-size: .85rem; }
+details.more[open] summary::before { content: "\2212"; }
+details.more[open] > :not(summary) { margin-top: 10px; }
+
+/* Fields */
+.fr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.fr.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fld { display: grid; gap: 5px; min-width: 0; align-content: start; }
+.fld > span:first-child { font-size: var(--fs-12); font-weight: 700; color: var(--ink-2); }
+.cr input, .cr select { font: inherit; font-size: var(--fs-13); width: 100%; min-width: 0; color: var(--ink); background: #fbfdfe; border: 1px solid #c8d8e4; border-radius: var(--r-field); padding: 8px 10px; }
+.cr input:focus, .cr select:focus { outline: none; border-color: var(--cold); box-shadow: 0 0 0 3px rgba(29,111,224,.18); }
+.cr [aria-invalid="true"] { border-color: var(--broken); background: #fff7fa; }
+.err { font-size: var(--fs-12); color: var(--broken); font-weight: 600; display: flex; gap: 6px; align-items: start; line-height: 1.45; }
+.err::before { content: "!"; flex: none; display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; background: var(--broken); color: #fff; font-size: .65rem; font-weight: 800; margin-top: 1px; }
+
+/* Findings */
+.f-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: var(--fs-12); font-weight: 700; padding: 3px 10px; border-radius: var(--r-pill); }
+.chip.broken { color: var(--broken); background: var(--broken-bg); }
+.chip.holds { color: var(--holds); background: var(--holds-bg); }
+.chip.cant { color: var(--cant); background: var(--cant-bg); }
+.finding { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); padding: 16px; display: grid; gap: 12px; min-width: 0; }
+.finding.broken { border: 2px solid transparent; background: linear-gradient(#fff, #fff) padding-box, var(--ring) border-box; box-shadow: 0 18px 40px -22px rgba(214,31,91,.55); }
+.fh { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.pill { font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .07em; padding: 4px 10px; border-radius: var(--r-pill); }
+.broken > .fh .pill, .pill.broken { color: #fff; background: linear-gradient(115deg, #ff7a3d, #d61f5b); }
+.holds > .fh .pill { color: var(--holds); background: var(--holds-bg); }
+.cant > .fh .pill { color: var(--cant); background: var(--cant-bg); }
+.fh .where { font-size: var(--fs-13); color: var(--ink-2); }
+.fh .push { margin-left: auto; }
+.rq { font-size: var(--fs-15); line-height: 1.55; }
+.compare { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cmp { background: var(--surface-2); border-radius: var(--r-inner); padding: 10px 12px; display: grid; gap: 2px; min-width: 0; }
+.cmp .k { font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--ink-2); }
+.cmp .v { font-family: var(--f-mono); font-weight: 600; font-size: 1.15rem; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.cmp.actual { background: var(--broken-bg); }
+.cmp.actual .v { color: var(--broken); }
+.inputs { width: 100%; border-collapse: collapse; font-size: var(--fs-13); }
+.inputs caption { text-align: left; padding-bottom: 6px; }
+.inputs td { padding: 8px 0; border-top: 1px solid var(--line); vertical-align: top; }
+.inputs td:last-child { text-align: right; font-family: var(--f-mono); font-weight: 600; white-space: nowrap; padding-left: 10px; }
+.role { color: var(--ink-2); font-size: var(--fs-12); display: block; }
+.caveat { font-size: var(--fs-12); color: var(--ink-2); line-height: 1.55; border-left: 2px solid var(--line); padding-left: 10px; }
+.sum { font-size: var(--fs-13); color: var(--ink-2); }
+
+/* Sheet preview and ghost cell */
+.sheet { display: grid; gap: 6px; }
+.sheet-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-inner); background: #fbfdfe; }
+.grid { border-collapse: collapse; font-family: var(--f-mono); font-size: var(--fs-12); width: 100%; min-width: 330px; }
+.grid th { background: #eef4f8; color: var(--ink-2); font-weight: 500; padding: 5px 8px; border: 1px solid var(--line); text-align: center; }
+.grid td { padding: 7px 10px; border: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.grid td.gap { color: var(--ink-3); text-align: center; background: #f6f9fb; }
+.grid td.muted { color: #a5b8c6; }
+.grid td.in { background: #fff6ef; color: #8a3b12; }
+.grid td.ghost { background: radial-gradient(circle at 50% 50%, rgba(71,198,240,.38), rgba(71,198,240,.08) 72%); color: #083a57; font-weight: 600; box-shadow: inset 0 0 0 2px var(--frost); }
+.grid td.ghost svg { width: 14px; height: 14px; vertical-align: -2px; margin-right: 6px; color: #0b6a94; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--fs-12); color: var(--ink-2); }
+.legend b { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.lg-held { background: #ffb98f; } .lg-broke { background: var(--cold); }
+.lg-mark { background: var(--cold); box-shadow: 0 0 0 1px #fff, 0 0 0 2px var(--cold); }
+
+/* Tried-inputs strip */
+.strip { display: grid; gap: 6px; }
+.strip .bar { display: grid; grid-template-columns: repeat(40, minmax(0, 1fr)); gap: 2px; height: 26px; }
+.strip .bar i { border-radius: 3px; background: #ffb98f; }
+.strip .bar i.c { background: #8fd8f2; }
+.strip .bar i.cc { background: var(--cold); }
+.strip .bar i.mk { background: var(--cold); box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--cold); }
+.axis { display: flex; justify-content: space-between; font-family: var(--f-mono); font-size: .7rem; color: var(--ink-2); gap: 8px; }
+.flag { justify-self: start; font-size: .7rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: #6b4a00; background: #ffe9a8; padding: 2px 8px; border-radius: var(--r-pill); }
+
+/* Detail extras */
+.ba { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ba > div { border-radius: var(--r-inner); background: var(--surface-2); padding: 12px 14px; display: grid; gap: 6px; font-size: var(--fs-13); }
+.ba .res { font-family: var(--f-mono); font-weight: 600; font-size: 1.05rem; }
+.ba .after { background: var(--broken-bg); }
+.ba .after .res { color: var(--broken); }
+.means { font-size: var(--fs-15); line-height: 1.55; padding: 12px 14px; border-radius: var(--r-inner); background: #f2f8ff; border: 1px solid #cfe1f7; }
+
+/* ===================== Round 3: guided flow ===================== */
+.band .intro { color: rgba(255,255,255,.9); font-size: var(--fs-15); max-width: 64ch; line-height: 1.55; }
+.band .intro b { color: #fff; }
+.stepper { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.stepper li { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,.12); color: rgba(255,255,255,.82); }
+.stepper .ix { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: .78rem; border: 2px solid rgba(255,255,255,.55); }
+.stepper .tx { min-width: 0; display: grid; }
+.stepper b { font-size: var(--fs-13); font-weight: 700; }
+.stepper small { font-size: var(--fs-12); opacity: .88; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stepper li.done .ix { background: rgba(255,255,255,.92); border-color: transparent; color: var(--cold); }
+.stepper li.now { background: #fff; color: var(--ink); box-shadow: 0 12px 26px -14px rgba(0,0,0,.55); }
+.stepper li.now .ix { background: var(--heat); border-color: transparent; color: #fff; }
+.stepper li.now small { color: var(--ink-2); opacity: 1; }
+
+.demo-card { border-radius: 16px; padding: 18px; display: grid; gap: 10px; align-content: start; background: linear-gradient(135deg, #fff2ec 0%, #fde6f0 55%, #eaf2ff 100%); border: 1px solid #f3cddb; }
+.demo-card .tag { justify-self: start; font-size: .7rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #a0124d; background: rgba(255,255,255,.75); padding: 3px 9px; border-radius: var(--r-pill); }
+.demo-card strong { font-size: var(--fs-18); letter-spacing: -0.01em; }
+.demo-card p { font-size: var(--fs-13); color: var(--ink-2); }
+.demo-card .btn { justify-self: start; }
+
+/* Rule templates and sentence builder */
+.tpls { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.tpl { font: inherit; color: inherit; text-align: left; cursor: pointer; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-inner); padding: 12px; display: grid; gap: 4px; align-content: start; }
+.tpl[aria-pressed="true"] { border-color: var(--cold); box-shadow: 0 0 0 1px var(--cold) inset; background: #f2f8ff; }
+.tpl .ti { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; background: var(--ref-bg); color: var(--cold); font-weight: 800; font-family: var(--f-mono); font-size: .9rem; }
+.tpl[aria-pressed="true"] .ti { background: var(--cold); color: #fff; }
+.tpl b { font-size: var(--fs-13); line-height: 1.4; }
+.tpl small { font-size: var(--fs-12); color: var(--ink-2); }
+.sentence { font-size: var(--fs-18); font-weight: 600; line-height: 2.3; letter-spacing: -0.005em; padding: 14px 16px; border-radius: var(--r-inner); background: var(--surface-2); }
+.slotw { position: relative; display: inline-block; vertical-align: baseline; line-height: 1.2; }
+.cr .slotw select { width: auto; appearance: none; -webkit-appearance: none; font-family: var(--f-mono); font-size: .9rem; font-weight: 600; color: var(--ref-ink); background: #fff; border: 1.5px solid #9cc7e4; border-radius: 9px; padding: 4px 26px 4px 9px; cursor: pointer; }
+.slotw::after { content: ""; position: absolute; right: 10px; top: 50%; margin-top: -2px; border: 4px solid transparent; border-top-color: var(--cold); pointer-events: none; }
+.slotw.bad select { border-color: var(--broken); background: #fff7fa; color: var(--broken); }
+.hint { display: flex; gap: 8px; align-items: start; font-size: var(--fs-13); color: var(--ink-2); line-height: 1.5; }
+.hint::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--frost); margin-top: 6px; }
+.hint.warn { color: var(--broken); font-weight: 600; }
+.hint.warn::before { background: var(--broken); }
+.fixes { display: flex; flex-wrap: wrap; gap: 6px; margin-left: 16px; }
+.chipbtn { font: inherit; font-size: var(--fs-12); font-weight: 700; cursor: pointer; border-radius: var(--r-pill); padding: 4px 10px; border: 1px solid #9cc7e4; background: #fff; color: var(--cold); }
+.adv summary { color: var(--ink-2); }
+.adv .def { font-size: var(--fs-12); color: var(--ink-2); }
+
+/* Results lead */
+.verdict { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: center; padding: 16px 18px; border-radius: 16px; background: linear-gradient(120deg, #fff1f5, #fde6ef 60%, #eef6ff); border: 1px solid #f5c9d8; }
+.verdict .g { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; background: radial-gradient(circle, rgba(71,198,240,.55), rgba(71,198,240,.15) 72%); box-shadow: inset 0 0 0 2px var(--frost); color: #0b6a94; }
+.verdict .g svg { width: 26px; height: 26px; }
+.verdict .big { font-size: var(--fs-18); font-weight: 700; line-height: 1.4; letter-spacing: -0.01em; }
+.verdict .small { font-size: var(--fs-13); color: var(--ink-2); margin-top: 2px; }
+.bigmeter { height: 12px; border-radius: var(--r-pill); background: var(--surface-2); overflow: hidden; }
+.bigmeter i { display: block; height: 100%; width: 62%; border-radius: inherit; background: linear-gradient(90deg, var(--frost), var(--cold) 60%, #f0287a); position: relative; overflow: hidden; }
+.bigmeter i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); transform: translateX(-100%); animation: shine 1.4s ease-in-out infinite; }
+@keyframes shine { to { transform: translateX(100%); } }
+.bignum { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
+.bignum .n { font-family: var(--f-mono); font-size: var(--fs-24); font-weight: 600; }
+.bignum .of { font-size: var(--fs-13); color: var(--ink-2); }
+
+/* ===================== Round 4: breathing room ===================== */
+.cr { line-height: 1.6; }
+.band { padding: 28px 32px 104px; gap: 20px; }
+.band .tagline { display: none; }
+.band .hero { margin-top: 12px; }
+.band .intro { margin-bottom: 8px; }
+.stepper { margin-top: 8px; gap: 10px; }
+.stepper li { padding: 12px 14px; background: rgba(255,255,255,.08); }
+.stepper li.now { background: #fff; }
+.stepper small:empty { display: none; }
+
+.body.flow { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 760px; margin: -72px auto 0; padding: 0 24px 56px; gap: 24px; }
+.flow .card { padding: 32px; gap: 24px; border-radius: 20px; }
+.flow .card h2 { font-size: var(--fs-24); font-weight: 800; letter-spacing: -0.02em; }
+.flow .stack { display: grid; gap: 12px; }
+.flow .stack-lg { display: grid; gap: 16px; }
+.flow .sub { font-size: var(--fs-15); color: var(--ink-2); max-width: 58ch; }
+.wbline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: var(--fs-13); color: var(--ink-2); }
+.wbline .file { font-family: var(--f-mono); color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
+.wbline .btn.text { padding: 0; font-size: var(--fs-13); }
+.flow .demo-card { padding: 28px; gap: 14px; border: 0; }
+.flow .drop { padding: 28px 24px; border-width: 1.5px; border-color: #bfd3e1; background: transparent; gap: 10px; }
+.flow .drop .ico { width: 40px; height: 40px; }
+.flow details.more { border-top: 0; padding-top: 0; }
+.flow .tpls { gap: 10px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.flow .tpl { border: 0; background: var(--surface-2); padding: 14px 16px; gap: 6px; grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+.flow .tpl[aria-pressed="true"] { background: #eaf3ff; box-shadow: inset 0 0 0 2px var(--cold); }
+.flow .tpl .ti { width: 28px; height: 28px; grid-row: span 2; }
+.flow .tpl small { font-size: .72rem; color: var(--ink-3); }
+.flow .sentence { padding: 22px 24px; line-height: 2.45; }
+.foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; padding-top: 8px; border-top: 1px solid var(--line); }
+.foot .why { font-size: var(--fs-13); color: var(--ink-2); }
+.foot .btns { display: flex; flex-wrap: wrap; gap: 10px; margin-left: auto; }
+.flow .verdict { padding: 28px; gap: 20px; border: 0; }
+.flow .verdict .big { font-size: 1.25rem; line-height: 1.45; }
+.flow .finding { padding: 24px; gap: 20px; }
+.flow .finding.broken { box-shadow: 0 22px 44px -26px rgba(214,31,91,.5); }
+.finding.slim { border: 0; background: var(--surface-2); padding: 16px 20px; gap: 6px; }
+.finding.slim .rq { font-size: var(--fs-13); }
+.finding.slim .sum { font-size: var(--fs-12); }
+.flow .flist { display: grid; gap: 12px; }
+.flow .compare { gap: 10px; }
+.flow .cmp { padding: 14px 16px; gap: 4px; }
+.flow .ba { gap: 12px; }
+.flow .ba > div { padding: 16px 18px; gap: 8px; }
+.flow .means { padding: 0; border: 0; background: transparent; font-size: 1.25rem; font-weight: 700; line-height: 1.45; letter-spacing: -0.01em; }
+.flow .rq.quiet { font-size: var(--fs-13); color: var(--ink-2); }
+.flow .inputs td { padding: 10px 0; }
+.checkview { display: grid; gap: 20px; }
+
+/* ===================== Round 5 ===================== */
+.steptrack { height: 4px; border-radius: 99px; background: rgba(255,255,255,.18); overflow: hidden; margin-top: -6px; }
+.steptrack i { display: block; height: 100%; border-radius: inherit; background: #fff; width: 33.33%; }
+.steptrack i.at2 { width: 66.66%; } .steptrack i.at3 { width: 100%; }
+.vswitch { display: inline-flex; gap: 4px; padding: 4px; border-radius: 99px; background: var(--surface); box-shadow: var(--sh-2); justify-self: start; }
+.vswitch button { font: inherit; font-size: var(--fs-13); font-weight: 700; color: var(--ink-2); background: transparent; border: 0; border-radius: 99px; padding: 8px 16px; cursor: pointer; }
+.vswitch button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.vswitch .n { font-family: var(--f-mono); font-weight: 600; opacity: .75; margin-left: 4px; }
+.sheets { display: flex; flex-wrap: wrap; gap: 6px; }
+.sheets button { font: inherit; font-size: var(--fs-12); font-weight: 700; cursor: pointer; border: 0; border-radius: 99px; padding: 6px 12px; background: var(--surface-2); color: var(--ink-2); display: inline-flex; align-items: center; gap: 6px; }
+.sheets button[aria-pressed="true"] { background: #e3effc; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--cold); }
+.sheets .d { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); }
+.sheets .d.broken { background: var(--broken); } .sheets .d.cant { background: var(--cant); } .sheets .d.holds { background: var(--holds); }
+.mapgrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+@container (min-width: 700px) { .mapgrid { grid-template-columns: auto minmax(0, 1fr); align-items: start; } }
+.map-wrap { overflow-x: auto; border-radius: var(--r-inner); background: var(--surface-2); padding: 14px; }
+.map { display: grid; grid-template-columns: 26px repeat(13, 20px); gap: 3px; font-family: var(--f-mono); font-size: .62rem; color: var(--ink-3); }
+.map .h { text-align: center; line-height: 16px; }
+.map .rn { text-align: right; padding-right: 4px; line-height: 18px; }
+.map i { height: 18px; border-radius: 4px; background: #e2eaf0; display: grid; place-items: center; }
+.map i.f { background: #cde2f4; }
+.map i.t { background: #ffd8c0; }
+.map i.ok { background: #bfe9d4; }
+.map i.w { box-shadow: inset 0 0 0 2px var(--cold); }
+.map i.mv { box-shadow: inset 0 0 0 2px var(--tangerine); }
+.map i.ct { background: #ffe3b0; box-shadow: inset 0 0 0 2px var(--cant); }
+.map i.gh { background: radial-gradient(circle, rgba(71,198,240,.7), rgba(71,198,240,.2) 75%); box-shadow: inset 0 0 0 2px var(--frost), 0 0 12px 2px rgba(71,198,240,.55); cursor: pointer; }
+.map i.gh svg { width: 12px; height: 12px; color: #fff; }
+.maplegend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: var(--fs-12); color: var(--ink-2); }
+.maplegend b { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -2px; }
+.k-f { background: #cde2f4; } .k-t { background: #ffd8c0; } .k-w { background: #fff; box-shadow: inset 0 0 0 2px var(--cold); } .k-mv { background: #fff; box-shadow: inset 0 0 0 2px var(--tangerine); } .k-gh { background: var(--frost); box-shadow: 0 0 6px 1px rgba(71,198,240,.7); } .k-ok { background: #bfe9d4; }
+.cover { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cover li button { width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer; border: 0; border-radius: var(--r-inner); background: var(--surface-2); padding: 12px 14px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; }
+.st { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; background: var(--ink-3); }
+.cover .st { margin-top: 6px; }
+.cover .rt { font-weight: 700; font-size: var(--fs-13); }
+.cover .rc { grid-column: 2; font-size: var(--fs-12); color: var(--ink-2); }
+.cover .broken .st { background: var(--broken); box-shadow: 0 0 0 3px var(--broken-bg); }
+.cover .holds .st { background: var(--holds); box-shadow: 0 0 0 3px var(--holds-bg); }
+.cover .cant .st { background: var(--cant); box-shadow: 0 0 0 3px var(--cant-bg); }
+.covstat { font-size: var(--fs-13); color: var(--ink-2); }
+.covstat b { color: var(--ink); font-family: var(--f-mono); font-weight: 600; }
+.redrop { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 16px 20px; border-radius: 16px; border: 1.5px dashed #bfd3e1; color: var(--ink-2); font-size: var(--fs-13); }
+.redrop .ico { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--ref-bg); color: var(--cold); flex: none; }
+.redrop .ico svg { width: 18px; height: 18px; }
+.redrop strong { color: var(--ink); }
+.redrop .btn { margin-left: auto; }
+.verdict.ok { background: linear-gradient(120deg, #e6f7ef, #eef8f3 60%, #eef6ff); }
+.verdict.ok .g { background: var(--holds-bg); box-shadow: inset 0 0 0 2px #7fd1ac; color: var(--holds); font-size: 1.4rem; font-weight: 800; }
+.tpl.morebtn { place-items: center; grid-template-columns: minmax(0, 1fr); text-align: center; color: var(--cold); background: transparent; box-shadow: inset 0 0 0 1.5px var(--line); }
+.tpls .xtra { display: none; }
+
+/* ===================== Round 6: why, up front ===================== */
+.band .hero.lead { max-width: 20ch; font-size: clamp(1.5rem, 4.4cqi, 2.6rem); }
+.band .cta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-bottom: 8px; }
+.band .cta .btn.heat { padding: 12px 22px; font-size: var(--fs-15); box-shadow: 0 14px 30px -14px rgba(12,33,50,.6); }
+.btn.onband { background: transparent; color: #fff; border-color: rgba(255,255,255,.55); }
+.band .cta .note { font-size: var(--fs-13); color: rgba(255,255,255,.85); }
+.why { display: grid; gap: 24px; }
+.points { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+@container (min-width: 700px) { .points { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; } }
+.points li { display: grid; gap: 8px; align-content: start; min-width: 0; }
+.points .pn { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; font-weight: 800; font-size: var(--fs-13); }
+.points li:nth-child(1) .pn { background: var(--broken-bg); color: var(--broken); }
+.points li:nth-child(2) .pn { background: var(--ref-bg); color: var(--cold); }
+.points li:nth-child(3) .pn { background: var(--holds-bg); color: var(--holds); }
+.points b { font-size: var(--fs-15); letter-spacing: -0.01em; }
+.points p { font-size: var(--fs-13); color: var(--ink-2); line-height: 1.6; }
+.case { border-radius: 16px; background: var(--surface-2); padding: 24px; display: grid; gap: 16px; }
+.case .story { font-size: var(--fs-15); line-height: 1.6; max-width: 62ch; }
+.case .compare .cmp { background: var(--surface); }
+.case .compare .cmp.actual { background: var(--broken-bg); }
+
+/* ===================== Round 7: credit footer ===================== */
+.appfoot { max-width: 760px; margin: 0 auto; padding: 0 24px 40px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; font-size: var(--fs-12); color: var(--ink-2); }
+.appfoot .credit { display: inline-flex; align-items: center; gap: 8px; }
+.appfoot a { color: var(--cold); font-weight: 700; text-decoration: none; border-radius: 4px; }
+.appfoot .links { display: inline-flex; flex-wrap: wrap; gap: 6px 16px; }
+.logo-slot { width: 20px; height: 20px; border-radius: 6px; border: 1.5px dashed #b7c9d6; flex: none; }
+
+/* ===================== Round 8: who, proof, failure states ===================== */
+.band .forwho { font-size: var(--fs-13); font-weight: 700; letter-spacing: .02em; color: rgba(255,255,255,.88); margin-top: 8px; }
+.band .judges { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: var(--fs-12); color: rgba(255,255,255,.8); margin-left: auto; }
+.band .judges button { font: inherit; font-weight: 700; color: #fff; background: transparent; border: 0; padding: 2px 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(255,255,255,.5); }
+.herogrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+@container (min-width: 900px) { .herogrid { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: center; gap: 40px; } }
+.herotext { display: grid; gap: 14px; min-width: 0; }
+.band .flag.onband { background: rgba(255,233,168,.95); }
+.loop { background: rgba(255,255,255,.96); color: var(--ink); border-radius: 18px; padding: 20px; display: grid; gap: 10px; box-shadow: 0 24px 48px -28px rgba(12,33,50,.7); min-width: 0; }
+.loop .lh { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.loop .row { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 2px 12px; align-items: baseline; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); font-size: var(--fs-13); }
+.loop .row .k { font-size: .7rem; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--ink-2); }
+.loop .row .m { font-family: var(--f-mono); font-weight: 600; overflow-wrap: anywhere; }
+.loop .row.bad { background: var(--broken-bg); }
+.loop .row.bad .m { color: var(--broken); }
+.loop .row.bad .m s { color: var(--ink-2); text-decoration-thickness: 1.5px; margin-right: 6px; }
+.loop .ghostmark { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; background: var(--frost); color: #fff; vertical-align: -5px; margin-left: 6px; box-shadow: 0 0 10px 2px rgba(71,198,240,.6); }
+.loop .ghostmark svg { width: 14px; height: 14px; }
+.loop .fine { margin: 0; }
+
+/* Narrow (phone) */
+@container (max-width: 560px) {
+  .band { padding: 20px 16px 88px; gap: 14px; }
+  .band .badge, .band .tagline { display: none; }
+  .body.flow { padding: 0 12px 28px; gap: 16px; margin-top: -64px; }
+  .flow .card { padding: 22px 20px; gap: 20px; }
+  .flow .card h2 { font-size: var(--fs-18); }
+  .stepper { display: flex; }
+  .stepper li { padding: 8px; flex: none; }
+  .stepper li.now { flex: 1 1 auto; }
+  .stepper li:not(.now) .tx { display: none; }
+  .compare { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fr, .fr.three, .ba { grid-template-columns: minmax(0, 1fr); }
+  .verdict { grid-template-columns: minmax(0, 1fr); }
+  .vswitch { justify-self: stretch; }
+  .redrop .btn { margin-left: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+<div id="out"></div>
+<script>
+(function () {
+  const GHOST = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5a7.5 7.5 0 0 0-7.5 7.5v11.2l2.5-1.9 2.5 1.9 2.5-1.9 2.5 1.9 2.5-1.9 2.5 1.9V10A7.5 7.5 0 0 0 12 2.5Z"/><circle cx="9.3" cy="10.5" r="1.4" fill="#0c2132"/><circle cx="14.7" cy="10.5" r="1.4" fill="#0c2132"/></svg>';
+  const GHOST_CELL = GHOST.replace(/#0c2132/g, '#ffffff');
+  const GHOST_MAP = GHOST.replace(/#0c2132/g, '#0b6a94');
+  const UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4m0 0-4 4m4-4 4 4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>';
+  const COPY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
+  const PLAY = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z"/></svg>';
+  const R = (s) => '<span class="ref">' + s + '</span>';
+  let uid = 0;
+  const id = (p) => p + '-' + (++uid);
+
+  const RULE_BROKEN = R('Tracker!M21') + ' should stay the same when ' + R('Tracker!B20') + ' refunds an amount and ' + R('Tracker!B21') + ' rebooks the same amount, with ' + R('Tracker!B19') + ' as the base.';
+  const RULE_HOLDS = R('Tracker!M21') + ' should rise or stay the same as ' + R('Tracker!B19') + ' rises.';
+  const RULE_CANT = R('Summary!C4') + ' should stay between $0.00 and $50,000.00.';
+  const VERDICT = 'Pay in ' + R('Tracker!M21') + ' goes up by $3,350.96 when a $5,000,000.00 sale is refunded and then rebooked.';
+
+  const SAMPLES = [
+    { n: 'Commission plan', d: 'A small commission sheet with a rate table.' },
+    { n: 'Findings tour', d: 'One workbook that shows each kind of finding.' },
+    { n: 'AI-built commission sheet', d: 'A commission sheet as an AI assistant built it.', sec: true },
+    { n: 'Correct commission sheet', d: 'The same sheet with reversals deducted.', sec: true },
+    { n: 'Planted mistake: more sales, less pay', d: 'A three-tier statement with a mistake planted in the top tier.' },
+    { n: 'Planted pair: clean copy', d: 'The same statement without the planted mistake.' }
+  ];
+
+  function stepper(at, info) {
+    const s = [['Add a workbook', info[0]], ['Say what should hold', info[1]], ['See what breaks', info[2]]];
+    return '<ol class="stepper" aria-label="Steps">' + s.map((x, i) => {
+      const st = i + 1 < at ? 'done' : i + 1 === at ? 'now' : '';
+      const mark = st === 'done' ? '&#10003;' : String(i + 1);
+      return '<li class="' + st + '"' + (st === 'now' ? ' aria-current="step"' : '') + '><span class="ix">' + mark + '</span><span class="tx"><b>' + x[0] + '</b><small>' + (x[1] || '') + '</small></span></li>';
+    }).join('') + '</ol><div class="steptrack" aria-hidden="true"><i class="at' + at + '"></i></div>';
+  }
+
+  const JUDGES = '<span class="judges"><span>For judges:</span><button type="button">Demo video</button><button type="button">How it was built</button></span>';
+  const LOOP = '<aside class="loop" aria-label="What a check finds, from the AI-built sample"><div class="lh"><span class="cap">What a check finds</span><span class="flag">Real result</span></div>' +
+    '<div class="row"><span class="k">Rule</span><span>Refund a sale, then rebook it. Pay should not move.</span></div>' +
+    '<div class="row"><span class="k">Input</span><span class="m">Refund $5,000,000.00, rebook $5,000,000.00</span></div>' +
+    '<div class="row bad"><span class="k">Pay</span><span class="m"><s>$6,701.93</s>$10,052.89<span class="ghostmark">' + GHOST.replace(/#0c2132/g, '#0b6a94').replace('fill="currentColor"', 'fill="#ffffff"') + '</span></span></div>' +
+    '<p class="fine">From the AI-built commission sample, found by the rules check.</p></aside>';
+  function band(o) {
+    return '<header class="band"><div class="band-row"><div class="brand"><span class="mark">' + GHOST.replace(/#0c2132/g, '#1d6fe0') + '</span>Coldspot</div>' +
+      '<p class="tagline"></p><span class="badge">Runs in your browser</span>' + (o.judges ? JUDGES : '') + '</div>' +
+      (o.aside ? '<div class="herogrid"><div class="herotext">' : '') +
+      (o.forwho ? '<p class="forwho">' + o.forwho + '</p>' : '') +
+      (o.hero ? '<h1 class="hero' + (o.lead ? ' lead' : '') + '">' + o.hero + '</h1>' : '') +
+      (o.intro ? '<p class="intro">' + o.intro + '</p>' : '') + (o.cta || '') +
+      (o.aside ? '</div>' + o.aside + '</div>' : '') +
+      (o.step ? stepper(o.step, o.info) : '') + '</header>';
+  }
+
+  const FILE = 'commission-ai-built.xlsx';
+  function wbline(spinning, file) {
+    return '<p class="wbline">' + (spinning ? '<span class="spin" aria-hidden="true"></span>' : '<span class="okdot"></span>') +
+      '<span class="file">' + (file || FILE) + '</span><span>Tracker, 189 formula cells</span><button class="btn text" type="button">Change</button></p>';
+  }
+
+  function samples() {
+    return '<ul class="samples">' + SAMPLES.map((s) =>
+      '<li><button class="sample" id="' + id('sample') + '" type="button" aria-pressed="false">' +
+      '<span class="sn">' + s.n + '</span><span class="sd">' + s.d + '</span>' +
+      (s.sec ? '<span class="src">Based on a public SEC filing</span>' : '') + '</button></li>').join('') + '</ul>' +
+      '<p class="fine">All samples are invented test material. The two marked ones follow a public 2008 commission plan, filed as Exhibit 10.7 to a Form 10-Q.</p>';
+  }
+
+  function dropZone() {
+    return '<div class="drop"><span class="ico">' + UP + '</span>' +
+      '<div class="idle"><p><strong>Drop your own .xlsx here</strong></p><p class="sub">It is read in this tab. Nothing is uploaded.</p></div>' +
+      '<button class="btn quiet idle" type="button">Choose a file</button></div>';
+  }
+
+  function redrop() {
+    return '<div class="redrop"><span class="ico">' + UP + '</span><span><strong>Fixed it?</strong> Drop the new file here to check the same rules again. Your rules stay until you close this tab.</span><button class="btn quiet" type="button">Choose a file</button></div>';
+  }
+
+  function slot(label, opts, pick, cls) {
+    return '<span class="slotw' + (cls ? ' ' + cls : '') + '"><select id="' + id('slot') + '" aria-label="' + label + '">' +
+      opts.map((o) => '<option' + (o === pick ? ' selected' : '') + '>' + o + '</option>').join('') + '</select></span>';
+  }
+  const FORMULAS = ['Tracker!M21', 'Tracker!M19', 'Tracker!M20', 'Summary!C4'];
+  const TYPED = ['Tracker!B19', 'Tracker!B20', 'Tracker!B21', 'Tracker!B18'];
+
+  const TPLS = [
+    ['&uarr;', 'Pay should go up when sales go up', 'Direction'],
+    ['=', 'A rebooked refund should not change pay', 'Unchanged'],
+    ['&Sigma;', 'A total should equal the sum of its rows', 'Totals'],
+    ['&#8645;', 'Sorting rows should not change the result', 'Unchanged'],
+    ['[ ]', 'A value should stay between two limits', 'Bounds']
+  ];
+  function templates(pick) {
+    return '<div class="tpls" role="group" aria-label="Rule type">' + TPLS.map((t, i) =>
+      '<button class="tpl' + (i > 2 ? ' xtra' : '') + '" type="button" aria-pressed="' + (i === pick) + '"><span class="ti" aria-hidden="true">' + t[0] + '</span><b>' + t[1] + '</b><small>' + t[2] + '</small></button>').join('') +
+      '<button class="tpl morebtn" type="button"><b>2 more kinds</b></button></div>';
+  }
+
+  const COLS = 'ABCDEFGHIJKLM'.split('');
+  function mapCell(col, row, allClear) {
+    const key = col + row;
+    let cls = '';
+    if (col === 'A') cls = '';
+    else if (col === 'B') cls = row >= 16 && row <= 21 ? 't' : '';
+    else if (col === 'M') cls = row >= 14 && row <= 23 ? 'f' : '';
+    else if (row >= 13 && row <= 23 && ((row * 7 + col.charCodeAt(0) * 3) % 5 !== 0)) cls = 'f';
+    const tags = [];
+    if (key === 'B19') tags.push('mv');
+    if (key === 'B20' || key === 'B21') tags.push('mv');
+    if (key === 'M21') {
+      if (allClear) return '<i class="f ok w" title="Tracker!M21, held"></i>';
+      return '<i class="gh" title="Tracker!M21, broke a rule">' + GHOST_MAP.replace('fill="currentColor"', 'fill="#ffffff"') + '</i>';
+    }
+    return '<i class="' + [cls].concat(tags).join(' ').trim() + '"></i>';
+  }
+  function sheetMap(allClear) {
+    let h = '<div class="map" role="group" aria-label="Map of the Tracker sheet"><span></span>' + COLS.map((c) => '<span class="h">' + c + '</span>').join('');
+    for (let r = 12; r <= 24; r++) { h += '<span class="rn">' + r + '</span>' + COLS.map((c) => mapCell(c, r, allClear)).join(''); }
+    return h + '</div>';
+  }
+  function overviewCard(o) {
+    const clear = !!o.allClear;
+    const rules = clear
+      ? [['holds', 'Rule 1 held', 'Watches M21. Moves B19, B20 and B21.'], ['holds', 'Rule 2 held', 'Watches M21. Moves B19.'], ['cant', 'Rule 3 could not be tested', 'Summary!C4 is a typed number, not a formula.']]
+      : o.single
+        ? [['broken', 'Rule 1 broke', 'Watches M21. Moves B19, B20 and B21.']]
+        : [['broken', 'Rule 1 broke', 'Watches M21. Moves B19, B20 and B21.'], ['holds', 'Rule 2 held', 'Watches M21. Moves B19.'], ['cant', 'Rule 3 could not be tested', 'On Summary. C4 is a typed number, not a formula.']];
+    return '<section class="card" aria-label="Workbook overview"><div class="f-head"><h2>Workbook overview</h2>' +
+      '<div class="sheets" role="group" aria-label="Sheet"><button type="button" aria-pressed="true"><span class="d ' + (clear ? 'holds' : 'broken') + '"></span>Tracker</button>' +
+      (o.single ? '' : '<button type="button" aria-pressed="false"><span class="d cant"></span>Summary</button>') + '<button type="button" aria-pressed="false"><span class="d"></span>Rates</button></div></div>' +
+      '<div class="mapgrid"><div class="stack"><div class="map-wrap">' + sheetMap(clear) + '</div>' +
+      '<div class="maplegend"><span><b class="k-t"></b>Typed input</span><span><b class="k-f"></b>Formula</span><span><b class="k-mv"></b>A rule moves it</span><span><b class="k-w"></b>A rule watches it</span>' + (clear ? '<span><b class="k-ok"></b>Held</span>' : '<span><b class="k-gh"></b>Broke a rule</span>') + '</div></div>' +
+      '<div class="stack-lg"><ul class="cover">' + rules.map((r) => '<li class="' + r[0] + '"><button type="button"><span class="st"></span><span class="rt">' + r[1] + '</span><span class="rc">' + r[2] + '</span></button></li>').join('') + '</ul>' +
+      '<p class="covstat">Rules watch <b>1</b> of the <b>189</b> formula cells on Tracker. Point at a rule to see its cells.</p></div></div></section>';
+  }
+
+  const APPFOOT = '<footer class="appfoot"><span class="credit"><span class="logo-slot" aria-hidden="true"></span><span>Built with <a href="https://kiro.dev">Kiro</a></span></span>' +
+    '<span class="links"><a href="https://github.com/pvnarp/coldspot">Source on GitHub</a><span>Runs in your browser</span></span></footer>';
+
+  function start() {
+    const cta = '<div class="cta"><button class="btn heat" type="button">' + PLAY + 'Run the sample</button>' +
+      '<button class="btn onband" type="button">Use my own workbook</button><span class="note">No sign-up. The file stays in this tab.</span></div>';
+    return '<div class="cr">' + band({
+      lead: true, judges: true, aside: LOOP,
+      forwho: 'For anyone who checks a pay or budget sheet that AI helped build.',
+      hero: 'A pay sheet can look right and still pay the wrong amount.',
+      intro: 'Coldspot runs your sheet\'s own formulas on thousands of inputs and checks each answer against rules you write in plain words. When a rule breaks, <b>a ghost marks the cell</b>, before the money goes out.',
+      cta: cta, step: 1, info: ['', '', '']
+    }) +
+      '<div class="body flow"><section class="card why" aria-label="Why Coldspot"><h2>Why it exists</h2><ol class="points">' +
+      '<li><span class="pn">1</span><b>Review reads the numbers</b><p>A reviewer checks the totals on screen. That does not show what the formulas do with a refund, a rebook or a new tier.</p></li>' +
+      '<li><span class="pn">2</span><b>Coldspot tests the behavior</b><p>You say what should hold. Coldspot tries thousands of inputs through the sheet\'s real formulas and checks every answer.</p></li>' +
+      '<li><span class="pn">3</span><b>You get the input that breaks it</b><p>The smallest breaking input it found, a ghost on the cell, and the numbers to paste back into the sheet.</p></li></ol>' +
+      '<div class="case"><span class="cap">One case from the samples</span>' +
+      '<p class="story">An AI assistant built this commission sheet. A $5,000,000.00 sale is refunded, then the same amount is rebooked. Pay should not move. It does.</p>' +
+      '<div class="compare"><div class="cmp"><span class="k">Should pay</span><span class="v">$6,701.93</span></div><div class="cmp actual"><span class="k">Pays</span><span class="v">$10,052.89</span></div><div class="cmp diff"><span class="k">Overpaid</span><span class="v">$3,350.96</span></div></div>' +
+      '<p class="fine">The sample is invented test material that follows a public 2008 commission plan.</p></div></section>' +
+      '<section class="card" aria-label="Step 1"><h2>Add a workbook</h2>' + dropZone() +
+      '<details class="more"><summary>Or pick a sample</summary>' + samples() + '</details></section></div>' + APPFOOT + '</div>';
+  }
+
+  function rule() {
+    const sent = 'When ' + slot('Refund cell', TYPED, 'Tracker!B20') + ' refunds an amount and ' + slot('Rebooking cell', TYPED, 'Tracker!B21') + ' rebooks it, ' + slot('Watched cell', FORMULAS, 'Tracker!M21') + ' should stay the same. Start from the base in ' + slot('Base cell', TYPED, 'Tracker!B19') + '.';
+    return '<div class="cr">' + band({ step: 2, info: ['commission-ai-built.xlsx', '', ''] }) +
+      '<div class="body flow"><section class="card" aria-label="Step 2"><div class="stack"><h2>Say what should hold</h2>' + wbline() + '</div>' +
+      '<div class="stack"><span class="cap">1. Pick a kind of rule</span>' + templates(1) + '</div>' +
+      '<div class="stack"><span class="cap">2. Point it at cells</span><p class="sentence">' + sent + '</p><p class="hint">Suggested from the sheet: M21 is a formula that reads B19, B20 and B21.</p></div>' +
+      '<details class="more adv"><summary>How far to test</summary></details>' +
+      '<div class="foot"><button class="btn text" type="button">Add another rule</button>' +
+      '<span class="btns"><button class="btn heat" type="button">Check this rule</button></span></div></section></div>' + APPFOOT + '</div>';
+  }
+
+  function checking() {
+    return '<div class="cr">' + band({ step: 3, info: ['commission-ai-built.xlsx', '1 rule', ''] }) +
+      '<div class="body flow"><section class="card" aria-label="Step 3"><div class="stack"><h2>Checking your rule</h2>' + wbline(true) + '</div>' +
+      '<div class="checkview"><div class="bignum"><span class="n">2,540</span><span class="of">of 4,096 scenarios tried</span></div><div class="bigmeter"><i></i></div>' +
+      '<p class="hint">Each scenario sets a base, refunds part of it, rebooks the same part, and compares pay before and after.</p></div></section></div>' + APPFOOT + '</div>';
+  }
+
+  const compare = '<div class="compare"><div class="cmp"><span class="k">Expected</span><span class="v">$6,701.93</span></div>' +
+    '<div class="cmp actual"><span class="k">Actual</span><span class="v">$10,052.89</span></div>' +
+    '<div class="cmp diff"><span class="k">Off by</span><span class="v">+$3,350.96</span></div></div>';
+  const inputs = '<table class="inputs"><caption class="cap">Smallest breaking input</caption><tbody>' +
+    '<tr><td>' + R('Tracker!B19') + '<span class="role">Base</span></td><td>$10,000,000.00</td></tr>' +
+    '<tr><td>' + R('Tracker!B20') + '<span class="role">Refund</span></td><td>-$5,000,000.00</td></tr>' +
+    '<tr><td>' + R('Tracker!B21') + '<span class="role">Rebooking</span></td><td>$5,000,000.00</td></tr></tbody></table>';
+  const caveat = '<p class="caveat">This is the smallest breaking input Coldspot found among the scenarios and the range it tried. It is not a proof that nothing smaller breaks.</p>';
+  function sheetPreview() {
+    return '<div class="sheet"><span class="cap">Where it breaks</span><div class="sheet-wrap"><table class="grid" aria-label="Tracker sheet, rows 19 to 21">' +
+      '<thead><tr><th></th><th>B</th><th>C to L</th><th>M</th></tr></thead><tbody>' +
+      '<tr><th>19</th><td class="in">10,000,000.00</td><td class="gap">&middot;&middot;&middot;</td><td class="muted">&middot;&middot;&middot;</td></tr>' +
+      '<tr><th>20</th><td class="in">-5,000,000.00</td><td class="gap">&middot;&middot;&middot;</td><td class="muted">&middot;&middot;&middot;</td></tr>' +
+      '<tr><th>21</th><td class="in">5,000,000.00</td><td class="gap">&middot;&middot;&middot;</td><td class="ghost">' + GHOST_CELL + '10,052.89</td></tr>' +
+      '</tbody></table></div></div>';
+  }
+  function brokenCard() {
+    return '<article class="finding broken"><div class="fh"><span class="pill">Broken</span><span class="where">' + R('Tracker!M21') + '</span>' +
+      '<button class="btn text push" type="button">See why</button></div>' +
+      '<p class="rq">' + RULE_BROKEN + '</p>' + compare + sheetPreview() + '</article>';
+  }
+  const holdsCard = '<article class="finding holds slim"><div class="fh"><span class="pill">Holds</span></div><p class="rq">' + RULE_HOLDS + '</p>' +
+    '<p class="sum">No break in 4,096 scenarios. A test, not a proof.</p></article>';
+  const cantCard = '<article class="finding cant slim"><div class="fh"><span class="pill">Can\'t test</span></div><p class="rq">' + RULE_CANT + '</p>' +
+    '<p class="sum">' + R('Summary!C4') + ' holds a typed number, not a formula, so no input can move it.</p></article>';
+
+  function verdictCard(single) {
+    const head = single ? '1 rule checked, and it broke.' : '1 of 3 rules broke.';
+    return '<section class="card" aria-label="Verdict"><div class="verdict"><span class="g">' + GHOST_CELL + '</span><div><p class="big">' + head + ' ' + VERDICT + '</p><p class="small">A refund that is rebooked should leave pay where it was.</p></div></div>' + wbline() + '</section>';
+  }
+  function vswitch(view, single) {
+    return '<div class="vswitch" role="group" aria-label="Result view"><button type="button" aria-pressed="' + (view === 'overview') + '">Overview</button>' +
+      '<button type="button" aria-pressed="' + (view === 'findings') + '">Findings<span class="n">' + (single ? 1 : 3) + '</span></button></div>';
+  }
+
+  function results() {
+    const chips = '<div class="chips"><span class="chip broken">1 broken</span><span class="chip holds">1 holds</span><span class="chip cant">1 can\'t test</span></div>';
+    return '<div class="cr">' + band({ step: 3, info: ['commission-ai-built.xlsx', '3 rules', ''] }) +
+      '<div class="body flow">' + verdictCard(false) + vswitch('findings', false) +
+      '<section class="card" aria-label="Findings"><div class="f-head"><h2>Findings</h2>' + chips + '</div>' +
+      '<div class="flist">' + brokenCard() + holdsCard + cantCard + '</div>' +
+      '<div class="foot"><span class="why">Want to test something else too?</span><span class="btns"><button class="btn heat" type="button">Add a rule</button></span></div></section>' + redrop() + '</div>' + APPFOOT + '</div>';
+  }
+
+  function overview() {
+    return '<div class="cr">' + band({ step: 3, info: ['commission-ai-built.xlsx', '3 rules', ''] }) +
+      '<div class="body flow">' + verdictCard(false) + vswitch('overview', false) + overviewCard({}) + redrop() + '</div>' + APPFOOT + '</div>';
+  }
+
+  function allClear() {
+    return '<div class="cr">' + band({ step: 3, info: ['correct-commission.xlsx', '3 rules', ''] }) +
+      '<div class="body flow"><section class="card" aria-label="Verdict"><div class="verdict ok"><span class="g">&#10003;</span><div><p class="big">No ghosts. 2 rules held and 1 could not be tested.</p><p class="small">Coldspot tried 4,096 scenarios per rule and found no break. A test of those scenarios, not a proof.</p></div></div>' + wbline(false, 'correct-commission.xlsx') + '</section>' +
+      vswitch('overview') + overviewCard({ allClear: true }) +
+      '<section class="card" aria-label="Next"><h2>What next</h2><p class="sub">Every rule you set held. Add a rule for another pay cell, or try the AI-built sheet to see a break.</p>' +
+      '<div class="foot"><button class="btn text" type="button">Try another sample</button><span class="btns"><button class="btn heat" type="button">Add a rule</button></span></div></section></div>' + APPFOOT + '</div>';
+  }
+
+  function strip() {
+    let cells = '';
+    for (let i = 0; i < 40; i++) cells += '<i class="' + (i === 20 ? 'mk' : i > 20 ? (i % 3 === 1 ? 'c' : 'cc') : '') + '"></i>';
+    return '<details class="more"><summary>Base amounts tried</summary><div class="strip"><div class="bar" aria-hidden="true">' + cells + '</div>' +
+      '<div class="axis"><span>$0.00</span><span>$10,000,000.00</span><span>$20,000,000.00</span></div>' +
+      '<div class="legend"><span><b class="lg-held"></b>Held</span><span><b class="lg-broke"></b>Broke</span><span><b class="lg-mark"></b>Smallest break found</span></div></div></details>';
+  }
+
+  function detail() {
+    return '<div class="cr">' + band({ step: 3, info: ['commission-ai-built.xlsx', '1 rule', ''] }) +
+      '<div class="body flow"><section class="card" aria-label="Finding detail">' +
+      '<div class="stack"><div class="fh"><button class="btn text" type="button">Back to findings</button></div>' +
+      '<div class="fh"><span class="pill broken">Broken</span><span class="where">' + R('Tracker!M21') + '</span></div></div>' +
+      '<div class="stack"><p class="means">' + VERDICT + '</p><p class="rq quiet">' + RULE_BROKEN + '</p></div>' + compare +
+      '<div class="ba"><div><span class="cap">Before</span><span>Base $10,000,000.00, no refund</span><span class="res">$6,701.93</span></div>' +
+      '<div class="after"><span class="cap">After</span><span>Refund and rebook $5,000,000.00</span><span class="res">$10,052.89</span></div></div></section>' +
+      '<section class="card" aria-label="Breaking input">' + sheetPreview() + inputs +
+      '<div class="foot"><span class="why">Paste it into the sheet to see the break yourself.</span><span class="btns"><button class="btn heat" type="button">' + COPY + 'Copy breaking input</button></span></div>' +
+      caveat + strip() + '</section></div>' + APPFOOT + '</div>';
+  }
+
+  const SCREENS = [['start', start], ['rule', rule], ['checking', checking], ['overview', overview], ['results', results], ['detail', detail], ['all-clear', allClear]];
+  document.getElementById('out').innerHTML = SCREENS.map(([k, f]) => '<div class="frame" id="scr-' + k + '">' + f() + '</div>').join('');
+})();
+</script>
+</body>
+</html>

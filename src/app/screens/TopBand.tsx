@@ -1,5 +1,8 @@
 // The Top_Band (spec 3, Requirement 1, criterion 1): the mark, the name, the Step_Track and, on the
 // Landing only, the Run_Sample_Button. The caller leaves `runSample` out on every other Screen.
+// Cold Read (task 3.1): wrappers for the band row and the call to action, and the Step_Track line,
+// which is decoration only. On the Landing the hero stays in <main> (e2e/lockdown.spec.ts waits for
+// `main h1`), and coldBase.css paints the band behind it (design.md, "The hero in the band", option B).
 
 import { HeatButton } from '../parts/HeatButton';
 import { MarkIcon } from '../parts/MarkIcon';
@@ -11,23 +14,37 @@ export interface TopBandProps {
   onStep(step: StepNumber): void;
   /** `heat` false makes it a plain button, when the Screen's one Heat_Button is elsewhere (Requirement 16.3). */
   runSample?: { onRun(): void; disabled: boolean; heat?: boolean };
+  /** The small line under a Step name: the file name for Step 1, the rule count for Step 2. */
+  lines?: Partial<Record<StepNumber, string>>;
 }
 
-export function TopBand({ steps, onStep, runSample }: TopBandProps): React.JSX.Element {
+export function TopBand({ steps, onStep, runSample, lines }: TopBandProps): React.JSX.Element {
+  const at = steps.find((info) => info.current)?.step ?? 1;
   return (
-    <header className="top-band">
-      <div className="top-band-brand">
-        <MarkIcon />
-        <span className="top-band-name">Coldspot</span>
+    <header className="top-band cold-band">
+      <div className="band-row">
+        <div className="top-band-brand">
+          <span className="brand-mark">
+            <MarkIcon />
+          </span>
+          <span className="top-band-name">Coldspot</span>
+        </div>
       </div>
-      <StepTrack steps={steps} onStep={onStep} />
-      {runSample === undefined ? null : runSample.heat === false ? (
-        <button type="button" className="run-sample-plain" onClick={runSample.onRun} disabled={runSample.disabled}>
-          Run the sample
-        </button>
-      ) : (
-        <HeatButton label="Run the sample" onClick={runSample.onRun} disabled={runSample.disabled} />
+      {runSample === undefined ? null : (
+        <div className="band-cta">
+          {runSample.heat === false ? (
+            <button type="button" className="run-sample-plain btn quiet" onClick={runSample.onRun} disabled={runSample.disabled}>
+              Run the sample
+            </button>
+          ) : (
+            <HeatButton label="Run the sample" onClick={runSample.onRun} disabled={runSample.disabled} />
+          )}
+        </div>
       )}
+      <StepTrack steps={steps} onStep={onStep} lines={lines ?? {}} />
+      <div className="step-line" aria-hidden="true">
+        <i className={at === 1 ? 'at1' : at === 2 ? 'at2' : 'at3'} />
+      </div>
     </header>
   );
 }

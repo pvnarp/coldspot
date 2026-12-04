@@ -22,6 +22,7 @@ import { useGuidedRun } from './guided/useGuidedRun';
 import { FindingsPanel } from './FindingsPanel';
 import { MacrosWarning } from './parts/MacrosWarning';
 import { ScreenFrame } from './parts/ScreenFrame';
+import { FileNameContext } from './parts/FileLine';
 import { CheckingScreen } from './screens/CheckingScreen';
 import { FixScreen } from './screens/FixScreen';
 import { FooterCredit } from './screens/FooterCredit';
@@ -453,8 +454,8 @@ export function App({ createService = createDefaultService }: AppProps): React.J
       {fileName}
     </p>
   );
-  const nameLine =
-    !onLanding && state.current !== null && formulaCellTotal(state) > 0 ? nameOf(state.current.summary.fileName) : null;
+  const fileLineName =
+    !onLanding && state.current !== null && formulaCellTotal(state) > 0 ? state.current.summary.fileName : null;
   if (onLanding) {
     const busy = screen === 'loading' ? openKind : null;
     body = (
@@ -502,19 +503,26 @@ export function App({ createService = createDefaultService }: AppProps): React.J
     body = <></>;
   }
 
+  const ruleCount = syncing ? 0 : rules.rules.rules.length;
+  const stepLines: Partial<Record<1 | 2 | 3, string>> = {};
+  if (state.current !== null && formulaCellTotal(state) > 0) stepLines[1] = state.current.summary.fileName;
+  if (ruleCount > 0) stepLines[2] = `${ruleCount} ${ruleCount === 1 ? 'rule' : 'rules'}`;
+
   return (
     <div className="app-page">
       <TopBand
         steps={steps}
         onStep={onStep}
+        lines={stepLines}
         {...(onLanding
           ? { runSample: { onRun: onRunSample, disabled: guided.disabled, heat: screen !== 'file_problem' } }
           : {})}
       />
-      <ScreenFrame screen={screen} boundaryKey={onLanding ? 'landing' : 'screen'}>
-        {nameLine}
-        {body}
-      </ScreenFrame>
+      <FileNameContext.Provider value={fileLineName}>
+        <ScreenFrame screen={screen} boundaryKey={onLanding ? 'landing' : 'screen'}>
+          {body}
+        </ScreenFrame>
+      </FileNameContext.Provider>
       <FooterCredit />
     </div>
   );
