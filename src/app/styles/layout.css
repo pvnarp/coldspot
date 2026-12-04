@@ -2,7 +2,7 @@
 body {
   margin: 0;
   background: var(--color-page);
-  color: var(--color-text);
+  color: var(--ink);
   font-family: var(--font-body);
   font-size: var(--size-text);
   line-height: 1.5;

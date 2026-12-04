@@ -463,3 +463,52 @@ Source: `docs/design/review-r1/deltas.md` (Claude Code, 2026-12-04), with `live-
 41. (delta 8.4) THE held rules SHALL show as the small cards beside the map, as criterion 20.
 42. EVERY text, role, aria name and test id that a test uses SHALL be kept. NO new dependency, no `style` attribute, no raw colour outside `tokens.css`, no remote load, and no change to the production policy SHALL be made.
 43. A test SHALL check each of: the step state of criterion 6, the "Use my own workbook" label opening the file picker, the finding card of criterion 22, the compact map tile size of criterion 16, and the footer row of criterion 5.
+
+### Requirement 30: Map addresses and live progress
+
+**User Story:** As the owner, I want the Workbook_Map to read like a sheet and the Checking meter to move during the sample run, so that a judge sees real cell addresses and a check that is working.
+
+Source: `docs/design/review-r2/remaining.md` (Claude Code, 2026-12-04), Overview item 1 and Checking item 1. It adds an event to the rules check (a count of scenarios sent so far) and fields to the map model. It changes no rule result, no engine answer and no existing text.
+
+#### Acceptance Criteria
+
+1. EVERY Map_Tile of a sheet drawn in cells mode SHALL carry its sheet name and its real address (column letters and row number), and EVERY MapSheet SHALL carry the sheet column and row of its first drawn column and row.
+2. THE Workbook_Map SHALL draw column letters across the top and row numbers down the left of each sheet drawn in cells mode, in small mono type, aligned to the 14px tile grid, so that a gap in the sheet shows as a gap and not as packed tiles.
+3. THE header text SHALL be hidden from assistive technology, because the tile summary and the "Broken:" list already carry the facts as words. A sheet drawn as blocks SHALL show no column letters or row numbers, and SHALL keep its existing range note.
+4. WHERE a sheet drawn in cells mode is wider than 50 columns or taller than 50 rows (only a long, thin used range of at most 2,500 cells can be, since a larger one is drawn as blocks), THE map SHALL draw a window around the cells that rules use (with 2 cells of margin, at most 50 columns by 50 rows), with headers for that window, and SHALL say in words which range is shown and which range the sheet uses.
+5. THE tile, the ghost marker, the marker box (20 by 18 on the 14px tile), the legend, and every class, aria name and test id of the map SHALL stay as they are.
+6. THE map panel SHALL be no wider than its grid with its headers, and SHALL scroll inside its frame, so the page has no horizontal overflow at 1440px and at 390px.
+7. THE rules check SHALL report, while a rule runs, the number of scenarios sent so far and the total allowed for that rule (the Probe_Budget), at most once every 100 ms. THE report SHALL be a new event of the rules state, SHALL send no cell value, and SHALL change no result, count or order of the existing events.
+8. THE Checking_Screen SHALL fill its meter from those numbers: the fill is the share of the Check done, counting the running rule by its scenarios tried. THE meter SHALL be a `role="progressbar"` with `aria-valuemin`, `aria-valuemax` and `aria-valuenow`, SHALL use the Mock gradient, and SHALL take its width from a class step scale of 5 points, not from a `style` attribute.
+9. THE Checking_Screen SHALL show the count line as in the Mock: the scenarios tried in mono at the left, and "of {total} scenarios run" in muted text at the right. THE existing per-rule text, the single polite live region and the `progress` element with its values SHALL stay. The wording avoids "scenarios tried", which an existing test forbids on this screen.
+10. UNDER reduced motion THE fill SHALL change width without animation. A width transition SHALL exist only inside `@media (prefers-reduced-motion: no-preference)`.
+11. NO artificial delay SHALL be added. WHERE a real check of the sample ends before a partial fill can be seen, the record SHALL say so with the measured duration.
+12. A test SHALL check each of: the addresses and origin in the map model, the rendered headers and the window note, the progress events and their throttle, the Checking meter following the progress, and, in the browser, a partial value of the meter during "Run the sample" if the run is long enough to observe.
+
+### Requirement 31: Deep review round 3
+
+**User Story:** As the owner, I want the live site to match the round 9 mock where the review measured a difference, so that a judge does not feel the screens are unfinished.
+
+Source: `docs/design/review-r3/findings.md` (Claude Code, 2026-12-04). "Finding N" is the numbered finding of that file. It changes styles and a few markup details. It changes no rule result, no engine answer and no existing text, with one exception: the hint of an empty field.
+
+#### Acceptance Criteria
+
+1. (root cause) THE `e2e/band-keyboard.spec.ts` test SHALL pass in every run of `npm run test:e2e`. ITS cause SHALL be recorded in tasks.md, and a race in the test SHALL be fixed without weakening what it asserts.
+2. (finding 1) A placeholder in a Step 2 field SHALL be drawn lighter than a typed value and SHALL stay AA. A field marked `aria-invalid="true"` SHALL have the `--broken` border and the `--bad-bg` fill. THE hint of an empty field SHALL say that the field is empty, in the words of its role, and SHALL NOT call the empty text an address. A hint for typed text that is not an address SHALL stay as it is.
+3. (finding 2) THE Recheck_Row SHALL be one row of icon, text and the quiet button at desktop width, and a compact stack under 200px tall at 390px. THE drop behaviour, the input and the copy SHALL stay.
+4. (finding 3) EVERY button, input, select and textarea SHALL inherit the page font. THE band's two buttons SHALL share a centre line.
+5. (finding 4) NO text style SHALL use the old `#1f2328` colour, except the pinned `--color-text` token and the ghost tile body that a test pins. THE loop card heading SHALL be the Mock's `.cap`.
+6. (finding 5) THE compare labels SHALL be 11.2px, the values 18.4px, and each box SHALL pin its value to the bottom.
+7. (finding 6) THE detail header SHALL be a sans "Broken" pill and a mono ref chip, with "Broken at {cell}" kept as one accessible text. THE lead SHALL be 20px.
+8. (finding 7) EACH count pill SHALL be coloured by its status, and on desktop SHALL sit on the heading row of its card.
+9. (finding 8) THE prose line of a finding card SHALL follow the compare row as a small muted line.
+10. (finding 9) AT phone width, Change and Remove SHALL sit side by side, and the picker SHALL use the tokens and the Mock's legend.
+11. (finding 10) THE Landing SHALL use the same phone inset as the other screens: band text at 16px and cards 12px from the edge.
+12. (finding 11) THE bad-file message's button SHALL be drawn quiet.
+13. (finding 12) A Kiro link and a source link in the footer SHALL be added only where the footer's pinned text and no-link tests allow it, and a source link SHALL use only a repository URL already in `package.json` or the README. WHERE neither holds, the item SHALL be skipped and the reason recorded.
+14. (finding 13) THE link colour SHALL change to `--cold` only where AA holds on every surface it sits on. Otherwise the item SHALL be skipped and the reason recorded.
+15. (finding 14) "See the details" SHALL have no underline until hover or focus.
+16. (finding 15) THE step labels SHALL be 700, and a tile with no second line SHALL be 52px.
+17. (finding 16) THE preview table SHALL scroll inside its frame at phone width.
+18. A test SHALL check each of the above that can be tested, and a browser test SHALL check the recheck card height at 390px.
+19. NO new dependency, no `style` attribute, no raw colour outside `tokens.css`, no remote load, and no change to the production policy SHALL be made. NO existing test SHALL be edited or deleted.

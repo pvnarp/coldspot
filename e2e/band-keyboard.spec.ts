@@ -15,6 +15,12 @@ test('Tab reaches "Use my own workbook" after "Run the sample" and Enter opens t
   await page.keyboard.press('Tab');
   await expect(own).toBeFocused();
   const chooser = page.waitForEvent('filechooser');
+  // Playwright turns file chooser interception on in the browser after the listener is added, and
+  // not before the next call returns. A key press sent at once can open the chooser before the
+  // interception is on, so no event arrives (the app is fine: the button click and the input click
+  // both ran in the failing runs). A page round trip that spans a frame and a timer lets the
+  // interception land first. The assertion below is unchanged (IAC-737, task 19.0).
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0))));
   await page.keyboard.press('Enter');
   expect(await chooser).toBeTruthy();
 });

@@ -443,6 +443,8 @@ export function App({ createService = createDefaultService }: AppProps): React.J
         total={check.ruleIds.length}
         runningSentence={runningSentence}
         budget={defaultCheckConfig.probeBudget}
+        triedDone={rules.rules.rules.reduce((n, e) => n + (e.result === null ? 0 : e.result.scenariosTried), 0)}
+        ruleTried={check.scenarios !== undefined && check.scenarios.id === check.running ? check.scenarios.tried : 0}
         reduced={reduced}
       />
     );

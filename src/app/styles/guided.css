@@ -81,7 +81,7 @@
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-2);
   background: var(--tint-broken);
-  color: var(--color-text);
+  color: var(--ink);
 }
 
 .workbook-name {
@@ -172,7 +172,7 @@
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-3);
   background: var(--color-surface);
-  color: var(--color-text);
+  color: var(--ink);
   font: inherit;
   font-size: var(--size-small);
   line-height: 1.2;
@@ -195,7 +195,7 @@
   border: var(--border-width) solid var(--color-border);
   border-radius: 50%;
   background: var(--color-surface);
-  color: var(--color-text);
+  color: var(--ink);
   font-weight: 700;
 }
 
@@ -261,7 +261,7 @@
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-1);
   background: var(--color-surface);
-  color: var(--color-text);
+  color: var(--ink);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -316,7 +316,7 @@
   padding: var(--space-5);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-2);
-  color: var(--color-text);
+  color: var(--ink);
 }
 
 .card > :last-child {
@@ -365,7 +365,7 @@
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-2);
   background: var(--tint-broken);
-  color: var(--color-text);
+  color: var(--ink);
 }
 
 .file-problem-text {
@@ -378,7 +378,7 @@
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-2);
   background: var(--tint-cant-test);
-  color: var(--color-text);
+  color: var(--ink);
 }
 
 /* Drop_Zone */
@@ -484,7 +484,7 @@
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-2);
   background: var(--color-surface);
-  color: var(--color-text);
+  color: var(--ink);
   font-weight: 600;
 }
 
@@ -507,7 +507,7 @@
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-3);
   background: var(--tint-neutral);
-  color: var(--color-text);
+  color: var(--ink);
   font-size: var(--size-small);
   font-weight: 600;
   line-height: 1.3;
@@ -630,7 +630,7 @@
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-1);
   background: var(--color-surface);
-  color: var(--color-text);
+  color: var(--ink);
   font: inherit;
 }
 
@@ -670,7 +670,7 @@ input[aria-invalid="true"] {
 }
 
 .fix-hint-fix {
-  color: var(--color-text);
+  color: var(--ink);
 }
 
 /* Checking_Screen */

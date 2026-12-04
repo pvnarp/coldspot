@@ -5,6 +5,7 @@
 // technology, and the text summary and the "Broken:" list carry the same facts as words.
 
 import type { KeyboardEvent, MouseEvent } from 'react';
+import { formatColumn } from '../../model/address';
 import type { MapSheet, MapTileView, MapView } from '../../rules/view/mapTiles';
 import type { RuleId } from '../../rules/types';
 import { GhostMarker } from '../parts/GhostMarker';
@@ -114,27 +115,68 @@ function HitLayer({
   );
 }
 
+function headersFor(sheet: MapSheet): { cols: React.JSX.Element; rows: React.JSX.Element } | null {
+  if (sheet.mode !== 'cells' || sheet.originCol === undefined || sheet.originRow === undefined) return null;
+  if (sheet.cols === 0 || sheet.rows === 0) return null;
+  const originCol = sheet.originCol;
+  const originRow = sheet.originRow;
+  return {
+    cols: (
+      <div className="map-cols" aria-hidden="true">
+        {Array.from({ length: sheet.cols }, (_, i) => (
+          <span key={i}>{formatColumn(originCol + i)}</span>
+        ))}
+      </div>
+    ),
+    rows: (
+      <div className="map-rows" aria-hidden="true">
+        {Array.from({ length: sheet.rows }, (_, i) => (
+          <span key={i}>{originRow + i}</span>
+        ))}
+      </div>
+    ),
+  };
+}
+
 function SheetMap({ sheet, onOpen }: { sheet: MapSheet; onOpen(id: RuleId): void }): React.JSX.Element {
   const width = sheet.cols * CELL;
   const height = sheet.rows * CELL;
   const brokenBlocks = sheet.mode === 'blocks' ? sheet.tiles.filter((t) => t.cls === 'broken') : [];
   const brokenTiles = sheet.tiles.filter((t) => t.cls === 'broken');
+  const headers = headersFor(sheet);
+  const svg = (
+    <svg className="map-svg" viewBox={`0 0 ${width} ${height}`} width={width} height={height}>
+      <HitLayer tiles={brokenTiles} cols={sheet.cols} rows={sheet.rows} onOpen={onOpen} />
+      {sheet.tiles.map((tile) =>
+        tile.cls === 'broken' ? (
+          <BrokenTile key={`${tile.row},${tile.col}`} tile={tile} cols={sheet.cols} rows={sheet.rows} onOpen={onOpen} />
+        ) : (
+          <Tile key={`${tile.row},${tile.col}`} tile={tile} />
+        ),
+      )}
+    </svg>
+  );
   return (
     <section className="map-sheet">
       <h3 className="map-sheet-name" data-workbook>{sheet.hidden ? `${sheet.name} (hidden)` : sheet.name}</h3>
       <p className="map-summary" data-workbook>{sheet.summary}</p>
       <div className="map-frame" role="group" tabIndex={0} aria-label={`Map of ${sheet.name}`}>
-        <svg className="map-svg" viewBox={`0 0 ${width} ${height}`} width={width} height={height}>
-          <HitLayer tiles={brokenTiles} cols={sheet.cols} rows={sheet.rows} onOpen={onOpen} />
-          {sheet.tiles.map((tile) =>
-            tile.cls === 'broken' ? (
-              <BrokenTile key={`${tile.row},${tile.col}`} tile={tile} cols={sheet.cols} rows={sheet.rows} onOpen={onOpen} />
-            ) : (
-              <Tile key={`${tile.row},${tile.col}`} tile={tile} />
-            ),
-          )}
-        </svg>
+        {headers === null ? (
+          svg
+        ) : (
+          <div className="map-addr">
+            <span className="map-corner" aria-hidden="true" />
+            {headers.cols}
+            {headers.rows}
+            {svg}
+          </div>
+        )}
       </div>
+      {sheet.windowed === true && sheet.shownRange !== undefined && sheet.usedRange !== undefined ? (
+        <p className="map-window-note" data-workbook>
+          {`Showing ${sheet.shownRange} of the used range ${sheet.usedRange}, around the cells the rules use.`}
+        </p>
+      ) : null}
       {sheet.mode === 'blocks' ? (
         <p className="map-blocks-note">
           {`Drawn as blocks of ${sheet.blockRows} by ${sheet.blockCols} cells.`}

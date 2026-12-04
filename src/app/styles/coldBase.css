@@ -22,6 +22,15 @@ body {
   padding: 0;
 }
 
+/* Buttons, fields and selects take the page font. Without this a button draws in the browser's Arial
+   with `line-height: normal` ("Use my own workbook" did; review round 3, finding 3). */
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
 /* ===== Band ===== */
 .cold-band {
   display: grid;
@@ -88,6 +97,7 @@ body {
   display: grid;
   grid-template-columns: [full-start] 32px [content-start] minmax(0, 1fr) [content-end] 32px [full-end];
   row-gap: 0;
+  column-gap: 0;
   overflow-x: clip;
 }
 
@@ -206,7 +216,7 @@ body {
   justify-content: center;
   box-sizing: border-box;
   min-height: 41px;
-  padding: 0 18px;
+  padding: 9px 16px;
   border: 1.5px solid var(--band-line);
   border-radius: var(--r-pill);
   background: transparent;
@@ -242,6 +252,7 @@ body {
    the "What a check finds" card, as the loop card, takes the right one (1.25fr and 1fr, 40px gap). */
 @media (min-width: 900px) {
   .app-page:has(.screen-landing) {
+    column-gap: var(--s6);
     grid-template-columns: [full-start] 32px [content-start] minmax(0, 1.25fr) [hero-end] 40px [loop-start] minmax(0, 1fr) [content-end] 32px [full-end];
   }
 
@@ -264,7 +275,8 @@ body {
 }
 
 .card.loop .card-heading {
-  font-size: var(--fs-13);
+  color: var(--ink-2);
+  font-size: var(--fs-12);
   font-weight: 700;
   letter-spacing: 0.08em;
   line-height: 1.6;
@@ -1049,6 +1061,15 @@ input[aria-invalid="true"] {
 
   .app-page:has(.screen-landing) .screen-landing > .card {
     margin-top: 24px;
+  }
+
+  /* One phone inset (review round 3, finding 10): the band text sits 16px in, as on the other screens,
+     and the cards run 12px from the edge, as their cards do. */
+  .app-page:has(.screen-landing) .screen-landing > .card {
+    grid-column: full;
+    width: auto;
+    margin-inline: 12px;
+    justify-self: stretch;
   }
 
   .app-page:has(.screen-landing) > *,
