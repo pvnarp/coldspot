@@ -416,7 +416,7 @@ Traces to Mock_Screen `scr-all-clear`.
 
 **User Story:** As the owner, I want the live site at 1440px to look like the round 9 mock, so that a judge who sees both sees one design.
 
-Source: `docs/design/review-r1/deltas.md` (Claude Code, 2026-12-04), with `live-<screen>.png` and `mock-<screen>.png` beside it. Each criterion names the delta it traces to as "delta {section}.{item}". The app keeps its own copy: the mock-only marketing copy and Step 2's template tiles stay out of scope. Where a criterion would change behaviour or an existing test, its task is skipped and the reason is recorded in tasks.md, group 17.
+Source: the round 1 review (kept outside the repo) (Claude Code, 2026-12-04). Each criterion names the delta it traces to as "delta {section}.{item}". The app keeps its own copy: the mock-only marketing copy and Step 2's template tiles stay out of scope. Where a criterion would change behaviour or an existing test, its task is skipped and the reason is recorded in tasks.md, group 17.
 
 #### Acceptance Criteria
 
@@ -468,7 +468,7 @@ Source: `docs/design/review-r1/deltas.md` (Claude Code, 2026-12-04), with `live-
 
 **User Story:** As the owner, I want the Workbook_Map to read like a sheet and the Checking meter to move during the sample run, so that a judge sees real cell addresses and a check that is working.
 
-Source: `docs/design/review-r2/remaining.md` (Claude Code, 2026-12-04), Overview item 1 and Checking item 1. It adds an event to the rules check (a count of scenarios sent so far) and fields to the map model. It changes no rule result, no engine answer and no existing text.
+Source: the round 2 review (kept outside the repo) (Claude Code, 2026-12-04), Overview item 1 and Checking item 1. It adds an event to the rules check (a count of scenarios sent so far) and fields to the map model. It changes no rule result, no engine answer and no existing text.
 
 #### Acceptance Criteria
 
@@ -489,7 +489,7 @@ Source: `docs/design/review-r2/remaining.md` (Claude Code, 2026-12-04), Overview
 
 **User Story:** As the owner, I want the live site to match the round 9 mock where the review measured a difference, so that a judge does not feel the screens are unfinished.
 
-Source: `docs/design/review-r3/findings.md` (Claude Code, 2026-12-04). "Finding N" is the numbered finding of that file. It changes styles and a few markup details. It changes no rule result, no engine answer and no existing text, with one exception: the hint of an empty field.
+Source: the round 3 review (kept outside the repo) (Claude Code, 2026-12-04). "Finding N" is the numbered finding of that file. It changes styles and a few markup details. It changes no rule result, no engine answer and no existing text, with one exception: the hint of an empty field.
 
 #### Acceptance Criteria
 

@@ -493,7 +493,7 @@ Two old aliases keep their old hex value instead of pointing at a new token, bec
 
 ## Strict review round 1 (Requirement 29, tasks group 17)
 
-Source: `docs/design/review-r1/deltas.md`. All parts below are CSS plus thin markup. No hook, state or text changes. A new class gets a rule in `coldBase.css` or `coldScreens.css` (`classCoverage.test.ts`).
+Source: the round 1 review (kept outside the repo). All parts below are CSS plus thin markup. No hook, state or text changes. A new class gets a rule in `coldBase.css` or `coldScreens.css` (`classCoverage.test.ts`).
 
 ### The step state fix
 
@@ -533,7 +533,7 @@ The footer is a flex row the width of the 712px column with `justify-content: sp
 
 ## Map addresses and live progress (Requirement 30, tasks group 18)
 
-Source: `docs/design/review-r2/remaining.md`, Overview item 1 and Checking item 1.
+Source: the round 2 review (kept outside the repo), Overview item 1 and Checking item 1.
 
 ### Map addresses
 
@@ -559,7 +559,7 @@ If the sample check ends faster than the browser paints, no partial fill shows. 
 
 ## Deep review round 3 (Requirement 31, tasks group 19)
 
-Source: `docs/design/review-r3/findings.md`. Styles sit in `coldScreens.css` under "Deep review round 3". Where the build differs from the finding:
+Source: the round 3 review (kept outside the repo). Styles sit in `coldScreens.css` under "Deep review round 3". Where the build differs from the finding:
 
 - **Placeholders** use `--ink-2`, not `--ink-3`. `--ink-3` fails AA on the chip fill, and an existing test forbids it as a text colour. The older `--ref-ink` placeholder rule stays, because another test pins it, and a later rule of the same weight wins.
 - **Empty field.** `validateBinding` writes an empty address as the sheet and a bang ("Tracker!"). `hintsFor` reads a subject that ends in a bang as an empty field and writes "The {role} cell is empty." The role words come from the parameter name. No other hint changes.
