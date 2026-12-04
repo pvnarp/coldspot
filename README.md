@@ -5,7 +5,7 @@
 
 # Coldspot
 
-Coldspot tests a spreadsheet's formulas against rules you set in plain words. It runs the sheet's own formulas over generated inputs, up to 2,000 probes per rule by default. When a rule breaks, shrinking finds the smallest breaking input among the ones it tried, and Coldspot shows it on the cell that breaks. Coldspot tests a sheet. It does not prove a sheet correct.
+Coldspot tests a spreadsheet's formulas with generated inputs. You write rules in plain words, and it runs the sheet's own formulas over up to 2,000 generated inputs per rule and shows the smallest breaking input it found, on the cell that breaks. It tests a sheet. It does not prove a sheet correct.
 
 **Live site: [https://coldspot-app.netlify.app](https://coldspot-app.netlify.app)**
 
@@ -45,9 +45,9 @@ Your own .xlsx file works the same way. The workbook stays in your browser: the 
    - **Direction:** an output moves the right way, for example more sales never means less pay.
    - **Bounds:** an output stays between two values.
    - **Totals:** a total equals the sum of its parts.
-3. **See what breaks.** Coldspot generates inputs, runs the formulas for each one and shrinks any break it finds. Shrinking finds the smallest breaking input among the ones it tried. A broken rule shows as a ghost: a marker on a map of the workbook and on the name of the broken cell. The ghost is not drawn over the spreadsheet grid.
+3. **See what breaks.** Coldspot generates inputs, runs the formulas for each one and shrinks any break it finds. Shrinking finds the smallest breaking input among the ones it tried. A broken rule shows as a ghost: a marker on a map of the workbook and on the name of the broken cell. The ghost is not drawn over the original spreadsheet grid.
 
-A rule that holds means Coldspot found no break in the scenarios it tried. Inputs outside those scenarios were not tried. The verdict comes from calculating the sheet, not from a language model.
+A rule that holds means no break was found in the scenarios tried. Other inputs were not tried. The verdict comes from calculating the sheet, not from a language model.
 
 ### A worked example
 
