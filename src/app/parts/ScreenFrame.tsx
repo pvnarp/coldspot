@@ -91,7 +91,7 @@ export function ScreenFrame({ screen, children, boundaryKey }: ScreenFrameProps)
   }, [screen]);
 
   return (
-    <main ref={main} className="screen-frame">
+    <main ref={main} className="screen-frame flow">
       <ScreenBoundary key={boundaryKey ?? (screen === 'loading' ? 'landing' : screen)}>{children}</ScreenBoundary>
     </main>
   );

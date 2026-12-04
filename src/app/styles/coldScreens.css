@@ -1,0 +1,640 @@
+/* Cold Read design, per Screen (cold-read-design, tasks 7 to 14). Loaded after coldBase.css.
+   Same rules as coldBase.css: colours are var(--name) only, motion only under no-preference at
+   --t-fast, no `outline: none`, and the phone rules sit in one block at the end.
+   Holds: Step 2 (Say_Screen, Fix_Screen), Checking, Overview, Results_View, Finding_Detail,
+   All_Clear_State and the Workbook_Map. */
+
+/* ===== Step 2: say what should hold ===== */
+.say-rule {
+  border: 0;
+  border-radius: var(--r-inner);
+  background: var(--surface-2);
+  padding: 12px 16px;
+}
+
+.template-card {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.template-sentence-parts {
+  gap: 4px 8px;
+  padding: 22px 24px;
+  border-radius: var(--r-inner);
+  background: var(--surface-2);
+  font-size: var(--fs-18);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  line-height: 1.6;
+}
+
+.template-sentence {
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: var(--r-inner);
+  background: var(--ref-bg);
+  color: var(--ref-ink);
+  font-size: var(--fs-13);
+}
+
+.template-picker {
+  border: 0;
+  border-radius: var(--r-inner);
+  background: var(--surface-2);
+}
+
+.range-fields {
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+
+.fix-hints,
+.results-hints {
+  gap: 8px;
+}
+
+.fix-hint,
+.results-hints li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  line-height: 1.5;
+}
+
+.fix-hint::before,
+.results-hints li::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--frost);
+}
+
+.fix-hint {
+  color: var(--broken);
+  font-weight: 600;
+}
+
+.fix-hint::before {
+  background: var(--broken);
+}
+
+.fix-hint-fix {
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+/* ===== Checking ===== */
+.checking-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--ref-bg);
+  border-top-color: var(--cold);
+}
+
+.checking-progress-text {
+  margin: 0;
+  font-family: var(--f-mono);
+  font-size: var(--fs-24);
+  font-weight: 400;
+}
+
+.checking-running,
+.checking-budget {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+
+.checking-bar {
+  appearance: none;
+  max-width: none;
+  height: 12px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+}
+
+.checking-bar::-webkit-progress-bar {
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+}
+
+.checking-bar::-webkit-progress-value {
+  border-radius: var(--r-pill);
+  background: var(--meter-fill);
+}
+
+.checking-bar::-moz-progress-bar {
+  border-radius: var(--r-pill);
+  background: var(--meter-fill);
+}
+
+/* ===== Verdict card: the Overview and Results summary line, and the All clear heading block ===== */
+.overview-summary,
+.all-clear {
+  position: relative;
+  margin: 0;
+  padding: 24px 28px 24px 94px;
+  border: 1px solid var(--verdict-line);
+  border-radius: 16px;
+  background: var(--verdict-bg);
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.45;
+}
+
+/* The ghost tile: a glowing tile with a small ghost drawn by two boxes. */
+.overview-summary::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 28px;
+  width: 48px;
+  height: 48px;
+  margin-top: -24px;
+  border-radius: 14px;
+  background: var(--ghost-fill);
+  box-shadow: inset 0 0 0 2px var(--frost);
+}
+
+.overview-summary::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 41px;
+  width: 22px;
+  height: 24px;
+  margin-top: -12px;
+  border-radius: 11px 11px 3px 3px;
+  background: radial-gradient(circle at 32% 42%, var(--deep) 2px, transparent 2.6px),
+    radial-gradient(circle at 68% 42%, var(--deep) 2px, transparent 2.6px), var(--surface);
+}
+
+.all-clear {
+  border-color: var(--ok-ring);
+  background: var(--verdict-ok-bg);
+}
+
+.all-clear::before {
+  content: "\2713";
+  content: "\2713" / "";
+  position: absolute;
+  top: 24px;
+  left: 28px;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--holds-bg);
+  box-shadow: inset 0 0 0 2px var(--ok-ring);
+  color: var(--holds);
+  font-size: 1.4rem;
+  font-weight: 800;
+}
+
+.all-clear > h1,
+.all-clear > p {
+  margin: 0;
+}
+
+.all-clear > * + * {
+  margin-top: 8px;
+}
+
+.all-clear-lead {
+  font-size: 1.25rem;
+}
+
+.all-clear-summary,
+.all-clear-unreachable {
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  font-weight: 400;
+}
+
+/* ===== Overview ===== */
+.overview-counts {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: var(--r-inner);
+  background: var(--surface-2);
+  font-size: var(--fs-13);
+}
+
+.overview-count-total {
+  color: var(--ink);
+  font-family: var(--f-mono);
+  font-weight: 600;
+}
+
+.overview-count-sheet,
+.overview-count-other,
+.overview-count-note,
+.overview-honesty {
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+
+.overview-honesty {
+  font-size: var(--fs-12);
+  line-height: 1.55;
+}
+
+.workbook-map {
+  gap: 20px;
+}
+
+.map-sheet-name {
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.map-summary,
+.map-blocks-note {
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+}
+
+.map-frame {
+  padding: 14px;
+  border: 0;
+  border-radius: var(--r-inner);
+  background: var(--surface-2);
+}
+
+.tile {
+  stroke: var(--surface-2);
+}
+
+.pat-testable-back {
+  fill: var(--map-formula);
+}
+
+.pat-typed-back {
+  fill: var(--map-typed);
+}
+
+.pat-cannot-test-back {
+  fill: var(--map-cant);
+}
+
+.tile-broken {
+  fill: var(--broken);
+  stroke: var(--frost);
+  stroke-width: 2;
+}
+
+.map-broken-tile {
+  filter: drop-shadow(0 0 4px var(--frost));
+}
+
+/* The glowing ghost tile of the Mock (.map i.gh): cold border, white fill, a frost glow (the
+   drop-shadow form of --glow-cold, which a filter cannot take as a box-shadow), a little larger than
+   a plain tile. The marker keeps its own white backing. */
+.map-broken-tile .tile-broken {
+  fill: var(--surface);
+  stroke: var(--cold);
+  stroke-width: 2;
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(1.3);
+}
+
+.map-broken-tile {
+  filter: drop-shadow(0 0 5px var(--frost)) drop-shadow(0 0 9px var(--frost));
+}
+
+.map-key-list {
+  gap: 6px 14px;
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+}
+
+/* ===== Rules as findings: Overview rule list and Results_View groups ===== */
+.overview-rules {
+  gap: 12px;
+}
+
+.overview-rule {
+  gap: 12px;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.overview-rule-broken {
+  border: 2px solid transparent;
+  background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--ring) border-box;
+  box-shadow: var(--broken-shadow);
+}
+
+.overview-rule-holds,
+.overview-rule-cant-test,
+.overview-rule-needs-fix,
+.overview-rule-not-checked {
+  padding: 16px 20px;
+  border: 0;
+  background: var(--surface-2);
+}
+
+.overview-rule-sentence {
+  font-size: var(--fs-15);
+  font-weight: 400;
+  line-height: 1.55;
+}
+
+.overview-rule-holds .overview-rule-sentence,
+.overview-rule-cant-test .overview-rule-sentence,
+.overview-rule-needs-fix .overview-rule-sentence {
+  font-size: var(--fs-13);
+}
+
+.overview-rule-why,
+.overview-rule-cell {
+  color: var(--ink);
+  font-size: var(--fs-13);
+}
+
+.overview-rule-note,
+.overview-rule-cant,
+.results-holds,
+.results-cant-statement {
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+}
+
+.results-group {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+
+.results-group > h2 {
+  font-size: var(--fs-12);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+/* ===== Finding_Detail ===== */
+.detail-broken-at {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+
+.detail-why {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.45;
+}
+
+.compare-row {
+  gap: 12px;
+  margin: 0;
+}
+
+.compare-side {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: var(--r-inner);
+  background: var(--surface-2);
+}
+
+.compare-side:last-child {
+  background: var(--broken-bg);
+}
+
+.compare-title {
+  color: var(--ink-2);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.compare-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+
+.compare-line {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  font-size: var(--fs-13);
+}
+
+.compare-line dd {
+  font-family: var(--f-mono);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.compare-watched dd {
+  font-size: 1.15rem;
+}
+
+.detail-figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.detail-figure {
+  display: grid;
+  gap: 8px;
+  padding: 16px 18px;
+  border-radius: var(--r-inner);
+  background: var(--surface-2);
+  font-size: var(--fs-13);
+}
+
+.detail-figure dd {
+  font-family: var(--f-mono);
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.detail-breaking-input {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.detail-subheading {
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.breaking-input-line {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  font-family: var(--f-mono);
+  font-size: var(--fs-13);
+  font-weight: 600;
+}
+
+.detail-breaking-input ul,
+.detail-breaking-input ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.detail-not-proof,
+.detail-narrowing-note {
+  margin: 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--line);
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  line-height: 1.55;
+}
+
+.detail-actions {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.copy-block {
+  border: 1px solid var(--control-line);
+  border-radius: var(--r-field);
+  background: var(--field-bg);
+  color: var(--ink);
+  font-size: var(--fs-13);
+}
+
+.tried-heading {
+  color: var(--ink);
+  font-size: var(--fs-13);
+  font-weight: 600;
+}
+
+.tried-lines {
+  color: var(--ink-2);
+  font-family: var(--f-mono);
+  font-size: var(--fs-12);
+}
+
+.tried-other {
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+}
+
+/* ===== Corrections found in the first screenshots ===== */
+.detail-figure,
+.detail-breaking-input,
+.compare-side,
+.map-key {
+  border: 0;
+}
+
+.detail-breaking-input {
+  padding: 0;
+  background: transparent;
+}
+
+.map-key {
+  padding: 0;
+  background: transparent;
+}
+
+.flow .detail-subheading {
+  font-size: var(--fs-12);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+.flow .overview-rules,
+.flow .results-cant-cells,
+.flow .map-broken-list {
+  padding-inline-start: 0;
+}
+
+.flow .map-broken-list {
+  list-style: none;
+  font-size: var(--fs-13);
+}
+
+.add-rule,
+.template-card .add-rule {
+  justify-self: start;
+}
+
+.flow .template-card h3 {
+  margin: 0;
+}
+
+/* ===== Phone ===== */
+@media (max-width: 640px) {
+  .overview-summary,
+  .all-clear {
+    padding: 20px 20px 20px 84px;
+  }
+
+  .overview-summary::before,
+  .all-clear::before {
+    left: 20px;
+  }
+
+  .overview-summary::after {
+    left: 33px;
+  }
+
+  .overview-rule {
+    padding: 20px;
+  }
+
+  .screen-results .overview-rule-broken {
+    border: 2px solid transparent;
+    border-radius: 16px;
+    padding: 20px;
+  }
+
+  .detail-figures {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .template-card {
+    padding: 16px;
+  }
+
+  .template-sentence-parts {
+    padding: 16px;
+  }
+}

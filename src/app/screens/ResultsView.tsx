@@ -20,6 +20,7 @@ import { hintsForLogged } from '../fixHintsLogged';
 import { PARAMETER_SLOTS } from '../guided/fixCheck';
 import type { Problem, Verdict } from '../guided/screenTypes';
 import { Disclosure } from '../parts/Disclosure';
+import { FileLine } from '../parts/FileLine';
 import { GhostMarker } from '../parts/GhostMarker';
 import { HeatButton } from '../parts/HeatButton';
 import { MacrosWarning } from '../parts/MacrosWarning';
@@ -155,9 +156,13 @@ export function ResultsView({
 
   return (
     <div className="screen-results">
-      <h1>Findings</h1>
-      {macros === null ? null : <MacrosWarning text={macros} />}
+      <div className="screen-card screen-card-lead">
+        <h1>Findings</h1>
+        <FileLine />
+        {macros === null ? null : <MacrosWarning text={macros} />}
+      </div>
       <ViewSwitch current="findings" onChoose={onSwitch} />
+      <div className="screen-card screen-card-body">
       {groups.map((group) => (
         <section key={group.kind} className="results-group" aria-label={group.name}>
           <h2>{`${group.name} (${group.count})`}</h2>
@@ -195,6 +200,7 @@ export function ResultsView({
       <Disclosure label="Sheet notes">
         <FindingsPanel findings={findings} partialLoad={partialLoad} />
       </Disclosure>
+      </div>
     </div>
   );
 }

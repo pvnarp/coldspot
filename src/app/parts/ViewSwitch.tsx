@@ -16,7 +16,7 @@ const VIEWS: readonly { view: View; label: string }[] = [
 
 export function ViewSwitch({ current, onChoose }: ViewSwitchProps): React.JSX.Element {
   return (
-    <div className="view-switch">
+    <div className="view-switch vswitch">
       {VIEWS.map(({ view, label }) =>
         view === current ? (
           <button key={view} type="button" className="view-switch-button view-switch-current" aria-current="true" onClick={() => onChoose(view)}>

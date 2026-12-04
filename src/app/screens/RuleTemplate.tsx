@@ -80,7 +80,7 @@ export function RuleTemplate({ template, sheets, index, shown, initialSlots, fix
   }
 
   return (
-    <section className="template-card" role="group" aria-label={template.label} data-shown={shown ? 'true' : 'false'}>
+    <section className="template-card sentence-card" role="group" aria-label={template.label} data-shown={shown ? 'true' : 'false'}>
       <h3>{template.label}</h3>
       <p className="template-sentence-parts">
         {template.parts.map((part, i) =>

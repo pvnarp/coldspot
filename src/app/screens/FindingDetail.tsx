@@ -11,6 +11,7 @@ import type { DetailView } from '../../rules/view/detailView';
 import { writeClipboard } from '../clipboard/copyText';
 import { CompareRow } from '../parts/CompareRow';
 import { CopyBlock } from '../parts/CopyBlock';
+import { FileLine } from '../parts/FileLine';
 import { GhostMarker } from '../parts/GhostMarker';
 import { HeatButton } from '../parts/HeatButton';
 import { TriedStrip } from '../parts/TriedStrip';
@@ -53,6 +54,7 @@ export function FindingDetail({ detail, onBack, writeText = writeClipboard }: Fi
       <h1 ref={heading} tabIndex={-1} data-workbook>
         {detail.heading}
       </h1>
+      <FileLine />
       <p className="detail-broken-at">
         <GhostMarker name="Broken cell" size="inline" />
         <span data-workbook>{detail.brokenAt}</span>

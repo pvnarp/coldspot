@@ -59,8 +59,8 @@ export function Landing({ problem, busy, config, onOpenFiles, onOpenSample }: La
             <li key={line}>{line}</li>
           ))}
         </ul>
-        <p>{LANDING_TEXT.shows}</p>
-        <p>{LANDING_TEXT.notProof}</p>
+        <p className="fine">{LANDING_TEXT.shows}</p>
+        <p className="fine">{LANDING_TEXT.notProof}</p>
       </TintedCard>
       {problem === null ? null : (
         <>

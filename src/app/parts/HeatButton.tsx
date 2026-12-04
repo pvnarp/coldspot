@@ -8,7 +8,7 @@ export interface HeatButtonProps {
 
 export function HeatButton({ label, onClick, disabled = false }: HeatButtonProps): React.JSX.Element {
   return (
-    <button type="button" className="heat-button" data-heat="true" onClick={onClick} disabled={disabled}>
+    <button type="button" className="heat-button btn heat" data-heat="true" onClick={onClick} disabled={disabled}>
       {label}
     </button>
   );

@@ -10,6 +10,7 @@ import type { RuleSpec } from '../../rules/types';
 import type { FixHint } from '../../rules/view/fixHints';
 import type { FixDraft } from '../guided/navState';
 import { buildSpec, isTemplateId, templateOf } from '../guided/templates';
+import { FileLine } from '../parts/FileLine';
 import { HeatButton } from '../parts/HeatButton';
 import type { RangeField } from '../parts/RangeFields';
 import { RuleTemplate } from './RuleTemplate';
@@ -64,6 +65,7 @@ export function FixScreen({ draft, sheets, hints, subjects, fields, onEdit, onAd
   return (
     <div className="screen-fix" ref={root}>
       <h1>This rule needs a fix</h1>
+      <FileLine />
       <ul className="fix-hints">
         {hints.map((hint, i) => {
           const parts = hintParts(hint.hint, subjects === undefined ? undefined : subjects[i]);

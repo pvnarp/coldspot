@@ -5,6 +5,7 @@
 // `reduced` set the markup has no spinner element at all; the stylesheets hold all motion.
 
 import { groupThousands } from '../../rules/number/plain';
+import { FileLine } from '../parts/FileLine';
 
 export interface CheckingScreenProps {
   finished: number;
@@ -21,6 +22,7 @@ export function CheckingScreen({ finished, total, runningSentence, budget, reduc
   return (
     <div className="screen-checking">
       <h1>Checking your rules</h1>
+      <FileLine />
       {reduced ? null : <span className="checking-spinner" aria-hidden="true" />}
       <p className="checking-progress-text" aria-live="polite">
         {`${finished} of ${total} rules`}

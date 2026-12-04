@@ -73,7 +73,7 @@ export function DropZone({ onOpen, disabled, busyText = null, variant = 'landing
     onOpen(files);
   }
 
-  const className = `drop-zone drop-zone-${variant}${over ? ' drop-zone-over' : ''}`;
+  const className = `drop-zone drop drop-zone-${variant}${over ? ' drop-zone-over' : ''}`;
   return (
     <div
       data-testid="drop-zone"

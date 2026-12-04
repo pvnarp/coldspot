@@ -15,14 +15,14 @@ export const SAMPLE_LABEL = 'Invented test material';
 // Lists the manifest, the only source of samples.
 export function SampleList({ onOpenSample, disabled, exclude }: SampleListProps): React.JSX.Element {
   return (
-    <ul>
+    <ul className="samples">
       {SAMPLE_WORKBOOKS.filter((sample) => sample.id !== exclude).map((sample) => (
-        <li key={sample.id}>
-          <button type="button" disabled={disabled} onClick={() => onOpenSample(sample.id)}>
+        <li key={sample.id} className="sample">
+          <button type="button" className="sn" disabled={disabled} onClick={() => onOpenSample(sample.id)}>
             {sample.label}
           </button>
-          <span> {SAMPLE_LABEL}</span>
-          <p>{sample.description}</p>
+          <span className="src"> {SAMPLE_LABEL}</span>
+          <p className="sd">{sample.description}</p>
         </li>
       ))}
     </ul>
