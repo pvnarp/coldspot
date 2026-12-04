@@ -14,6 +14,7 @@ import { CopyBlock } from '../parts/CopyBlock';
 import { FileLine } from '../parts/FileLine';
 import { GhostMarker } from '../parts/GhostMarker';
 import { HeatButton } from '../parts/HeatButton';
+import { SheetPreview } from '../parts/SheetPreview';
 import { TriedStrip } from '../parts/TriedStrip';
 import { TOAST_TEXT, Toast } from './Toast';
 import type { ToastState } from './Toast';
@@ -51,56 +52,61 @@ export function FindingDetail({ detail, onBack, writeText = writeClipboard }: Fi
 
   return (
     <div className="screen-detail">
-      <h1 ref={heading} tabIndex={-1} data-workbook>
-        {detail.heading}
-      </h1>
-      <FileLine />
-      <p className="detail-broken-at">
-        <GhostMarker name="Broken cell" size="inline" />
-        <span data-workbook>{detail.brokenAt}</span>
-      </p>
-      {detail.why === null ? null : (
-        <p className="detail-why" data-workbook>
-          {detail.why}
+      <div className="screen-card detail-summary-card">
+        <h1 ref={heading} tabIndex={-1} data-workbook>
+          {detail.heading}
+        </h1>
+        <FileLine />
+        <p className="detail-broken-at">
+          <GhostMarker name="Broken cell" size="inline" />
+          <span data-workbook>{detail.brokenAt}</span>
         </p>
-      )}
-      <dl className="detail-figures">
-        <div className="detail-figure">
-          <dt>{detail.expectedLabel}</dt>
-          <dd data-workbook>{detail.expected}</dd>
-        </div>
-        <div className="detail-figure">
-          <dt>{detail.actualLabel}</dt>
-          <dd data-workbook>{detail.actual}</dd>
-        </div>
-        {detail.offBy === null ? null : (
+        {detail.why === null ? null : (
+          <p className="detail-why" data-workbook>
+            {detail.why}
+          </p>
+        )}
+        <dl className="detail-figures">
           <div className="detail-figure">
-            <dt>Off by</dt>
-            <dd data-workbook>{detail.offBy}</dd>
+            <dt>{detail.expectedLabel}</dt>
+            <dd data-workbook>{detail.expected}</dd>
           </div>
-        )}
-      </dl>
-      <CompareRow before={detail.compare.before} after={detail.compare.after} />
-      <div className="detail-breaking-input">
-        <h2 className="detail-subheading">Breaking input</h2>
-        <ul>
-          {detail.inputs.map((line, index) => (
-            <li key={index} className="breaking-input-line" data-workbook>
-              {line}
-            </li>
-          ))}
-        </ul>
-        {detail.narrowingNote === null ? null : (
-          <p className="detail-narrowing-note">{detail.narrowingNote}</p>
-        )}
+          <div className="detail-figure detail-figure-actual">
+            <dt>{detail.actualLabel}</dt>
+            <dd data-workbook>{detail.actual}</dd>
+          </div>
+          {detail.offBy === null ? null : (
+            <div className="detail-figure">
+              <dt>Off by</dt>
+              <dd data-workbook>{detail.offBy}</dd>
+            </div>
+          )}
+        </dl>
+        <CompareRow before={detail.compare.before} after={detail.compare.after} />
       </div>
-      <p className="detail-not-proof">{detail.notAProof}</p>
-      <TriedStrip view={detail.tried} />
-      <div className="detail-actions">
-        <HeatButton label="Copy the breaking input" onClick={onCopy} />
-        <button type="button" className="detail-back" onClick={onBack}>
-          Back to findings
-        </button>
+      <div className="screen-card detail-input-card">
+        <SheetPreview detail={detail} />
+        <div className="detail-breaking-input">
+          <h2 className="detail-subheading">Breaking input</h2>
+          <ul>
+            {detail.inputs.map((line, index) => (
+              <li key={index} className="breaking-input-line" data-workbook>
+                {line}
+              </li>
+            ))}
+          </ul>
+          {detail.narrowingNote === null ? null : (
+            <p className="detail-narrowing-note">{detail.narrowingNote}</p>
+          )}
+        </div>
+        <p className="detail-not-proof">{detail.notAProof}</p>
+        <TriedStrip view={detail.tried} />
+        <div className="detail-actions actions-row">
+          <HeatButton label="Copy the breaking input" onClick={onCopy} />
+          <button type="button" className="detail-back" onClick={onBack}>
+            Back to findings
+          </button>
+        </div>
       </div>
       {/* Mounted only while a toast shows, so the page has no empty extra status node. */}
       {toast === null ? null : <Toast message={toast.text} id={toast.id} onDismiss={() => setToast(null)} />}

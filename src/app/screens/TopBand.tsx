@@ -16,9 +16,11 @@ export interface TopBandProps {
   runSample?: { onRun(): void; disabled: boolean; heat?: boolean };
   /** The small line under a Step name: the file name for Step 1, the rule count for Step 2. */
   lines?: Partial<Record<StepNumber, string>>;
+  /** Shows "Use my own workbook", a button that clicks the Landing's file input. `busy` disables it. */
+  ownWorkbook?: { inputId: string; busy: boolean };
 }
 
-export function TopBand({ steps, onStep, runSample, lines }: TopBandProps): React.JSX.Element {
+export function TopBand({ steps, onStep, runSample, lines, ownWorkbook }: TopBandProps): React.JSX.Element {
   const at = steps.find((info) => info.current)?.step ?? 1;
   return (
     <header className="top-band cold-band">
@@ -38,6 +40,16 @@ export function TopBand({ steps, onStep, runSample, lines }: TopBandProps): Reac
             </button>
           ) : (
             <HeatButton label="Run the sample" onClick={runSample.onRun} disabled={runSample.disabled} />
+          )}
+          {ownWorkbook === undefined ? null : (
+            <button
+              type="button"
+              className="btn onband"
+              disabled={ownWorkbook.busy}
+              onClick={() => document.getElementById(ownWorkbook.inputId)?.click()}
+            >
+              Use my own workbook
+            </button>
           )}
         </div>
       )}

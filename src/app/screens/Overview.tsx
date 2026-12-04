@@ -169,41 +169,50 @@ export function Overview({
     <div className="screen-overview">
       <div className="screen-card screen-card-lead">
         {clear === null ? <h1>Overview</h1> : null}
-        {clear === null ? <FileLine /> : null}
         {macros === null ? null : <MacrosWarning text={macros} />}
         {clear === null ? (
-          <p className="overview-summary">{`Broken: ${count('broken')}. Holds: ${count('holds')}. Can't test: ${count('cant_test')}. Needs a fix: ${count('needs_fix')}.`}</p>
+          <>
+            <p className="overview-summary">{`Broken: ${count('broken')}. Holds: ${count('holds')}. Can't test: ${count('cant_test')}. Needs a fix: ${count('needs_fix')}.`}</p>
+            <FileLine withChange />
+          </>
         ) : (
           <>
             <AllClear {...clear} onAddRule={onAddRule} />
-            <FileLine />
+            <FileLine withChange />
           </>
         )}
       </div>
-      <ViewSwitch current="overview" onChoose={onSwitch} />
+      <ViewSwitch current="overview" onChoose={onSwitch} count={groups.reduce((sum, g) => sum + g.count, 0)} />
       <div className="screen-card screen-card-body">
-      <div className="overview-counts">
-        <p className="overview-count-total">{countLine(counts.total)}</p>
-        {counts.sheets.map((sheet, i) => (
-          <p key={`${i}:${sheet.name}`} className="overview-count-sheet" data-workbook>{`${sheet.name}: ${countLine(sheet.pair)}`}</p>
-        ))}
-        {counts.total.t < counts.total.n ? <p className="overview-count-other">{otherLine(counts.total)}</p> : null}
-        <p className="overview-count-note">{COUNT_NOTE}</p>
-      </div>
-      <WorkbookMap map={map} onOpen={onDetail} />
-      <MapKey />
-      <h2>Rules</h2>
-      <ul className="overview-rules">
-        {rows.map((row) => (
-          <RuleRow key={row.entry.rule.id} {...row} onDetail={onDetail} onFix={onFix} />
-        ))}
-      </ul>
-      <p className="overview-honesty">{HONESTY_LINE}</p>
-      {firstBroken !== undefined ? (
-        <HeatButton label="See why it breaks" onClick={() => onDetail(firstBroken.entry.rule.id)} />
-      ) : clear === null ? (
-        <HeatButton label="Open the findings" onClick={onSeeFindings} />
-      ) : null}
+        <h2 className="overview-card-title">Workbook overview</h2>
+        <div className="overview-grid">
+          <div className="overview-map-col">
+            <div className="overview-counts">
+              <p className="overview-count-total">{countLine(counts.total)}</p>
+              {counts.sheets.map((sheet, i) => (
+                <p key={`${i}:${sheet.name}`} className="overview-count-sheet" data-workbook>{`${sheet.name}: ${countLine(sheet.pair)}`}</p>
+              ))}
+              {counts.total.t < counts.total.n ? <p className="overview-count-other">{otherLine(counts.total)}</p> : null}
+              <p className="overview-count-note">{COUNT_NOTE}</p>
+            </div>
+            <WorkbookMap map={map} onOpen={onDetail} />
+            <MapKey />
+          </div>
+          <div className="overview-rules-col">
+            <h2>Rules</h2>
+            <ul className="overview-rules">
+              {rows.map((row) => (
+                <RuleRow key={row.entry.rule.id} {...row} onDetail={onDetail} onFix={onFix} />
+              ))}
+            </ul>
+            <p className="overview-honesty">{HONESTY_LINE}</p>
+            {firstBroken !== undefined ? (
+              <HeatButton label="See why it breaks" onClick={() => onDetail(firstBroken.entry.rule.id)} />
+            ) : clear === null ? (
+              <HeatButton label="Open the findings" onClick={onSeeFindings} />
+            ) : null}
+          </div>
+        </div>
       </div>
     </div>
   );

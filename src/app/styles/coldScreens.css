@@ -600,8 +600,527 @@
   margin: 0;
 }
 
+/* ===== Strict review round 1 (cold-read-design, group 17; docs/design/review-r1/deltas.md) ===== */
+
+/* delta 4.2: the verdict type is the Mock's (about 20px, weight 800) on an inner panel with --sh-1. */
+.overview-summary,
+.all-clear {
+  box-shadow: var(--sh-1);
+  font-weight: 800;
+}
+
+/* delta 4.3: the file row under the verdict: dot and name, a muted detail, the "Change" link. */
+.file-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+
+.file-detail {
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+
+.file-change {
+  min-height: 0;
+  padding: 0;
+}
+
+/* delta 4.4: the view switch is 202px by 46px; "(current)" is visually hidden text; the count is light. */
+.vswitch {
+  box-sizing: border-box;
+  min-height: 46px;
+  align-items: center;
+}
+
+.vswitch .view-switch-button {
+  padding: 0 16px;
+}
+
+@media (min-width: 641px) {
+  .vswitch .view-switch-button {
+    min-height: 38px;
+  }
+}
+
+.vswitch .view-switch-mark {
+  position: absolute;
+  width: var(--clip-size);
+  height: var(--clip-size);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.view-switch-count {
+  margin-inline-start: 6px;
+  font-weight: 400;
+  opacity: 0.75;
+}
+
+/* delta 4.1, 4.5, 8.1, 8.4: the map and the rules sit side by side from 700px; the map is compact. */
+.overview-card-title {
+  margin: 0;
+}
+
+.overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+
+.overview-map-col,
+.overview-rules-col {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  min-width: 0;
+}
+
+@media (min-width: 700px) {
+  .overview-grid {
+    grid-template-columns: minmax(0, 1fr) 240px;
+    align-items: start;
+  }
+}
+
+.overview-rules-col > h2 {
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  letter-spacing: 0.08em;
+  line-height: 1.6;
+  text-transform: uppercase;
+}
+
+.overview-rules-col .overview-rules {
+  gap: 10px;
+}
+
+.overview-rules-col .overview-rule,
+.overview-rules-col .overview-rule-broken {
+  gap: 6px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--surface-2);
+  box-shadow: none;
+}
+
+.overview-rules-col .overview-rule-sentence {
+  font-size: var(--fs-13);
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.overview-counts {
+  padding: 0;
+  background: transparent;
+}
+
+.map-frame {
+  max-height: 360px;
+  padding: 10px;
+}
+
+/* delta 5.1: the Broken rule of the Results_View is a finding card: a header row of the solid heat
+   pill (the verdict chip), the cell chip and the link; the sentence; the compare row; the preview. */
+.screen-results .overview-rule-broken {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 24px;
+}
+
+.screen-results .overview-rule-broken > * {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.screen-results .overview-rule-broken > .verdict-chip {
+  grid-column: 1;
+  grid-row: 1;
+  background: var(--pill-broken);
+  color: var(--surface);
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.screen-results .overview-rule-broken > .verdict-chip .verdict-shape {
+  color: var(--surface);
+}
+
+.screen-results .overview-rule-broken > .overview-rule-cell {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.screen-results .overview-rule-broken > .link-button {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+}
+
+.screen-results .overview-rule-broken > .overview-rule-sentence {
+  grid-row: 2;
+}
+
+.screen-results .overview-rule-broken > .overview-rule-why {
+  grid-row: 3;
+}
+
+.screen-results .overview-rule-broken > .finding-evidence {
+  grid-row: 4;
+}
+
+.screen-results .overview-rule-broken > .overview-rule-note {
+  grid-row: 5;
+}
+
+.finding-evidence {
+  display: grid;
+  gap: 16px;
+}
+
+.finding-figures,
+.detail-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.finding-figure {
+  display: grid;
+  gap: 4px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.finding-figure dt,
+.detail-figure dt {
+  color: var(--ink-2);
+  font-size: 0.8rem;
+  font-variant-caps: all-small-caps;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.finding-figure dd {
+  margin: 0;
+  font-family: var(--f-mono);
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.finding-figure-actual,
+.detail-figure-actual {
+  background: var(--broken-bg);
+}
+
+.finding-figure-actual dd,
+.detail-figure-actual dd {
+  color: var(--broken);
+}
+
+/* delta 5.3: count pills at the right of the card top. */
+.count-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.count-pill {
+  padding: 3px 12px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  font-size: var(--fs-12);
+  font-weight: 700;
+}
+
+/* delta 5.4, 6.7, 2.2: a row that ends a card: a divider over it, muted text at the left, the button at the right. */
+.actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.actions-row-end {
+  justify-content: flex-end;
+}
+
+/* delta 2.4: cell slots are ref chips: --ref-bg fill, --ref-ink text, a 1px chip border, and a
+   placeholder as dark as the sentence. */
+.flow .cell-slot input,
+.flow .template-sentence-parts > span > input {
+  border-width: 1px;
+  border-color: var(--chip-line);
+  background: var(--ref-bg);
+  color: var(--ref-ink);
+}
+
+.flow .cell-slot input::placeholder,
+.flow .template-sentence-parts > span > input::placeholder {
+  color: var(--ref-ink);
+  opacity: 1;
+}
+
+/* delta 2.5: the existing rule row takes the Mock's sentence panel (radius 12, --surface-2). */
+.say-rule {
+  padding: 18px 24px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.actions-note {
+  flex: 1 1 16rem;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  line-height: 1.55;
+}
+
+/* delta 5.5: the recheck row is a dashed card of its own, in one row. */
+.recheck-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  padding: 16px 20px;
+  border: 1.5px dashed var(--drop-line);
+  border-radius: 16px;
+  background: transparent;
+}
+
+.recheck-text {
+  flex: 1 1 14rem;
+}
+
+.recheck-row .drop-zone-recheck {
+  display: flex;
+  flex: 1 1 18rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 0;
+  border: 0;
+}
+
+/* "Where it breaks": the sheet preview of delta 5.1 and 6.5, with the one glowing ghost cell. */
+.sheet-preview-block {
+  display: grid;
+  gap: 8px;
+}
+
+.preview-heading {
+  margin: 0;
+}
+
+.sheet-preview-frame {
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.sheet-preview {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--f-mono);
+  font-size: 0.75rem;
+}
+
+.sheet-preview th,
+.sheet-preview td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.sheet-preview th {
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.sheet-preview td {
+  text-align: right;
+}
+
+.sheet-preview td.in {
+  background: var(--cant-bg);
+  color: var(--cant);
+}
+
+.sheet-preview td.muted {
+  color: var(--muted-cell);
+}
+
+.sheet-preview td.ghost {
+  background: var(--ghost-fill);
+  box-shadow: inset 0 0 0 2px var(--cold), var(--glow-cold);
+  color: var(--deep);
+  font-weight: 600;
+}
+
+.sheet-preview th.corner {
+  width: 2.5rem;
+}
+
+.sheet-preview th.gap {
+  color: var(--muted-cell);
+}
+
+.preview-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.detail-input-card {
+  align-content: start;
+}
+
+.preview-ghost {
+  width: 14px;
+  height: 14px;
+  margin-inline-end: 6px;
+  vertical-align: -2px;
+  color: var(--deep);
+}
+
+/* delta 6.1 to 6.3, 6.7: the detail is two cards on the page; the figures are one row of three. */
+.flow .screen-detail {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.detail-summary-card h1,
+.detail-why {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.detail-summary-card .detail-broken-at {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  justify-self: start;
+  padding: 4px 12px;
+  border-radius: var(--r-pill);
+  background: var(--pill-broken);
+  color: var(--surface);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.detail-broken-at .ghost-inline {
+  width: 14px;
+  height: 14px;
+  color: var(--surface);
+}
+
+.detail-figure {
+  gap: 4px;
+  padding: 12px 16px;
+}
+
+/* delta 7.1 to 7.4: the Checking card is shorter: the spinner sits in the file line, the count is
+   20px mono, the meter is 12px, and the last line is a hint with a frost dot. */
+.screen-checking {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0;
+  row-gap: 14px;
+}
+
+.screen-checking > * {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.screen-checking > h1 {
+  grid-row: 1;
+}
+
+.screen-checking > .checking-spinner {
+  display: block;
+  grid-column: 1;
+  grid-row: 2;
+  margin-inline-end: 10px;
+  border-radius: 50%;
+}
+
+.screen-checking > .file-line {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.screen-checking > .checking-progress-text {
+  grid-row: 3;
+  font-size: 1.25rem;
+}
+
+.screen-checking > .checking-bar {
+  grid-row: 4;
+  width: 100%;
+}
+
+.screen-checking > .checking-running {
+  grid-row: 5;
+}
+
+.screen-checking > .checking-budget {
+  display: flex;
+  align-items: center;
+  grid-row: 6;
+  gap: 8px;
+}
+
+.checking-budget::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--frost);
+}
+
 /* ===== Phone ===== */
 @media (max-width: 640px) {
+  .finding-figures {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .screen-results .overview-rule-broken {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .screen-results .overview-rule-broken > .overview-rule-cell {
+    grid-column: 2;
+  }
+
+  .screen-results .overview-rule-broken > .link-button {
+    grid-column: 1 / -1;
+    grid-row: 6;
+    justify-self: start;
+  }
+
   .overview-summary,
   .all-clear {
     padding: 20px 20px 20px 84px;

@@ -12,6 +12,8 @@ export interface DropZoneProps {
   busyText?: BusyText | null;
   /** Which screen holds the zone. Only the class differs. */
   variant?: 'landing' | 'recheck';
+  /** The id of the file input, so a label elsewhere can open the picker. */
+  inputId?: string;
 }
 
 function carriesFiles(event: DragEvent<HTMLDivElement>): boolean {
@@ -21,7 +23,7 @@ function carriesFiles(event: DragEvent<HTMLDivElement>): boolean {
 // Accepts a drop and a file picker selection and passes File[] on unchanged. Every check of the
 // files (count, extension, size) belongs to the service, so two dropped files are passed as two
 // (spec 3, Requirement 3). The look changes through classes only.
-export function DropZone({ onOpen, disabled, busyText = null, variant = 'landing' }: DropZoneProps): React.JSX.Element {
+export function DropZone({ onOpen, disabled, busyText = null, variant = 'landing', inputId }: DropZoneProps): React.JSX.Element {
   const [over, setOver] = useState(false);
   // dragenter minus dragleave, so moving over a child element does not flip the state.
   const depth = useRef(0);
@@ -88,7 +90,7 @@ export function DropZone({ onOpen, disabled, busyText = null, variant = 'landing
         Choose a file
       </button>
       <p className="drop-zone-phone-text">Choose an .xlsx or .xlsm file</p>
-      <input ref={picker} type="file" multiple hidden disabled={disabled} onChange={handleChange} />
+      <input ref={picker} id={inputId} type="file" multiple hidden disabled={disabled} onChange={handleChange} />
       <p className="drop-zone-limit">Up to 10 MiB. One file at a time.</p>
       {busyText === null ? null : (
         <p role="status" className="drop-zone-busy">
