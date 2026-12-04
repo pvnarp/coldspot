@@ -534,7 +534,7 @@ Source: the owner, 2026-12-04, against `docs/design/cold-read-mock.html` (CSS `.
 
 **User Story:** As the owner, I want "Run the sample", Step 2, the rule errors and the file problems to read as the round 9 mock does, so that the demo shows a real check moving and every Step 2 state matches the mock at 390 and 1440px.
 
-Source: `docs/design/review-r4/deltas.md` (Claude Code, 2026-12-04), sections A to E and the owner's section J, against the round 9 artifact (`local/r4/artifact.html`, git-ignored; CSS `.problem`, `.tpls`, `.tpl`, `.sentence`, `.slotw`, `.adv`, `.hint.warn`, `.err`, `.filled`, `.bignum`, `.bigmeter`, `.stepper`; builders `fileProblems`, `rule`, `checking`, `runDemo`). The item id in parentheses is the delta's. The owner ordered these changes, so a test that pins an element, text or flow that an item changes is updated to the item, and each such edit is listed in tasks.md with its item id. A test that protects behaviour no item names (accessibility, the production policy, engine results, the breaking input, Copy) is kept as it is.
+Source: the round 4 review (kept outside the repo) (Claude Code, 2026-12-04), sections A to E and the owner's section J, against the round 9 artifact (`local/r4/artifact.html`, git-ignored; CSS `.problem`, `.tpls`, `.tpl`, `.sentence`, `.slotw`, `.adv`, `.hint.warn`, `.err`, `.filled`, `.bignum`, `.bigmeter`, `.stepper`; builders `fileProblems`, `rule`, `checking`, `runDemo`). The item id in parentheses is the delta's. The owner ordered these changes, so a test that pins an element, text or flow that an item changes is updated to the item, and each such edit is listed in tasks.md with its item id. A test that protects behaviour no item names (accessibility, the production policy, engine results, the breaking input, Copy) is kept as it is.
 
 #### Acceptance Criteria
 
@@ -561,7 +561,7 @@ Source: `docs/design/review-r4/deltas.md` (Claude Code, 2026-12-04), sections A 
 
 **User Story:** As the owner, I want the Overview, Findings, Finding detail, Checking and All clear screens, the footer, the file line and the phone band to read as the round 9 mock does, so that every screen of the demo matches it at 390 and 1440px.
 
-Source: `docs/design/review-r4/deltas.md` (Claude Code, 2026-12-04), sections A, F, G, H, I and the owner's section J, against the round 9 artifact (`local/r4/artifact.html`, git-ignored; CSS `.verdict`, `.finding`, `.fh`, `.compare`, `.ba`, `.inputs`, `.foot`, `.redrop`, `.wbline`, `.appfoot`, `.vswitch`, `.bignum`; builders `verdictCard`, `results`, `overview`, `allClear`, `detail`, `checking`). The item id in parentheses is the delta's. The owner ordered these changes, so a test that pins an element, text or flow that an item changes is updated to the item, and each such edit is listed in tasks.md with its item id. A test that protects behaviour no item names (accessibility, the production policy, engine results, the breaking input, Copy) is kept as it is. The app keeps its own copy where an item does not name a change. Two decisions of Claude Code for the owner are included: the count of criterion 17 (J1) and the slot text of criterion 24 (J6).
+Source: the round 4 review (kept outside the repo) (Claude Code, 2026-12-04), sections A, F, G, H, I and the owner's section J, against the round 9 artifact (`local/r4/artifact.html`, git-ignored; CSS `.verdict`, `.finding`, `.fh`, `.compare`, `.ba`, `.inputs`, `.foot`, `.redrop`, `.wbline`, `.appfoot`, `.vswitch`, `.bignum`; builders `verdictCard`, `results`, `overview`, `allClear`, `detail`, `checking`). The item id in parentheses is the delta's. The owner ordered these changes, so a test that pins an element, text or flow that an item changes is updated to the item, and each such edit is listed in tasks.md with its item id. A test that protects behaviour no item names (accessibility, the production policy, engine results, the breaking input, Copy) is kept as it is. The app keeps its own copy where an item does not name a change. Two decisions of Claude Code for the owner are included: the count of criterion 17 (J1) and the slot text of criterion 24 (J6).
 
 #### Acceptance Criteria
 
@@ -595,7 +595,7 @@ Source: `docs/design/review-r4/deltas.md` (Claude Code, 2026-12-04), sections A,
 
 **User Story:** As the owner, I want the sample cards on the Landing to look even and the saved rule card to keep its buttons together, so that the live page at 1440 and 390px matches the mock.
 
-Source: `docs/design/review-r4/deltas.md`, section K (the owner, 2026-12-04, live at 1440). These are visual fixes only: no plan change and no new feature.
+Source: the round 4 review (kept outside the repo), section K (the owner, 2026-12-04, live at 1440). These are visual fixes only: no plan change and no new feature.
 
 #### Acceptance Criteria
 
@@ -608,7 +608,7 @@ Source: `docs/design/review-r4/deltas.md`, section K (the owner, 2026-12-04, liv
 
 **User Story:** As the owner, I want the screens to match the round 9 mock where the after pass still differed, so that the app at 390 and 1440px reads as the mock does.
 
-Source: `docs/design/review-r4/deltas.md`, section L, items 1 to 13. These are visual and layout changes only: no new feature and no change to flow or behaviour.
+Source: the round 4 review (kept outside the repo), section L, items 1 to 13. These are visual and layout changes only: no new feature and no change to flow or behaviour.
 
 #### Acceptance Criteria
 
@@ -640,3 +640,17 @@ Source: the owner's small change, IAC-739. Visual and navigation polish only: no
 4. AT 1440px THE brand SHALL be on the left, the links on the right and the fine print in a row below. UNDER 560px everything SHALL stack, and each link SHALL be at least 44px tall.
 5. EACH link's accessible name SHALL be its visible text.
 6. TESTS SHALL show the brand and "Start a check" go to the start page from Step 2 and from the Findings screen, check the footer's text, links and names, and save one 390px screenshot of the header and footer under the git-ignored `local/design-shots/`. NO accessibility, CSP or privacy assertion SHALL be weakened. NO `style` attribute, no remote load, no new dependency, no raw colour outside `tokens.css` and no dash SHALL be added.
+
+### Requirement 38: Label in name, review path wording, sample hold (round 5)
+
+**User Story:** As the owner, I want every button and link name to start with its visible text, the spec to stop pointing at files outside the repo, and the sample run to start exactly one check, so that the demo recording is accurate and accessible.
+
+Source: the owner's small change, IAC-740, and the reviewer's findings on IAC-739. No new feature.
+
+#### Acceptance Criteria
+
+1. THE accessible name of "See why" and of "Add another rule" SHALL start with its visible text (WCAG 2.5.3). A test SHALL check this for every button and link on the Overview, Findings and Step 2.
+2. THE spec, two stylesheets and one browser test SHALL name the round 4 review as "the round 4 review (kept outside the repo)", not by a path under `docs/design/`.
+3. DURING the sample run's Step 2 hold, "Check rules" SHALL be disabled, and a Check SHALL NOT start while the hold is pending or another Check is running. A test SHALL press the button during the hold and show that one Check runs.
+4. COLLAPSING "More kinds of rule" SHALL leave "Check rules" visible. A test SHALL show it.
+5. NO accessibility, CSP or privacy assertion SHALL be weakened. NO `style` attribute, remote load, new dependency, raw colour outside `tokens.css` or dash SHALL be added.

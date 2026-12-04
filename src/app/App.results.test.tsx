@@ -186,7 +186,7 @@ describe('The recheck flow (Requirement 12, criteria 8 and 10 to 13)', () => {
     fireEvent.change(card.getByLabelText('Try values for A1 largest'), { target: { value: '3' } });
     fireEvent.change(card.getByLabelText('Try values for A1 step'), { target: { value: '1' } });
     fireEvent.change(card.getByLabelText('Watched cell'), { target: { value: 'D1' } });
-    fireEvent.click(card.getByRole('button', { name: 'Add rule' }));
+    fireEvent.click(card.getByRole('button', { name: 'Add another rule' }));
     spy.mockClear();
     fireEvent.click(await screen.findByRole('button', { name: 'Check rules' }, SLOW));
     await waitFor(() => expect(document.title).toMatch(overviewOrClear), SLOW);

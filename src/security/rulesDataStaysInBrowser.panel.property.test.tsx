@@ -218,7 +218,7 @@ function addDirectionRule(inputCell: string): void {
   typeIn(`Try values for ${inputCell} largest`, '3');
   typeIn(`Try values for ${inputCell} step`, '1');
   typeIn('Watched cell', 'B1');
-  fireEvent.click(card.getByRole('button', { name: 'Add rule' }));
+  fireEvent.click(card.getByRole('button', { name: /^Add (another )?rule$/ }));
 }
 
 // One rule's list item in the panel: its result view's sentence, status label and whole text.

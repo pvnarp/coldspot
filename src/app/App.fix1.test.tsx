@@ -100,7 +100,7 @@ describe('"Fix this rule" on the Overview (App level)', () => {
     expect(document.querySelectorAll('.say-rule')).toHaveLength(1);
     // Saving changes the rule in place: still one rule, with the Toast, and no second one added.
     fireEvent.change(card.getByRole('textbox', { name: 'Watched cell' }), { target: { value: 'B1' } });
-    fireEvent.click(card.getByRole('button', { name: 'Add rule' }));
+    fireEvent.click(card.getByRole('button', { name: 'Add another rule' }));
     expect(document.querySelectorAll('.say-rule')).toHaveLength(1);
   });
 

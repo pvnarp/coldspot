@@ -194,7 +194,7 @@ test.describe('rules check makes no network request', () => {
 
 
     // Rule 1: valid. Changing A1 from 0 to 10 changes A3 (A1 times 2), so Direction holds.
-    await expect(page.getByRole('button', { name: 'Add rule' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: /^Add (another )?rule$/ })).toBeEnabled();
     await fillByLabel(page, 'Input cell sheet', workbook.sheetName);
     await fillByLabel(page, 'Input cell cell', 'A1');
     await fillByLabel(page, 'Input cell probe min', '0');
@@ -202,7 +202,7 @@ test.describe('rules check makes no network request', () => {
     await fillByLabel(page, 'Input cell probe resolution', '1');
     await fillByLabel(page, 'Watched cell sheet', workbook.sheetName);
     await fillByLabel(page, 'Watched cell cell', 'A3');
-    await page.getByRole('button', { name: 'Add rule' }).click();
+    await page.getByRole('button', { name: /^Add (another )?rule$/ }).click();
     await expect(page.locator('.rule-result')).toHaveCount(1);
 
     // Rule 2: parameters hold markers that name nothing in the workbook.
@@ -213,7 +213,7 @@ test.describe('rules check makes no network request', () => {
     await fillByLabel(page, 'Input cell probe resolution', '1');
     await fillByLabel(page, 'Watched cell sheet', workbook.sheetName);
     await fillByLabel(page, 'Watched cell cell', `${workbook.marker}_Y1`);
-    await page.getByRole('button', { name: 'Add rule' }).click();
+    await page.getByRole('button', { name: /^Add (another )?rule$/ }).click();
     await expect(page.locator('.rule-result')).toHaveCount(2);
 
     // Rule 3: a Bounds rule over the marked sheet.
@@ -227,7 +227,7 @@ test.describe('rules check makes no network request', () => {
     await fillByLabel(page, 'Input 1 probe min', '0');
     await fillByLabel(page, 'Input 1 probe max', '10');
     await fillByLabel(page, 'Input 1 probe resolution', '1');
-    await page.getByRole('button', { name: 'Add rule' }).click();
+    await page.getByRole('button', { name: /^Add (another )?rule$/ }).click();
     await expect(page.locator('.rule-result')).toHaveCount(3);
 
     // The click time is stamped by a capture listener on the button itself, so it is the moment the

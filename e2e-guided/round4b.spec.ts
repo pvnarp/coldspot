@@ -44,7 +44,7 @@ for (const width of WIDTHS) {
       );
       await expect(page.locator('.overview-summary')).not.toContainText('Broken: 1');
       await expect(page.locator('.cover-title')).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'See why it breaks' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^See why/ })).toHaveCount(0);
       await expect(page.locator('.overview-honesty')).toHaveCount(0);
       const redrop = page.locator('.screen-overview .recheck-row');
       await expect(redrop.locator('strong')).toHaveText('Fixed it?');
@@ -75,7 +75,7 @@ for (const width of WIDTHS) {
       }
       // G5: ref chips in the sentence; G6: the link in the header row; J4: no repeated line.
       expect(await page.locator('.overview-rule-sentence .ref').count()).toBeGreaterThan(0);
-      const link = await page.getByRole('button', { name: 'See the details' }).boundingBox();
+      const link = await page.getByRole('button', { name: 'See why' }).boundingBox();
       const sentence = await page.locator('.overview-rule-sentence').boundingBox();
       expect(link !== null && sentence !== null && link.y < sentence.y).toBe(true);
       await expect(page.locator('.overview-rule-why')).toHaveCount(0);

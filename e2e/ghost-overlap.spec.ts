@@ -39,7 +39,7 @@ async function addDirectionRule(page: Page, watched: string, input = 'A2'): Prom
   await card.getByLabel(`Try values for ${input} smallest`).fill('0');
   await card.getByLabel(`Try values for ${input} largest`).fill('10');
   await card.getByLabel(`Try values for ${input} step`).fill('1');
-  await card.getByRole('button', { name: 'Add rule' }).click();
+  await card.getByRole('button', { name: /^Add (another )?rule$/ }).click();
   await expect(page.getByText(`${watched} should never go down`).first()).toBeVisible();
 }
 

@@ -82,8 +82,7 @@ function BrokenRow({ row, onDetail }: { row: RowData; onDetail(id: RuleId): void
         </p>
       )}
       <button type="button" className="link-button" onClick={() => onDetail(entry.rule.id)}>
-        <span aria-hidden="true">See why</span>
-        <span className="vh">See the details</span>
+        See why
       </button>
       {detail === null ? null : <FindingEvidence detail={detail} />}
     </>

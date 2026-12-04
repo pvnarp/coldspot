@@ -1,5 +1,5 @@
 /* Round 4 after-pass (cold-read-design, task group 24; Requirement 36;
-   docs/design/review-r4/deltas.md, section L). Loaded after coldScreens.css. Layout and look only:
+   the round 4 review (kept outside the repo), section L). Loaded after coldScreens.css. Layout and look only:
    colours are var(--name), no `style` attribute, and the phone rules sit in one block at the end. */
 
 /* A visually hidden part: still in the page for assistive technology and for tests. */

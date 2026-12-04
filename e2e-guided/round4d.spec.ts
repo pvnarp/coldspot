@@ -12,7 +12,7 @@ import {
 } from './helpers';
 
 // Round 4 after-pass (cold-read-design, task group 24, Requirement 36) in the browser: the high items
-// of docs/design/review-r4/deltas.md, section L.
+// of the round 4 review (kept outside the repo), section L.
 //   24.1 (L6)  the Checking label never breaks inside a word.
 //   24.2 (L7)  no gap over 48px inside the findings card, at 390 and 1440px.
 //   24.3 (L8)  the ghost value of the detail grid is fully visible or the frame scrolls sideways.
@@ -60,7 +60,7 @@ test.describe('at 390px', () => {
   test('24.3 (L8): the ghost value of "Where it breaks" is fully visible or the frame scrolls sideways', async ({ page }) => {
     test.setTimeout(LONG_MS);
     await openFindings(page);
-    await page.getByRole('button', { name: 'See the details' }).first().click();
+    await page.getByRole('button', { name: 'See why' }).first().click();
     const frame = page.locator('.detail-input-card .sheet-preview-frame');
     await expect(frame).toBeVisible();
     const state = await frame.evaluate((el) => {
@@ -95,7 +95,7 @@ test.describe('at 390px', () => {
     await page.getByRole('button', { name: 'Other sample sheets', exact: true }).click();
     await page.getByRole('button', { name: 'Correct commission sheet', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Say what should hold', exact: true })).toBeVisible({ timeout: LONG_MS });
-    await page.getByRole('button', { name: 'Add rule' }).first().click();
+    await page.getByRole('button', { name: /^Add (another )?rule$/ }).first().click();
     await expect(page.getByRole('heading', { level: 1, name: 'This rule needs a fix', exact: true })).toBeVisible();
     const hints = page.locator('.screen-fix .fix-hint.hint');
     expect(await hints.count()).toBeGreaterThanOrEqual(1);

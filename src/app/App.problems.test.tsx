@@ -299,6 +299,34 @@ describe('The Run_Sample_Button and the Guided_Run in the App (task 7.3, Require
     expect(r.sources).toEqual([{ kind: 'sample', id: HERO_SAMPLE_ID }]);
   });
 
+  it('a press on "Check rules" during the sample hold is ignored: the button is disabled and exactly one Check runs (26.3)', async () => {
+    const sampleRun = async (press: boolean): Promise<number> => {
+      const r = rig(heroModel());
+      render(<App createService={r.createService} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Run the sample' }));
+      await waitFor(() => expect(document.title).toBe('Coldspot: Say what should hold'));
+      if (press) {
+        const check = await screen.findByRole('button', { name: 'Check rules' });
+        expect((check as HTMLButtonElement).disabled).toBe(true);
+        fireEvent.click(check);
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        });
+        // Still on Step 2 and no run sent: the press started nothing.
+        expect(document.title).toBe('Coldspot: Say what should hold');
+        expect(r.runRequests()).toBe(0);
+      }
+      await waitFor(() => expect(document.title).toMatch(/^Coldspot: (Overview|All clear)$/), { timeout: 9000 });
+      await waitFor(() => expect(screen.queryByText('Not checked yet')).toBeNull());
+      const total = r.runRequests();
+      cleanup();
+      return total;
+    };
+    const once = await sampleRun(false);
+    expect(once).toBeGreaterThan(0);
+    expect(await sampleRun(true)).toBe(once);
+  }, 40000);
+
   it('a failed fetch shows the File_Problem and starts no Check', async () => {
     const r = rig(heroModel());
     render(<App createService={r.createService} />);

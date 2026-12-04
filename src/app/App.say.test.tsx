@@ -157,7 +157,7 @@ describe('the Say_Screen in the App', () => {
     // still binds: the largest value to try. What it protects is unchanged: Change fills the card with
     // the rule and "Add rule" changes that rule, not a second one.
     fireEvent.change(direction().getByLabelText('Try values for A1 largest'), { target: { value: '4' } });
-    fireEvent.click(direction().getByRole('button', { name: 'Add rule' }));
+    fireEvent.click(direction().getByRole('button', { name: 'Add another rule' }));
     expect(document.querySelectorAll('.say-rule')).toHaveLength(1);
   });
 

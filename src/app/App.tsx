@@ -443,6 +443,8 @@ export function App({ createService = createDefaultService }: AppProps): React.J
       onChange={rules.change}
       onRemove={rules.remove}
       onCheck={() => {
+        // Both guards (26.3): no start while the sample run holds Step 2 or a Check is running.
+        if (guided.filling || rules.rules.check !== null) return;
         rules.start();
         dispatch({ type: 'stepChosen', step: 3 });
       }}

@@ -174,6 +174,6 @@ describe('what the All_Clear_State keeps (14.3, 14.4, 16.3)', () => {
   it('offers no "Open the findings" or "See why it breaks" button when all clear (10.16)', () => {
     render(<Overview {...props([entry(1, 'holds')])} />);
     expect(screen.queryByRole('button', { name: 'Open the findings' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'See why it breaks' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^See why/ })).toBeNull();
   });
 });

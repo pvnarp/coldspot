@@ -1658,7 +1658,7 @@
 }
 
 /* ===== Round 4: flow, Step 2, rule errors and file problems (cold-read-design, task group 21;
-   docs/design/review-r4/deltas.md). The Mock's classes are the round 9 artifact's. ===== */
+   the round 4 review (kept outside the repo)). The Mock's classes are the round 9 artifact's. ===== */
 
 /* A2: focus that the app moves to a heading draws no ring. Controls keep theirs: the rule names
    headings with tabindex -1 only, which Tab never reaches. */
@@ -2430,7 +2430,7 @@ h1[tabindex="-1"]:focus-visible {
 }
 
 /* ===== Round 4, results, detail, checking, all clear and the shell (cold-read-design, task group 22;
-   Requirement 34; docs/design/review-r4/deltas.md, sections A, F, G, H, I and J) ===== */
+   Requirement 34; the round 4 review (kept outside the repo), sections A, F, G, H, I and J) ===== */
 
 /* J2, G1: the verdict card. The sentence is the h1 of the Overview; the Results_View keeps its h1
    "Findings" as a small label above it. The ghost tile of .overview-summary stays. */

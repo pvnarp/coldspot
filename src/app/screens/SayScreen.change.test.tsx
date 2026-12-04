@@ -98,7 +98,7 @@ describe('Change keeps every list entry (finding 1)', () => {
     const onChange = vi.fn();
     render(<SayScreen {...props({ entries: [entry(4, BOUNDS)], onChange })} />);
     pressChange();
-    fireEvent.click(within(card('Stays between two numbers')).getByRole('button', { name: 'Add rule' }));
+    fireEvent.click(within(card('Stays between two numbers')).getByRole('button', { name: 'Add another rule' }));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange.mock.calls[0]?.[0]).toBe(4);
     expect(onChange.mock.calls[0]?.[1]).toEqual(BOUNDS);
@@ -111,7 +111,7 @@ describe('Change keeps every list entry (finding 1)', () => {
     const c = within(card('Stays between two numbers'));
     fireEvent.change(c.getByRole('textbox', { name: 'Upper value' }), { target: { value: '50' } });
     fireEvent.change(c.getByRole('textbox', { name: 'Input cells' }), { target: { value: 'C2' } });
-    fireEvent.click(c.getByRole('button', { name: 'Add rule' }));
+    fireEvent.click(c.getByRole('button', { name: 'Add another rule' }));
     if (BOUNDS.kind !== 'bounds') throw new Error('fixture');
     const [first, ...rest] = BOUNDS.inputs;
     const got = onChange.mock.calls[0]?.[1] as RuleSpec;
@@ -127,7 +127,7 @@ describe('Change keeps every list entry (finding 1)', () => {
     const onChange = vi.fn();
     render(<SayScreen {...props({ entries: [entry(5, TOTALS)], onChange })} />);
     pressChange();
-    fireEvent.click(within(card('Equals the sum of rows')).getByRole('button', { name: 'Add rule' }));
+    fireEvent.click(within(card('Equals the sum of rows')).getByRole('button', { name: 'Add another rule' }));
     expect(onChange.mock.calls[0]?.[1]).toEqual(TOTALS);
   });
 
@@ -138,7 +138,7 @@ describe('Change keeps every list entry (finding 1)', () => {
     const c = within(card('Equals the sum of rows'));
     // B2 does not overlap the kept second entry B4. (B2:B4 would, and is refused: see below.)
     fireEvent.change(c.getByRole('textbox', { name: 'Row cells' }), { target: { value: 'B2' } });
-    fireEvent.click(c.getByRole('button', { name: 'Add rule' }));
+    fireEvent.click(c.getByRole('button', { name: 'Add another rule' }));
     const got = onChange.mock.calls[0]?.[1] as RuleSpec;
     expect(got.kind).toBe('totals');
     if (got.kind !== 'totals' || TOTALS.kind !== 'totals') return;
@@ -151,7 +151,7 @@ describe('Change keeps every list entry (finding 1)', () => {
     const onAdd = vi.fn();
     render(<SayScreen {...props({ entries: [entry(4, BOUNDS)], onChange, onAdd })} />);
     pressChange();
-    fireEvent.click(within(card('Stays between two numbers')).getByRole('button', { name: 'Add rule' }));
+    fireEvent.click(within(card('Stays between two numbers')).getByRole('button', { name: 'Add another rule' }));
     // The card restarted empty; fill it as a new rule.
     const c = within(card('Stays between two numbers'));
     fireEvent.change(c.getByRole('textbox', { name: 'Watched cell' }), { target: { value: 'E12' } });
@@ -162,7 +162,7 @@ describe('Change keeps every list entry (finding 1)', () => {
     fireEvent.change(a as HTMLElement, { target: { value: '0' } });
     fireEvent.change(b as HTMLElement, { target: { value: '5' } });
     fireEvent.change(s as HTMLElement, { target: { value: '1' } });
-    fireEvent.click(c.getByRole('button', { name: 'Add rule' }));
+    fireEvent.click(c.getByRole('button', { name: 'Add another rule' }));
     expect(onAdd).toHaveBeenCalledTimes(1);
     const added = onAdd.mock.calls[0]?.[0] as RuleSpec;
     expect(added.kind === 'bounds' ? added.inputs : []).toHaveLength(1);
@@ -177,7 +177,7 @@ describe('Change validates the whole rule (round 2)', () => {
     pressChange();
     const c = within(card('Equals the sum of rows'));
     fireEvent.change(c.getByRole('textbox', { name: 'Row cells' }), { target: { value: 'B2:B4' } });
-    fireEvent.click(c.getByRole('button', { name: 'Add rule' }));
+    fireEvent.click(c.getByRole('button', { name: 'Add another rule' }));
     expect(onChange).not.toHaveBeenCalled();
     expect(onFix).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('Rule added')).toBeNull();
@@ -191,7 +191,7 @@ describe('Change validates the whole rule (round 2)', () => {
     const c = within(card('Stays between two numbers'));
     // The kept second entry is B3; the first entry becomes B3 as well.
     fireEvent.change(c.getByRole('textbox', { name: 'Input cells' }), { target: { value: 'B3' } });
-    fireEvent.click(c.getByRole('button', { name: 'Add rule' }));
+    fireEvent.click(c.getByRole('button', { name: 'Add another rule' }));
     expect(onChange).not.toHaveBeenCalled();
     expect(onFix).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('Rule added')).toBeNull();
@@ -221,7 +221,7 @@ describe('Remove ends the edit (finding 2)', () => {
     render(<SayScreen {...props({ entries: [entry(7, DIRECTION), entry(8, other)], onChange })} />);
     fireEvent.click(screen.getAllByRole('button', { name: /^Change/ })[0] as HTMLElement);
     fireEvent.click(screen.getAllByRole('button', { name: /^Remove/ })[1] as HTMLElement);
-    fireEvent.click(within(card('Never goes down')).getByRole('button', { name: 'Add rule' }));
+    fireEvent.click(within(card('Never goes down')).getByRole('button', { name: 'Add another rule' }));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange.mock.calls[0]?.[0]).toBe(7);
   });

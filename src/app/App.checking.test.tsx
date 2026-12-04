@@ -113,7 +113,7 @@ function addDirectionRule(): void {
   fireEvent.change(from as HTMLElement, { target: { value: '0' } });
   fireEvent.change(to as HTMLElement, { target: { value: '3' } });
   fireEvent.change(step as HTMLElement, { target: { value: '1' } });
-  fireEvent.click(card.getByRole('button', { name: 'Add rule' }));
+  fireEvent.click(card.getByRole('button', { name: /^Add (another )?rule$/ }));
 }
 
 async function startHeldCheck(r: Rig, wrap = false, ruleCount = 1): Promise<void> {

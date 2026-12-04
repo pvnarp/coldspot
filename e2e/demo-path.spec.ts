@@ -205,18 +205,18 @@ test.describe('demo path', () => {
       // Result_Groups with name and count (Requirement 12 criterion 2). The spec gives no heading role
       // for a group, so any heading that starts with "Broken" counts.
       await expect(page.getByRole('heading', { name: /^Broken/ }).first()).toBeVisible();
-      // The broken rule is listed with its Rule_Sentence and the link "See the details" (criterion 3).
+      // The broken rule is listed with its Rule_Sentence and the link "See why" (criterion 3).
       // The Overview no longer shows the sentence (Requirement 32, item 6), so it is read here.
       brokenSentence = (await page.locator('li.overview-rule-broken .overview-rule-sentence').first().innerText()).trim();
       expect(brokenSentence.length).toBeGreaterThan(0);
       await expect(page.getByText(brokenSentence, { exact: true }).first()).toBeVisible();
-      await expect(page.getByRole('button', { name: 'See the details' }).or(page.getByRole('link', { name: 'See the details' })).first()).toBeVisible();
+      await expect(page.getByRole('button', { name: 'See why' }).or(page.getByRole('link', { name: 'See why' })).first()).toBeVisible();
     });
   });
 
   test('06 finding-detail', async () => {
     await runStep('06-finding-detail', async (snap) => {
-      await page.getByRole('button', { name: 'See the details' }).or(page.getByRole('link', { name: 'See the details' })).first().click();
+      await page.getByRole('button', { name: 'See why' }).or(page.getByRole('link', { name: 'See why' })).first().click();
       await snap();
       // Requirement 13 criterion 1: the Rule_Sentence is the heading, then "Broken at {Cell_Label}".
       await expect(page.getByRole('heading', { name: brokenSentence, exact: true })).toBeVisible();

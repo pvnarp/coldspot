@@ -268,7 +268,7 @@ export async function addDirectionRule(page: Page, watched: string, input: strin
   await card.getByLabel(`Try values for ${input} smallest`).fill('0');
   await card.getByLabel(`Try values for ${input} largest`).fill('10');
   await card.getByLabel(`Try values for ${input} step`).fill('1');
-  await card.getByRole('button', { name: 'Add rule' }).click();
+  await card.getByRole('button', { name: /^Add (another )?rule$/ }).click();
   await expect(page.getByText(`${watched} should never go down`).first()).toBeVisible();
 }
 
@@ -375,7 +375,7 @@ export async function walkScreens(page: Page, visit: ScreenVisit): Promise<void>
   await visit('say');
 
   // Fix_Screen: "Add rule" on an empty card fails the binding check.
-  await page.getByRole('button', { name: 'Add rule' }).first().click();
+  await page.getByRole('button', { name: /^Add (another )?rule$/ }).first().click();
   await expect(page.getByRole('heading', { level: 1, name: 'This rule needs a fix', exact: true })).toBeVisible();
   await visit('fix');
 
@@ -391,7 +391,7 @@ export async function walkScreens(page: Page, visit: ScreenVisit): Promise<void>
   await page.locator('.view-switch').getByRole('button', { name: 'Findings', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Findings', exact: true })).toBeVisible();
   await visit('results');
-  await page.getByRole('button', { name: 'See the details' }).first().click();
+  await page.getByRole('button', { name: 'See why' }).first().click();
   await expect(page.getByRole('button', { name: 'Copy the breaking input', exact: true })).toBeVisible();
   await visit('detail');
 
