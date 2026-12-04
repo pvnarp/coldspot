@@ -486,3 +486,44 @@ Two old aliases keep their old hex value instead of pointing at a new token, bec
 - The sheet preview ghost cell (Requirement 14): `ResultsView` and `FindingDetail` draw no sheet grid (task 11.1), so criterion 5 applies.
 - A verdict card on the Results_View: the app's Findings Screen has no summary line to style. The Overview summary line takes the verdict card with the ghost tile.
 - The Mock's `select` slots, the "Real result" loop, the case story, the badge, the judge links and the logo slot, as "Out of scope" lists.
+
+## Strict review round 1 (Requirement 29, tasks group 17)
+
+Source: `docs/design/review-r1/deltas.md`. All parts below are CSS plus thin markup. No hook, state or text changes. A new class gets a rule in `coldBase.css` or `coldScreens.css` (`classCoverage.test.ts`).
+
+### The step state fix
+
+`coldBase.css` drew the check on `.step-done .step-button::before`, which also matched a done Step that is current (Step 2 after a visit from a result). The rule is now `.step-done:not(.step-current)`. The current rule (white tile, heat circle, `attr(data-no)`) then wins. No markup change: `StepTrack` already writes both classes.
+
+### The hero grid with the loop card
+
+On the Landing the page grid of option B gets named lines: `content-start`, `hero-end`, `loop-start`, `content-end`. Below 900px there is one `content` column as today. At 900px and wider the columns are `32px 1.25fr 40px 1fr 32px`; the headline, intro and call to action take the first column and the "What a check finds" card (`TintedCard` with the added class `loop`) takes the second, rows 2 to 4. The band content is full width with 32px padding on every Screen (`.cold-band` padding), and the reading column cards are 712px (`min(712px, 100%)`). The card keeps its text, list and two fine lines; only size changes.
+
+### The onband label for the file input
+
+`DropZone` takes an optional `inputId`. The Landing's zone sets `landing-file-input`. `TopBand` takes `ownWorkbook`, and when set renders `<label htmlFor="landing-file-input" className="btn onband">Use my own workbook</label>` after the Run the sample button. A label for a hidden file input opens the picker in the browser, so no handler and no wiring is added. It is a label, not a button, so `oneHeat` and the role queries of existing tests do not see it. While a load runs the label gets `aria-disabled`.
+
+### The finding card anatomy
+
+A new part `src/app/parts/FindingCard.tsx` renders for a broken rule in the Results_View: a header row (`finding-head`: the solid `BROKEN` pill with `--pill-broken`, the cell as a ref chip, a "See why" link that calls `onDetail`), the app's sentence unchanged (cell refs are not split into chips, because tests match the sentence as one string), the compare row (`finding-figures`: Expected, Actual, Off by from `detailView`), and "Where it breaks" with the `SheetPreview`. The old "Broken" `VerdictChip`, why line, cell line and "See the details" link stay in the DOM for the tests that read them, and are styled small inside the card. The data comes from `detailView(rule, result, binding, noNumberFormats)`, the same pure function the Finding_Detail uses.
+
+### The sheet preview grid built from the breaking input
+
+`src/app/parts/previewModel.ts` is a pure function from the `DetailView` (`compare.after.rows` for the input cells, `compare.after.watched` for the broken cell) to rows and columns: it parses each label `Sheet!B19`, keeps the cells on the broken cell's sheet, takes the sorted distinct columns and rows, and inserts a gap column "C to L" where the columns are not adjacent. `SheetPreview.tsx` renders a `table.sheet-preview`: input cells in `--typed` colours with their value, other cells as "...", and the broken cell as `td.ghost` (cold border, `--glow-cold`, a decorative ghost icon with `aria-hidden`, mono value). There is exactly one `td.ghost`. Limits: cells on another sheet than the broken cell are left out of the grid (their values stay in the Breaking_Input list), and a gap of rows shows only the rows that hold a cell.
+
+### The compact map
+
+`WorkbookMap` keeps `CELL = 14` and every viewBox, hit and marker figure in viewBox units, and the svg `width` and `height` stay the viewBox size. A scale to 18px tiles was built and removed: `e2e/ghost-geometry.spec.ts` and `e2e/demo-path.spec.ts` pin the ghost marker at 20 by 18 CSS px on the 14px tile, and the WorkbookMap unit tests pin the viewBox. So the tile stays 14px, `.map-frame` gets a `max-height` (360px) and keeps `overflow: auto` and its focusable frame. The Overview body becomes a grid at 700px and wider: the map, its key and the counts at the left, the rules as small cards in a 240px column at the right. Column letters and row numbers are not drawn: `MapSheet` holds tile indices relative to a drawn range, not addresses of the sheet, so a header would be invented. Sheet chips are not built either: the existing component draws every sheet one under the other.
+
+### The recheck card
+
+`RecheckRow` is a dashed card of its own (CSS on `.recheck-row`), in one wrapping row: the text, the icon, the quiet button. On the Results_View it sits under the findings card, above "Sheet notes" (`ResultsView.test.tsx` pins that order). It is not added to the Overview: `App.overview.test.tsx` and `App.openRace.test.tsx` expect no drop zone and no File_Problem there (task 17.21 skipped). The text and `DropZone` (variant `recheck`) are unchanged.
+
+### The action rows
+
+Each Screen that ends a card with actions uses one `.actions-row` rule: a top divider, muted text or a text button at the left, the heat button at the right. The Say_Screen row holds the existing "Check rules" button at the right and the existing text button at the left where the app has one. The Results_View row holds a muted line and "See why it breaks". The Finding_Detail copy row holds a sentence and "Copy the breaking input".
+
+### The footer row
+
+The footer is a flex row the width of the 712px column with `justify-content: space-between`, and the credit sentence stays one plain sentence (a test pins it as one text). The app has no footer links, so the right side is empty and the row is partly done: left-aligned text in the column's width, with no right-hand links. This is recorded in the task.
+

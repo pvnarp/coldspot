@@ -21,7 +21,7 @@ import { LONG_MS, walkScreens } from './helpers';
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const OUT = join(HERE, '..', 'local', 'design-shots');
 const MOCK = pathToFileURL(join(HERE, '..', 'docs', 'design', 'cold-read-mock.html')).href;
-const WIDTHS = [1280, 390] as const;
+const WIDTHS = [1440, 1280, 390] as const;
 const MOCK_IDS = ['scr-start', 'scr-rule', 'scr-checking', 'scr-overview', 'scr-results', 'scr-detail', 'scr-all-clear'] as const;
 
 test.describe.configure({ mode: 'serial' });
@@ -35,11 +35,21 @@ for (const width of WIDTHS) {
     await walkScreens(page, async (name) => {
       await page.screenshot({ path: join(OUT, `${name}-${width}-app.png`), fullPage: true });
       seen.push(name);
+      // Strict review round 1 (group 17): two facts of the new parts, read in the production build.
+      if (name === 'say') {
+        const circle = await page.locator('.step-current .step-button').evaluate((el) => getComputedStyle(el, '::before').content);
+        expect(circle).toContain('2');
+      }
+      if (name === 'results') {
+        await expect(page.locator('td.ghost')).toHaveCount(1);
+        await expect(page.locator('.finding-figure')).not.toHaveCount(0);
+      }
     });
     expect(seen).toEqual(['landing', 'file-problem', 'loading', 'say', 'fix', 'checking', 'overview', 'results', 'detail', 'all-clear']);
   });
 
   test(`mock screens at ${width}px`, async ({ page }) => {
+    test.skip(width === 1440, 'the Mock frame is 1280 wide; the 1440 review widens it by hand');
     mkdirSync(OUT, { recursive: true });
     await page.setViewportSize({ width: Math.max(width, 1320), height: 900 });
     await page.goto(MOCK);

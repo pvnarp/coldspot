@@ -411,3 +411,55 @@ Traces to Mock_Screen `scr-all-clear`.
 5. A Side_By_Side_Check SHALL compare the production build of each of the seven Mock_Screens with the Mock, as design.md, "Verification" describes, and the result, with what matched and what did not, SHALL be recorded in `docs/design/README.md`.
 6. NO document SHALL say that a test passed, a screen matched or a check ran, unless it ran. EVERY result SHALL name its limits (the browser, the width, the sample, the build).
 7. THE full suite (`npm test`), `npm run test:e2e-guided`, `npm run test:e2e` and `npm run build` SHALL pass in the container before the work lands, and the Gate (`bash local-ci/gate.sh quick`) SHALL be run by the shipper on the clean committed head.
+
+### Requirement 29: Match the mock at 1440px
+
+**User Story:** As the owner, I want the live site at 1440px to look like the round 9 mock, so that a judge who sees both sees one design.
+
+Source: `docs/design/review-r1/deltas.md` (Claude Code, 2026-12-04), with `live-<screen>.png` and `mock-<screen>.png` beside it. Each criterion names the delta it traces to as "delta {section}.{item}". The app keeps its own copy: the mock-only marketing copy and Step 2's template tiles stay out of scope. Where a criterion would change behaviour or an existing test, its task is skipped and the reason is recorded in tasks.md, group 17.
+
+#### Acceptance Criteria
+
+1. (delta 1.1) THE band content SHALL run the width of the page with 32px side padding, not a 1120px box, and the Step_Track tiles SHALL widen with it.
+2. (delta 1.2) A Step_Track tile SHALL be 64px tall, and the current tile's circle SHALL be 28px with the heat gradient.
+3. (delta 1.3) THE reading column SHALL hold cards 712px wide, centred.
+4. (delta 1.4) THE h2 headings and card titles SHALL be 24px on a 38.4px line.
+5. (delta 1.5) THE Footer_Credit SHALL be a row the width of the column, with the credit text at the left and the existing links at the right, and its text and links SHALL stay the app's own.
+6. (delta 2.1) THE current Step SHALL show its number, also when it is done. ONLY a done Step that is not current SHALL show the check mark.
+7. (delta 2.2) THE Say_Screen card SHALL end with a row over a top divider: a text button at the left and the Heat_Button "Check rules" at the right, using the app's own buttons and text.
+8. (delta 2.3) WHERE the range rows can move under a disclosure without a test or behaviour change, they SHALL sit under one. OTHERWISE the reason SHALL be recorded.
+9. (delta 2.4) A Cell_Slot SHALL be a ref chip: `--ref-bg` fill, `--ref-ink` text, a 1px border, and text as dark as the sentence, also for its placeholder.
+10. (delta 2.5) THE existing rule row (Change and Remove) SHALL have the radius 12 and the `--surface-2` fill of the Mock's `.sentence` panel.
+11. (delta 3.1) ON the Landing at 900px and wider, the band SHALL be a two-column hero grid (1.25fr and 1fr, 40px gap): the headline, intro and buttons at the left, and the app's "What a check finds" content as a white loop card at the right (radius 18, a shadow). Below 900px it SHALL stay one column.
+12. (delta 3.2) THE band SHALL carry a second button, "Use my own workbook", a pill with a white outline. It SHALL be a `label` tied to the existing file input, and SHALL add no wiring.
+13. (delta 3.3) THE Run the sample button SHALL be 181px by 50px at 1440px, with a play icon before the text.
+14. (delta 3.4) THE drop zone and "Other sample sheets" SHALL sit in one white card with an h2. THE samples SHALL be a two-column grid of white tiles (radius 12, 1px line border).
+15. (delta 3.5) THE privacy line SHALL sit inside the drop area, under its title.
+16. (delta 4.1) THE Workbook_Map SHALL be compact: tiles of about 18px, a frame of limited height, no large empty panel, and the rules beside the map at 700px and wider. Its data and behaviour SHALL not change.
+17. (delta 4.2) THE Overview verdict SHALL use the Mock's type sizes (about 20px, weight 800), the ghost tile and an inner panel with `--sh-1`. The counts sentence SHALL stay.
+18. (delta 4.3) THE file line SHALL sit under the verdict: a status dot, the file name in its own element with its exact text, a muted detail and a "Change" link to Step 1.
+19. (delta 4.4) THE View_Switch SHALL be 202px by 46px, show the Findings count in a lighter weight, and keep "(current)" as visually hidden text.
+20. (delta 4.5) THE Overview rules SHALL show as small cards beside the map, without the full ring card.
+21. (delta 4.6) THE Recheck_Row SHALL show on the Overview, as its own dashed card under the map card.
+22. (delta 5.1) A finding card SHALL have: a header row (solid heat "BROKEN" pill, the cell ref chip, a right-aligned "See why" link); the compare row (Expected, Actual tinted raspberry, Off by); and "Where it breaks", a sheet preview grid built from the Breaking_Input cells and the broken cell, with exactly one `td.ghost` at the broken cell.
+23. (delta 5.2) THE Results_View lead card SHALL carry the same verdict card as the Overview.
+24. (delta 5.3) THE second card of the Results_View SHALL start with an h2 "Findings" and count pills at the right.
+25. (delta 5.4) THE Results_View card SHALL end with a row: muted text at the left, the heat button at the right.
+26. (delta 5.5) THE Recheck_Row SHALL be its own dashed card under the findings card, in one row: icon, text, and the quiet button.
+27. (delta 6.1) THE Finding_Detail SHALL be two cards: a summary card, and a card with "Where it breaks" and the Breaking_Input.
+28. (delta 6.2) THE Finding_Detail SHALL open with a "Back to findings" text link, then the heat pill and ref chip, and a lead sentence of about 17px.
+29. (delta 6.3) THE compare figures SHALL be one row of three, with Actual tinted raspberry and its value in `--broken`, and small-caps labels.
+30. (delta 6.4) THE before and after panels SHALL keep the app's content.
+31. (delta 6.5) THE Finding_Detail SHALL show the sheet preview grid of criterion 22.
+32. (delta 6.6) THE Breaking_Input rows SHALL show a ref chip with a role label under it at the left and the value at the right.
+33. (delta 6.7) THE copy row SHALL sit under the input list: a sentence at the left, the heat copy button at the right.
+34. (delta 7.1) THE Checking_Screen SHALL show the spinner inline with the file line, and the count at the left with the scenario text at the right on one line.
+35. (delta 7.2) THE meter SHALL be 12px tall with the gradient fill. WHERE the engine reports no progress inside a rule, the meter SHALL stay empty and the reason SHALL be recorded.
+36. (delta 7.3) THE last hint line SHALL use the Mock's hint style with a frost dot.
+37. (delta 7.4) THE Checking card SHALL be closer to the Mock's height.
+38. (delta 8.1) EACH sheet's map SHALL be compact, as criterion 16.
+39. (delta 8.2) THE All_Clear verdict SHALL hold the sentence and its explanation only. THE heat button SHALL sit in a separate "What next" card, WHERE no test pins its order.
+40. (delta 8.3) THE file line SHALL be as criterion 18.
+41. (delta 8.4) THE held rules SHALL show as the small cards beside the map, as criterion 20.
+42. EVERY text, role, aria name and test id that a test uses SHALL be kept. NO new dependency, no `style` attribute, no raw colour outside `tokens.css`, no remote load, and no change to the production policy SHALL be made.
+43. A test SHALL check each of: the step state of criterion 6, the "Use my own workbook" label opening the file picker, the finding card of criterion 22, the compact map tile size of criterion 16, and the footer row of criterion 5.

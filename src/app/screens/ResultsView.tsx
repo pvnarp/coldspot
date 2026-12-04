@@ -14,12 +14,14 @@ import type { RuleEntry } from '../../rules/state/rulesState';
 import type { RuleId } from '../../rules/types';
 import { resultGroups } from '../../rules/view/resultGroups';
 import { buildRuleView, type RuleView } from '../../rules/view/ruleView';
+import { detailView, type DetailView } from '../../rules/view/detailView';
 import { whyLine } from '../../rules/view/whyLine';
 import { FindingsPanel } from '../FindingsPanel';
 import { hintsForLogged } from '../fixHintsLogged';
 import { PARAMETER_SLOTS } from '../guided/fixCheck';
 import type { Problem, Verdict } from '../guided/screenTypes';
 import { Disclosure } from '../parts/Disclosure';
+import { FindingEvidence } from '../parts/FindingCard';
 import { FileLine } from '../parts/FileLine';
 import { GhostMarker } from '../parts/GhostMarker';
 import { HeatButton } from '../parts/HeatButton';
@@ -27,6 +29,7 @@ import { MacrosWarning } from '../parts/MacrosWarning';
 import { RecheckRow } from '../parts/RecheckRow';
 import { VerdictChip } from '../parts/VerdictChip';
 import { ViewSwitch, type View } from '../parts/ViewSwitch';
+import { HONESTY_LINE } from './Overview';
 
 export interface ResultsViewProps {
   model: WorkbookModel;
@@ -44,6 +47,8 @@ interface RowData {
   entry: RuleEntry;
   view: RuleView;
   why: string | null;
+  /** The detail of a current Broken result, for the compare row and the sheet preview. */
+  detail: DetailView | null;
   hints: { slotId: string; hint: string; fix: string }[];
 }
 
@@ -52,7 +57,7 @@ function chipText(kind: Verdict, view: RuleView): string {
 }
 
 function BrokenRow({ row, onDetail }: { row: RowData; onDetail(id: RuleId): void }): React.JSX.Element {
-  const { entry, view, why } = row;
+  const { entry, view, why, detail } = row;
   return (
     <>
       {why === null ? null : (
@@ -71,6 +76,7 @@ function BrokenRow({ row, onDetail }: { row: RowData; onDetail(id: RuleId): void
       <button type="button" className="link-button" onClick={() => onDetail(entry.rule.id)}>
         See the details
       </button>
+      {detail === null ? null : <FindingEvidence detail={detail} />}
     </>
   );
 }
@@ -146,6 +152,7 @@ export function ResultsView({
         entry,
         view,
         why: whyLine(entry.rule, entry.result, binding, noNumberFormats),
+        detail: detailView(entry.rule, entry.result, binding, noNumberFormats),
         hints: view.status === 'notRun' && issues !== undefined ? hintsForLogged(issues, PARAMETER_SLOTS) : [],
       });
     }
@@ -153,16 +160,31 @@ export function ResultsView({
   }, [entries, index, findings]);
   const groups = resultGroups(entries);
   const firstBroken = groups.find((g) => g.kind === 'broken')?.rules[0];
+  const total = groups.reduce((sum, g) => sum + g.count, 0);
+  const pill = (kind: Verdict, word: string): string | null => {
+    const n = groups.find((g) => g.kind === kind)?.count ?? 0;
+    return n === 0 ? null : `${n} ${word}`;
+  };
+  const pills = [pill('broken', 'broken'), pill('holds', 'holds'), pill('cant_test', "can't test"), pill('needs_fix', 'needs a fix')].filter(
+    (text): text is string => text !== null,
+  );
 
   return (
     <div className="screen-results">
       <div className="screen-card screen-card-lead">
         <h1>Findings</h1>
-        <FileLine />
         {macros === null ? null : <MacrosWarning text={macros} />}
+        <FileLine withChange />
       </div>
-      <ViewSwitch current="findings" onChoose={onSwitch} />
+      <ViewSwitch current="findings" onChoose={onSwitch} count={total} />
       <div className="screen-card screen-card-body">
+      {pills.length === 0 ? null : (
+        <ul className="count-pills" aria-label="Counts">
+          {pills.map((text) => (
+            <li key={text} className="count-pill">{text}</li>
+          ))}
+        </ul>
+      )}
       {groups.map((group) => (
         <section key={group.kind} className="results-group" aria-label={group.name}>
           <h2>{`${group.name} (${group.count})`}</h2>
@@ -194,13 +216,16 @@ export function ResultsView({
         </section>
       ))}
       {firstBroken === undefined ? null : (
-        <HeatButton label="See why it breaks" onClick={() => onDetail(firstBroken.ruleId)} />
+        <div className="actions-row">
+          <p className="actions-note">{HONESTY_LINE}</p>
+          <HeatButton label="See why it breaks" onClick={() => onDetail(firstBroken.ruleId)} />
+        </div>
       )}
+      </div>
       <RecheckRow busy={recheck.busy} problem={recheck.problem} onOpen={recheck.onOpen} />
       <Disclosure label="Sheet notes">
         <FindingsPanel findings={findings} partialLoad={partialLoad} />
       </Disclosure>
-      </div>
     </div>
   );
 }

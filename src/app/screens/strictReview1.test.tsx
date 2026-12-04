@@ -1,0 +1,218 @@
+// @vitest-environment jsdom
+// Cold Read group 17 (strict review round 1, docs/design/review-r1/deltas.md): the markup parts of the
+// fixes. Limit: jsdom applies no CSS, so sizes and positions are covered by strictReview1.test.ts (text
+// scans) and by the guided browser spec, not here.
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { DetailView } from '../../rules/view/detailView';
+import type { MapView } from '../../rules/view/mapTiles';
+import { DropZone } from '../DropZone';
+import type { StepInfo } from '../guided/stepTrack';
+import { FindingEvidence } from '../parts/FindingCard';
+import { FileExtrasContext, FileLine, FileNameContext } from '../parts/FileLine';
+import { sheetPreview } from '../parts/previewModel';
+import { ViewSwitch } from '../parts/ViewSwitch';
+import { FooterCredit, FOOTER_CREDIT_TEXT } from './FooterCredit';
+import { LANDING_FILE_INPUT_ID } from './Landing';
+import { StepTrack } from './StepTrack';
+import { TopBand } from './TopBand';
+import { WorkbookMap } from './WorkbookMap';
+
+afterEach(cleanup);
+
+const LABELS = ['1 Open a sheet', '2 Say what should hold', '3 See what breaks'] as const;
+
+function info(step: 1 | 2 | 3, current: boolean, done: boolean): StepInfo {
+  return { step, label: LABELS[step - 1] as StepInfo['label'], available: true, current, done };
+}
+
+describe('17.6 (delta 2.1) the step state', () => {
+  it('a current Step that is also done keeps its number and both classes', () => {
+    const { container } = render(
+      <StepTrack steps={[info(1, false, true), info(2, true, true), info(3, false, false)]} onStep={vi.fn()} />,
+    );
+    const items = container.querySelectorAll('li');
+    const second = items[1];
+    expect(second?.classList.contains('step-current')).toBe(true);
+    expect(second?.classList.contains('step-done')).toBe(true);
+    expect(second?.querySelector('button')?.getAttribute('data-no')).toBe('2');
+    // The accessible label still carries the number and both states.
+    expect(second?.querySelector('.step-text')?.textContent).toBe('2 Say what should hold, current, done');
+  });
+
+  it('a done Step that is not current has the done class and no current class', () => {
+    const { container } = render(
+      <StepTrack steps={[info(1, false, true), info(2, true, false), info(3, false, false)]} onStep={vi.fn()} />,
+    );
+    const first = container.querySelectorAll('li')[0];
+    expect(first?.classList.contains('step-done')).toBe(true);
+    expect(first?.classList.contains('step-current')).toBe(false);
+  });
+});
+
+describe('17.12 (delta 3.2) the onband label', () => {
+  it('opens the Landing file input without any handler of its own', () => {
+    const picked = vi.fn();
+    render(
+      <>
+        <TopBand
+          steps={[info(1, true, false), info(2, false, false), info(3, false, false)]}
+          onStep={vi.fn()}
+          runSample={{ onRun: vi.fn(), disabled: false }}
+          ownWorkbook={{ inputId: LANDING_FILE_INPUT_ID, busy: false }}
+        />
+        <DropZone onOpen={vi.fn()} disabled={false} inputId={LANDING_FILE_INPUT_ID} />
+      </>,
+    );
+    const input = document.getElementById(LANDING_FILE_INPUT_ID);
+    expect(input).not.toBeNull();
+    input?.addEventListener('click', picked);
+    const label = screen.getByText('Use my own workbook');
+    expect(label.tagName).toBe('LABEL');
+    expect(label.getAttribute('for')).toBe(LANDING_FILE_INPUT_ID);
+    expect(label.classList.contains('onband')).toBe(true);
+    fireEvent.click(label);
+    expect(picked).toHaveBeenCalledTimes(1);
+  });
+
+  it('is absent when the band does not ask for it', () => {
+    render(<TopBand steps={[info(1, true, false), info(2, false, false), info(3, false, false)]} onStep={vi.fn()} runSample={{ onRun: vi.fn(), disabled: false }} />);
+    expect(screen.queryByText('Use my own workbook')).toBeNull();
+  });
+});
+
+const DETAIL: DetailView = {
+  heading: 'Tracker!M21 should stay the same',
+  brokenAt: 'Broken at Tracker!M21',
+  why: 'Tracker!M21 was $6,701.93 before and $10,052.89 after.',
+  expectedLabel: 'Expected',
+  expected: '$6,701.93',
+  actualLabel: 'Actual',
+  actual: '$10,052.89',
+  offBy: '+$3,350.96',
+  compare: {
+    before: { title: 'before', rows: [], watched: null },
+    after: {
+      title: 'after',
+      rows: [
+        { label: 'Tracker!B19', value: '10,000,000.00' },
+        { label: 'Tracker!B20', value: '-5,000,000.00' },
+        { label: 'Tracker!B21', value: '5,000,000.00' },
+      ],
+      watched: { label: 'Tracker!M21', value: '10,052.89' },
+    },
+  },
+  inputs: [],
+  narrowingNote: null,
+  notAProof: 'Not a proof.',
+  tried: { heading: 'Coldspot tried 4 scenarios.', lines: [], note: null, other: 'Other inputs were not tried.' },
+  blocks: [],
+  copyText: '',
+};
+
+describe('17.22 (delta 5.1) the finding card evidence', () => {
+  it('has the compare row and a preview grid with exactly one ghost cell at the broken cell', () => {
+    const { container } = render(<FindingEvidence detail={DETAIL} />);
+    const figures = [...container.querySelectorAll('.finding-figure')].map((f) => f.querySelector('dt')?.textContent);
+    expect(figures).toEqual(['Expected', 'Actual', 'Off by']);
+    expect(container.querySelector('.finding-figure-actual dd')?.textContent).toBe('$10,052.89');
+    const ghosts = container.querySelectorAll('td.ghost');
+    expect(ghosts).toHaveLength(1);
+    const row = ghosts[0]?.closest('tr');
+    expect(row?.querySelector('th')?.textContent).toBe('21');
+    expect(ghosts[0]?.textContent).toBe('10,052.89');
+    // Columns B and M are not next to each other, so one run column "C to L" sits between them.
+    expect([...container.querySelectorAll('thead th')].map((th) => th.textContent)).toEqual(['', 'B', 'C to L', 'M']);
+    expect(container.querySelectorAll('td.in')).toHaveLength(3);
+    expect(container.querySelectorAll('[style]')).toHaveLength(0);
+  });
+
+  it('leaves Off by out when there is none, and draws nothing without a broken cell address', () => {
+    const noOff = render(<FindingEvidence detail={{ ...DETAIL, offBy: null }} />);
+    expect(noOff.container.querySelectorAll('.finding-figure')).toHaveLength(2);
+    cleanup();
+    const odd: DetailView = { ...DETAIL, compare: { ...DETAIL.compare, after: { ...DETAIL.compare.after, watched: { label: 'no address', value: '1' } } } };
+    expect(sheetPreview(odd)).toBeNull();
+    const { container } = render(<FindingEvidence detail={odd} />);
+    expect(container.querySelector('table')).toBeNull();
+  });
+
+  it('keeps only the cells on the broken cell sheet', () => {
+    const mixed: DetailView = {
+      ...DETAIL,
+      compare: {
+        ...DETAIL.compare,
+        after: {
+          ...DETAIL.compare.after,
+          rows: [...DETAIL.compare.after.rows, { label: 'Other!A1', value: '1' }],
+        },
+      },
+    };
+    const model = sheetPreview(mixed);
+    expect(model?.sheet).toBe('Tracker');
+    expect(model?.rows.map((r) => r.row)).toEqual([19, 20, 21]);
+  });
+});
+
+const MAP: MapView = {
+  sheets: [
+    {
+      name: 'Tracker',
+      hidden: false,
+      summary: 'Tracker: 2 formula cells',
+      mode: 'cells',
+      cols: 5,
+      rows: 3,
+      blockRows: 1,
+      blockCols: 1,
+      tiles: [{ cls: 'testable', row: 0, col: 0 }],
+    },
+  ],
+  broken: [],
+};
+
+describe('17.16 (delta 4.1) the compact map', () => {
+  it('keeps the 14px tile (the ghost marker is pinned at 20 by 18 px on it) and the viewBox size', () => {
+    const { container } = render(<WorkbookMap map={MAP} onOpen={() => undefined} />);
+    const svg = container.querySelector('svg.map-svg');
+    expect(svg?.getAttribute('viewBox')).toBe('0 0 70 42');
+    expect(Number(svg?.getAttribute('width')) / 5).toBe(14);
+    expect(Number(svg?.getAttribute('height')) / 3).toBe(14);
+  });
+});
+
+describe('17.5 (delta 1.5) the footer row', () => {
+  it('keeps the credit as one plain sentence in a footer element', () => {
+    const { container } = render(<FooterCredit />);
+    const footer = container.querySelector('footer.footer-credit');
+    expect(footer?.textContent).toBe(FOOTER_CREDIT_TEXT);
+    expect(footer?.children).toHaveLength(0);
+  });
+});
+
+describe('17.18 and 17.19 (delta 4.3, 4.4) the file row and the view switch', () => {
+  it('shows the detail and a Change link beside the exact file name, only when asked', () => {
+    const onChange = vi.fn();
+    const { container } = render(
+      <FileNameContext.Provider value="book.xlsx">
+        <FileExtrasContext.Provider value={{ detail: 'Tracker, 189 formula cells', onChange }}>
+          <FileLine withChange />
+          <FileLine />
+        </FileExtrasContext.Provider>
+      </FileNameContext.Provider>,
+    );
+    expect(container.querySelectorAll('.workbook-name')).toHaveLength(2);
+    expect(container.querySelector('.file-row .workbook-name')?.textContent).toBe('book.xlsx');
+    expect(container.querySelector('.file-detail')?.textContent).toBe('Tracker, 189 formula cells');
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(container.querySelectorAll('.file-row')).toHaveLength(1);
+  });
+
+  it('keeps the accessible names of the switch and hides the count from them', () => {
+    render(<ViewSwitch current="overview" onChoose={vi.fn()} count={3} />);
+    expect(screen.getByRole('button', { name: /^Overview/ }).textContent).toBe('Overview (current)');
+    expect(screen.getByRole('button', { name: 'Findings' })).toBeTruthy();
+    expect(document.querySelector('.view-switch-count')?.textContent).toBe('3');
+  });
+});

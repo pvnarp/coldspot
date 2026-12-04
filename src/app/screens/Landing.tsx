@@ -31,6 +31,10 @@ export const LANDING_TEXT = {
   privacy: 'Your file is read in this browser. Its contents are not sent anywhere.',
 } as const;
 
+/** The id of the Landing Drop_Zone's file input. The band's "Use my own workbook" label points at it. */
+export const LANDING_FILE_INPUT_ID = 'landing-file-input';
+const OPEN_HEADING = 'Open a sheet';
+
 export interface LandingProps {
   /** The File_Problem to show above the Drop_Zone (Requirement 4, criterion 6). */
   problem: Problem | null;
@@ -53,7 +57,7 @@ export function Landing({ problem, busy, config, onOpenFiles, onOpenSample }: La
     <div className="screen-landing">
       <h1 className="landing-headline">{LANDING_TEXT.headline}</h1>
       <p className="landing-audience">{LANDING_TEXT.audience}</p>
-      <TintedCard tint="neutral" heading={LANDING_TEXT.cardHeading}>
+      <TintedCard tint="neutral" heading={LANDING_TEXT.cardHeading} extraClass="loop">
         <ul className="landing-finds">
           {LANDING_TEXT.finds.map((line) => (
             <li key={line}>{line}</li>
@@ -62,28 +66,37 @@ export function Landing({ problem, busy, config, onOpenFiles, onOpenSample }: La
         <p className="fine">{LANDING_TEXT.shows}</p>
         <p className="fine">{LANDING_TEXT.notProof}</p>
       </TintedCard>
-      {problem === null ? null : (
-        <>
-          <FileProblem problem={problem} onChoose={() => picker.current?.click()} />
-          <input
-            ref={picker}
-            type="file"
-            multiple
-            hidden
-            disabled={busy !== null}
-            onChange={(event) => {
-              const target = event.currentTarget;
-              const files = Array.from(target.files ?? []);
-              target.value = '';
-              if (files.length > 0) onOpenFiles(files);
-            }}
-          />
-        </>
-      )}
-      <DropZone onOpen={onOpenFiles} disabled={busy !== null} busyText={busyTextFor(busy)} variant="landing" />
-      <Disclosure label={LANDING_TEXT.samples}>
-        <SampleList onOpenSample={onOpenSample} disabled={busy !== null} exclude={HERO_SAMPLE_ID} />
-      </Disclosure>
+      <TintedCard tint="neutral" heading={OPEN_HEADING} extraClass="open-card">
+        {problem === null ? null : (
+          <>
+            <FileProblem problem={problem} onChoose={() => picker.current?.click()} />
+            <input
+              ref={picker}
+              type="file"
+              multiple
+              hidden
+              disabled={busy !== null}
+              onChange={(event) => {
+                const target = event.currentTarget;
+                const files = Array.from(target.files ?? []);
+                target.value = '';
+                if (files.length > 0) onOpenFiles(files);
+              }}
+            />
+          </>
+        )}
+        <DropZone
+          onOpen={onOpenFiles}
+          disabled={busy !== null}
+          busyText={busyTextFor(busy)}
+          variant="landing"
+          inputId={LANDING_FILE_INPUT_ID}
+        />
+        <Disclosure label={LANDING_TEXT.samples}>
+          <SampleList onOpenSample={onOpenSample} disabled={busy !== null} exclude={HERO_SAMPLE_ID} />
+        </Disclosure>
+        <p className="landing-privacy">{LANDING_TEXT.privacy}</p>
+      </TintedCard>
       {links.length === 0 ? null : (
         <p className="landing-links">
           {links.map((link) => (
@@ -93,7 +106,6 @@ export function Landing({ problem, busy, config, onOpenFiles, onOpenSample }: La
           ))}
         </p>
       )}
-      <p className="landing-privacy">{LANDING_TEXT.privacy}</p>
     </div>
   );
 }

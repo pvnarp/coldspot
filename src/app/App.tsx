@@ -22,11 +22,12 @@ import { useGuidedRun } from './guided/useGuidedRun';
 import { FindingsPanel } from './FindingsPanel';
 import { MacrosWarning } from './parts/MacrosWarning';
 import { ScreenFrame } from './parts/ScreenFrame';
-import { FileNameContext } from './parts/FileLine';
+import { FileExtrasContext, FileNameContext } from './parts/FileLine';
+import type { FileExtras } from './parts/FileLine';
 import { CheckingScreen } from './screens/CheckingScreen';
 import { FixScreen } from './screens/FixScreen';
 import { FooterCredit } from './screens/FooterCredit';
-import { Landing } from './screens/Landing';
+import { Landing, LANDING_FILE_INPUT_ID } from './screens/Landing';
 import { SayScreen } from './screens/SayScreen';
 import { TopBand } from './screens/TopBand';
 import { useRules } from './useRules';
@@ -504,6 +505,20 @@ export function App({ createService = createDefaultService }: AppProps): React.J
   }
 
   const ruleCount = syncing ? 0 : rules.rules.rules.length;
+  // The muted detail and the "Change" link of the file line (delta 4.3): one sheet by name, else the count.
+  const fileExtras = useMemo(
+    (): FileExtras => {
+      const sheets = state.current === null ? [] : state.current.summary.sheets;
+      const cells = sheets.reduce((sum, sheet) => sum + sheet.formulaCellCount, 0);
+      const first = sheets[0];
+      const where = sheets.length === 1 && first !== undefined ? first.name : `${sheets.length} sheets`;
+      return {
+        detail: sheets.length === 0 ? null : `${where}, ${cells} formula ${cells === 1 ? 'cell' : 'cells'}`,
+        onChange: () => onStep(1),
+      };
+    },
+    [state, onStep],
+  );
   const stepLines: Partial<Record<1 | 2 | 3, string>> = {};
   if (state.current !== null && formulaCellTotal(state) > 0) stepLines[1] = state.current.summary.fileName;
   if (ruleCount > 0) stepLines[2] = `${ruleCount} ${ruleCount === 1 ? 'rule' : 'rules'}`;
@@ -515,13 +530,18 @@ export function App({ createService = createDefaultService }: AppProps): React.J
         onStep={onStep}
         lines={stepLines}
         {...(onLanding
-          ? { runSample: { onRun: onRunSample, disabled: guided.disabled, heat: screen !== 'file_problem' } }
+          ? {
+              runSample: { onRun: onRunSample, disabled: guided.disabled, heat: screen !== 'file_problem' },
+              ownWorkbook: { inputId: LANDING_FILE_INPUT_ID, busy: screen === 'loading' },
+            }
           : {})}
       />
       <FileNameContext.Provider value={fileLineName}>
-        <ScreenFrame screen={screen} boundaryKey={onLanding ? 'landing' : 'screen'}>
-          {body}
-        </ScreenFrame>
+        <FileExtrasContext.Provider value={fileExtras}>
+          <ScreenFrame screen={screen} boundaryKey={onLanding ? 'landing' : 'screen'}>
+            {body}
+          </ScreenFrame>
+        </FileExtrasContext.Provider>
       </FileNameContext.Provider>
       <FooterCredit />
     </div>

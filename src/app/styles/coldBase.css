@@ -26,7 +26,7 @@ body {
 .cold-band {
   display: grid;
   gap: 20px;
-  padding: 28px max(32px, calc((100% - 1120px) / 2)) 104px;
+  padding: 28px 32px 104px;
   border-bottom: 0;
   background: var(--thermal);
   color: var(--surface);
@@ -86,7 +86,7 @@ body {
    line) and a ::before item paints the thermal band behind those six rows and 104px below them. */
 .app-page:has(.screen-landing) {
   display: grid;
-  grid-template-columns: [full-start] minmax(32px, 1fr) [content-start] minmax(0, 1120px) [content-end] minmax(32px, 1fr) [full-end];
+  grid-template-columns: [full-start] 32px [content-start] minmax(0, 1fr) [content-end] 32px [full-end];
   row-gap: 0;
   overflow-x: clip;
 }
@@ -105,7 +105,7 @@ body {
 .app-page:has(.screen-landing) .screen-landing > * {
   grid-column: content;
   box-sizing: border-box;
-  width: min(760px, 100%);
+  width: min(712px, 100%);
   margin: 24px 0 0;
   justify-self: center;
 }
@@ -182,15 +182,104 @@ body {
 }
 
 .band-cta .heat-button {
-  padding: 12px 22px;
+  gap: 10px;
+  min-height: 50px;
+  padding: 0 24px;
   font-size: var(--fs-15);
   box-shadow: var(--cta-shadow);
+}
+
+/* The play icon before "Run the sample": a CSS triangle, no markup. */
+.band-cta .heat-button::before {
+  content: "";
+  flex: none;
+  width: 0;
+  height: 0;
+  border-block: 6px solid transparent;
+  border-inline-start: 10px solid currentColor;
+}
+
+/* "Use my own workbook": a label tied to the Landing's file input (no wiring), a pill with a white outline. */
+.btn.onband {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 41px;
+  padding: 0 18px;
+  border: 1.5px solid var(--band-line);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--surface);
+  font-size: var(--fs-13);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn.onband:hover {
+  background: var(--band-scrim);
+}
+
+.btn.onband[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .band-cta .run-sample-plain {
   background: transparent;
   color: var(--surface);
   border-color: var(--band-line);
+}
+
+/* The two-column hero (delta 3.1): from 900px the headline, intro and buttons take the left column and
+   the "What a check finds" card, as the loop card, takes the right one (1.25fr and 1fr, 40px gap). */
+@media (min-width: 900px) {
+  .app-page:has(.screen-landing) {
+    grid-template-columns: [full-start] 32px [content-start] minmax(0, 1.25fr) [hero-end] 40px [loop-start] minmax(0, 1fr) [content-end] 32px [full-end];
+  }
+
+  .app-page:has(.screen-landing) .screen-landing > .landing-headline,
+  .app-page:has(.screen-landing) .screen-landing > .landing-audience,
+  .app-page:has(.screen-landing) .band-cta {
+    grid-column: content-start / hero-end;
+  }
+
+  .app-page:has(.screen-landing) .screen-landing > .card.loop {
+    grid-column: loop-start / content-end;
+    grid-row: 2 / 5;
+    align-self: start;
+    width: 100%;
+    margin-top: 32px;
+    gap: 14px;
+    padding: 20px;
+    border-radius: 18px;
+  }
+}
+
+.card.loop .card-heading {
+  font-size: var(--fs-13);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.6;
+  text-transform: uppercase;
+}
+
+.card.loop .landing-finds {
+  gap: 8px;
+}
+
+.card.loop .landing-finds li {
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  font-size: var(--fs-13);
+}
+
+.card.loop .landing-finds li::before {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  font-size: var(--fs-12);
 }
 
 /* ===== Step_Track: the number, the name and the small line are drawn by CSS from data attributes.
@@ -236,8 +325,8 @@ body {
   column-gap: 10px;
   box-sizing: border-box;
   width: 100%;
-  min-height: var(--size-tap);
-  padding: 12px 14px;
+  min-height: 64px;
+  padding: 10px 14px;
   border: 0;
   border-radius: 14px;
   background: var(--band-scrim);
@@ -249,7 +338,12 @@ body {
 
 .cold-band .step-item[data-line] .step-button,
 .cold-band .step-item[data-line] .step-plain {
-  padding-bottom: 32px;
+  padding-bottom: 26px;
+}
+
+.cold-band .step-item:not([data-line]) .step-button,
+.cold-band .step-item:not([data-line]) .step-plain {
+  align-content: center;
 }
 
 .cold-band .step-button::before,
@@ -296,8 +390,8 @@ body {
   pointer-events: none;
 }
 
-.cold-band .step-done .step-button::before,
-.cold-band .step-done .step-plain::before {
+.cold-band .step-done:not(.step-current) .step-button::before,
+.cold-band .step-done:not(.step-current) .step-plain::before {
   content: "\2713";
   content: "\2713" / "";
   border-color: transparent;
@@ -372,6 +466,7 @@ body {
 .flow {
   position: relative;
   display: grid;
+  box-sizing: border-box;
   grid-template-columns: minmax(0, 1fr);
   gap: 24px;
   max-width: 760px;
@@ -398,7 +493,7 @@ body {
   font-size: var(--fs-24);
   font-weight: 800;
   letter-spacing: -0.02em;
-  line-height: 1.25;
+  line-height: 1.6;
 }
 
 .flow h3 {
@@ -709,10 +804,10 @@ input[aria-invalid="true"] {
 
 .drop-zone-landing {
   padding: 28px 24px;
-  border-radius: 20px;
-  background: var(--surface);
-  box-shadow: var(--sh-2);
+  border-radius: var(--r-inner);
+  background: transparent;
 }
+
 
 .drop-zone-recheck {
   padding: 16px 20px;
@@ -829,12 +924,15 @@ input[aria-invalid="true"] {
   padding: 10px 0 0;
 }
 
-/* The sample call to action: the Landing's own disclosure of the other samples takes the demo card look. */
-.screen-landing > .disclosure {
-  padding: 20px 32px;
-  border: 1px solid var(--demo-line);
-  border-radius: 16px;
-  background: var(--demo-bg);
+/* The Landing's disclosure of the other samples sits inside the open card; its samples are white tiles. */
+.open-card .disclosure {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.open-card .sample {
+  border-radius: 12px;
 }
 
 /* ===== View switch ===== */
@@ -896,6 +994,11 @@ input[aria-invalid="true"] {
 
 /* ===== Footer ===== */
 .footer-credit {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  box-sizing: border-box;
   max-width: 760px;
   margin: 0 auto;
   padding: 0 24px 40px;

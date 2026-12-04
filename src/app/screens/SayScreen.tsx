@@ -183,7 +183,11 @@ export function SayScreen({
       <Disclosure label="More kinds of rule" open={moreOpen} onToggle={toggleMore}>
         {EXTRA.map(card)}
       </Disclosure>
-      {entries.length > 0 && !checking ? <HeatButton label="Check rules" onClick={onCheck} /> : null}
+      {entries.length > 0 && !checking ? (
+        <div className="actions-row actions-row-end">
+          <HeatButton label="Check rules" onClick={onCheck} />
+        </div>
+      ) : null}
       {/* Mounted only while a toast shows, so the page has no empty extra status node. */}
       {toast === null ? null : <Toast message={toast.text} id={toast.id} onDismiss={() => setToast(null)} />}
     </div>

@@ -9,12 +9,14 @@ export type Tint = 'neutral' | 'broken' | 'holds' | 'cant_test' | 'needs_fix';
 export interface TintedCardProps {
   tint: Tint;
   heading?: string;
+  /** An extra class for the card, such as `loop` (cold-read-design, task 17.11). */
+  extraClass?: string;
   children?: ReactNode;
 }
 
-export function TintedCard({ tint, heading, children }: TintedCardProps): React.JSX.Element {
+export function TintedCard({ tint, heading, extraClass, children }: TintedCardProps): React.JSX.Element {
   return (
-    <section className={`card tint-${tint}`}>
+    <section className={`card tint-${tint}${extraClass === undefined ? '' : ` ${extraClass}`}`}>
       {heading === undefined ? null : <h2 className="card-heading">{heading}</h2>}
       {children}
     </section>
