@@ -527,3 +527,42 @@ Each Screen that ends a card with actions uses one `.actions-row` rule: a top di
 
 The footer is a flex row the width of the 712px column with `justify-content: space-between`, and the credit sentence stays one plain sentence (a test pins it as one text). The app has no footer links, so the right side is empty and the row is partly done: left-aligned text in the column's width, with no right-hand links. This is recorded in the task.
 
+## Map addresses and live progress (Requirement 30, tasks group 18)
+
+Source: `docs/design/review-r2/remaining.md`, Overview item 1 and Checking item 1.
+
+### Map addresses
+
+`MapTileView` gains `sheet` and `address` (canonical A1 text; in blocks mode the first cell of the block). `MapSheet` gains `originCol` and `originRow` (1-based sheet column and row of drawn column 0 and row 0), `usedRange` and `shownRange` (A1 ranges as text) and `windowed`. `mapView` already placed tiles relative to the sheet minimum, so gaps inside the used range were kept; the origin was thrown away and is now kept.
+
+A sheet in cells mode that is wider than 50 columns or taller than 50 rows is windowed (`MAP_WINDOW_COLS`, `MAP_WINDOW_ROWS`): the box of the cells that rules use (inputs and broken cells), plus 2 cells of margin, clamped to the used range and capped to the window size. With no rule cell the window starts at the used range origin. Tiles outside it are not drawn; the summary line still counts the whole sheet.
+
+### Drawing the headers
+
+The svg keeps its viewBox, `CELL = 14`, the hit layer and the marker, so the geometry tests hold. The headers are HTML around the svg, in a CSS grid inside the same `.map-frame`: a row of 14px-wide column letters (`.map-cols`) and a column of 14px-tall row numbers (`.map-rows`), mono, `aria-hidden`. A note under the map ("Showing B2:AA41 of the used range A1:AZ200.") says what a window shows. The frame shrinks to the grid (`width: fit-content; max-width: 100%`) and scrolls inside.
+
+### Scenario progress
+
+The page, not the Engine_Worker, sends one scenario at a time (`CheckContext.send` posts one run per request), so the count lives in `CheckContext`. After each run is answered it reports `{ type: 'ruleProgress', checkId, id, tried, total }` through `deps.report`, at most once every 100 ms by `deps.clock`. `tried` is baseline plus probe plus reference runs; `total` is the Probe_Budget. The reducer keeps `scenarios: { id, tried, total }` on `CheckProgress`, clamps `tried` to `total`, ignores a report for another Check or a rule that is not running, and clears it on `ruleChecked`. It also keeps `triedDone`, the sum of `scenariosTried` of finished rules. No message crosses the worker boundary, so the worker protocol is unchanged (spec 1: it stays as is). This differs from the owner's wording ("the engine worker posts progress"), because the worker never sees a rule, only single scenarios.
+
+### The meter
+
+`CheckingScreen` takes optional `triedDone` and `ruleTried`. The fill is `(finished + ruleTried / budget) / total`, and the count line reads `triedDone + ruleTried` of `total * budget`. The visible meter is a `div.bigmeter[role=progressbar]` holding `i.meter-w-N` (N from 0 to 100 in steps of 5). The native `progress` element stays with its per-rule `value` and `max` because tests pin it; it is visually hidden and `aria-hidden`, so assistive technology meets one progress bar. The width transition is inside `prefers-reduced-motion: no-preference`.
+
+### Limits
+
+If the sample check ends faster than the browser paints, no partial fill shows. The measured duration is recorded in tasks.md. No delay is added.
+
+## Deep review round 3 (Requirement 31, tasks group 19)
+
+Source: `docs/design/review-r3/findings.md`. Styles sit in `coldScreens.css` under "Deep review round 3". Where the build differs from the finding:
+
+- **Placeholders** use `--ink-2`, not `--ink-3`. `--ink-3` fails AA on the chip fill, and an existing test forbids it as a text colour. The older `--ref-ink` placeholder rule stays, because another test pins it, and a later rule of the same weight wins.
+- **Empty field.** `validateBinding` writes an empty address as the sheet and a bang ("Tracker!"). `hintsFor` reads a subject that ends in a bang as an empty field and writes "The {role} cell is empty." The role words come from the parameter name. No other hint changes.
+- **Recheck card.** The drop zone keeps its element (it takes the drop and holds the input) and becomes `display: contents` inside the card, so its icon, button and text sit in the card's grid. Its own sentence and size limit are clipped for assistive technology. The phone height bug was `flex: 1 1 18rem` on a column.
+- **Detail header.** The pill and the chip are `aria-hidden` and visual. The one accessible text is the clipped "Broken at {cell}" span.
+- **Count pills.** Status classes come from a lookup, not a template string, so `classCoverage.test.ts` needs no new prefix. Desktop places the list at the top right of the card by position; markup order is unchanged.
+- **Landing inset.** The page grid inherited a 24px column gap. It is 0 now, and 24px again from 900px, where the hero columns were drawn with it.
+- **Ink.** `--color-text` keeps its value (a test pins its ratio). Usages moved to `--ink`.
+- **Skipped:** footer links (pinned text and no-link tests, no repository URL on file) and the link colour (fails AA on `--bg`).
+

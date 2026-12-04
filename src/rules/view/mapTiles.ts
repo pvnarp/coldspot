@@ -16,6 +16,11 @@ export type TileClass = 'broken' | 'input' | 'cannotTest' | 'testable' | 'typed'
 const CLASS_ORDER: readonly TileClass[] = ['broken', 'input', 'cannotTest', 'testable', 'typed'];
 
 export const TILE_LIMIT = 2500;
+/** A sheet in cells mode wider or taller than this is drawn as a window around the rule cells. */
+export const MAP_WINDOW_COLS = 50;
+export const MAP_WINDOW_ROWS = 50;
+/** Cells of margin around the cells that rules use, in a window. */
+const WINDOW_MARGIN = 2;
 /** The most blocks along one side in blocks mode (50 by 50 is the 2,500 limit). */
 const BLOCK_GRID_LIMIT = 50;
 
@@ -26,12 +31,23 @@ export interface MapTileView {
   label?: string;
   ruleId?: RuleId;
   range?: string;
+  /** The sheet the tile belongs to. Set by `mapView`. */
+  sheet?: string;
+  /** The real A1 address of the cell; in blocks mode, of the first cell of the block. Set by `mapView`. */
+  address?: string;
 }
 export interface MapSheet {
   name: string;
   hidden: boolean;
   summary: string;
   mode: 'cells' | 'blocks';
+  /** Sheet column and row (1-based) of drawn column 0 and row 0. Set by `mapView`. */
+  originCol?: number;
+  originRow?: number;
+  /** The A1 range the sheet uses, and the range drawn (the same unless `windowed`). Empty sheet: absent. */
+  usedRange?: string;
+  shownRange?: string;
+  windowed?: boolean;
   /** Columns and rows of the drawn grid: cells in cells mode, blocks in blocks mode. */
   cols: number;
   rows: number;
@@ -71,6 +87,7 @@ function keyOf(cell: ResolvedCell): string {
 interface PlacedCell {
   row: number;
   col: number;
+  address: string;
   cls: TileClass;
   label?: string;
   ruleId?: RuleId;
@@ -129,24 +146,75 @@ export function mapView(
       maxRow = Math.max(maxRow, parsed.row);
       maxCol = Math.max(maxCol, parsed.column);
     }
-    for (const r of raw) placed.push({ ...r, row: r.row - minRow, col: r.col - minCol });
+    for (const r of raw) {
+      placed.push({ ...r, address: formatCellAddress(r.col, r.row), row: r.row - minRow, col: r.col - minCol });
+    }
 
     const rows = raw.length === 0 ? 0 : maxRow - minRow + 1;
     const cols = raw.length === 0 ? 0 : maxCol - minCol + 1;
+    const usedRange =
+      raw.length === 0 ? {} : { usedRange: `${formatCellAddress(minCol, minRow)}:${formatCellAddress(maxCol, maxRow)}` };
     const pair = count.sheets[position]?.pair ?? { t: 0, n: 0 };
     const used = placed.filter((p) => p.cls === 'input' || p.cls === 'broken').length;
     const summary = `${sheet.name}: ${pair.n} formula cells, ${pair.t} can be tested, ${used} ${used === 1 ? 'cell' : 'cells'} used by rules`;
     const head = { name: sheet.name, hidden: sheet.visibility !== 'visible', summary };
 
     if (rows * cols <= TILE_LIMIT) {
-      const tiles = placed.map((p): MapTileView => ({
-        cls: p.cls,
-        row: p.row,
-        col: p.col,
-        ...(p.label === undefined ? {} : { label: p.label }),
-        ...(p.ruleId === undefined ? {} : { ruleId: p.ruleId }),
-      }));
-      return { ...head, mode: 'cells', cols, rows, blockRows: 1, blockCols: 1, tiles };
+      // A big sheet is drawn as a window around the cells that rules use.
+      const windowed = cols > MAP_WINDOW_COLS || rows > MAP_WINDOW_ROWS;
+      let c0 = 0;
+      let r0 = 0;
+      let winCols = cols;
+      let winRows = rows;
+      if (windowed) {
+        const ruleCells = placed.filter((p) => p.cls === 'input' || p.cls === 'broken');
+        const brokenCells = placed.filter((p) => p.cls === 'broken');
+        const spans = (cells: PlacedCell[]): boolean =>
+          cells.length === 0 ||
+          (Math.max(...cells.map((p) => p.col)) - Math.min(...cells.map((p) => p.col)) + 1 + 2 * WINDOW_MARGIN <= MAP_WINDOW_COLS &&
+            Math.max(...cells.map((p) => p.row)) - Math.min(...cells.map((p) => p.row)) + 1 + 2 * WINDOW_MARGIN <= MAP_WINDOW_ROWS);
+        // All rule cells when they fit the window, else the broken cells, so a ghost is never cut.
+        const used = spans(ruleCells) || brokenCells.length === 0 ? ruleCells : brokenCells;
+        const lo = (pick: (p: PlacedCell) => number): number => (used.length === 0 ? 0 : Math.min(...used.map(pick)));
+        const hi = (pick: (p: PlacedCell) => number): number => (used.length === 0 ? 0 : Math.max(...used.map(pick)));
+        c0 = Math.max(0, lo((p) => p.col) - WINDOW_MARGIN);
+        r0 = Math.max(0, lo((p) => p.row) - WINDOW_MARGIN);
+        const c1 = Math.min(cols - 1, hi((p) => p.col) + WINDOW_MARGIN);
+        const r1 = Math.min(rows - 1, hi((p) => p.row) + WINDOW_MARGIN);
+        winCols = Math.min(c1 - c0 + 1, MAP_WINDOW_COLS);
+        winRows = Math.min(r1 - r0 + 1, MAP_WINDOW_ROWS);
+      }
+      const tiles = placed
+        .filter((p) => p.col >= c0 && p.col < c0 + winCols && p.row >= r0 && p.row < r0 + winRows)
+        .map((p): MapTileView => ({
+          cls: p.cls,
+          row: p.row - r0,
+          col: p.col - c0,
+          sheet: sheet.name,
+          address: p.address,
+          ...(p.label === undefined ? {} : { label: p.label }),
+          ...(p.ruleId === undefined ? {} : { ruleId: p.ruleId }),
+        }));
+      const shownRange =
+        raw.length === 0
+          ? {}
+          : {
+              shownRange: `${formatCellAddress(minCol + c0, minRow + r0)}:${formatCellAddress(minCol + c0 + winCols - 1, minRow + r0 + winRows - 1)}`,
+            };
+      return {
+        ...head,
+        ...usedRange,
+        ...shownRange,
+        windowed,
+        originCol: minCol + c0,
+        originRow: minRow + r0,
+        mode: 'cells',
+        cols: winCols,
+        rows: winRows,
+        blockRows: 1,
+        blockCols: 1,
+        tiles,
+      };
     }
 
     const blockRows = Math.ceil(rows / Math.min(rows, BLOCK_GRID_LIMIT));
@@ -168,6 +236,8 @@ export function mapView(
           row,
           col,
           range: `${first}:${last}`,
+          sheet: sheet.name,
+          address: first,
           ...(p.label === undefined ? {} : { label: p.label }),
           ...(p.ruleId === undefined ? {} : { ruleId: p.ruleId }),
         });
@@ -179,6 +249,9 @@ export function mapView(
     }
     return {
       ...head,
+      ...usedRange,
+      originCol: minCol,
+      originRow: minRow,
       mode: 'blocks',
       cols: Math.ceil(cols / blockCols),
       rows: Math.ceil(rows / blockRows),

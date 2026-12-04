@@ -31,6 +31,15 @@ import { VerdictChip } from '../parts/VerdictChip';
 import { ViewSwitch, type View } from '../parts/ViewSwitch';
 import { HONESTY_LINE } from './Overview';
 
+// One class for each count pill, so the pill takes the colour of its status (review round 3, finding 7).
+const PILL_CLASS: Record<Verdict, string> = {
+  broken: 'count-pill-broken',
+  holds: 'count-pill-holds',
+  cant_test: 'count-pill-cant-test',
+  needs_fix: 'count-pill-needs-fix',
+  not_checked: 'count-pill-needs-fix',
+};
+
 export interface ResultsViewProps {
   model: WorkbookModel;
   findings: readonly Finding[];
@@ -161,12 +170,12 @@ export function ResultsView({
   const groups = resultGroups(entries);
   const firstBroken = groups.find((g) => g.kind === 'broken')?.rules[0];
   const total = groups.reduce((sum, g) => sum + g.count, 0);
-  const pill = (kind: Verdict, word: string): string | null => {
+  const pill = (kind: Verdict, word: string): { kind: Verdict; text: string } | null => {
     const n = groups.find((g) => g.kind === kind)?.count ?? 0;
-    return n === 0 ? null : `${n} ${word}`;
+    return n === 0 ? null : { kind, text: `${n} ${word}` };
   };
   const pills = [pill('broken', 'broken'), pill('holds', 'holds'), pill('cant_test', "can't test"), pill('needs_fix', 'needs a fix')].filter(
-    (text): text is string => text !== null,
+    (entry): entry is { kind: Verdict; text: string } => entry !== null,
   );
 
   return (
@@ -180,8 +189,8 @@ export function ResultsView({
       <div className="screen-card screen-card-body">
       {pills.length === 0 ? null : (
         <ul className="count-pills" aria-label="Counts">
-          {pills.map((text) => (
-            <li key={text} className="count-pill">{text}</li>
+          {pills.map(({ kind, text }) => (
+            <li key={text} className={['count-pill', PILL_CLASS[kind]].join(' ')}>{text}</li>
           ))}
         </ul>
       )}

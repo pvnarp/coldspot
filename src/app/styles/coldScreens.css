@@ -723,6 +723,57 @@
   padding: 10px;
 }
 
+/* Requirement 30: real addresses. The frame shrinks to its grid and scrolls inside. Column letters and
+   row numbers are HTML around the svg, one 14px step for each tile (CELL = 14). */
+.map-frame {
+  width: fit-content;
+  max-width: 100%;
+}
+
+.map-addr {
+  display: grid;
+  grid-template-columns: 28px auto;
+  grid-template-rows: 14px auto;
+  width: max-content;
+}
+
+.map-corner {
+  display: block;
+}
+
+.map-cols,
+.map-rows {
+  display: flex;
+  color: var(--ink-2);
+  font-family: var(--f-mono);
+  font-size: 9px;
+  line-height: 14px;
+}
+
+.map-rows {
+  flex-direction: column;
+}
+
+.map-cols > span {
+  flex: none;
+  width: 14px;
+  overflow: hidden;
+  text-align: center;
+}
+
+.map-rows > span {
+  flex: none;
+  height: 14px;
+  padding-inline-end: 4px;
+  text-align: right;
+}
+
+.map-window-note {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+}
+
 /* delta 5.1: the Broken rule of the Results_View is a finding card: a header row of the solid heat
    pill (the verdict chip), the cell chip and the link; the sentence; the compare row; the preview. */
 .screen-results .overview-rule-broken {
@@ -1077,18 +1128,98 @@
 }
 
 .screen-checking > .checking-bar {
-  grid-row: 4;
-  width: 100%;
+  /* The native progress keeps its per-rule value for tests; the visible meter is .bigmeter. Hidden
+     from the eye and from assistive technology (aria-hidden), so there is one progress bar to meet. */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  opacity: 0;
+  pointer-events: none;
 }
 
 .screen-checking > .checking-running {
+  grid-row: 4;
+}
+
+/* Requirement 30.8 and 30.9: the Mock's count line and meter. The width is a class of a 5 point step
+   scale (a style attribute is not allowed), so the fill follows the scenarios tried. */
+.screen-checking > .bignum {
+  display: flex;
+  flex-wrap: wrap;
   grid-row: 5;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.bignum > .n {
+  font-family: var(--f-mono);
+  font-size: var(--fs-24);
+  font-weight: 600;
+}
+
+.bignum > .of {
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+
+.screen-checking > .bigmeter {
+  grid-row: 6;
+  width: 100%;
+}
+
+.bigmeter {
+  height: 12px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+}
+
+.bigmeter > i {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--meter-fill);
+}
+
+.meter-w-0 { width: 0; }
+.meter-w-5 { width: 5%; }
+.meter-w-10 { width: 10%; }
+.meter-w-15 { width: 15%; }
+.meter-w-20 { width: 20%; }
+.meter-w-25 { width: 25%; }
+.meter-w-30 { width: 30%; }
+.meter-w-35 { width: 35%; }
+.meter-w-40 { width: 40%; }
+.meter-w-45 { width: 45%; }
+.meter-w-50 { width: 50%; }
+.meter-w-55 { width: 55%; }
+.meter-w-60 { width: 60%; }
+.meter-w-65 { width: 65%; }
+.meter-w-70 { width: 70%; }
+.meter-w-75 { width: 75%; }
+.meter-w-80 { width: 80%; }
+.meter-w-85 { width: 85%; }
+.meter-w-90 { width: 90%; }
+.meter-w-95 { width: 95%; }
+.meter-w-100 { width: 100%; }
+
+/* Motion only where it is allowed: the width change is animated and the shine runs. Under reduced
+   motion the fill changes width at once. */
+@media (prefers-reduced-motion: no-preference) {
+  .bigmeter > i {
+    transition: width 120ms linear;
+  }
 }
 
 .screen-checking > .checking-budget {
   display: flex;
   align-items: center;
-  grid-row: 6;
+  grid-row: 7;
   gap: 8px;
 }
 
@@ -1101,8 +1232,333 @@
   background: var(--frost);
 }
 
+/* ===== Deep review round 3 (cold-read-design, task group 19; docs/design/review-r3/findings.md) ===== */
+
+/* Finding 1: a placeholder reads as a hint, not as a filled value. It stays AA (--ink-2), and the
+   delta 2.4 rule above is left as it is. An invalid field takes the Mock's raspberry border and wash. */
+.flow .cell-slot input::placeholder,
+.flow .template-sentence-parts > span > input::placeholder,
+.flow .range-fields input::placeholder {
+  color: var(--ink-2);
+  font-weight: 400;
+  opacity: 1;
+}
+
+.flow .cell-slot input[aria-invalid="true"],
+.flow .template-sentence-parts > span > input[aria-invalid="true"],
+.flow .range-fields input[aria-invalid="true"] {
+  border-width: 1.5px;
+  border-color: var(--broken);
+  background: var(--bad-bg);
+  color: var(--ink);
+}
+
+/* Finding 2: the recheck card is one row of icon, text and the quiet button. The drop zone keeps its
+   own element (it takes the drop and holds the input) but lays its parts out in the card's grid. */
+.recheck-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 16px;
+}
+
+.recheck-row .drop-zone-recheck {
+  display: contents;
+}
+
+.recheck-row .drop-zone-recheck::before {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.recheck-row .recheck-text {
+  grid-column: 2;
+  grid-row: 1;
+  flex: none;
+}
+
+.recheck-row .drop-zone-button {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.recheck-row .file-problem {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+.recheck-row .drop-zone-busy {
+  grid-column: 2 / -1;
+  grid-row: 3;
+  margin: 0;
+}
+
+/* The drop zone's own sentence and size limit repeat the card text, so they stay for assistive
+   technology and are clipped from view. */
+.recheck-row .drop-zone-text,
+.recheck-row .drop-zone-phone-text,
+.recheck-row .drop-zone-limit {
+  position: absolute;
+  width: var(--clip-size);
+  height: var(--clip-size);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.recheck-row {
+  position: relative;
+}
+
+/* The drag-over state shows on the card, because the zone itself draws nothing. */
+.recheck-row:has(.drop-zone-over) {
+  border-color: var(--cold);
+  background: var(--tint-needs-fix);
+}
+
+/* Finding 5: compare figures. Labels are 11.2px small caps on one line where they fit, values are
+   18.4px, and each box pins its value to the bottom so a label that wraps never moves it. */
+.finding-figure,
+.detail-figure {
+  grid-template-rows: 1fr auto;
+  align-items: end;
+}
+
+.finding-figure dt,
+.detail-figure dt {
+  align-self: start;
+  font-size: 0.7rem;
+  letter-spacing: 0.07em;
+}
+
+.finding-figure dd,
+.detail-figure dd {
+  align-self: end;
+  font-size: 1.15rem;
+}
+
+/* Finding 6: the detail header is a sans "Broken" pill and a mono ref chip. The one readable text
+   ("Broken at Tracker!M21") stays in the page for assistive technology and for tests, clipped. */
+.detail-summary-card .detail-broken-at {
+  gap: 8px;
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--fs-12);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.detail-broken-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: var(--r-pill);
+  background: var(--pill-broken);
+  color: var(--surface);
+  font-family: var(--f-sans);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.detail-ref-chip {
+  padding: 3px 10px;
+  border-radius: 8px;
+  background: var(--ref-bg);
+  color: var(--ref-ink);
+  font-family: var(--f-mono);
+  font-size: var(--fs-12);
+  font-weight: 600;
+}
+
+.detail-broken-text {
+  position: absolute;
+  width: var(--clip-size);
+  height: var(--clip-size);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.detail-summary-card h1,
+.detail-why {
+  font-size: 1.25rem;
+}
+
+/* Finding 7: the count pills sit on the heading row at the top right of the card, each in its status colours. */
+.screen-card-body {
+  position: relative;
+}
+
+.screen-card-body > .count-pills {
+  position: absolute;
+  top: 28px;
+  right: 32px;
+  z-index: 1;
+}
+
+.count-pill-broken {
+  background: var(--broken-bg);
+  color: var(--broken-ink);
+}
+
+.count-pill-holds {
+  background: var(--holds-bg);
+  color: var(--holds-ink);
+}
+
+.count-pill-cant-test {
+  background: var(--cant-bg);
+  color: var(--cant-ink);
+}
+
+.count-pill-needs-fix {
+  background: var(--ref-bg);
+  color: var(--ref-ink);
+}
+
+/* Finding 8: the prose line repeats the three figures, so it follows the compare row as a small muted line. */
+.screen-results .overview-rule-broken > .finding-evidence {
+  grid-row: 3;
+}
+
+.screen-results .overview-rule-broken > .overview-rule-why {
+  grid-row: 4;
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+}
+
+/* Finding 11: the Choose another file button of a bad-file message looks quiet, because the band's
+   "Run the sample" is the screen's one heat button. It stays a Heat_Button in the markup (FileProblem.test.tsx pins it). */
+.file-problem .heat-button {
+  border-color: var(--line);
+  background: var(--surface);
+  box-shadow: none;
+  color: var(--ink);
+}
+
+/* Finding 14: "See the details" has no underline until hover or focus. */
+.screen-results .overview-rule-broken > .link-button {
+  text-decoration: none;
+}
+
+.screen-results .overview-rule-broken > .link-button:hover,
+.screen-results .overview-rule-broken > .link-button:focus-visible {
+  text-decoration: underline;
+}
+
+/* Finding 15: step labels are 700, and a tile with no second line is 52px. */
+.cold-band .step-button,
+.cold-band .step-plain {
+  font-weight: 700;
+}
+
+.cold-band .step-item:not([data-line]) .step-button,
+.cold-band .step-item:not([data-line]) .step-plain {
+  min-height: 52px;
+}
+
+/* Finding 16: the preview table scrolls inside its frame, so a cut value can be read. */
+.sheet-preview-block {
+  min-width: 0;
+}
+
+.sheet-preview-frame {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.sheet-preview {
+  width: max-content;
+  min-width: 100%;
+}
+
+/* Finding 3: the band's two buttons share one centre line. */
+.band-cta .btn.onband,
+.band-cta .heat-button {
+  align-self: center;
+}
+
+/* Finding 9: the picker rows and legend take the Mock's look (phone only, the picker is hidden elsewhere). */
+.template-picker {
+  accent-color: var(--cold);
+}
+
+.template-picker legend {
+  padding: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.template-picker-option {
+  border-radius: var(--r-inner);
+  background: var(--surface-2);
+}
+
 /* ===== Phone ===== */
 @media (max-width: 640px) {
+  /* Finding 2 at phone width: icon and text on one row, then the full-width quiet button. */
+  .recheck-row {
+    grid-template-columns: 40px minmax(0, 1fr);
+    padding: 14px 16px;
+    gap: 10px 12px;
+  }
+
+  .recheck-row .drop-zone-button {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+  }
+
+  .recheck-row .file-problem {
+    grid-row: 3;
+  }
+
+  .recheck-row .drop-zone-busy {
+    grid-column: 1 / -1;
+    grid-row: 4;
+  }
+
+  /* Finding 7 at phone width: the pills sit above the groups in the flow. */
+  .screen-card-body > .count-pills {
+    position: static;
+    justify-content: flex-start;
+  }
+
+  /* Finding 9: the existing rule's buttons sit side by side under its sentence, and the picker rows are chips. */
+  .say-rule {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .say-rule .say-rule-sentence {
+    flex: 1 1 100%;
+  }
+
+  .say-rule button {
+    flex: 0 0 auto;
+    width: auto;
+  }
+
+  .screen-say .template-picker {
+    display: grid;
+    gap: 8px;
+    padding: 16px;
+    border: 0;
+  }
+
+  .screen-say .template-picker-option {
+    padding: 0 12px;
+  }
+
   .finding-figures {
     grid-template-columns: minmax(0, 1fr);
   }

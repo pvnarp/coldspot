@@ -3,27 +3,27 @@
    their underscore. The tokens keep hyphens: --tint-cant-test and --tint-needs-fix. */
 .tint-neutral {
   background: var(--tint-neutral);
-  color: var(--color-text);
+  color: var(--ink);
 }
 
 .tint-broken {
   background: var(--tint-broken);
-  color: var(--color-text);
+  color: var(--ink);
 }
 
 .tint-holds {
   background: var(--tint-holds);
-  color: var(--color-text);
+  color: var(--ink);
 }
 
 .tint-cant_test {
   background: var(--tint-cant-test);
-  color: var(--color-text);
+  color: var(--ink);
 }
 
 .tint-needs_fix {
   background: var(--tint-needs-fix);
-  color: var(--color-text);
+  color: var(--ink);
 }
 
 /* Drop_Zone while a file is dragged over it (spec 3, Requirement 3, criterion 2). */
@@ -283,7 +283,7 @@
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-1);
   background: var(--color-surface);
-  color: var(--color-text);
+  color: var(--ink);
   font: inherit;
   cursor: pointer;
 }

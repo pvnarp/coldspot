@@ -58,8 +58,15 @@ export function FindingDetail({ detail, onBack, writeText = writeClipboard }: Fi
         </h1>
         <FileLine />
         <p className="detail-broken-at">
-          <GhostMarker name="Broken cell" size="inline" />
-          <span data-workbook>{detail.brokenAt}</span>
+          <span className="detail-broken-pill">
+            <GhostMarker name="Broken cell" size="inline" />
+            <span aria-hidden="true">Broken</span>
+          </span>
+          <span className="detail-ref-chip" aria-hidden="true" data-workbook>
+            {detail.brokenAt.replace(/^Broken at /, '')}
+          </span>
+          {/* The one accessible text, and the text that tests and the browser tests read. */}
+          <span className="detail-broken-text" data-workbook>{detail.brokenAt}</span>
         </p>
         {detail.why === null ? null : (
           <p className="detail-why" data-workbook>

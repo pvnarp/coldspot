@@ -156,6 +156,23 @@ export function hintsFor(
       onMissing();
       return { slotId: slotName(issue.parameter, names), ...FALLBACK };
     }
-    return { slotId: slotFor(issue, code, names), hint: entry.hint(issue.subject), fix: entry.fix };
+    const slotId = slotFor(issue, code, names);
+    // An empty field is written as the sheet and a bang with no address ("Tracker!"). Say the field is
+    // empty, in words of its role, instead of calling the empty text an address (IAC-737, task 19.1).
+    if (issue.subject.endsWith('!')) {
+      const cell = `the ${roleWords(issue.parameter)} cell`;
+      if (code === 'invalid_address') return { slotId, hint: `${capital(cell)} is empty.`, fix: 'Fill in the cell address.' };
+      if (code === 'probe_range_missing') return { slotId, hint: `Say which values to try for ${cell}.`, fix: entry.fix };
+    }
+    return { slotId, hint: entry.hint(issue.subject), fix: entry.fix };
   });
+}
+
+// "refundAmount" reads as "refund amount".
+function roleWords(parameter: string): string {
+  return parameter.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+}
+
+function capital(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

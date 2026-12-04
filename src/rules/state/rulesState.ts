@@ -21,6 +21,15 @@ export interface CheckProgress {
   finished: number;
   running: RuleId | null;
   paused: boolean;
+  /** Scenarios sent so far for the running rule (Requirement 30.7). Absent before the first report. */
+  scenarios?: { id: RuleId; tried: number; total: number };
+}
+
+function withoutScenarios(check: CheckProgress): CheckProgress {
+  if (check.scenarios === undefined) return check;
+  const copy: CheckProgress = { ...check };
+  delete copy.scenarios;
+  return copy;
 }
 
 export interface RulesState {
@@ -171,7 +180,14 @@ export function rulesReducer(state: RulesState, event: RulesEvent): RulesState {
       // A rule changed, removed or added since the Check started is not part of it, so the panel
       // never names it as running (PR #64 review round 2, blocking 1).
       if (!check.ruleIds.includes(event.id)) return state;
-      return { ...state, check: { ...check, running: event.id } };
+      return { ...state, check: { ...withoutScenarios(check), running: event.id } };
+    }
+    case 'ruleProgress': {
+      const check = state.check;
+      if (check === null || check.id !== event.checkId || check.running !== event.id) return state;
+      if (!Number.isFinite(event.tried) || !Number.isFinite(event.total) || event.total < 1) return state;
+      const tried = Math.max(0, Math.min(event.tried, event.total));
+      return { ...state, check: { ...check, scenarios: { id: event.id, tried, total: event.total } } };
     }
     case 'ruleChecked': {
       const check = state.check;
@@ -187,7 +203,7 @@ export function rulesReducer(state: RulesState, event: RulesEvent): RulesState {
         rules: state.rules.map((e) =>
           e.rule.id === event.id ? { rule: e.rule, result: event.result } : e,
         ),
-        check: { ...check, finished: check.finished + 1, running: null },
+        check: { ...withoutScenarios(check), finished: check.finished + 1, running: null },
       };
     }
     case 'checkPaused': {
