@@ -570,7 +570,7 @@ One block per scenario, in Rule_Cell_Order, one line `{Cell_Label} = {value}` pe
 
 ### Styles and fonts (Requirements 15, 16, 17)
 
-Four stylesheet files in `src/app/styles/`, imported once from `src/main.tsx` so Vite writes them as `.css` files that `style-src 'self'` allows [D]:
+Five stylesheet files in `src/app/styles/`, imported once from `src/main.tsx` so Vite writes them as `.css` files that `style-src 'self'` allows [D]:
 
 | File | Holds |
 | --- | --- |
@@ -578,6 +578,9 @@ Four stylesheet files in `src/app/styles/`, imported once from `src/main.tsx` so
 | `fonts.css` | Two `@font-face` families, `font-display: swap`, `src: url('/fonts/<file>.woff2') format('woff2')`, with a system-font fallback stack in the tokens. |
 | `layout.css` | Page frame, grid, and one `@media (max-width: 640px)` block per Screen class [R 15.11]. |
 | `screens.css` | Component classes, tint classes, tile classes and patterns, focus ring, and every transition inside `@media (prefers-reduced-motion: no-preference)` at 200 ms or less. No `prefers-color-scheme` rule [R 1.9]. |
+| `guided.css` | The page column (`app-page`, `screen-frame`), Top_Band, Step_Track, cards, shared buttons, Verdict_Chip, the per-Screen pieces and the Workbook_Map text. Tokens only. It sets no value that a Phone_Width rule of `layout.css` sets differently, or sits in a `min-width: 641px` block. Task 27 [D]. |
+
+Class coverage (Requirement 16, criterion 1) [D]: every class a `.tsx` file under `src/app` puts on an element, with each template prefix expanded to its values, has a selector in `src/app/styles/*.css`. `classCoverage.test.ts` checks it. A class used only by a test or script still gets the smallest rule that is true of it.
 
 Fonts [R 16.7, 16.8]: Plus Jakarta Sans (one variable `.woff2`, weights 400 to 700) and IBM Plex Mono (regular and medium `.woff2`). The owner copies the files and the OFL 1.1 text into `public/fonts/` (`OFL.txt`; the exact file names are fixed by the font task after it lists the folder). `fonts.css` names those files. Vite does not process `url('/fonts/...')` that points into `public/`, so it cannot inline them as `data:` addresses; a build test scans `dist/**/*.css` for `data:` to confirm [R 17.3]. No font package is added. The font task refuses to start while a file or the licence is missing.
 

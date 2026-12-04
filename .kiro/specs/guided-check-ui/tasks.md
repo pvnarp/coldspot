@@ -562,6 +562,11 @@ Conventions that apply to every task:
   - Run `docker compose run --rm dev npm run typecheck`, `lint`, `test`, `build` and `test:e2e`, and `docker compose run --rm dev npm run test:e2e-guided` and `test:e2e-rules`. Property tests also run in the Kiro IDE. Report what ran, what did not (name each Browser_Guided_Test that has not run), the sample-sheet figures as found, the Tracker count, and the limits in the design's "Limits of the tests" (no layout, CSP or media query in jsdom, no screen-reader check, no accessibility conformance claim). Confirm that `package.json` has no new dependency, that `package-lock.json` versions are unchanged, and that `local-ci/gate.sh` is unchanged. The Gate itself (`bash local-ci/gate.sh quick`) is run by the owner on the clean committed head.
   - Ensure all tests pass, ask the user if questions arise.
 
+- [ ] 27. Style the guided screens (IAC-735)
+  - Cause: on main c0d3bf8 about 110 of the 181 class names under `src/app` had no rule, so the production build showed default buttons, a numbered step list and no cards. The CSP was not the cause. Write the missing rules in `src/app/styles/guided.css` (imported in `src/main.tsx` after `screens.css`), from existing Design_Tokens only, and add `src/app/styles/classCoverage.test.ts`, which reads every non-test `.tsx` under `src/app`, expands each template prefix (`tint-`, `tile-`, `verdict-`, `overview-rule-`, `drop-zone-`) from its union type, and fails with the class names and files when a concrete class has no selector in `src/app/styles/*.css`. It has a self-check with a planted class. No existing test is edited.
+  - _Requirements: 16.1, 16.2, 16.4, 16.6, 15.3_
+  - Limits: the test shows that a rule exists, not how it paints. The look is checked by eye in the production build.
+
 ## Notes
 
 - All tasks are required, and none is marked with an asterisk. That includes every property test sub-task and every Browser_Guided_Test sub-task. The Browser_Guided_Tests are written by their tasks but are not run by the Gate, so a test that has not been run is reported as not run.
@@ -628,7 +633,8 @@ Conventions that apply to every task:
     { "id": 48, "tasks": ["24.1"] },
     { "id": 49, "tasks": ["24.2", "24.3", "24.4", "24.5"] },
     { "id": 50, "tasks": ["25.1"] },
-    { "id": 51, "tasks": ["26"] }
+    { "id": 51, "tasks": ["26"] },
+    { "id": 52, "tasks": ["27"] }
   ]
 }
 ```

@@ -6,6 +6,7 @@ import './app/styles/fonts.css';
 import './app/styles/tokens.css';
 import './app/styles/layout.css';
 import './app/styles/screens.css';
+import './app/styles/guided.css';
 
 const container = document.getElementById('root');
 if (container === null) {
