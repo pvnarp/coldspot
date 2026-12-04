@@ -18,7 +18,6 @@ Coldspot tests a spreadsheet's formulas with generated inputs. You write rules i
   <a href="https://coldspot-app.netlify.app"><img alt="Live demo" src="https://img.shields.io/badge/Live_demo-open_the_app-0A7D5C"></a>
   <a href="LICENSE"><img alt="License: GPLv3" src="https://img.shields.io/badge/License-GPLv3-1F6FEB"></a>
   <a href="https://github.com/pvnarp/crosscheck"><img alt="Sister project: Crosscheck, a Kiro Crew app" src="https://img.shields.io/badge/Kiro_Crew_app-Crosscheck-7B3FE4"></a>
-  <!-- VIDEO_URL: demo video badge goes here -->
 </p>
 
 **AI writes the sheet, Coldspot tests it.**
