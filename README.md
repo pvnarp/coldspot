@@ -35,7 +35,10 @@ Your own .xlsx file works the same way. The workbook stays in your browser: the 
 
 <p align="center"><img src="docs/images/screenshot-landing.png" width="80%" alt="Coldspot's landing screen with three steps: open a sheet, say what should hold, see what breaks, and a Run the sample button."></p>
 
-<!-- TEASER: poster image linking to docs/media/coldspot-teaser.mp4 goes here -->
+<p align="center">
+  <a href="https://youtu.be/H9lOSGAfvo0"><img src="docs/media/coldspot-teaser-poster.png" width="80%" alt="Coldspot teaser on YouTube: This AI-built sheet pays 50% too much after one refund. Tracker!M21 shows $10,052.89."></a>
+  <br><sub>Teaser, on YouTube</sub>
+</p>
 
 ## How it works
 

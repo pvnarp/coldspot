@@ -28,6 +28,4 @@ playwright-report/
 
 # recordings go to YouTube, not git
 *.mp4
-# the README teaser is the one committed clip
-!docs/media/*.mp4
 *.mov
