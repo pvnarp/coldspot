@@ -22,13 +22,13 @@ for (const width of WIDTHS) {
   test.describe(`at ${width}px`, () => {
     test.use({ viewport: { width, height: 900 } });
 
-    test('A1, A3: the footer has its two links and the pill; the file line has a green dot and a mono name', async ({ page }) => {
+    test('A1 (round 5), A3: the footer has the source link and the start button; the file line has a green dot and a mono name', async ({ page }) => {
       test.setTimeout(LONG_MS);
       await toOverview(page);
       const footer = page.locator('footer.footer-credit');
-      await expect(footer.getByRole('link', { name: 'Kiro' })).toHaveAttribute('href', 'https://kiro.dev');
       await expect(footer.getByRole('link', { name: 'Source on GitHub' })).toHaveAttribute('href', 'https://github.com/pvnarp/coldspot');
-      await expect(footer.locator('.runs-pill')).toHaveText('Runs in your browser');
+      await expect(footer.getByRole('button', { name: 'Start a check' })).toBeVisible();
+      await expect(footer.locator('.appfoot-privacy')).toHaveText('Runs in your browser. Your sheet never leaves your device.');
       const name = page.locator('.screen-overview .file-line').first();
       expect(await name.evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/IBM Plex Mono/);
       expect(await name.evaluate((el) => getComputedStyle(el, '::before').backgroundColor)).toBe('rgb(15, 138, 96)');

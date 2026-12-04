@@ -88,14 +88,16 @@ describe('A3: the file line', () => {
 });
 
 describe('A1: the footer', () => {
-  it('has the credit with a logo slot, the source link and the pill, then the smaller line', () => {
-    const { container } = render(<FooterCredit />);
-    expect(container.querySelector('.logo-slot')?.getAttribute('aria-hidden')).toBe('true');
+  it('has the brand with the ghost mark, the start button and source link, then the fine print (round 5)', () => {
+    const { container } = render(<FooterCredit onStart={() => undefined} />);
+    expect(container.querySelector('.appfoot-brand .brand-mark svg')?.getAttribute('aria-hidden')).toBe('true');
+    const buttons = Array.from(container.querySelectorAll('button'));
+    expect(buttons.map((b) => b.textContent)).toEqual(['Start a check']);
     const links = Array.from(container.querySelectorAll('a'));
-    expect(links.map((a) => a.textContent)).toEqual(['Kiro', 'Source on GitHub']);
+    expect(links.map((a) => a.textContent)).toEqual(['Source on GitHub']);
     for (const a of links) expect(a.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(container.querySelector('.runs-pill')?.textContent).toBe('Runs in your browser');
-    expect(container.querySelector('.appfoot-fine')?.textContent).toMatch(/^Coldspot is open source under GPLv3\./);
+    expect(container.querySelector('.appfoot-privacy')?.textContent).toBe('Runs in your browser. Your sheet never leaves your device.');
+    expect(container.querySelector('.appfoot-credit')?.textContent).toMatch(/^Open source under GPLv3\./);
   });
 });
 

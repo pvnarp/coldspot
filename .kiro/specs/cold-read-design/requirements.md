@@ -625,3 +625,18 @@ Source: `docs/design/review-r4/deltas.md`, section L, items 1 to 13. These are v
 11. (L12) ON All clear at phone width THE check tile SHALL be above the text, and "Try another sample" (no underline) and "Add a rule" SHALL be on one row.
 12. (L13) THE "Runs in your browser" pill SHALL sit beside the logo in the header from 700px.
 13. TESTS SHALL measure the high items in Chromium (`e2e-guided/round4d.spec.ts`). NO `style` attribute, no remote load, no new dependency, no raw colour outside `tokens.css`, no change to the production policy and no dash SHALL be added.
+
+### Requirement 37: Header brand link and footer (round 5)
+
+**User Story:** As the owner, I want the header brand to take me back to the start and the footer to read as a proper footer, so that the app is easy to leave and reads as finished.
+
+Source: the owner's small change, IAC-739. Visual and navigation polish only: no new feature, no new state.
+
+#### Acceptance Criteria
+
+1. THE ghost mark and "Coldspot" in the header SHALL be one control, styled as the old brand, that goes to the start page (the Landing, Step 1, the state of a fresh load) from every screen by the path of the Step 1 tracker button, so a results screen drops the shown workbook from view as that button does. Its accessible name SHALL be "Coldspot, back to start" (an aria-label that starts with the visible "Coldspot"). IT SHALL have a hover and a focus-visible state from the existing tokens, and the band height and the brand box SHALL not change.
+2. THE footer SHALL be on every screen. Left: the ghost mark, "Coldspot" and the tagline "AI writes the sheet, Coldspot tests it." Right: "Start a check" (the same path as criterion 1) and "Source on GitHub" (the address held in `siteConfig.ts`). Below, a fine print row: "Runs in your browser. Your sheet never leaves your device.", then "Open source under GPLv3. Built by Pavan Aripakula for Kiroween 2026 with Kiro. Sample sheets are invented test material." The Kiro link and the logo slot SHALL go.
+3. THE privacy line SHALL be in the footer only while it is true of the code: the workbook is read and checked in the browser workers, nothing posts workbook data, and the production `connect-src` is `'self'`. The evidence SHALL be named in the task report.
+4. AT 1440px THE brand SHALL be on the left, the links on the right and the fine print in a row below. UNDER 560px everything SHALL stack, and each link SHALL be at least 44px tall.
+5. EACH link's accessible name SHALL be its visible text.
+6. TESTS SHALL show the brand and "Start a check" go to the start page from Step 2 and from the Findings screen, check the footer's text, links and names, and save one 390px screenshot of the header and footer under the git-ignored `local/design-shots/`. NO accessibility, CSP or privacy assertion SHALL be weakened. NO `style` attribute, no remote load, no new dependency, no raw colour outside `tokens.css` and no dash SHALL be added.

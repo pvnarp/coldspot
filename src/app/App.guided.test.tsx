@@ -65,7 +65,7 @@ describe('App on the guided frame', () => {
 
   it('shows the Top_Band, the Step_Track and the Footer_Credit on the Landing', () => {
     render(<App createService={serviceFor(WITH_FORMULA)} />);
-    expect(screen.getByText('Coldspot')).toBeTruthy();
+    expect(screen.getByText('Coldspot', { selector: '.top-band-name' })).toBeTruthy();
     expect(screen.getByText('1 Open a sheet').closest('[aria-current="step"]')).not.toBeNull();
     expect(screen.getByText('2 Say what should hold')).toBeTruthy();
     expect(screen.getByText(FOOTER_CREDIT_TEXT)).toBeTruthy();

@@ -446,7 +446,7 @@ const toast: fc.Arbitrary<ScreenCase> = fc.constantFrom(...Object.values(TOAST_T
   element: createElement(Toast, { message, id: 1, onDismiss: none }),
 }));
 
-const footer: fc.Arbitrary<ScreenCase> = fc.constant({ name: 'footer', allClear: false, element: createElement(FooterCredit) });
+const footer: fc.Arbitrary<ScreenCase> = fc.constant({ name: 'footer', allClear: false, element: createElement(FooterCredit, { onStart: () => undefined }) });
 
 /** Props for every Screen and verdict, with and without the notes, as ready elements. */
 export const arbScreenProps: fc.Arbitrary<ScreenCase> = fc.oneof(

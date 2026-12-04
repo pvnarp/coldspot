@@ -26,10 +26,12 @@ export function TopBand({ steps, onStep, runSample, lines, ownWorkbook }: TopBan
     <header className="top-band cold-band">
       <div className="band-row">
         <div className="top-band-brand">
-          <span className="brand-mark">
-            <MarkIcon />
-          </span>
-          <span className="top-band-name">Coldspot</span>
+          <button type="button" className="brand-link" aria-label="Coldspot, back to start" onClick={() => onStep(1)}>
+            <span className="brand-mark">
+              <MarkIcon />
+            </span>
+            <span className="top-band-name">Coldspot</span>
+          </button>
           <span className="runs-pill band-pill">Runs in your browser</span>
         </div>
       </div>
