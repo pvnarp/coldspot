@@ -106,7 +106,7 @@ describe('DropZone', () => {
 describe('SampleList exclude', () => {
   it('leaves out the excluded id and lists every other sample', () => {
     render(<SampleList onOpenSample={vi.fn()} disabled={false} exclude="commission-ai-built" />);
-    const names = screen.getAllByRole('button').map((button) => button.textContent);
+    const names = screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'));
     expect(names).toEqual(SAMPLE_WORKBOOKS.filter((s) => s.id !== 'commission-ai-built').map((s) => s.label));
   });
 

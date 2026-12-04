@@ -41,3 +41,34 @@ export const BUNDLED_RULES: readonly BundledRuleEntry[] = [
   { sampleId: 'planted-more-sales-less-pay', spec: PLANTED_RULE, expectedStatus: 'broken' },
   { sampleId: 'planted-clean', spec: PLANTED_RULE, expectedStatus: 'holds' },
 ];
+
+// Requirement 39: the two older samples also open with rules ready. Kept apart from BUNDLED_RULES,
+// the four rules of the rules check, which many tests pin as exactly four.
+export const COMMISSION_BASIC_RULE: RuleSpec = {
+  kind: 'direction',
+  input: { cell: { sheet: 'Commission', address: 'B3' }, probe: { min: 0, max: 100_000, resolution: 500 } },
+  watched: { sheet: 'Commission', address: 'E3' },
+};
+
+export const FINDINGS_TOUR_RULES: readonly RuleSpec[] = [
+  {
+    kind: 'direction',
+    input: { cell: { sheet: 'Data', address: 'B2' }, probe: { min: 0, max: 1000, resolution: 10 } },
+    watched: { sheet: 'Tour', address: 'B18' },
+  },
+  {
+    kind: 'direction',
+    input: { cell: { sheet: 'Data', address: 'A2' }, probe: { min: 0, max: 100, resolution: 1 } },
+    watched: { sheet: 'Tour', address: 'B3' },
+  },
+];
+
+export const LIST_PRESET_RULES: readonly BundledRuleEntry[] = [
+  { sampleId: 'commission-basic', spec: COMMISSION_BASIC_RULE, expectedStatus: 'holds' },
+  ...FINDINGS_TOUR_RULES.map(
+    (spec, i): BundledRuleEntry => ({ sampleId: 'findings-tour', spec, expectedStatus: i === 0 ? 'holds' : 'cantTest' }),
+  ),
+];
+
+/** Every rule a sample opens with: the four bundled rules, then the list presets. */
+export const PRESET_RULES: readonly BundledRuleEntry[] = [...BUNDLED_RULES, ...LIST_PRESET_RULES];

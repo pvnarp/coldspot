@@ -105,6 +105,13 @@ function binding(out: { current: RulesBinding | null }): RulesBinding {
   return out.current;
 }
 
+// A sample now opens with preset rules (Requirement 39). These cases use the sample as a plain
+// workbook, so they remove the presets first and then add their own rules.
+function clearPresets(out: { current: RulesBinding | null }): void {
+  const ids = binding(out).rules.rules.map((e) => e.rule.id);
+  for (const id of ids) act(() => binding(out).remove(id));
+}
+
 function runsSent(r: Rig): number {
   return r.engine.reduce((n, w) => n + w.received.length, 0);
 }
@@ -160,6 +167,7 @@ describe('useRules', () => {
       await r.service.open({ kind: 'sample', id: 'commission-basic' });
     });
     await waitFor(() => expect(binding(out).phase).toBe('ready'));
+    clearPresets(out);
     const sent = runsSent(r);
     act(() => binding(out).add(DIRECTION));
     expect(binding(out).rules.rules).toHaveLength(1);
@@ -180,6 +188,7 @@ describe('useRules', () => {
       await r.service.open({ kind: 'sample', id: 'commission-basic' });
     });
     await waitFor(() => expect(binding(out).phase).toBe('ready'));
+    clearPresets(out);
     act(() => binding(out).add(DIRECTION));
     const sent = runsSent(r);
     act(() => {
@@ -202,6 +211,7 @@ describe('useRules', () => {
       await r.service.open({ kind: 'sample', id: 'commission-basic' });
     });
     await waitFor(() => expect(binding(out).phase).toBe('ready'));
+    clearPresets(out);
     act(() => binding(out).start());
     expect(binding(out).rules.check).toBeNull();
     expect(binding(out).rules.nextCheckId).toBe(1);
@@ -215,6 +225,7 @@ describe('useRules', () => {
       await r.service.open({ kind: 'sample', id: 'commission-basic' });
     });
     await waitFor(() => expect(binding(out).phase).toBe('ready'));
+    clearPresets(out);
     expect(Array.isArray(binding(out).findings)).toBe(true);
   });
 });

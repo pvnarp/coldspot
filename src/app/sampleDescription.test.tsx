@@ -17,16 +17,19 @@ describe('SampleList descriptions', () => {
       const button = screen.getByRole('button', { name: sample.label });
       const item = button.closest('li');
       if (item === null) throw new Error(`no list item for ${sample.label}`);
+      const title = within(button).getByText(sample.label);
       const description = within(item).getByText(sample.description);
       const mark = within(item).getByText('Invented test material');
-      // In the entry, after the button and the mark in reading order, outside both, and a block of
-      // its own, so it sits under them, not beside them. The markup around it is free (PR #51
-      // review round 2). Layout itself is a browser question.
-      expect(button.contains(description)).toBe(false);
+      // Requirement 39: the title, the mark and the description are all inside the one button, the
+      // description after the title and the mark in reading order and outside both. Its block layout
+      // comes from the stylesheet, which jsdom does not load, so the browser spec checks that.
+      expect(button.contains(description)).toBe(true);
+      expect(button.contains(mark)).toBe(true);
+      expect(title.contains(description)).toBe(false);
       expect(mark.contains(description)).toBe(false);
-      expect(button.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(title.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(mark.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(getComputedStyle(description).display).toBe('block');
+      expect(button.querySelectorAll('a, button, input, select, textarea')).toHaveLength(0);
     }
   });
 });

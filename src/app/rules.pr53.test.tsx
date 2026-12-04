@@ -151,6 +151,13 @@ function binding(out: Out): RulesBinding {
   return out.current;
 }
 
+// A sample now opens with preset rules (Requirement 39). These cases use the sample as a plain
+// workbook, so they remove the presets first and then add their own rules.
+function clearPresets(out: Out): void {
+  const ids = binding(out).rules.rules.map((e) => e.rule.id);
+  for (const id of ids) act(() => binding(out).remove(id));
+}
+
 function runs(r: Rig): number {
   return r.engine.reduce((n, w) => n + w.received.filter((m) => (m as { type: string }).type === 'run').length, 0);
 }
@@ -163,6 +170,7 @@ async function heldCheck(r: Rig, out: Out): Promise<FakeWorker> {
     await r.service.open({ kind: 'sample', id: 'commission-basic' });
   });
   await waitFor(() => expect(binding(out).phase).toBe('ready'));
+  clearPresets(out);
   act(() => binding(out).add(direction('B1')));
   r.holdNextRun.value = true;
   act(() => binding(out).start());
@@ -225,6 +233,7 @@ describe('PR #53 review round 1, should fix 1: the hook keeps results and findin
       await r.service.open({ kind: 'sample', id: 'commission-basic' });
     });
     await waitFor(() => expect(binding(out).phase).toBe('ready'));
+    clearPresets(out);
     act(() => binding(out).add(direction('B1', 3)));
     act(() => binding(out).start());
     await waitFor(() => expect(binding(out).rules.check).toBeNull());
@@ -374,6 +383,7 @@ describe('PR #53 review round 2, should fix 1: a press with another workbook liv
       await r.service.open({ kind: 'sample', id: 'commission-basic' });
     });
     await waitFor(() => expect(binding(out).phase).toBe('ready'));
+    clearPresets(out);
     act(() => binding(out).add(direction('B1', 3)));
     act(() => binding(out).start());
     await waitFor(() => expect(binding(out).rules.check).toBeNull());

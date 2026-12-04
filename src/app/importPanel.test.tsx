@@ -107,7 +107,7 @@ describe('SampleList', () => {
       if (item === undefined) {
         throw new Error('missing item');
       }
-      expect(within(item).getByRole('button').textContent).toBe(sample.label);
+      expect(within(item).getByRole('button', { name: sample.label }).textContent).toContain(sample.label);
       expect(within(item).getByText('Invented test material')).toBeTruthy();
     });
   });
